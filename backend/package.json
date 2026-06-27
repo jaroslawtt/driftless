@@ -1,0 +1,14 @@
+{
+  "name": "@driftless/backend",
+  "scripts": {
+    "dev": "bun run --hot src/index.ts"
+  },
+  "dependencies": {
+    "@driftless/shared": "workspace:*",
+    "hono": "^4.12.27",
+    "tsc-alias": "^1.8.17"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
