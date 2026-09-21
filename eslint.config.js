@@ -18,11 +18,16 @@ export default [
       "frontend/node_modules",
       "backend/build",
       "backend/node_modules",
+      // shadcn/ui primitives are vendored: see .claude/architecture.md §5
+      "frontend/src/libs/components/ui/**",
+      // vendored agent skills, not project source
+      "**/.agents/**",
       ".idea",
     ],
   },
   eslint.configs.recommended,
   {
+    files: ["**/*.ts", "**/*.tsx"],
     languageOptions: {
       parser: tseslintParser,
       parserOptions: {
@@ -38,6 +43,11 @@ export default [
     },
     rules: {
       "@typescript-eslint/explicit-function-return-type": "warn",
+      // the base rule duplicates the typed one and ignores argsIgnorePattern
+      "no-unused-vars": "off",
+      // TypeScript already resolves identifiers; the base rule has no globals
+      // configured here and so flags Bun, process, fetch and friends
+      "no-undef": "off",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_" },
