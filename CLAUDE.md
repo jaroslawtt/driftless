@@ -1,0 +1,152 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+# Driftless
+
+> **Product:** _TODO — describe what Driftless is and does in 1–3 sentences._
+> _(Replace this line so AI sessions always start with accurate product context.)_
+
+## Overview
+
+Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
+workspace packages. It is **early**: the backend still serves only one `GET /`
+route, while the frontend has its first real screen (`/sign-in`) and `shared`
+holds the first contract (`packages/users` — sign-in DTO, Zod schema, validation
+messages). There is no test framework yet (root `pnpm test` is a placeholder
+that exits 1).
+
+| Package    | Name                  | Stack                       | Role                                  |
+| ---------- | --------------------- | --------------------------- | ------------------------------------- |
+| `backend`  | `@driftless/backend`  | Hono on **Bun**             | HTTP API server                       |
+| `frontend` | `@driftless/frontend` | **Next.js 16** (React 19)   | Web client (App Router + Tailwind v4) |
+| `shared`   | `@driftless/shared`   | Plain TS (built with `tsc`) | Cross-package types, contracts        |
+
+Workspace members are listed in `pnpm-workspace.yaml`. Always run
+`pnpm install` from the repo root — never inside a package.
+
+> **Read `.claude/architecture.md` before adding any new code.** It defines the
+> folder conventions this project follows (`packages` vs `libs`, folder-named
+> barrel files, backend layering, the `shared` contract package, file-naming
+> suffixes), adapted from the Binary Studio Academy `simpleland` reference
+> project. The tree below is the current scaffold, not the target shape.
+
+## Commands (run from repo root)
+
+| Command                                   | What it does                                |
+| ----------------------------------------- | ------------------------------------------- |
+| `pnpm install`                            | Install all workspace deps                  |
+| `pnpm lint`                               | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
+| `pnpm prettify`                           | Prettier `--write` across the repo          |
+| `pnpm --filter @driftless/backend dev`    | Bun with hot reload → http://localhost:3001 |
+| `pnpm --filter @driftless/frontend dev`   | Next dev server → http://localhost:3000     |
+| `pnpm --filter @driftless/frontend build` | Production Next build                       |
+| `pnpm --filter @driftless/frontend lint`  | Frontend-only `eslint-config-next` rules    |
+| `pnpm --filter @driftless/shared build`   | `tsc && tsc-alias` → `shared/build`         |
+
+The backend listens on **3001** (`PORT` overrides it), the frontend on **3000**,
+so both run side by side. The frontend reaches the backend through
+`API_BASE_URL` (see `frontend/.env.example`), read server-side only — server
+actions call the API, so the URL never reaches the browser and there is no CORS
+setup.
+
+The backend has no compile step — Bun executes `.ts` directly and its tsconfig
+is `noEmit`. To type-check it, run `tsc --noEmit -p backend`.
+
+## Architecture notes
+
+### Cross-package imports go through path aliases, not package entrypoints
+
+`@driftless/shared` has **no `main`/`exports` field**, so
+`import { X } from "@driftless/shared"` does not resolve even though both
+packages declare it as a `workspace:*` dependency. Cross-package code is
+imported via the `@shared/*` tsconfig path alias, which points at
+`../shared/src/*` — i.e. TypeScript **source**, compiled by each consumer's
+own toolchain (Bun for backend, the Next compiler for frontend). The
+`shared` build output in `shared/build` is therefore not currently consumed by
+anything. If you need a real package entrypoint, add `exports` to
+`shared/package.json` rather than deepening the alias.
+
+### Path aliases (per package)
+
+| Alias       | backend           | frontend          | shared    |
+| ----------- | ----------------- | ----------------- | --------- |
+| `~/*`       | `./src/*`         | `./src/*` ⚠️      | `./src/*` |
+| `@shared/*` | `../shared/src/*` | `../shared/src/*` | `./src/*` |
+| `@assets/*` | —                 | `./public/*`      | —         |
+
+⚠️ The frontend has **no `src/` directory** — its App Router code lives at
+`frontend/app/`. The `~/*` alias resolves to nothing today; either create
+`frontend/src/` or use relative imports there.
+
+### TypeScript
+
+- Every package's `tsconfig.json` extends the root one, which holds only the
+  strict baseline: `strict`, `noUncheckedIndexedAccess`,
+  `exactOptionalPropertyTypes`, `noPropertyAccessFromIndexSignature`.
+- `moduleResolution: "bundler"`, **no `baseUrl`** — `paths` resolve relative to
+  each `tsconfig.json`.
+- Backend is Bun-native: `types: ["bun"]`, `verbatimModuleSyntax`,
+  `allowImportingTsExtensions`, JSX via `hono/jsx`.
+
+### Frontend styling
+
+Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
+`tailwind.config`**. Theme tokens are declared CSS-first in
+`frontend/src/app/globals.css` via `@import "tailwindcss"` and an `@theme inline`
+block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
+`--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
+`next/font`.
+
+UI is built from **shadcn/ui** components wherever one exists — add the
+primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
+the like. Installed (`radix-nova` preset, neutral base) into
+`frontend/src/libs/components/ui/`, re-exported from `ui/ui.ts`; config in
+`frontend/components.json`. See `.claude/architecture.md` §5.
+
+## Linting & formatting
+
+Two ESLint configs coexist:
+
+- **`eslint.config.js` (root, flat)** — runs over _all_ packages when you run
+  `pnpm lint`. Typed linting is enabled
+  (`project: ["./tsconfig.json", "./*/tsconfig.json"]`), so any new file must
+  be covered by a package tsconfig's `include`. The main config block carries
+  `files: ["**/*.ts", "**/*.tsx"]` — without it, flat config matched only the
+  `backend/**` override and every other package was silently skipped. Ignored:
+  `frontend/src/libs/components/ui/**` (vendored shadcn) and `**/.agents/**`
+  (vendored skills).
+- **`frontend/eslint.config.mjs`** — `eslint-config-next` (core-web-vitals +
+  typescript), only applied by the frontend's own `lint` script.
+
+Root rules that bite most often:
+
+- Interfaces must be `PascalCase` **prefixed with `I`**; type aliases
+  `PascalCase`.
+- `@typescript-eslint/no-explicit-any`: **error**.
+- `explicit-member-accessibility`: explicit modifiers required on class members.
+- `import/order`: alphabetized, **no blank lines between groups**.
+- `no-console` warns except `console.warn` / `console.error`.
+- Double quotes, semicolons, Prettier as an ESLint rule.
+- `backend/**` relaxes the explicit-return-type rules.
+
+Prettier: `printWidth: 80`, `trailingComma: "all"`, `arrowParens: "always"`,
+2-space indent, LF.
+
+## Working agreements for AI sessions
+
+- Keep this file in sync: when the stack, conventions, or structure change,
+  update `CLAUDE.md` in the same change.
+- Put types/contracts shared between frontend and backend in
+  `shared/src/index.ts` and import them via `@shared/*`.
+- Match existing style (double quotes, semicolons, arrow functions) — run
+  `pnpm lint` and `pnpm prettify` before committing.
+- `frontend/README.md` is still the stock `create-next-app` text; don't treat
+  it as project documentation.
+- The frontend carries agent skills from
+  [`vercel-labs/agent-skills`](https://github.com/vercel-labs/agent-skills) in
+  `frontend/.agents/skills/`, symlinked into `frontend/.claude/skills/` and
+  pinned in `frontend/skills-lock.json`. Add or update them with
+  `pnpx skills add <repo>` from `frontend/`, never by editing the vendored
+  files. `vercel-react-best-practices` and `web-design-guidelines` are the two
+  that apply to everyday work here.
