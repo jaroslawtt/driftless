@@ -1,0 +1,177 @@
+"use client";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  type UserSignUpRequestDto,
+  userSignUpValidationSchema,
+} from "@shared/index";
+import Link from "next/link";
+import { type FC } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { toast } from "sonner";
+import { PasswordStrength } from "../password-strength/password-strength";
+import { PasswordInput } from "~/libs/components/components";
+import {
+  Button,
+  Checkbox,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  Input,
+  Spinner,
+} from "~/libs/components/ui/ui";
+import { AppRoute } from "~/libs/enums/enums";
+import { isActionError } from "~/libs/helpers/helpers";
+import { userSignUpAction } from "~/packages/users/users";
+
+const DEFAULT_VALUES: UserSignUpRequestDto = {
+  fullName: "",
+  email: "",
+  password: "",
+  hasAcceptedTerms: false,
+};
+
+const SignUpForm: FC = () => {
+  const {
+    control,
+    formState: { errors, isSubmitting },
+    handleSubmit,
+    register,
+    watch,
+  } = useForm<UserSignUpRequestDto>({
+    defaultValues: DEFAULT_VALUES,
+    mode: "onTouched",
+    resolver: zodResolver(userSignUpValidationSchema),
+  });
+
+  const password = watch("password");
+
+  const handleSignUp = async (payload: UserSignUpRequestDto): Promise<void> => {
+    const result = await userSignUpAction(payload);
+
+    if (isActionError(result)) {
+      toast.error(result.message);
+
+      return;
+    }
+
+    toast.success(result.data.message, { description: result.data.email });
+  };
+
+  const submit = handleSubmit(handleSignUp);
+
+  return (
+    <form noValidate onSubmit={(event) => void submit(event)}>
+      <FieldGroup className="gap-4">
+        <Field data-invalid={Boolean(errors.fullName)}>
+          <FieldLabel htmlFor="full-name">Full name</FieldLabel>
+          <Input
+            {...register("fullName")}
+            id="full-name"
+            type="text"
+            autoComplete="name"
+            placeholder="Yaroslav B."
+            aria-invalid={Boolean(errors.fullName)}
+            className="h-9.5"
+          />
+          <FieldError errors={[errors.fullName]} />
+        </Field>
+        <Field data-invalid={Boolean(errors.email)}>
+          <FieldLabel htmlFor="email">Email</FieldLabel>
+          <Input
+            {...register("email")}
+            id="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            aria-invalid={Boolean(errors.email)}
+            className="h-9.5"
+          />
+          <FieldError errors={[errors.email]} />
+        </Field>
+        <Field data-invalid={Boolean(errors.password)}>
+          <FieldLabel htmlFor="password">Password</FieldLabel>
+          <PasswordInput
+            {...register("password")}
+            id="password"
+            autoComplete="new-password"
+            aria-invalid={Boolean(errors.password)}
+            className="h-9.5"
+          />
+          <PasswordStrength value={password} />
+          {errors.password ? (
+            <FieldError errors={[errors.password]} />
+          ) : (
+            <FieldDescription>
+              At least 8 characters, one number.
+            </FieldDescription>
+          )}
+        </Field>
+        <Field
+          orientation="horizontal"
+          data-invalid={Boolean(errors.hasAcceptedTerms)}
+        >
+          <Controller
+            control={control}
+            name="hasAcceptedTerms"
+            render={({ field }) => (
+              <Checkbox
+                id="accept-terms"
+                name={field.name}
+                checked={field.value}
+                onBlur={field.onBlur}
+                onCheckedChange={field.onChange}
+                aria-invalid={Boolean(errors.hasAcceptedTerms)}
+                className="mt-0.5"
+              />
+            )}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor="accept-terms" className="font-normal">
+              {/* one flex item: FieldLabel is a flex row and would space the
+                  sentence apart word by word otherwise */}
+              <span className="leading-snug">
+                I agree to the{" "}
+                <Link
+                  href={AppRoute.TERMS}
+                  className="underline-fade hover:text-foreground"
+                >
+                  Terms
+                </Link>{" "}
+                and{" "}
+                <Link
+                  href={AppRoute.PRIVACY_POLICY}
+                  className="underline-fade hover:text-foreground"
+                >
+                  Privacy Policy
+                </Link>
+                .
+              </span>
+            </FieldLabel>
+            <FieldError errors={[errors.hasAcceptedTerms]} />
+          </FieldContent>
+        </Field>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={isSubmitting}
+          aria-busy={isSubmitting}
+          className="h-9.5 w-full"
+        >
+          {isSubmitting ? (
+            <>
+              <Spinner />
+              Creating account…
+            </>
+          ) : (
+            "Create account"
+          )}
+        </Button>
+      </FieldGroup>
+    </form>
+  );
+};
+
+export { SignUpForm };
