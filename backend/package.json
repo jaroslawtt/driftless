@@ -1,7 +1,8 @@
 {
   "name": "@driftless/backend",
   "scripts": {
-    "dev": "bun run --hot src/index.ts"
+    "dev": "bun run --hot src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@driftless/shared": "workspace:*",
