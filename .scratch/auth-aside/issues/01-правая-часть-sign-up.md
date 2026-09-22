@@ -1,7 +1,7 @@
 # 01 — Правая часть экрана sign-up
 
 Type: task
-Status: open
+Status: done — 2026-09-22
 Blocked by: —
 Source: макет Syncpad, артборд `SignUp.dc.html`, блок «Value side» (правая колонка);
 для сверки раскладки — `SignIn.dc.html`, блок «Quote side». Конвенции — `.claude/architecture.md` §5
