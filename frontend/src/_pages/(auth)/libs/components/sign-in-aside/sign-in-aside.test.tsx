@@ -5,6 +5,14 @@ import { SignInAside } from "./sign-in-aside";
 // Текст записан литералом, а не импортом из компонента: сравнение с тем же
 // значением, которое проверяешь, правку текста не ловит (урок тикета tooling/01).
 describe("SignInAside", () => {
+  it("сама рендерит ландмарк со своим именем", () => {
+    render(<SignInAside />);
+
+    expect(
+      screen.getByRole("complementary", { name: "Why write things down" }),
+    ).toBeInTheDocument();
+  });
+
   it("несёт цитату дословно", () => {
     render(<SignInAside />);
 
