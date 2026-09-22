@@ -1,9 +1,6 @@
-import { Hono } from "hono";
+import { serverApp } from "~/libs/packages/server-application/server-application";
 
-const app = new Hono();
-
-app.get("/", (c) => {
-  return c.text("Hello Hono!");
-});
-
-export default app;
+export default {
+  fetch: serverApp.app.fetch,
+  port: serverApp.port,
+};

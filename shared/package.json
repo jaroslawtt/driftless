@@ -4,5 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc && tsc-alias"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
   }
 }
