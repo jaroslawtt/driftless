@@ -1,7 +1,7 @@
 # 04 — Правая часть экрана sign-in
 
 Type: task
-Status: open
+Status: done — 2026-09-22
 Blocked by: —
 Source: макет Syncpad, артборд `SignIn.dc.html`, блок «Quote side»; слот `aside` заведён
 тикетом [01](01-правая-часть-sign-up.md) и [ADR-0003](../../../docs/adr/0003-auth-aside-slot-in-auth-layout.md)

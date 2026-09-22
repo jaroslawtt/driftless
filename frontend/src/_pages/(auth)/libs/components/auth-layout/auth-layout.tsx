@@ -49,7 +49,10 @@ const AuthLayout: FC<Properties> = ({ aside, asideLabel, children }) => {
       {/* Имя нужно уже сейчас: по ADR-0003 свою полосу тем же слотом получит и
           sign-in, и два безымянных aside-ландмарка станут неразличимы. */}
       {aside ? (
-        <aside aria-label={asideLabel} className="hidden flex-1 lg:flex">
+        <aside
+          aria-label={asideLabel}
+          className="hidden flex-1 border-l bg-muted p-12 lg:flex"
+        >
           {aside}
         </aside>
       ) : null}
