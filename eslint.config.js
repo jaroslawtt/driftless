@@ -22,6 +22,9 @@ export default [
       "frontend/src/libs/components/ui/**",
       // vendored agent skills, not project source
       "**/.agents/**",
+      // рабочие деревья тикетов — копии репозитория внутри него самого;
+      // их файлы не покрыты ни одним tsconfig, и линт падал на парсинге
+      ".claude/worktrees/**",
       ".idea",
     ],
   },

@@ -1,7 +1,7 @@
 # 01 — typecheck во всех пакетах и первый настоящий тест
 
 Type: task
-Status: open
+Status: done — 2026-09-22
 Blocked by: —
 Source: [HANDOFF.md](../../../HANDOFF.md), раздел «Ждёт владельца», пункт про отсутствие тестов
 и typecheck; [spec.md](../spec.md) этого эпика
