@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { SignInForm } from "../libs/components/components";
+import { AuthLayout, SignInForm } from "../libs/components/components";
 import { AppRoute } from "~/libs/enums/enums";
 
 const SignInPage: FC = () => {
   return (
-    <>
+    <AuthLayout>
       <h1 className="text-2xl font-semibold tracking-tight">
         Sign in to your account
       </h1>
@@ -22,7 +22,7 @@ const SignInPage: FC = () => {
           Sign up
         </Link>
       </p>
-    </>
+    </AuthLayout>
   );
 };
 

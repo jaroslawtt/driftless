@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { SignUpForm } from "../libs/components/components";
+import {
+  AuthLayout,
+  SignUpAside,
+  SignUpForm,
+} from "../libs/components/components";
 import { AppRoute } from "~/libs/enums/enums";
 
 const SignUpPage: FC = () => {
   return (
-    <>
+    <AuthLayout aside={<SignUpAside />} asideLabel="Why Syncpad">
       <h1 className="text-2xl font-semibold tracking-tight">
         Create your account
       </h1>
@@ -22,7 +26,7 @@ const SignUpPage: FC = () => {
           Sign in
         </Link>
       </p>
-    </>
+    </AuthLayout>
   );
 };
 
