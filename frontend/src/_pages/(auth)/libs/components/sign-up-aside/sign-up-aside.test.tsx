@@ -5,6 +5,14 @@ import { SignUpAside } from "./sign-up-aside";
 // Тексты записаны литералами, а не импортом из компонента: сравнение с тем же
 // значением, которое проверяешь, правку текста не ловит (урок тикета tooling/01).
 describe("SignUpAside", () => {
+  it("сама рендерит ландмарк со своим именем", () => {
+    render(<SignUpAside />);
+
+    expect(
+      screen.getByRole("complementary", { name: "Why Syncpad" }),
+    ).toBeInTheDocument();
+  });
+
   it("несёт заголовок полосы дословно", () => {
     render(<SignUpAside />);
 
