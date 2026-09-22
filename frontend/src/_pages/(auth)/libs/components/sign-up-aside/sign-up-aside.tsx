@@ -28,7 +28,7 @@ const AVATARS = [
 
 const SignUpAside: FC = () => {
   return (
-    <div className="flex flex-1 flex-col justify-center gap-6 border-l bg-muted p-12">
+    <div className="flex flex-1 flex-col justify-center gap-6">
       <h2 className="font-serif text-[26px] leading-[1.3] font-semibold tracking-[-0.015em]">
         Notes that stay in sync while your team types.
       </h2>
