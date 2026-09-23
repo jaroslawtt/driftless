@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cookies } from "next/headers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userSignInAction } from "./user-sign-in.action";
 
 const TOKEN = "raw-session-token-that-must-stay-on-the-next-server";
@@ -21,18 +22,23 @@ const BACKEND_RESPONSE = {
 const stubFetch = (status: number, body: unknown): void => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => {
-      return Promise.resolve({
-        ok: status >= 200 && status < 300,
-        status,
-        json: () => Promise.resolve(body),
-      });
-    }),
+    vi.fn(() => Promise.resolve(Response.json(body, { status }))),
   );
 };
 
+vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+
+const cookieStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
+
+beforeEach(() => {
+  vi.mocked(cookies).mockResolvedValue(
+    cookieStore as unknown as Awaited<ReturnType<typeof cookies>>,
+  );
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe("userSignInAction", () => {
@@ -49,6 +55,22 @@ describe("userSignInAction", () => {
       },
     });
     expect(JSON.stringify(result)).not.toContain(TOKEN);
+  });
+
+  it("кладёт токен в httpOnly cookie session со сроком сессии", async () => {
+    stubFetch(200, BACKEND_RESPONSE);
+
+    await userSignInAction(PAYLOAD);
+
+    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith({
+      name: "session",
+      value: TOKEN,
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      expires: new Date("2026-10-23T10:00:00.000Z"),
+    });
   });
 
   it.each([
@@ -72,6 +94,7 @@ describe("userSignInAction", () => {
         message: "Something went wrong. Please try again.",
       });
       expect(JSON.stringify(result)).not.toContain(TOKEN);
+      expect(cookieStore.set).not.toHaveBeenCalled();
     },
   );
 
@@ -84,5 +107,6 @@ describe("userSignInAction", () => {
       status: "error",
       message: "Invalid email or password",
     });
+    expect(cookieStore.set).not.toHaveBeenCalled();
   });
 });

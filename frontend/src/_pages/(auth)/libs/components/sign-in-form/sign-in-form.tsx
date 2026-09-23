@@ -5,6 +5,7 @@ import {
   userSignInValidationSchema,
 } from "@shared/index";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type FC } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -28,6 +29,7 @@ const DEFAULT_VALUES: UserSignInRequestDto = {
 };
 
 const SignInForm: FC = () => {
+  const router = useRouter();
   const {
     formState: { errors, isSubmitting },
     handleSubmit,
@@ -48,6 +50,8 @@ const SignInForm: FC = () => {
     }
 
     toast.success(result.data.message, { description: result.data.email });
+    // The action has set the session cookie; the root is the signed-in home.
+    router.replace(AppRoute.ROOT);
   };
 
   const submit = handleSubmit(handleSignIn);
