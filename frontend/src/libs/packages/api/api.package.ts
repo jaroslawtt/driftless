@@ -41,4 +41,4 @@ const requestApi = async <T>(
   }
 };
 
-export { requestApi };
+export { GENERIC_ERROR_MESSAGE, requestApi };

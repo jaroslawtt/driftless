@@ -1,6 +1,7 @@
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres, { type Sql } from "postgres";
+import { type DatabaseExecutor } from "./libs/types/types";
 
 type Constructor = {
   url: string;
@@ -24,6 +25,15 @@ class Database {
 
   public async migrate(migrationsFolder: string): Promise<void> {
     await migrate(this.client, { migrationsFolder });
+  }
+
+  // Runs the callback in one transaction: it commits when the callback
+  // resolves and rolls back when it throws, rethrowing the same error. Only
+  // queries issued on the executor it hands over are part of it.
+  public async transaction<T>(
+    callback: (executor: DatabaseExecutor) => Promise<T>,
+  ): Promise<T> {
+    return await this.client.transaction(callback);
   }
 }
 

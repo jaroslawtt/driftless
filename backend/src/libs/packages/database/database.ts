@@ -20,3 +20,5 @@ if (Bun.env["NODE_ENV"] === "test" && !isTestDatabaseUrl(config.database.url)) {
 const database = new Database({ url: config.database.url });
 
 export { database };
+export { type Database } from "./database.package";
+export { type DatabaseExecutor } from "./libs/types/types";

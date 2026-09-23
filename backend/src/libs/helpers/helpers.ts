@@ -2,3 +2,7 @@ export {
   isTestDatabaseUrl,
   TEST_DATABASE_SUFFIX,
 } from "./is-test-database-url/is-test-database-url.helper";
+export {
+  type SafeLogEntry,
+  toSafeLogEntry,
+} from "./to-safe-log-entry/to-safe-log-entry.helper";

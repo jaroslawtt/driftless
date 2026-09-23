@@ -1,18 +1,25 @@
 import {
   AuthApiPath,
+  type AuthSessionResponseDto,
   type UserSignInResponseDto,
-  type UserSignUpResponseDto,
   userSignInValidationSchema,
   userSignUpValidationSchema,
+  UserValidationMessage,
 } from "@shared/index";
 import { Hono } from "hono";
+import { type AuthService } from "./auth.service";
+import { HttpCode } from "~/libs/enums/enums";
+import { HttpError } from "~/libs/exceptions/exceptions";
+import { UserEmailTakenError } from "~/packages/users/users";
 
-const UNPROCESSABLE_ENTITY = 422;
+type Constructor = {
+  authService: Pick<AuthService, "signUp">;
+};
 
 class AuthController {
   public routes = new Hono();
 
-  public constructor() {
+  public constructor({ authService }: Constructor) {
     this.routes.post(AuthApiPath.SIGN_IN, async (context) => {
       const payload = await context.req.json().catch(() => null);
       const result = userSignInValidationSchema.safeParse(payload);
@@ -20,7 +27,7 @@ class AuthController {
       if (!result.success) {
         return context.json(
           { message: "Invalid credentials payload" },
-          UNPROCESSABLE_ENTITY,
+          HttpCode.UNPROCESSABLE_ENTITY,
         );
       }
 
@@ -38,14 +45,28 @@ class AuthController {
       if (!result.success) {
         return context.json(
           { message: "Invalid sign-up payload" },
-          UNPROCESSABLE_ENTITY,
+          HttpCode.UNPROCESSABLE_ENTITY,
         );
       }
 
-      return context.json({
-        message: "Account created successfully",
-        email: result.data.email,
-      } satisfies UserSignUpResponseDto);
+      // The service reports a taken email as the domain UserEmailTakenError;
+      // the HTTP answer to it is decided here. The server application's
+      // onError turns the HttpError into `{ message }` with status 409.
+      const response = await authService
+        .signUp(result.data)
+        .catch((error: unknown) => {
+          if (error instanceof UserEmailTakenError) {
+            throw new HttpError({
+              cause: error,
+              message: UserValidationMessage.EMAIL_TAKEN,
+              status: HttpCode.CONFLICT,
+            });
+          }
+
+          throw error;
+        });
+
+      return context.json(response satisfies AuthSessionResponseDto);
     });
   }
 }

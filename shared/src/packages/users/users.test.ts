@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { UserValidationMessage, UserValidationRule } from "./libs/enums/enums";
-import { userSignInValidationSchema } from "./libs/validation-schemas/validation-schemas";
+import {
+  userSignInValidationSchema,
+  userSignUpValidationSchema,
+} from "./libs/validation-schemas/validation-schemas";
 
 // Тексты пишутся литералами, а не через UserValidationMessage: сравнение с той же
 // константой, которую проверяешь, проходит и после её правки — обе стороны равенства
@@ -9,8 +12,11 @@ import { userSignInValidationSchema } from "./libs/validation-schemas/validation
 const MESSAGE = {
   EMAIL_REQUIRED: "Email is required",
   EMAIL_INVALID: "Enter a valid email address",
+  EMAIL_TAKEN: "An account with this email already exists",
   PASSWORD_REQUIRED: "Password is required",
   PASSWORD_TOO_SHORT: "Password must be at least 8 characters",
+  FULL_NAME_INVALID_CHARACTERS:
+    "Full name contains characters that are not allowed",
 } as const;
 
 const messagesFor = (input: unknown): string[] => {
@@ -24,6 +30,10 @@ describe("UserValidationMessage", () => {
   it("хранит тексты, на которые рассчитывают backend и frontend", () => {
     expect(UserValidationMessage.EMAIL_REQUIRED).toBe(MESSAGE.EMAIL_REQUIRED);
     expect(UserValidationMessage.EMAIL_INVALID).toBe(MESSAGE.EMAIL_INVALID);
+    expect(UserValidationMessage.EMAIL_TAKEN).toBe(MESSAGE.EMAIL_TAKEN);
+    expect(UserValidationMessage.FULL_NAME_INVALID_CHARACTERS).toBe(
+      MESSAGE.FULL_NAME_INVALID_CHARACTERS,
+    );
     expect(UserValidationMessage.PASSWORD_REQUIRED).toBe(
       MESSAGE.PASSWORD_REQUIRED,
     );
@@ -84,5 +94,56 @@ describe("userSignInValidationSchema", () => {
     expect(
       messagesFor({ email: "ada@example.com", password: "short" }),
     ).toContain(MESSAGE.PASSWORD_TOO_SHORT);
+  });
+});
+
+// Управляющие символы (U+0000–U+001F, U+007F) не проходят схему: Postgres
+// отвергает U+0000 в text, и backend отвечал на такое имя 500.
+describe("управляющие символы", () => {
+  const SIGN_UP = {
+    fullName: "Ada Lovelace",
+    email: "ada@example.com",
+    password: "lovelace1",
+    hasAcceptedTerms: true,
+  };
+
+  const signUpMessagesFor = (input: Record<string, unknown>): string[] => {
+    const result = userSignUpValidationSchema.safeParse({
+      ...SIGN_UP,
+      ...input,
+    });
+    return result.success
+      ? []
+      : result.error.issues.map((issue) => issue.message);
+  };
+
+  it.each([
+    "Ada\u0000Lovelace",
+    "Ada\tLovelace",
+    "Ada\u001FLovelace",
+    "Ada\u007FLovelace",
+  ])("sign-up отвергает имя %j", (fullName) => {
+    expect(signUpMessagesFor({ fullName })).toContain(
+      MESSAGE.FULL_NAME_INVALID_CHARACTERS,
+    );
+  });
+
+  it("sign-up принимает имя с не-ASCII буквами и пробелами", () => {
+    expect(signUpMessagesFor({ fullName: "Zoë Ångström-Łukasz" })).toEqual([]);
+  });
+
+  it("sign-up отвергает email с U+0000", () => {
+    expect(signUpMessagesFor({ email: "ada\u0000@example.com" })).toContain(
+      MESSAGE.EMAIL_INVALID,
+    );
+  });
+
+  it("sign-in отвергает email с U+0000 и U+007F", () => {
+    expect(
+      messagesFor({ email: "ada\u0000@example.com", password: "lovelace1" }),
+    ).toContain(MESSAGE.EMAIL_INVALID);
+    expect(
+      messagesFor({ email: "ada@exa\u007Fmple.com", password: "lovelace1" }),
+    ).toContain(MESSAGE.EMAIL_INVALID);
   });
 });

@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
-import { type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { UserEmailTakenError } from "./libs/exceptions/exceptions";
 import { UserEntity } from "./user.entity";
 import { EMAIL_UNIQUE_INDEX, userModel } from "./user.model";
 import { type IRepository } from "~/libs/interfaces/interfaces";
+import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -27,9 +27,9 @@ const isEmailUniqueViolation = (error: unknown): boolean => {
 };
 
 class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
-  private readonly client: PostgresJsDatabase;
+  private readonly client: DatabaseExecutor;
 
-  public constructor(client: PostgresJsDatabase) {
+  public constructor(client: DatabaseExecutor) {
     this.client = client;
   }
 
@@ -41,11 +41,15 @@ class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
   }
 
   // Throws UserEmailTakenError when the email is taken; any other database
-  // error is rethrown as is.
-  public async create(user: UserEntity): Promise<UserEntity> {
+  // error is rethrown as is. `executor` lets the insert join a caller's
+  // transaction (sign-up creates the user and the session together).
+  public async create(
+    user: UserEntity,
+    executor: DatabaseExecutor = this.client,
+  ): Promise<UserEntity> {
     const { email, fullName, passwordHash } = user.toNewObject();
 
-    const [row] = await this.client
+    const [row] = await executor
       .insert(userModel)
       .values({
         email: UserRepository.normalizeEmail(email),

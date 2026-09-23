@@ -1,5 +1,8 @@
 import { Hono } from "hono";
-import { ApiPath } from "~/libs/enums/enums";
+import { HTTPException } from "hono/http-exception";
+import { ApiPath, HttpCode } from "~/libs/enums/enums";
+import { HttpError } from "~/libs/exceptions/exceptions";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
 
 type Controller = {
   routes: Hono;
@@ -21,6 +24,29 @@ class ServerApplication {
     for (const [path, controller] of Object.entries(controllers)) {
       this.app.route(path, controller.routes);
     }
+
+    // Controllers set no handler of their own, so errors from every mounted
+    // route land here. An HttpError is meant for the client; anything else
+    // gets Hono's default status: an HTTPException passes through with its own
+    // status and body, the rest becomes a bare 500 with no details. The log
+    // line carries only toSafeLogEntry(error): a query error's message and
+    // params hold the row being written (email, password hash).
+    this.app.onError((error, context) => {
+      if (error instanceof HttpError) {
+        return context.json({ message: error.message }, error.status);
+      }
+
+      if (error instanceof HTTPException) {
+        return error.getResponse();
+      }
+
+      console.error("Unhandled error", toSafeLogEntry(error));
+
+      return context.text(
+        "Internal Server Error",
+        HttpCode.INTERNAL_SERVER_ERROR,
+      );
+    });
   }
 }
 
