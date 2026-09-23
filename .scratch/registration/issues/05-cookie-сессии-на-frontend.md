@@ -11,7 +11,8 @@ Source: [ADR-0005](../../../docs/adr/0005-postgres-drizzle-and-db-sessions.md)
    удаляет cookie `session` (httpOnly, `Secure` вне development, `SameSite=Lax`,
    `expires` из ответа backend) и подставляет `Authorization` в `requestApi`. Сейчас
    `requestApi` умеет только POST с JSON-телом — расширить: method, headers, запрос без
-   тела (для `GET /auth/me`).
+   тела (для `GET /auth/me`), ответ без тела — `POST /auth/sign-out` отвечает 204, и
+   на нём `response.json()` не вызывается.
 2. `user-sign-up.action.ts` и `user-sign-in.action.ts` ставят cookie через helper и
    возвращают клиенту данные без токена. 409 и 401 показываются в форме.
 3. Действие sign-out: зовёт `/auth/sign-out`, удаляет cookie.
