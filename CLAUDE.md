@@ -43,16 +43,25 @@ entity, repository, service with `create`, `findValid`, `revoke`; cascades on
 user delete). A session token is 32 random bytes from
 `backend/src/libs/packages/token/`; only its SHA-256 hash is stored, and the
 raw token leaves the backend once, in the sign-up response
-(`AuthSessionResponseDto`). The frontend server action maps that response to
-the client DTO `{ message, email }`, so the token never reaches the browser.
+(`AuthSessionResponseDto`). The frontend server action checks that response
+against `authSessionResponseValidationSchema` (a mismatch becomes the generic
+error result) and maps it to the client DTO `{ message, email }`, so the token
+never reaches the browser.
 `backend/src/packages/auth/auth.service.ts` creates the user and the session in
 one transaction (`database.transaction(callback)`; repositories take the
-executor it hands over as an optional last argument) and turns
-`UserEmailTakenError` into an `HttpError` 409 with
-`UserValidationMessage.EMAIL_TAKEN`. Services throw `HttpError`
+executor it hands over as an optional last argument). Services know nothing
+about HTTP: a taken email rejects with the domain `UserEmailTakenError`, and
+the auth controller maps it to an `HttpError` 409 with
+`UserValidationMessage.EMAIL_TAKEN`. Controllers throw `HttpError`
 (`backend/src/libs/exceptions/`) for errors the client should see; the server
-application's `onError` answers them with `{ message }`, and any other error
-with a bare 500.
+application's `onError` answers them with `{ message }`, lets Hono's
+`HTTPException` through with its own status and body, and answers any other
+error with a bare 500. Its log line holds only `toSafeLogEntry(error)` (error
+name, SQLSTATE, constraint name): a Drizzle query error's message and params
+carry the row being written, email and password hash included. `HttpCode`
+lives in `backend/src/libs/enums/` and moves to `shared` once the frontend
+needs it. The shared schemas reject control characters (U+0000–U+001F,
+U+007F) in names and emails.
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.

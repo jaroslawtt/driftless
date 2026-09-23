@@ -4,10 +4,13 @@ import {
   type UserSignInResponseDto,
   userSignInValidationSchema,
   userSignUpValidationSchema,
+  UserValidationMessage,
 } from "@shared/index";
 import { Hono } from "hono";
 import { type AuthService } from "./auth.service";
 import { HttpCode } from "~/libs/enums/enums";
+import { HttpError } from "~/libs/exceptions/exceptions";
+import { UserEmailTakenError } from "~/packages/users/users";
 
 type Constructor = {
   authService: Pick<AuthService, "signUp">;
@@ -46,9 +49,22 @@ class AuthController {
         );
       }
 
-      // A taken email surfaces as an HttpError (409), which the server
-      // application turns into the response.
-      const response = await authService.signUp(result.data);
+      // The service reports a taken email as the domain UserEmailTakenError;
+      // the HTTP answer to it is decided here. The server application's
+      // onError turns the HttpError into `{ message }` with status 409.
+      const response = await authService
+        .signUp(result.data)
+        .catch((error: unknown) => {
+          if (error instanceof UserEmailTakenError) {
+            throw new HttpError({
+              cause: error,
+              message: UserValidationMessage.EMAIL_TAKEN,
+              status: HttpCode.CONFLICT,
+            });
+          }
+
+          throw error;
+        });
 
       return context.json(response satisfies AuthSessionResponseDto);
     });

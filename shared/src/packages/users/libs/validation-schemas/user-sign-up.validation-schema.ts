@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UserValidationMessage, UserValidationRule } from "../enums/enums";
+import { hasControlCharacter } from "../helpers/helpers";
 
 const userSignUp = z.object({
   fullName: z
@@ -9,12 +10,20 @@ const userSignUp = z.object({
     .min(
       UserValidationRule.FULL_NAME_MIN_LENGTH,
       UserValidationMessage.FULL_NAME_TOO_SHORT,
+    )
+    .refine(
+      (fullName) => !hasControlCharacter(fullName),
+      UserValidationMessage.FULL_NAME_INVALID_CHARACTERS,
     ),
   email: z
     .string()
     .trim()
     .min(1, UserValidationMessage.EMAIL_REQUIRED)
-    .email(UserValidationMessage.EMAIL_INVALID),
+    .email(UserValidationMessage.EMAIL_INVALID)
+    .refine(
+      (email) => !hasControlCharacter(email),
+      UserValidationMessage.EMAIL_INVALID,
+    ),
   password: z
     .string()
     .min(1, UserValidationMessage.PASSWORD_REQUIRED)

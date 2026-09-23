@@ -6,8 +6,9 @@ import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { sessionModel } from "~/packages/sessions/session.model";
+import { sessionService } from "~/packages/sessions/sessions";
 import { userModel } from "~/packages/users/user.model";
-import { userRepository } from "~/packages/users/users";
+import { UserEmailTakenError, userRepository } from "~/packages/users/users";
 
 // The 409 text is a contract with the frontend, which shows it as is: written
 // as a literal so a silent change of UserValidationMessage fails here.
@@ -148,6 +149,18 @@ describe("POST /auth/sign-up", () => {
     expect(await userIdsByEmail(email)).toHaveLength(0);
   });
 
+  test("422: a full name with U+0000 never reaches the database", async () => {
+    const email = uniqueEmail();
+
+    const response = await postSignUp({
+      ...signUpBody(email),
+      fullName: "Ada\u0000Lovelace",
+    });
+
+    expect(response.status).toBe(422);
+    expect(await userIdsByEmail(email)).toHaveLength(0);
+  });
+
   test("422: a body that is not JSON", async () => {
     const response = await serverApp.app.request("/auth/sign-up", {
       method: "POST",
@@ -160,6 +173,31 @@ describe("POST /auth/sign-up", () => {
 });
 
 describe("AuthService.signUp", () => {
+  test("a taken email rejects with the domain UserEmailTakenError", async () => {
+    const email = uniqueEmail();
+    await signUp(email);
+    const authService = new AuthService({
+      database,
+      encrypt,
+      sessionService,
+      userRepository,
+    });
+
+    const error = await authService
+      .signUp({
+        fullName: "Ada Lovelace",
+        email: email.toUpperCase(),
+        password: "lovelace1",
+        hasAcceptedTerms: true,
+      })
+      .then(
+        () => null,
+        (rejection: unknown) => rejection,
+      );
+
+    expect(error).toBeInstanceOf(UserEmailTakenError);
+  });
+
   test("rolls the user back when the session cannot be created", async () => {
     const email = uniqueEmail();
     const failure = new Error("session insert failed");

@@ -53,6 +53,29 @@ describe("userSignUpAction", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
+  it.each([
+    ["без user", { session: BACKEND_RESPONSE.session }],
+    ["старый ответ { message, email }", { message: "ok", token: TOKEN }],
+    [
+      "expiresAt не дата",
+      { ...BACKEND_RESPONSE, session: { token: TOKEN, expiresAt: "soon" } },
+    ],
+    ["не объект", TOKEN],
+  ])(
+    "ответ backend другой формы (%s) — общая ошибка без токена",
+    async (_case, body) => {
+      stubFetch(200, body);
+
+      const result = await userSignUpAction(PAYLOAD);
+
+      expect(result).toEqual({
+        status: "error",
+        message: "Something went wrong. Please try again.",
+      });
+      expect(JSON.stringify(result)).not.toContain(TOKEN);
+    },
+  );
+
   it("передаёт сообщение ошибки backend как есть", async () => {
     stubFetch(409, { message: "An account with this email already exists" });
 
