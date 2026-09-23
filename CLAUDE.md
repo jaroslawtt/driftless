@@ -10,8 +10,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Overview
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
-workspace packages. It is **early**: the backend still serves only one `GET /`
-route, while the frontend has its first real screen (`/sign-in`) and `shared`
+workspace packages. It is **early**: the backend serves only the `auth`
+controller (`POST` sign-in and sign-up, nothing persisted yet), the frontend has
+its first screens (`/sign-in`, `/sign-up`) and `shared`
 holds the first contract (`packages/users` — sign-in DTO, Zod schema, validation
 messages). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
@@ -61,10 +62,16 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
 so backend tests need `docker compose up -d` and never touch the working
-database. Do not run a bare `bun test` from the repo root — it would pick up the
-vitest files of `shared` and `frontend`.
+database. The preload only runs when `bun test` starts in `backend/` (where
+`bunfig.toml` lives); as a second guard, the `database` barrel refuses to
+connect under `NODE_ENV=test` unless the database name ends in `_test`. Do not
+run a bare `bun test` from the repo root — it would pick up the vitest files of
+`shared` and `frontend`.
 
-Migrations live in `backend/drizzle/` and come only from `db:generate`.
+Migrations live in `backend/drizzle/` and come only from `db:generate`. Until
+the first `*.model.ts` exists (ticket `registration/02`), `db:generate` exits 1
+with "No schema files found"; `backend/drizzle/meta/_journal.json` is an empty
+journal so that `db:migrate` already succeeds on an empty database.
 `drizzle-kit` executes `backend/drizzle.config.ts` and every `*.model.ts` in
 Node, not Bun: those files must not import the `config` package or the
 `database` barrel (both read `Bun.env`). `drizzle.config.ts` loads
@@ -97,13 +104,12 @@ anything. If you need a real package entrypoint, add `exports` to
 
 | Alias       | backend           | frontend          | shared    |
 | ----------- | ----------------- | ----------------- | --------- |
-| `~/*`       | `./src/*`         | `./src/*` ⚠️      | `./src/*` |
+| `~/*`       | `./src/*`         | `./src/*`         | `./src/*` |
 | `@shared/*` | `../shared/src/*` | `../shared/src/*` | `./src/*` |
 | `@assets/*` | —                 | `./public/*`      | —         |
 
-⚠️ The frontend has **no `src/` directory** — its App Router code lives at
-`frontend/app/`. The `~/*` alias resolves to nothing today; either create
-`frontend/src/` or use relative imports there.
+The frontend's App Router lives at `frontend/src/app/`, next to
+`frontend/src/_pages/`, `libs/` and `packages/` (`.claude/architecture.md` §5).
 
 ### TypeScript
 

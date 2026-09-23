@@ -12,7 +12,9 @@ class Database {
   private readonly sql: Sql;
 
   public constructor({ url }: Constructor) {
-    this.sql = postgres(url);
+    // Postgres NOTICEs (e.g. 42P07 "schema already exists" from every
+    // migrate run) are informational; postgres.js would print each one.
+    this.sql = postgres(url, { onnotice: () => {} });
     this.client = drizzle({ client: this.sql });
   }
 

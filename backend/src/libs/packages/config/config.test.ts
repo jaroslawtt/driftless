@@ -3,48 +3,68 @@ import { parse } from "./config.package";
 
 const DATABASE_URL = "postgres://driftless:driftless@localhost:5432/driftless";
 
+const expectRejected = (
+  result: ReturnType<typeof parse>,
+  variable: string,
+): void => {
+  expect(result.success).toBe(false);
+
+  if (!result.success) {
+    expect(result.message).toContain(variable);
+  }
+};
+
+const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
+  expect(result).toEqual({
+    success: true,
+    config: { app: { port }, database: { url: DATABASE_URL } },
+  });
+};
+
 describe("config parse", () => {
   test("rejects an environment without DATABASE_URL", () => {
-    const result = parse({ PORT: "3001" });
-
-    expect(result.success).toBe(false);
-
-    if (!result.success) {
-      expect(result.message).toContain("DATABASE_URL");
-    }
+    expectRejected(parse({ PORT: "3001" }), "DATABASE_URL");
   });
 
   test("rejects a DATABASE_URL that is not a postgres URL", () => {
-    const result = parse({ DATABASE_URL: "mysql://localhost/driftless" });
-
-    expect(result.success).toBe(false);
+    expectRejected(
+      parse({ DATABASE_URL: "mysql://localhost/driftless" }),
+      "DATABASE_URL",
+    );
   });
 
-  test("rejects a PORT that is not a number", () => {
-    const result = parse({ DATABASE_URL, PORT: "three thousand" });
+  test("rejects a DATABASE_URL without a host", () => {
+    expectRejected(parse({ DATABASE_URL: "postgres://" }), "DATABASE_URL");
+    expectRejected(parse({ DATABASE_URL: "postgres:x" }), "DATABASE_URL");
+  });
 
-    expect(result.success).toBe(false);
+  test("accepts the postgresql:// scheme", () => {
+    const url = "postgresql://driftless:driftless@localhost:5432/driftless";
 
-    if (!result.success) {
-      expect(result.message).toContain("PORT");
+    expect(parse({ DATABASE_URL: url })).toEqual({
+      success: true,
+      config: { app: { port: 3001 }, database: { url } },
+    });
+  });
+
+  test("rejects a PORT that is not a whole number", () => {
+    for (const port of ["three thousand", "0x10", "1e3", "30.5", "-1"]) {
+      expectRejected(parse({ DATABASE_URL, PORT: port }), "PORT");
     }
   });
 
-  test("defaults PORT to 3001 when it is not set", () => {
-    const result = parse({ DATABASE_URL });
+  test("rejects a PORT outside 1-65535", () => {
+    expectRejected(parse({ DATABASE_URL, PORT: "0" }), "PORT");
+    expectRejected(parse({ DATABASE_URL, PORT: "65536" }), "PORT");
+  });
 
-    expect(result).toEqual({
-      success: true,
-      config: { app: { port: 3001 }, database: { url: DATABASE_URL } },
-    });
+  test("defaults PORT to 3001 when it is not set or empty", () => {
+    expectPort(parse({ DATABASE_URL }), 3001);
+    expectPort(parse({ DATABASE_URL, PORT: "" }), 3001);
   });
 
   test("reads PORT and DATABASE_URL from the environment", () => {
-    const result = parse({ DATABASE_URL, PORT: "4010" });
-
-    expect(result).toEqual({
-      success: true,
-      config: { app: { port: 4010 }, database: { url: DATABASE_URL } },
-    });
+    expectPort(parse({ DATABASE_URL, PORT: "4010" }), 4010);
+    expectPort(parse({ DATABASE_URL, PORT: "65535" }), 65_535);
   });
 });
