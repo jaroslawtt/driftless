@@ -26,7 +26,10 @@ const isEmailUniqueViolation = (error: unknown): boolean => {
   );
 };
 
-class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
+class UserRepository implements Pick<
+  IRepository<UserEntity>,
+  "create" | "find"
+> {
   private readonly client: DatabaseExecutor;
 
   public constructor(client: DatabaseExecutor) {
@@ -70,6 +73,16 @@ class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
     }
 
     return UserEntity.initialize(row);
+  }
+
+  public async find(id: string): Promise<null | UserEntity> {
+    const [row] = await this.client
+      .select()
+      .from(userModel)
+      .where(eq(userModel.id, id))
+      .limit(1);
+
+    return row ? UserEntity.initialize(row) : null;
   }
 
   public async findByEmail(email: string): Promise<null | UserEntity> {

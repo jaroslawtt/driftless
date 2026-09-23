@@ -65,6 +65,15 @@ describe("userRepository", () => {
     expect(await userRepository.findByEmail(uniqueEmail())).toBeNull();
   });
 
+  test("find() returns the user by id, and null for an unknown id", async () => {
+    const created = await createUser(uniqueEmail());
+
+    const found = await userRepository.find(created.toObject().id);
+
+    expect(found?.toNewObject()).toEqual(created.toNewObject());
+    expect(await userRepository.find(crypto.randomUUID())).toBeNull();
+  });
+
   test("a second create with the same email throws UserEmailTakenError", async () => {
     const email = uniqueEmail();
     await createUser(email);

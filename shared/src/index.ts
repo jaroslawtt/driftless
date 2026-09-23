@@ -1,6 +1,8 @@
 export { ApiPath } from "./libs/enums/enums";
 export {
   AuthApiPath,
+  type AuthMeResponseDto,
+  authMeResponseValidationSchema,
   type AuthSessionResponseDto,
   authSessionResponseValidationSchema,
 } from "./packages/auth/auth";
