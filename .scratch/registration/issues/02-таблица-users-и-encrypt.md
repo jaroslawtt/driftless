@@ -1,7 +1,7 @@
 # 02 — Таблица users, entity, repository и пакет encrypt
 
 Type: task
-Status: open
+Status: claimed — 2026-09-23
 Blocked by: 01
 Source: [ADR-0005](../../../docs/adr/0005-postgres-drizzle-and-db-sessions.md)
 
