@@ -1,7 +1,7 @@
 # 01 — PostgreSQL в Docker Compose, пакеты config и database, `bun test` для backend
 
 Type: task
-Status: open
+Status: done — 2026-09-23, PR #6
 Blocked by: none
 Source: [ADR-0005](../../../docs/adr/0005-postgres-drizzle-and-db-sessions.md)
 
