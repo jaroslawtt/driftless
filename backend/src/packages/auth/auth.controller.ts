@@ -1,25 +1,28 @@
 import {
   AuthApiPath,
+  type AuthMeResponseDto,
   type AuthSessionResponseDto,
-  type UserSignInResponseDto,
   userSignInValidationSchema,
   userSignUpValidationSchema,
   UserValidationMessage,
 } from "@shared/index";
 import { Hono } from "hono";
 import { type AuthService } from "./auth.service";
+import { InvalidCredentialsError } from "./libs/exceptions/exceptions";
 import { HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
+import { type SessionPlugin } from "~/libs/plugins/plugins";
 import { UserEmailTakenError } from "~/packages/users/users";
 
 type Constructor = {
-  authService: Pick<AuthService, "signUp">;
+  authService: Pick<AuthService, "signIn" | "signOut" | "signUp">;
+  sessionPlugin: SessionPlugin;
 };
 
 class AuthController {
   public routes = new Hono();
 
-  public constructor({ authService }: Constructor) {
+  public constructor({ authService, sessionPlugin }: Constructor) {
     this.routes.post(AuthApiPath.SIGN_IN, async (context) => {
       const payload = await context.req.json().catch(() => null);
       const result = userSignInValidationSchema.safeParse(payload);
@@ -31,11 +34,23 @@ class AuthController {
         );
       }
 
-      // Nothing is persisted yet: the endpoint only acknowledges the request.
-      return context.json({
-        message: "Signed in successfully",
-        email: result.data.email,
-      } satisfies UserSignInResponseDto);
+      // An unknown email and a wrong password both reject with
+      // InvalidCredentialsError and get the same 401 and the same body.
+      const response = await authService
+        .signIn(result.data)
+        .catch((error: unknown) => {
+          if (error instanceof InvalidCredentialsError) {
+            throw new HttpError({
+              cause: error,
+              message: UserValidationMessage.INVALID_CREDENTIALS,
+              status: HttpCode.UNAUTHORIZED,
+            });
+          }
+
+          throw error;
+        });
+
+      return context.json(response satisfies AuthSessionResponseDto);
     });
 
     this.routes.post(AuthApiPath.SIGN_UP, async (context) => {
@@ -67,6 +82,20 @@ class AuthController {
         });
 
       return context.json(response satisfies AuthSessionResponseDto);
+    });
+
+    // Behind the session plugin: without a valid session it answers 401
+    // before these handlers run.
+    this.routes.get(AuthApiPath.ME, sessionPlugin, (context) => {
+      return context.json({
+        user: context.get("user"),
+      } satisfies AuthMeResponseDto);
+    });
+
+    this.routes.post(AuthApiPath.SIGN_OUT, sessionPlugin, async (context) => {
+      await authService.signOut(context.get("sessionToken"));
+
+      return context.body(null, HttpCode.NO_CONTENT);
     });
   }
 }

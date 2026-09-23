@@ -2,6 +2,7 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
+import { createSessionPlugin } from "~/libs/plugins/plugins";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userRepository } from "~/packages/users/users";
 
@@ -11,6 +12,10 @@ const authService = new AuthService({
   sessionService,
   userRepository,
 });
-const authController = new AuthController({ authService });
+// Routes of any domain that need a signed-in user put it before their handler.
+const sessionPlugin = createSessionPlugin({
+  authenticate: (token) => authService.authenticate(token),
+});
+const authController = new AuthController({ authService, sessionPlugin });
 
-export { authController };
+export { authController, sessionPlugin };

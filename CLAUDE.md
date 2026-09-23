@@ -11,12 +11,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves only the `auth`
-controller (`POST` sign-up creates a user and a session in the database;
-sign-in is still a stub that persists nothing), the frontend has
+controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
+the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
+session's user), the frontend has
 its first screens (`/sign-in`, `/sign-up`) and `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
-schemas, validation messages; `packages/auth` — API paths and
-`AuthSessionResponseDto`). Tests run on two runners: vitest for `shared` and `frontend`
+schemas, validation messages; `packages/auth` — API paths,
+`AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
@@ -42,11 +43,25 @@ The second table is `sessions` (`backend/src/packages/sessions/`: model,
 entity, repository, service with `create`, `findValid`, `revoke`; cascades on
 user delete). A session token is 32 random bytes from
 `backend/src/libs/packages/token/`; only its SHA-256 hash is stored, and the
-raw token leaves the backend once, in the sign-up response
-(`AuthSessionResponseDto`). The frontend server action checks that response
+raw token leaves the backend once, in the sign-up or sign-in response
+(`AuthSessionResponseDto`). Each frontend server action checks that response
 against `authSessionResponseValidationSchema` (a mismatch becomes the generic
 error result) and maps it to the client DTO `{ message, email }`, so the token
 never reaches the browser.
+
+Sign-in answers an unknown email and a wrong password with the same 401 and
+the same body (`UserValidationMessage.INVALID_CREDENTIALS`): `AuthService.signIn`
+rejects both with the domain `InvalidCredentialsError`, and with no user it
+still verifies the password against `DUMMY_PASSWORD_HASH`
+(`backend/src/packages/auth/libs/constants/`), an argon2id hash with Bun's
+default cost, so the response time does not reveal which emails exist. A route
+that needs a signed-in user lists `sessionPlugin` (exported by the auth barrel,
+built by `backend/src/libs/plugins/session/`) before its handler: it reads
+`Authorization: Bearer <token>`, finds a valid session by the token's SHA-256
+(`expires_at <= now` counts as expired) and puts the typed `user` and
+`sessionToken` on the Hono context (`SessionEnv`). A missing or malformed
+header and an unknown, revoked or expired token all get one 401
+`{ message: "Authentication required" }`.
 `backend/src/packages/auth/auth.service.ts` creates the user and the session in
 one transaction (`database.transaction(callback)`; repositories take the
 executor it hands over as an optional last argument). Services know nothing

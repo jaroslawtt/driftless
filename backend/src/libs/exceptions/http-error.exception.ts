@@ -1,9 +1,14 @@
+import { type ContentfulStatusCode } from "hono/utils/http-status";
 import { type HttpCode } from "~/libs/enums/enums";
 
 type Constructor = {
   cause?: unknown;
   message: string;
-  status: (typeof HttpCode)[keyof typeof HttpCode];
+  // Only codes that carry a body: the answer is `{ message }`, so 204 is out.
+  status: Extract<
+    (typeof HttpCode)[keyof typeof HttpCode],
+    ContentfulStatusCode
+  >;
 };
 
 // An error a service throws when the client should see it: the server

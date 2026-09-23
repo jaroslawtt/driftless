@@ -1,17 +1,40 @@
 import {
   type AuthSessionResponseDto,
+  type UserSignInRequestDto,
   type UserSignUpRequestDto,
 } from "@shared/index";
+import { DUMMY_PASSWORD_HASH } from "./libs/constants/constants";
+import { InvalidCredentialsError } from "./libs/exceptions/exceptions";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
-import { type SessionService } from "~/packages/sessions/sessions";
-import { UserEntity, type UserRepository } from "~/packages/users/users";
+import {
+  type CreatedSession,
+  type SessionService,
+} from "~/packages/sessions/sessions";
+import {
+  UserEntity,
+  type UserObject,
+  type UserRepository,
+} from "~/packages/users/users";
 
 type Constructor = {
   database: Pick<Database, "transaction">;
-  encrypt: Pick<Encrypt, "hash">;
-  sessionService: Pick<SessionService, "create">;
-  userRepository: Pick<UserRepository, "create">;
+  encrypt: Pick<Encrypt, "hash" | "verify">;
+  sessionService: Pick<SessionService, "create" | "findValid" | "revoke">;
+  userRepository: Pick<UserRepository, "create" | "find" | "findByEmail">;
+};
+
+const toAuthSessionResponse = (
+  user: UserEntity,
+  created: CreatedSession,
+): AuthSessionResponseDto => {
+  return {
+    user: user.toObject(),
+    session: {
+      token: created.token,
+      expiresAt: created.session.toObject().expiresAt.toISOString(),
+    },
+  };
 };
 
 class AuthService {
@@ -33,6 +56,48 @@ class AuthService {
     this.encrypt = encrypt;
     this.sessionService = sessionService;
     this.userRepository = userRepository;
+  }
+
+  // The user of a valid session with this token; null for a token that was
+  // never issued, was revoked or has expired (expires_at <= now).
+  public async authenticate(token: string): Promise<null | UserObject> {
+    const session = await this.sessionService.findValid(token);
+
+    if (session === null) {
+      return null;
+    }
+
+    const user = await this.userRepository.find(session.toObject().userId);
+
+    return user?.toObject() ?? null;
+  }
+
+  // An unknown email and a wrong password reject alike, with
+  // InvalidCredentialsError, and cost alike: with no user the password is
+  // still verified, against DUMMY_PASSWORD_HASH, so the response time does not
+  // tell which emails have an account. The controller answers with one 401.
+  public async signIn({
+    email,
+    password,
+  }: UserSignInRequestDto): Promise<AuthSessionResponseDto> {
+    const user = await this.userRepository.findByEmail(email);
+    const isPasswordValid = await this.encrypt.verify({
+      hash: user?.toNewObject().passwordHash ?? DUMMY_PASSWORD_HASH,
+      password,
+    });
+
+    if (user === null || !isPasswordValid) {
+      throw new InvalidCredentialsError();
+    }
+
+    const created = await this.sessionService.create(user.toObject().id);
+
+    return toAuthSessionResponse(user, created);
+  }
+
+  // Revokes the session of this token; a second call finds nothing to delete.
+  public async signOut(token: string): Promise<void> {
+    await this.sessionService.revoke(token);
   }
 
   // Creates the user and their first session in one transaction: if the
@@ -58,13 +123,7 @@ class AuthService {
         executor,
       );
 
-      return {
-        user: user.toObject(),
-        session: {
-          token: created.token,
-          expiresAt: created.session.toObject().expiresAt.toISOString(),
-        },
-      };
+      return toAuthSessionResponse(user, created);
     });
   }
 }
