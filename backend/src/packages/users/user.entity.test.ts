@@ -31,6 +31,12 @@ describe("UserEntity", () => {
     });
   });
 
+  test("getPasswordHash() returns the stored hash for the sign-in check", () => {
+    expect(UserEntity.initialize(SAVED_USER).getPasswordHash()).toBe(
+      SAVED_USER.passwordHash,
+    );
+  });
+
   test("toObject() refuses an entity that was never saved", () => {
     const entity = UserEntity.initializeNew({
       email: SAVED_USER.email,

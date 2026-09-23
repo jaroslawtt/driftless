@@ -82,7 +82,7 @@ class AuthService {
   }: UserSignInRequestDto): Promise<AuthSessionResponseDto> {
     const user = await this.userRepository.findByEmail(email);
     const isPasswordValid = await this.encrypt.verify({
-      hash: user?.toNewObject().passwordHash ?? DUMMY_PASSWORD_HASH,
+      hash: user?.getPasswordHash() ?? DUMMY_PASSWORD_HASH,
       password,
     });
 

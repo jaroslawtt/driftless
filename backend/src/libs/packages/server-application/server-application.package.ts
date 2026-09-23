@@ -33,7 +33,11 @@ class ServerApplication {
     // params hold the row being written (email, password hash).
     this.app.onError((error, context) => {
       if (error instanceof HttpError) {
-        return context.json({ message: error.message }, error.status);
+        return context.json(
+          { message: error.message },
+          error.status,
+          error.headers,
+        );
       }
 
       if (error instanceof HTTPException) {

@@ -35,7 +35,8 @@ a bad environment stops the server at startup) — copy `backend/.env.example` t
 `backend/.env`. The first table is `users` (`backend/src/packages/users/`:
 model, entity, repository); the repository is the one place an email is
 trimmed and lowercased, and `UserEntity.toObject()` never carries the password
-hash (`toNewObject()` does, for the repository and the sign-in check). Passwords
+hash (`toNewObject()` does, for the repository; `getPasswordHash()` serves the
+sign-in check). Passwords
 are hashed with argon2id through `backend/src/libs/packages/encrypt/`
 (`Bun.password`).
 
@@ -61,15 +62,17 @@ built by `backend/src/libs/plugins/session/`) before its handler: it reads
 (`expires_at <= now` counts as expired) and puts the typed `user` and
 `sessionToken` on the Hono context (`SessionEnv`). A missing or malformed
 header and an unknown, revoked or expired token all get one 401
-`{ message: "Authentication required" }`.
+`{ message: "Authentication required" }` with `WWW-Authenticate: Bearer`.
 `backend/src/packages/auth/auth.service.ts` creates the user and the session in
 one transaction (`database.transaction(callback)`; repositories take the
 executor it hands over as an optional last argument). Services know nothing
 about HTTP: a taken email rejects with the domain `UserEmailTakenError`, and
 the auth controller maps it to an `HttpError` 409 with
-`UserValidationMessage.EMAIL_TAKEN`. Controllers throw `HttpError`
-(`backend/src/libs/exceptions/`) for errors the client should see; the server
-application's `onError` answers them with `{ message }`, lets Hono's
+`UserValidationMessage.EMAIL_TAKEN`. Controllers and plugins throw `HttpError`
+(`backend/src/libs/exceptions/`) for errors the client should see; its status
+excludes codes without a body (204), and it may carry response headers. The
+server application's `onError` answers them with `{ message }` and those
+headers, lets Hono's
 `HTTPException` through with its own status and body, and answers any other
 error with a bare 500. Its log line holds only `toSafeLogEntry(error)` (error
 name, SQLSTATE, constraint name): a Drizzle query error's message and params

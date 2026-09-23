@@ -429,14 +429,34 @@ describe("GET /auth/me", () => {
       "Bearer ",
       `Bearer ${session.token} extra`,
       `Bearer${session.token}`,
+      `Bearer  ${session.token}`,
+      `Bearer ${session.token}, Bearer ${session.token}`,
     ];
 
     for (const authorization of malformed) {
       const response = await getMe({ authorization });
 
       expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe("Bearer");
       expect(await response.json()).toEqual({ message: UNAUTHORIZED_MESSAGE });
     }
+  });
+
+  // RFC 9110: the scheme name is case-insensitive.
+  test("200: the scheme name in another case", async () => {
+    const { session } = await signUp(uniqueEmail());
+
+    const response = await getMe({ authorization: `bearer ${session.token}` });
+
+    expect(response.status).toBe(200);
+  });
+
+  // RFC 6750 §3: a 401 for a protected resource names the scheme to use.
+  test("401: the answer carries WWW-Authenticate: Bearer", async () => {
+    const response = await getMe();
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe("Bearer");
   });
 
   test("401: a token that was never issued", async () => {

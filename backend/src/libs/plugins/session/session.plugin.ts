@@ -41,7 +41,9 @@ const createSessionPlugin = ({ authenticate }: Constructor) => {
     const user = token === null ? null : await authenticate(token);
 
     if (token === null || user === null) {
+      // RFC 6750 §3: a 401 for a protected resource names the scheme.
       throw new HttpError({
+        headers: { "WWW-Authenticate": "Bearer" },
         message: UNAUTHORIZED_MESSAGE,
         status: HttpCode.UNAUTHORIZED,
       });

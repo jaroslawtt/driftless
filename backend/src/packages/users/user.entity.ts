@@ -41,8 +41,13 @@ class UserEntity implements IEntity<UserObject, UserNewObject> {
     return new UserEntity({ email, fullName, id: null, passwordHash });
   }
 
-  // Includes the password hash: for the repository to write it and for the
-  // service to verify a sign-in. Never put it in a response.
+  // For the sign-in check only. Never put it in a response.
+  public getPasswordHash(): string {
+    return this.passwordHash;
+  }
+
+  // Includes the password hash, for the repository to write it. Never put it
+  // in a response.
   public toNewObject(): UserNewObject {
     return {
       email: this.email,
