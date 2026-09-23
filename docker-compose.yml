@@ -1,0 +1,30 @@
+# Fixed project name: every worktree of the repo shares one database container
+# instead of starting its own on the same port.
+name: driftless
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: driftless
+      POSTGRES_PASSWORD: driftless
+      # The image creates only this database; driftless_test comes from the
+      # init script below.
+      POSTGRES_DB: driftless
+    ports:
+      - "5432:5432"
+    volumes:
+      # Since 18 the image keeps its data under a versioned subdirectory of
+      # /var/lib/postgresql, so the volume is mounted one level up.
+      - postgres-data:/var/lib/postgresql
+      # Runs only on the first start, when the data volume is empty.
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U driftless -d driftless"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:

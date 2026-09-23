@@ -1,0 +1,26 @@
+import { z } from "zod";
+
+const DEFAULT_PORT = 3001;
+const MIN_PORT = 1;
+const MAX_PORT = 65_535;
+
+const environmentValidationSchema = z.object({
+  // An empty PORT= line means "not set". Only plain digits count as a port:
+  // Number() would also accept "0x10" and "1e3".
+  PORT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .regex(/^\d+$/, "must be a whole number")
+      .transform(Number)
+      .pipe(z.number().int().min(MIN_PORT).max(MAX_PORT))
+      .default(DEFAULT_PORT),
+  ),
+  DATABASE_URL: z
+    .url({ protocol: /^postgres(ql)?$/ })
+    .refine((value) => new URL(value).hostname !== "", {
+      message: "must include a host",
+    }),
+});
+
+export { environmentValidationSchema };

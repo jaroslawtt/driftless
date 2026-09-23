@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "description": "",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run && pnpm --filter @driftless/backend test",
     "lint": "eslint \"**/*.{ts,tsx}\" --fix",
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck"
