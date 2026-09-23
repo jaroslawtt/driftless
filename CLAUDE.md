@@ -11,10 +11,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves only the `auth`
-controller (`POST` sign-in and sign-up, nothing persisted yet), the frontend has
+controller (`POST` sign-up creates a user and a session in the database;
+sign-in is still a stub that persists nothing), the frontend has
 its first screens (`/sign-in`, `/sign-up`) and `shared`
-holds the first contract (`packages/users` — sign-in DTO, Zod schema, validation
-messages). Tests run on two runners: vitest for `shared` and `frontend`
+holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
+schemas, validation messages; `packages/auth` — API paths and
+`AuthSessionResponseDto`). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
@@ -35,6 +37,22 @@ trimmed and lowercased, and `UserEntity.toObject()` never carries the password
 hash (`toNewObject()` does, for the repository and the sign-in check). Passwords
 are hashed with argon2id through `backend/src/libs/packages/encrypt/`
 (`Bun.password`).
+
+The second table is `sessions` (`backend/src/packages/sessions/`: model,
+entity, repository, service with `create`, `findValid`, `revoke`; cascades on
+user delete). A session token is 32 random bytes from
+`backend/src/libs/packages/token/`; only its SHA-256 hash is stored, and the
+raw token leaves the backend once, in the sign-up response
+(`AuthSessionResponseDto`). The frontend server action maps that response to
+the client DTO `{ message, email }`, so the token never reaches the browser.
+`backend/src/packages/auth/auth.service.ts` creates the user and the session in
+one transaction (`database.transaction(callback)`; repositories take the
+executor it hands over as an optional last argument) and turns
+`UserEmailTakenError` into an `HttpError` 409 with
+`UserValidationMessage.EMAIL_TAKEN`. Services throw `HttpError`
+(`backend/src/libs/exceptions/`) for errors the client should see; the server
+application's `onError` answers them with `{ message }`, and any other error
+with a bare 500.
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.

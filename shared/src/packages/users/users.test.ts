@@ -9,6 +9,7 @@ import { userSignInValidationSchema } from "./libs/validation-schemas/validation
 const MESSAGE = {
   EMAIL_REQUIRED: "Email is required",
   EMAIL_INVALID: "Enter a valid email address",
+  EMAIL_TAKEN: "An account with this email already exists",
   PASSWORD_REQUIRED: "Password is required",
   PASSWORD_TOO_SHORT: "Password must be at least 8 characters",
 } as const;
@@ -24,6 +25,7 @@ describe("UserValidationMessage", () => {
   it("хранит тексты, на которые рассчитывают backend и frontend", () => {
     expect(UserValidationMessage.EMAIL_REQUIRED).toBe(MESSAGE.EMAIL_REQUIRED);
     expect(UserValidationMessage.EMAIL_INVALID).toBe(MESSAGE.EMAIL_INVALID);
+    expect(UserValidationMessage.EMAIL_TAKEN).toBe(MESSAGE.EMAIL_TAKEN);
     expect(UserValidationMessage.PASSWORD_REQUIRED).toBe(
       MESSAGE.PASSWORD_REQUIRED,
     );
