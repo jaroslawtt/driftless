@@ -13,14 +13,22 @@ Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend still serves only one `GET /`
 route, while the frontend has its first real screen (`/sign-in`) and `shared`
 holds the first contract (`packages/users` — sign-in DTO, Zod schema, validation
-messages). There is no test framework yet (root `pnpm test` is a placeholder
-that exits 1).
+messages). Tests run on two runners: vitest for `shared` and `frontend`
+(`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
+Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
 | Package    | Name                  | Stack                       | Role                                  |
 | ---------- | --------------------- | --------------------------- | ------------------------------------- |
 | `backend`  | `@driftless/backend`  | Hono on **Bun**             | HTTP API server                       |
 | `frontend` | `@driftless/frontend` | **Next.js 16** (React 19)   | Web client (App Router + Tailwind v4) |
 | `shared`   | `@driftless/shared`   | Plain TS (built with `tsc`) | Cross-package types, contracts        |
+
+**Database:** PostgreSQL 18 in Docker Compose (`docker-compose.yml` at the root,
+service `postgres`, databases `driftless` and `driftless_test`), accessed from
+the backend through Drizzle ORM on the `postgres` driver (ADR-0005). The backend
+reads its environment through `backend/src/libs/packages/config/` (Zod-validated;
+a bad environment stops the server at startup) — copy `backend/.env.example` to
+`backend/.env`.
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.
@@ -33,16 +41,34 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 
 ## Commands (run from repo root)
 
-| Command                                   | What it does                                |
-| ----------------------------------------- | ------------------------------------------- |
-| `pnpm install`                            | Install all workspace deps                  |
-| `pnpm lint`                               | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
-| `pnpm prettify`                           | Prettier `--write` across the repo          |
-| `pnpm --filter @driftless/backend dev`    | Bun with hot reload → http://localhost:3001 |
-| `pnpm --filter @driftless/frontend dev`   | Next dev server → http://localhost:3000     |
-| `pnpm --filter @driftless/frontend build` | Production Next build                       |
-| `pnpm --filter @driftless/frontend lint`  | Frontend-only `eslint-config-next` rules    |
-| `pnpm --filter @driftless/shared build`   | `tsc && tsc-alias` → `shared/build`         |
+| Command                                        | What it does                                |
+| ---------------------------------------------- | ------------------------------------------- |
+| `pnpm install`                                 | Install all workspace deps                  |
+| `pnpm lint`                                    | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
+| `pnpm prettify`                                | Prettier `--write` across the repo          |
+| `pnpm --filter @driftless/backend dev`         | Bun with hot reload → http://localhost:3001 |
+| `pnpm --filter @driftless/frontend dev`        | Next dev server → http://localhost:3000     |
+| `pnpm --filter @driftless/frontend build`      | Production Next build                       |
+| `pnpm --filter @driftless/frontend lint`       | Frontend-only `eslint-config-next` rules    |
+| `pnpm --filter @driftless/shared build`        | `tsc && tsc-alias` → `shared/build`         |
+| `pnpm test`                                    | vitest, then `bun test` for backend         |
+| `pnpm typecheck`                               | `tsc --noEmit` in every package             |
+| `docker compose up -d`                         | Start PostgreSQL (both databases)           |
+| `pnpm --filter @driftless/backend test`        | `bun test` against `driftless_test`         |
+| `pnpm --filter @driftless/backend db:generate` | Generate a migration from `*.model.ts`      |
+| `pnpm --filter @driftless/backend db:migrate`  | Apply migrations to `DATABASE_URL`          |
+
+`bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
+`TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
+so backend tests need `docker compose up -d` and never touch the working
+database. Do not run a bare `bun test` from the repo root — it would pick up the
+vitest files of `shared` and `frontend`.
+
+Migrations live in `backend/drizzle/` and come only from `db:generate`.
+`drizzle-kit` executes `backend/drizzle.config.ts` and every `*.model.ts` in
+Node, not Bun: those files must not import the `config` package or the
+`database` barrel (both read `Bun.env`). `drizzle.config.ts` loads
+`backend/.env` itself.
 
 The backend listens on **3001** (`PORT` overrides it), the frontend on **3000**,
 so both run side by side. The frontend reaches the backend through

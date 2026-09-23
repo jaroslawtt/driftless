@@ -1,0 +1,3 @@
+[test]
+# Swaps DATABASE_URL for TEST_DATABASE_URL and migrates driftless_test.
+preload = ["./bun-test.setup.ts"]

@@ -2,14 +2,21 @@
   "name": "@driftless/backend",
   "scripts": {
     "dev": "bun run --hot src/index.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@driftless/shared": "workspace:*",
+    "drizzle-orm": "^0.45.3",
     "hono": "^4.12.27",
-    "tsc-alias": "^1.8.17"
+    "postgres": "^3.4.9",
+    "tsc-alias": "^1.8.17",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "latest",
+    "drizzle-kit": "^0.31.11"
   }
 }
