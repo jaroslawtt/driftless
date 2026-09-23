@@ -81,9 +81,15 @@ package, the `database` barrel or a domain barrel such as `users.ts` (all read
 directly (`../users/user.model`). The `~/` alias does resolve under
 `drizzle-kit`. `drizzle.config.ts` loads `backend/.env` itself.
 
-Backend tests that write to `driftless_test` delete only the rows they created
-(random emails, cleanup in `afterEach`) rather than truncating tables: other
-worktrees may run their tests against the same database at the same time.
+`driftless_test` is one database shared by every worktree. Backend tests that
+write to it delete only the rows they created (random emails, cleanup by id in
+`afterEach`) rather than truncating tables, and the preload takes a Postgres
+advisory lock around `migrate`, so two runs of the **same** migrations can
+overlap. That isolates rows, not the schema: branches with different
+migrations must not run backend tests at the same time. The first run applies
+its migrations and drizzle then skips any migration whose `when` is older than
+the last one applied, so the other branch's migration may never run on
+`driftless_test`.
 
 The backend listens on **3001** (`PORT` overrides it), the frontend on **3000**,
 so both run side by side. The frontend reaches the backend through

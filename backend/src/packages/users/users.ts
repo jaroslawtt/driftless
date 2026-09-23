@@ -4,5 +4,6 @@ import { database } from "~/libs/packages/database/database";
 const userRepository = new UserRepository(database.client);
 
 export { userRepository };
+export { UserEmailTakenError } from "./libs/exceptions/exceptions";
 export { UserEntity } from "./user.entity";
 export { type UserNewObject, type UserObject } from "./libs/types/types";

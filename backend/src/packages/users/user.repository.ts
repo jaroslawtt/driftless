@@ -1,8 +1,30 @@
 import { eq } from "drizzle-orm";
 import { type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { UserEmailTakenError } from "./libs/exceptions/exceptions";
 import { UserEntity } from "./user.entity";
-import { userModel } from "./user.model";
+import { EMAIL_UNIQUE_INDEX, userModel } from "./user.model";
 import { type IRepository } from "~/libs/interfaces/interfaces";
+
+const UNIQUE_VIOLATION = "23505";
+
+// Drizzle wraps driver errors in DrizzleQueryError; the postgres.js error with
+// the SQLSTATE and constraint name sits in `cause`.
+const isEmailUniqueViolation = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+
+  const { cause } = error;
+
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === UNIQUE_VIOLATION &&
+    "constraint_name" in cause &&
+    cause.constraint_name === EMAIL_UNIQUE_INDEX
+  );
+};
 
 class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
   private readonly client: PostgresJsDatabase;
@@ -18,8 +40,8 @@ class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
     return email.trim().toLowerCase();
   }
 
-  // Rejects with the driver's unique violation (SQLSTATE 23505, constraint
-  // users_email_unique) when the email is taken.
+  // Throws UserEmailTakenError when the email is taken; any other database
+  // error is rethrown as is.
   public async create(user: UserEntity): Promise<UserEntity> {
     const { email, fullName, passwordHash } = user.toNewObject();
 
@@ -30,7 +52,14 @@ class UserRepository implements Pick<IRepository<UserEntity>, "create"> {
         fullName,
         passwordHash,
       })
-      .returning();
+      .returning()
+      .catch((error: unknown) => {
+        if (isEmailUniqueViolation(error)) {
+          throw new UserEmailTakenError({ cause: error });
+        }
+
+        throw error;
+      });
 
     if (!row) {
       throw new Error("Inserting a user returned no row.");

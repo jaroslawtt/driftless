@@ -24,4 +24,18 @@ describe("encrypt", () => {
       false,
     );
   });
+
+  test("verify returns false for a stored value that is not an argon2id hash", async () => {
+    for (const hash of [
+      "not-a-hash",
+      "$argon2id$garbage",
+      "$2b$10$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123",
+    ]) {
+      expect(await encrypt.verify({ password: PASSWORD, hash })).toBe(false);
+    }
+  });
+
+  test("hash refuses an empty password", () => {
+    expect(encrypt.hash("")).rejects.toThrow();
+  });
 });

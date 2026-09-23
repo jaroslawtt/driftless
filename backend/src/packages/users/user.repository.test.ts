@@ -1,38 +1,40 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 import { userModel } from "./user.model";
-import { UserEntity, userRepository } from "./users";
+import { UserEmailTakenError, UserEntity, userRepository } from "./users";
 import { database } from "~/libs/packages/database/database";
 
 const PASSWORD_HASH = "$argon2id$v=19$m=65536,t=2,p=1$salt$hash";
 
 // Other worktrees may run their tests against the same driftless_test at the
 // same time, so each test uses its own random address and deletes only the
-// rows it created instead of truncating the table.
-const createdEmails: string[] = [];
+// rows it created, by the ids create() returned, instead of truncating the
+// table. Deleting by id also cleans up after a normalization regression that
+// stored the email in some other spelling.
+const createdIds: string[] = [];
 
 const uniqueEmail = (): string => {
-  const email = `user-${crypto.randomUUID()}@example.com`;
-  createdEmails.push(email);
-
-  return email;
+  return `user-${crypto.randomUUID()}@example.com`;
 };
 
-const newUser = (email: string): UserEntity => {
-  return UserEntity.initializeNew({
-    email,
-    fullName: "Ada Lovelace",
-    passwordHash: PASSWORD_HASH,
-  });
+const createUser = async (email: string): Promise<UserEntity> => {
+  const user = await userRepository.create(
+    UserEntity.initializeNew({
+      email,
+      fullName: "Ada Lovelace",
+      passwordHash: PASSWORD_HASH,
+    }),
+  );
+  createdIds.push(user.toObject().id);
+
+  return user;
 };
 
 afterEach(async () => {
-  const emails = createdEmails.splice(0);
+  const ids = createdIds.splice(0);
 
-  if (emails.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.email, emails));
+  if (ids.length > 0) {
+    await database.client.delete(userModel).where(inArray(userModel.id, ids));
   }
 });
 
@@ -40,9 +42,7 @@ describe("userRepository", () => {
   test("stores the email trimmed and lowercased", async () => {
     const email = uniqueEmail();
 
-    const user = await userRepository.create(
-      newUser(`  ${email.toUpperCase()}  `),
-    );
+    const user = await createUser(`  ${email.toUpperCase()}  `);
 
     expect(user.toObject()).toEqual({
       id: expect.any(String),
@@ -53,7 +53,7 @@ describe("userRepository", () => {
 
   test("finds a user by the email written in another case", async () => {
     const email = uniqueEmail();
-    const created = await userRepository.create(newUser(email));
+    const created = await createUser(email);
 
     const found = await userRepository.findByEmail(` ${email.toUpperCase()} `);
 
@@ -65,19 +65,39 @@ describe("userRepository", () => {
     expect(await userRepository.findByEmail(uniqueEmail())).toBeNull();
   });
 
-  test("a second create with the same email fails on the unique index", async () => {
+  test("a second create with the same email throws UserEmailTakenError", async () => {
     const email = uniqueEmail();
-    await userRepository.create(newUser(email));
+    await createUser(email);
 
-    const error = await userRepository
-      .create(newUser(email.toUpperCase()))
+    const error = await createUser(email.toUpperCase()).then(
+      () => null,
+      (rejection: unknown) => rejection,
+    );
+
+    expect(error).toBeInstanceOf(UserEmailTakenError);
+  });
+
+  test("the database refuses an email that is not lowercase", async () => {
+    const error = await database.client
+      .insert(userModel)
+      .values({
+        email: `USER-${crypto.randomUUID()}@example.com`,
+        fullName: "Ada Lovelace",
+        passwordHash: PASSWORD_HASH,
+      })
+      .returning({ id: userModel.id })
       .then(
-        () => null,
+        (rows) => {
+          // Without the constraint the row lands; afterEach still removes it.
+          createdIds.push(...rows.map((row) => row.id));
+
+          return null;
+        },
         (rejection: unknown) => rejection,
       );
 
     expect(error).toMatchObject({
-      cause: { code: "23505", constraint_name: "users_email_unique" },
+      cause: { code: "23514", constraint_name: "users_email_lowercase" },
     });
   });
 });
