@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { afterAll } from "bun:test";
+import postgres from "postgres";
 import {
   isTestDatabaseUrl,
   TEST_DATABASE_SUFFIX,
@@ -30,7 +31,23 @@ process.env["DATABASE_URL"] = testDatabaseUrl;
 // when it is first imported.
 const { database } = await import("~/libs/packages/database/database");
 
-await database.migrate(join(import.meta.dir, "drizzle"));
+// driftless_test is shared by every worktree. Two runs that start together
+// would both see an unmigrated database and race on CREATE TABLE, so the
+// migrate step is serialized with a session-level advisory lock held on its
+// own single connection (a pooled client could unlock on another session).
+const MIGRATION_LOCK_KEY = 5_005_001;
+const lockConnection = postgres(testDatabaseUrl, {
+  max: 1,
+  onnotice: () => {},
+});
+
+try {
+  await lockConnection`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`;
+  await database.migrate(join(import.meta.dir, "drizzle"));
+} finally {
+  await lockConnection`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;
+  await lockConnection.end();
+}
 
 afterAll(async () => {
   await database.close();

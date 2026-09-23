@@ -4,3 +4,4 @@ node_modules
 pnpm-lock.yaml
 frontend/src/libs/components/ui
 **/.agents
+backend/drizzle

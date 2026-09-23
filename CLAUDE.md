@@ -29,7 +29,12 @@ service `postgres`, databases `driftless` and `driftless_test`), accessed from
 the backend through Drizzle ORM on the `postgres` driver (ADR-0005). The backend
 reads its environment through `backend/src/libs/packages/config/` (Zod-validated;
 a bad environment stops the server at startup) — copy `backend/.env.example` to
-`backend/.env`.
+`backend/.env`. The first table is `users` (`backend/src/packages/users/`:
+model, entity, repository); the repository is the one place an email is
+trimmed and lowercased, and `UserEntity.toObject()` never carries the password
+hash (`toNewObject()` does, for the repository and the sign-in check). Passwords
+are hashed with argon2id through `backend/src/libs/packages/encrypt/`
+(`Bun.password`).
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.
@@ -68,14 +73,23 @@ connect under `NODE_ENV=test` unless the database name ends in `_test`. Do not
 run a bare `bun test` from the repo root — it would pick up the vitest files of
 `shared` and `frontend`.
 
-Migrations live in `backend/drizzle/` and come only from `db:generate`. Until
-the first `*.model.ts` exists (ticket `registration/02`), `db:generate` exits 1
-with "No schema files found"; `backend/drizzle/meta/_journal.json` is an empty
-journal so that `db:migrate` already succeeds on an empty database.
-`drizzle-kit` executes `backend/drizzle.config.ts` and every `*.model.ts` in
-Node, not Bun: those files must not import the `config` package or the
-`database` barrel (both read `Bun.env`). `drizzle.config.ts` loads
-`backend/.env` itself.
+Migrations live in `backend/drizzle/` and come only from `db:generate`; they
+are committed. `drizzle-kit` executes `backend/drizzle.config.ts` and every
+`*.model.ts` in Node, not Bun: those files must not import the `config`
+package, the `database` barrel or a domain barrel such as `users.ts` (all read
+`Bun.env`). A model that references another table imports that model file
+directly (`../users/user.model`). The `~/` alias does resolve under
+`drizzle-kit`. `drizzle.config.ts` loads `backend/.env` itself.
+
+`driftless_test` is one database shared by every worktree. Backend tests that
+write to it delete only the rows they created (random emails, cleanup by id in
+`afterEach`) rather than truncating tables, and the preload takes a Postgres
+advisory lock around `migrate`, so two runs of the **same** migrations can
+overlap. That isolates rows, not the schema: branches with different
+migrations must not run backend tests at the same time. The first run applies
+its migrations and drizzle then skips any migration whose `when` is older than
+the last one applied, so the other branch's migration may never run on
+`driftless_test`.
 
 The backend listens on **3001** (`PORT` overrides it), the frontend on **3000**,
 so both run side by side. The frontend reaches the backend through
