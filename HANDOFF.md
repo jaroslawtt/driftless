@@ -1,19 +1,16 @@
-# Передача контекста — снимок на 2026-09-23, main @ 7278900, prod отсутствует, в работе эпик registration
+# Передача контекста — снимок на 2026-09-24, main @ 0474af3, prod отсутствует, новый эпик не выбран
 
 Файл переписывается целиком, а не дополняется снизу (ADR-0002). Форму проверяет
 `node scripts/check-handoff.mjs`.
 
 ## Сейчас в работе
 
-- Эпик `registration` — регистрация и вход на настоящей базе, решения в ADR-0005
-  (PostgreSQL в Docker Compose, Drizzle, `Bun.password`, сессии в базе с одной httpOnly
-  cookie `session`, тесты backend на `bun test`). Сделано 2 из 5: `01` (база, config,
-  `bun test`, PR #6) и `02` (таблица `users`, entity, repository, `encrypt`, PR #7).
-- Следующий — `03`: endpoint sign-up на базе и таблица `sessions`. Модель `sessions`
-  импортирует `../users/user.model` напрямую, не barrel `users.ts`: barrel тянет клиент
-  базы на `Bun.env`, а `drizzle-kit` исполняет модели в Node.
-- Эпик `auth-aside` — 4 из 5. `05` (групповой layout через parallel routes, ADR-0004)
-  влит PR #5; `03` (контраст и тёмная тема) отложен владельцем.
+- Регистрация и вход работают на настоящей базе (эпик `registration`, PR #6–#10, решения в
+  ADR-0005): PostgreSQL в Docker Compose, Drizzle, `Bun.password`, сессии в базе и одна
+  httpOnly cookie `session`, которую ставит только `frontend/src/libs/packages/session`. `/` — первая закрытая страница;
+  `proxy.ts` уводит без cookie на `/sign-in`, с cookie — с `/sign-in` и `/sign-up` на `/`.
+- Нового эпика нет. Эпик `auth-aside` — 4 из 5, `03` (контраст и тёмная тема) отложен
+  владельцем.
 
 ## Production
 
@@ -38,8 +35,10 @@
   общая: ветки с разными миграциями не должны гонять backend-тесты одновременно — drizzle
   пропускает миграцию, чей `when` старше последней применённой. Миграции под
   `pg_advisory_lock`, гонку первого запуска это снимает, расхождение схем — нет.
-- Корневой `pnpm test` теперь требует `docker compose up -d` и `backend/.env`
-  (копия `backend/.env.example`); без них падает `bun test`.
+- Корневой `pnpm test` и сам frontend требуют `docker compose up -d`, запущенный backend и
+  `backend/.env` (копия `backend/.env.example`). Рабочая база `driftless` мигрирована.
+- Страница ошибки `error.tsx` (повтор и выход при недоступном backend) покрыта unit-тестом,
+  но в живом браузере после hydration не проверена — вход требует ввода пароля.
 - Корневой `pnpm lint` запускает `eslint --fix`, то есть проверка правит файлы.
 - Рабочие деревья тикетов лежат в `.claude/worktrees/*`; линт и vitest их исключают
   (`eslint.config.js`, `vitest.config.ts`) — сменится путь, править оба.
@@ -48,9 +47,9 @@
 
 ## Дальше
 
-- `registration/03` → `04` (sign-in, sign-out, `GET /auth/me`) → `05` (cookie на
-  frontend, выход, защита `/`, правка раздела про токены в architecture.md).
-- Rate limiting входа и подтверждение email в эпик не входят — заводить отдельно.
+- Выбрать следующий эпик. Кандидаты вне `registration`: rate limiting входа, подтверждение
+  email, пакет `logger` (сейчас лог 500 без текста ошибки и stack trace), CI в GitHub Actions.
+- Убрать рабочие деревья влитых тикетов в `.claude/worktrees/`.
 
 ## Где остальное
 
