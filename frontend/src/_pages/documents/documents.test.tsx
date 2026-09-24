@@ -402,8 +402,8 @@ describe("DocumentsPage", () => {
     const selectAll = screen.getByRole("checkbox", {
       name: "Select all documents",
     });
-    const checkIcon = '[data-slot="checkbox-check-icon"]';
-    const minusIcon = '[data-slot="checkbox-indeterminate-icon"]';
+    const checkIcon = "[data-slot=checkbox-check-icon]";
+    const minusIcon = "[data-slot=checkbox-indeterminate-icon]";
 
     expect(selectAll.querySelector(checkIcon)).toBeNull();
     expect(selectAll.querySelector(minusIcon)).toBeNull();
