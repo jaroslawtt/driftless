@@ -1,0 +1,12 @@
+const DocumentValidationRule = {
+  // 1 MiB of the content serialized as JSON, counted in UTF-8 bytes (ADR-0007).
+  CONTENT_MAX_BYTES: 1_048_576,
+  // Nesting of JSON objects and arrays in the content. A node costs two
+  // levels (the node and its `content` array) and a mark with attributes
+  // three, so this allows lists nested about twenty deep.
+  CONTENT_MAX_DEPTH: 100,
+  // A longer title is cut to this many characters when stored.
+  TITLE_MAX_LENGTH: 200,
+} as const;
+
+export { DocumentValidationRule };

@@ -1,4 +1,4 @@
-import { ALLOWED_LINK_PROTOCOLS } from "../constants/constants";
+import { ALLOWED_LINK_PROTOCOLS } from "../../constants/constants";
 
 // Starts with a URL scheme ("name:"), as opposed to a bare "example.com".
 const SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;

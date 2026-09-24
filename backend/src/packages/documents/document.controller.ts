@@ -1,0 +1,159 @@
+import {
+  DocumentErrorMessage,
+  type DocumentResponseDto,
+  documentCreateValidationSchema,
+  documentUpdateValidationSchema,
+  DocumentValidationRule,
+  type DocumentVersionConflictResponseDto,
+} from "@shared/index";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import { type DocumentService } from "./document.service";
+import {
+  DocumentNotFoundError,
+  DocumentVersionConflictError,
+} from "./libs/exceptions/exceptions";
+import { DocumentsApiPath, HttpCode } from "~/libs/enums/enums";
+import { HttpError } from "~/libs/exceptions/exceptions";
+import { type SessionPlugin } from "~/libs/plugins/plugins";
+
+type Constructor = {
+  documentService: Pick<DocumentService, "create" | "find" | "update">;
+  sessionPlugin: SessionPlugin;
+};
+
+// Room for the title and JSON escaping around content that itself may take
+// CONTENT_MAX_BYTES. A larger body is refused before it is read or parsed.
+const BODY_MAX_BYTES = DocumentValidationRule.CONTENT_MAX_BYTES * 2;
+
+// A malformed id cannot name a document; it gets the same 404 as a missing
+// one instead of a database error.
+const documentIdSchema = z.guid();
+
+const notFound = (cause?: unknown): HttpError => {
+  return new HttpError({
+    cause,
+    message: DocumentErrorMessage.NOT_FOUND,
+    status: HttpCode.NOT_FOUND,
+  });
+};
+
+const readId = (id: string): string => {
+  const result = documentIdSchema.safeParse(id);
+
+  if (!result.success) {
+    throw notFound();
+  }
+
+  return result.data;
+};
+
+// Both domain errors of the service become the answers ADR-0007 fixes: a
+// missing or foreign document is one 404, a stale version a 409 that
+// carries the stored version.
+const toHttpError = (error: unknown): unknown => {
+  return error instanceof DocumentNotFoundError ? notFound(error) : error;
+};
+
+class DocumentController {
+  public routes = new Hono();
+
+  public constructor({ documentService, sessionPlugin }: Constructor) {
+    const limitBody = bodyLimit({
+      maxSize: BODY_MAX_BYTES,
+      onError: () => {
+        throw new HttpError({
+          message: DocumentErrorMessage.INVALID_PAYLOAD,
+          status: HttpCode.CONTENT_TOO_LARGE,
+        });
+      },
+    });
+
+    // The session plugin goes first: without a session the answer is 401
+    // and the body is never read.
+    this.routes.post(
+      DocumentsApiPath.ROOT,
+      sessionPlugin,
+      limitBody,
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result = documentCreateValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: DocumentErrorMessage.INVALID_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const document = await documentService.create({
+          ownerId: context.get("user").id,
+          payload: result.data,
+        });
+
+        return context.json(
+          document satisfies DocumentResponseDto,
+          HttpCode.CREATED,
+        );
+      },
+    );
+
+    this.routes.get(DocumentsApiPath.$ID, sessionPlugin, async (context) => {
+      const document = await documentService
+        .find({
+          id: readId(context.req.param("id")),
+          ownerId: context.get("user").id,
+        })
+        .catch((error: unknown) => {
+          throw toHttpError(error);
+        });
+
+      return context.json(document satisfies DocumentResponseDto);
+    });
+
+    this.routes.patch(
+      DocumentsApiPath.$ID,
+      sessionPlugin,
+      limitBody,
+      async (context) => {
+        const id = readId(context.req.param("id"));
+        const payload = await context.req.json().catch(() => null);
+        const result = documentUpdateValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: DocumentErrorMessage.INVALID_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        try {
+          const document = await documentService.update({
+            id,
+            ownerId: context.get("user").id,
+            payload: result.data,
+          });
+
+          return context.json(document satisfies DocumentResponseDto);
+        } catch (error: unknown) {
+          // The 409 carries more than `{ message }`, so it is answered here
+          // rather than through HttpError.
+          if (error instanceof DocumentVersionConflictError) {
+            return context.json(
+              {
+                message: DocumentErrorMessage.VERSION_CONFLICT,
+                version: error.currentVersion,
+              } satisfies DocumentVersionConflictResponseDto,
+              HttpCode.CONFLICT,
+            );
+          }
+
+          throw toHttpError(error);
+        }
+      },
+    );
+  }
+}
+
+export { DocumentController };

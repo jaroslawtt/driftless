@@ -1,4 +1,3 @@
-export { ALLOWED_LINK_PROTOCOLS } from "./allowed-link-protocols.constant";
 export { BLOCK_PLACEHOLDERS } from "./block-placeholders.constant";
 export { BLOCK_TYPES } from "./block-types.constant";
 export { DOCUMENT_TEMPLATES } from "./document-templates.constant";

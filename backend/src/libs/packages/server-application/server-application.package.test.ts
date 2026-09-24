@@ -16,7 +16,10 @@ const appThrowing = (handler: () => Promise<never>): Hono => {
   routes.post("/fail", handler);
 
   return new ServerApplication({
-    controllers: { [ApiPath.AUTH]: { routes } },
+    controllers: {
+      [ApiPath.AUTH]: { routes },
+      [ApiPath.DOCUMENTS]: { routes: new Hono() },
+    },
     port: 0,
   }).app;
 };

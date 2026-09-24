@@ -15,6 +15,20 @@
       "when": 1790196535854,
       "tag": "0001_mature_killmonger",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790287504356,
+      "tag": "0002_married_thunderball",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790288287347,
+      "tag": "0003_fixed_skullbuster",
+      "breakpoints": true
     }
   ]
 }

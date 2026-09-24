@@ -10,10 +10,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Overview
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
-workspace packages. It is **early**: the backend serves only the `auth`
+workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
-session's user), the frontend has
+session's user) and the `documents` controller (`POST /documents`,
+`GET /documents/:id`, `PATCH /documents/:id`; nothing in the frontend calls
+it yet), the frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in, static data apart from the signed-in user in its sidebar
 footer; cards by default, a table with row selection at `/?view=table`; and
@@ -25,7 +27,9 @@ the same editor with templates, also behind sign-in and also unsaved) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
-`AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas). Tests run on two runners: vitest for `shared` and `frontend`
+`AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas;
+`packages/documents` — API paths, DTOs, the Tiptap content schema and the
+pure helpers `getLinkHref`, `sanitizeDocumentContent`, `getDocumentTitle`). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
@@ -57,6 +61,27 @@ raw token leaves the backend once, in the sign-up or sign-in response
 against `authSessionResponseValidationSchema` (a mismatch becomes the generic
 error result) and maps it to the client DTO `{ message, email }`, so the token
 never reaches the browser.
+
+The third table is `documents` (`backend/src/packages/documents/`: model,
+entity, repository, service, controller; ADR-0007): `owner_id` (cascades on
+user delete), `title`, `content` (Tiptap JSON in `jsonb`), `version` (from 1),
+timestamps, index `(owner_id, updated_at desc)`. All three routes sit behind
+`sessionPlugin` and a 2 MiB body limit (413). `POST` answers 201 with the
+document at version 1; `GET` 200; `PATCH { title, content, version }` is one
+conditional `UPDATE … WHERE id AND owner_id AND version` that raises the
+version, so two saves from one version get one 200 and one 409
+`{ message, version }` with the stored version. Every query is scoped by
+`owner_id`: someone else's id, a missing one and a malformed one all get the
+same 404 `{ message: "Document not found" }` (the service's
+`DocumentNotFoundError`; `DocumentVersionConflictError` is the 409). Before
+a write, `documentContentValidationSchema` (shared) checks the content —
+only the nodes and marks `getDocumentExtensions` enables, their attributes,
+ProseMirror's parent/child rules, nesting depth and 1 MiB serialized — or the
+answer is 422; then `sanitizeDocumentContent` rebuilds it, dropping any link
+mark whose href `getLinkHref` refuses and every link attribute but `href`,
+and `getDocumentTitle` takes the title from the first heading, else the
+request's `title`, else "Untitled". A new editor extension needs a matching
+change to that schema, or saves that use it get 422.
 
 On the frontend the token lives in one httpOnly cookie, `session` (`Secure`
 outside development, `SameSite=Lax`, `expires` from the backend's
@@ -264,7 +289,8 @@ and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
 page starts a new draft: a same-URL navigation would keep the client state.
 
 Links accept only `http:`, `https:` and `mailto:`
-(`getLinkHref`, which strips control characters before reading the scheme),
+(`getLinkHref` from `@shared/index`, which strips control characters before
+reading the scheme; the backend runs the same function before a save),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The
 toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar). Nothing

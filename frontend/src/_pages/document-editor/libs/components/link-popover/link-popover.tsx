@@ -1,7 +1,7 @@
+import { getLinkHref } from "@shared/index";
 import { type Editor } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, type FormEvent, useId, useRef, useState } from "react";
-import { getLinkHref } from "../../helpers/helpers";
 import { Icon } from "~/libs/components/components";
 import {
   Button,
