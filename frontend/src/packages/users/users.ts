@@ -1,1 +1,9 @@
-export { userSignInAction, userSignUpAction } from "./libs/actions/actions";
+// Client components import this barrel (the sign-in and sign-up forms), so it
+// holds only server actions, which reach the browser as references. Reads that
+// touch cookies live behind their own barrel, `api/api.ts`: re-exported here,
+// they would pull next/headers into the client bundle and break the build.
+export {
+  userSignInAction,
+  userSignOutAction,
+  userSignUpAction,
+} from "./libs/actions/actions";

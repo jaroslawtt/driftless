@@ -14,7 +14,8 @@ workspace packages. It is **early**: the backend serves only the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user), the frontend has
-its first screens (`/sign-in`, `/sign-up`) and `shared`
+its first screens (`/sign-in`, `/sign-up`, and `/` — the first page behind
+sign-in) and `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
 `AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas). Tests run on two runners: vitest for `shared` and `frontend`
@@ -49,6 +50,21 @@ raw token leaves the backend once, in the sign-up or sign-in response
 against `authSessionResponseValidationSchema` (a mismatch becomes the generic
 error result) and maps it to the client DTO `{ message, email }`, so the token
 never reaches the browser.
+
+On the frontend the token lives in one httpOnly cookie, `session` (`Secure`
+outside development, `SameSite=Lax`, `expires` from the backend's
+`session.expiresAt`). `frontend/src/libs/packages/session/` is the only code
+that reads, sets or deletes it and the only code that adds
+`Authorization: Bearer` to a backend request (`requestApiWithSession`); a 401
+there redirects to the `/session-expired` route handler, which deletes the
+cookie once the backend confirms the rejection and sends the user to
+`/sign-in`. `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
+by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
+from `/sign-in` and `/sign-up`, signed-out users away from `/`.
+`requestApi` (`frontend/src/libs/packages/api/`) returns unchecked JSON with the
+HTTP status and never parses an empty body (204); callers validate the data
+with the shared Zod schema. Details: `.claude/architecture.md` §5, "Route
+groups, layouts and auth".
 
 Sign-in answers an unknown email and a wrong password with the same 401 and
 the same body (`UserValidationMessage.INVALID_CREDENTIALS`): `AuthService.signIn`

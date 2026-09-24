@@ -1,1 +1,1 @@
-export { AppRoute } from "./app-route.enum";
+export { APP_ROUTE_ACCESS, AppRoute, RouteAccess } from "./app-route.enum";

@@ -387,8 +387,11 @@ packages/profile/
   profile.ts                  ← barrel, as always
 ```
 
-Reads run on the server, read the token from `cookies()`, and never reach the
-browser. Writes are server actions (`"use server"`, suffix `.action.ts`) that
+Reads run on the server, send the session through the session helper (see
+"Route groups, layouts and auth" below), and never reach the browser. They get
+their own barrel, `api/api.ts`, next to the domain barrel: client components
+import the domain barrel for its server actions, and a read re-exported there
+would pull `next/headers` into the client bundle and fail the build. Writes are server actions (`"use server"`, suffix `.action.ts`) that
 mutate and then call `updateTag(...)` to revalidate the affected cache tags.
 Client components call actions through `useMutation`, not `fetch`.
 
@@ -458,10 +461,46 @@ middleware (`src/proxy.ts` in Next 16), which classifies the path as public or
 protected and redirects before any render. Keep the URL list in one
 `AppRoute` `as const` enum that both the middleware and the components use.
 
-Tokens live in **httpOnly cookies**, never in `localStorage`. A single
-`getAuthAccess()` helper returns a valid access token, transparently refreshing
-from the refresh token and re-setting the cookie when it has expired; every
-server action calls that instead of touching cookies itself.
+In Driftless that is `frontend/src/proxy.ts`: `AppRoute` and the access map
+`APP_ROUTE_ACCESS` (`SIGNED_IN` / `SIGNED_OUT`) live together in
+`libs/enums/app-route.enum.ts`, and `getAccessRedirect()` turns path + "has a
+session cookie" into a redirect. The proxy only sees whether the cookie exists;
+the protected page itself asks the backend (`GET /auth/me`) and handles a
+rejected cookie. The `(auth)` layout does not read cookies — the example above
+is the reference's, with its old cookie pair.
+
+The session lives in **one httpOnly cookie, `session`**, never in
+`localStorage` ([ADR-0005](../docs/adr/0005-postgres-drizzle-and-db-sessions.md)).
+The reference's pair of `access_token` + `refresh_token` cookies with a
+transparent refresh is **not** used: the backend keeps sessions in its
+database, so a session is revoked with a `DELETE` and there is nothing to
+refresh. The browser never talks to the backend, so the backend returns the
+token in the sign-up/sign-in response body and the Next server action sets the
+cookie: httpOnly, `Secure` everywhere but development, `SameSite=Lax`,
+`path=/`, `expires` equal to the backend's `session.expiresAt`.
+
+One module owns the cookie: `src/libs/packages/session/`. It is the only code
+that reads, sets or deletes `session`, and the only code that puts the token
+into a backend request (`Authorization: Bearer <token>`). Server actions,
+pages and the proxy call it instead of touching `cookies()`:
+
+- `startSession(session)` — sign-up/sign-in actions, after the backend answer
+  passed the shared Zod schema;
+- `requestApiWithSession(path, options)` — any request on behalf of the
+  signed-in user. No cookie: redirect to sign-in. A 401 (session revoked on
+  another device, or expired): redirect to `AppRoute.SESSION_EXPIRED`;
+- `endSession()` — sign-out: `POST /auth/sign-out`, then the cookie is deleted
+  whatever the backend answered;
+- `closeRejectedSession()` — the GET route handler at
+  `AppRoute.SESSION_EXPIRED`. A page cannot delete a cookie while it renders,
+  and a plain redirect to sign-in would be bounced back to `/` by the proxy as
+  long as the stale cookie is there. The handler deletes the cookie only after
+  the backend confirms a 401, so a link to it from another site cannot sign a
+  user out;
+- `hasSessionCookie(request.cookies)` — the proxy's optimistic check.
+
+The token never leaves the Next server: server actions map the backend's
+answer to their own client DTO before returning it.
 
 ### Pitfalls seen in the reference — do not copy these
 

@@ -2,9 +2,28 @@ const AppRoute = {
   ROOT: "/",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
+  // A route handler, not a page: deletes a session cookie the backend has
+  // rejected and redirects to sign-in (see the session package).
+  SESSION_EXPIRED: "/session-expired",
   FORGOT_PASSWORD: "/forgot-password",
   TERMS: "/terms",
   PRIVACY_POLICY: "/privacy-policy",
 } as const;
 
-export { AppRoute };
+// Who may open a route. SIGNED_IN: without a session cookie the proxy sends
+// the visitor to sign-in. SIGNED_OUT: with a session cookie it sends them to
+// the root. A route missing from APP_ROUTE_ACCESS is open to everyone.
+const RouteAccess = {
+  SIGNED_IN: "signed-in",
+  SIGNED_OUT: "signed-out",
+} as const;
+
+// The one list of guarded URLs. `src/proxy.ts` reads it through
+// getAccessRedirect(); pages link through AppRoute above.
+const APP_ROUTE_ACCESS = {
+  [AppRoute.ROOT]: RouteAccess.SIGNED_IN,
+  [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
+  [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
+} as const;
+
+export { APP_ROUTE_ACCESS, AppRoute, RouteAccess };

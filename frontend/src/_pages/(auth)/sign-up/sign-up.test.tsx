@@ -1,6 +1,14 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SignUpPage } from "./sign-up";
+
+// Форма после успешного входа уводит на главную через useRouter, а вне App
+// Router он падает: роутер подменяется.
+const replace = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: (): { replace: typeof replace } => ({ replace }),
+}));
 
 // Страница — только своё содержимое. Оболочку и правую полосу даёт групповой
 // layout (ADR-0004), и проверяются они в auth-layout.test.tsx и в тестах самих
