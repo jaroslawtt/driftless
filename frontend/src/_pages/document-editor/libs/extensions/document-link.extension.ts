@@ -14,6 +14,7 @@ const LINK_REL = "noopener noreferrer nofollow";
 //   attribute, so what is saved is what a browser would open.
 // - target and rel are always ours. Pasted HTML cannot set rel="opener" or
 //   drop noopener, which would let the opened page reach back into this tab.
+// - class and title are dropped, from HTML and from JSON alike.
 // - A click does not follow the link: clicking is how the caret gets in.
 const DocumentLink = Link.extend({
   addAttributes() {
@@ -36,6 +37,19 @@ const DocumentLink = Link.extend({
         default: LINK_REL,
         parseHTML: (): string => LINK_REL,
         renderHTML: (): Record<string, string> => ({ rel: LINK_REL }),
+      },
+      // Neither is read from HTML nor written out: a pasted class such as
+      // "fixed inset-0 opacity-0" would stretch an invisible link over the
+      // whole page, and a title is text the author never sees.
+      class: {
+        default: null,
+        parseHTML: (): null => null,
+        renderHTML: (): Record<string, never> => ({}),
+      },
+      title: {
+        default: null,
+        parseHTML: (): null => null,
+        renderHTML: (): Record<string, never> => ({}),
       },
     };
   },

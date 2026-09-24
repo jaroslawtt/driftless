@@ -1,4 +1,6 @@
 import { Editor } from "@tiptap/react";
+import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDocumentExtensions } from "./get-document-extensions";
 
@@ -114,5 +116,69 @@ describe("getDocumentExtensions: ссылки из HTML", () => {
     expect(current.getHTML()).toContain(
       `${attribute("target", "_blank")} ${attribute("rel", "noopener noreferrer nofollow")}`,
     );
+  });
+
+  // Класс из вставленного HTML растянул бы невидимую ссылку на весь экран
+  // (fixed inset-0 z-50 opacity-0): любой клик по странице уходил бы по ней.
+  it("class и title из вставленного HTML не доходят до ссылки", () => {
+    const current = createEditor();
+    const overlay = "fixed inset-0 z-50 opacity-0 w-screen h-screen";
+
+    paste(
+      current,
+      `<p><a ${attribute("href", "https://ok.example")} ${attribute("class", overlay)} ${attribute("title", "Click me")}>ok</a></p>`,
+    );
+
+    const html = current.getHTML();
+
+    expect(html).toContain(attribute("href", "https://ok.example/"));
+    expect(html).not.toContain("class=");
+    expect(html).not.toContain("title=");
+    expect(getLinkMarks(current)).toEqual([
+      expect.objectContaining({ class: null, title: null }),
+    ]);
+  });
+
+  // JSON из другого источника (потом — из backend) с такими атрибутами:
+  // ни редактор, ни статичный рендер до маунта их не выводят.
+  it("class и title из JSON не выводятся ни редактором, ни статичным рендером", () => {
+    const content = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "ok",
+              marks: [
+                {
+                  type: "link",
+                  attrs: {
+                    href: "https://ok.example/",
+                    class: "fixed inset-0 z-50 opacity-0",
+                    title: "Click me",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const extensions = getDocumentExtensions("");
+    const current = createEditor();
+
+    current.commands.setContent(content);
+
+    const staticHtml = renderToStaticMarkup(
+      renderToReactElement({ content, extensions }),
+    );
+
+    for (const html of [current.getHTML(), staticHtml]) {
+      expect(html).toContain(attribute("href", "https://ok.example/"));
+      expect(html).not.toContain("class=");
+      expect(html).not.toContain("title=");
+    }
   });
 });
