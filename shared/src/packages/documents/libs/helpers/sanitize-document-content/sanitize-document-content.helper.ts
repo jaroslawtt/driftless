@@ -37,11 +37,19 @@ const sanitizeMark = (mark: MarkPayload): DocumentMark | null => {
   return href === null ? null : { type: "link", attrs: { href } };
 };
 
-// `marks` is left out when none is left, as ProseMirror writes it.
+// `marks` is left out when none is left, as ProseMirror writes it. A text
+// holds at most one mark of each type (two links on one text are invalid in
+// ProseMirror): the first one that survives sanitizeMark is kept.
 const sanitizeMarks = (
   marks: MarkPayload[] | undefined,
 ): { marks?: DocumentMark[] } => {
-  const kept = (marks ?? []).map(sanitizeMark).filter((mark) => mark !== null);
+  const kept = (marks ?? [])
+    .map(sanitizeMark)
+    .filter((mark) => mark !== null)
+    .filter(
+      (mark, index, all) =>
+        all.findIndex((other) => other.type === mark.type) === index,
+    );
 
   return kept.length > 0 ? { marks: kept } : {};
 };
@@ -103,7 +111,8 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
       return {
         type: "orderedList",
         attrs: {
-          start: node.attrs?.start ?? 1,
+          // A missing, unparsed (null) or non-positive start counts from 1.
+          start: Math.max(node.attrs?.start ?? 1, 1),
           type: node.attrs?.type ?? null,
         },
         content: node.content.map(sanitizeListItem),

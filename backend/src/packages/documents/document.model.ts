@@ -42,7 +42,8 @@ const documentModel = pgTable(
     // For the cascade on user delete and for a user's documents, newest first.
     index("documents_owner_id_updated_at_index").on(
       table.ownerId,
-      table.updatedAt.desc(),
+      // NULLS FIRST, as ORDER BY … DESC has it, so the index serves that order.
+      table.updatedAt.desc().nullsFirst(),
     ),
     check("documents_version_positive", sql`${table.version} >= 1`),
   ],

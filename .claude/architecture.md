@@ -154,7 +154,10 @@ role:
 | `*.slice.ts` / `actions.ts` | frontend store slice and its thunks           |
 
 One concept per file. A file named `user-sign-up-request-dto.type.ts` exports
-exactly `UserSignUpRequestDto`.
+exactly `UserSignUpRequestDto`. Exception: types that refer to each other
+recursively may share one file, named after the main type
+(`document-block-node.type.ts` holds the block, list item, task item and
+paragraph nodes of a document).
 
 DTO naming follows a fixed grammar:
 `<Entity><Action><Request|Response>Dto` — `UserSignUpRequestDto`,

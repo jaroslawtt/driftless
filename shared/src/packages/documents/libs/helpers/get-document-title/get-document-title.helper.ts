@@ -17,8 +17,15 @@ type Properties = {
 // eslint-disable-next-line no-control-regex -- matching them is the point
 const CONTROL_OR_WHITESPACE = /[\s\u0000-\u001F\u007F]+/g;
 
+// Invisible format characters (zero-width space and joiners, BOM, direction
+// marks) are removed: a title made only of them would look empty.
+const FORMAT_CHARACTERS = /\p{Cf}/gu;
+
 const normalizeTitle = (value: string): string => {
-  const line = value.replace(CONTROL_OR_WHITESPACE, " ").trim();
+  const line = value
+    .replace(FORMAT_CHARACTERS, "")
+    .replace(CONTROL_OR_WHITESPACE, " ")
+    .trim();
 
   // Cut by code points, so a surrogate pair is never split in half.
   return Array.from(line)

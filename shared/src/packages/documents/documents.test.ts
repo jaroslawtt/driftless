@@ -530,4 +530,76 @@ describe("getDocumentTitle", () => {
     expect(Array.from(title)).toHaveLength(200);
     expect(title.isWellFormed()).toBe(true);
   });
+
+  it("заголовок из одних невидимых символов даёт Untitled", () => {
+    const content = titled({
+      type: "heading",
+      attrs: { level: 1 },
+      content: [text("​﻿‍⁠")],
+    });
+
+    expect(getDocumentTitle({ content, fallback: "​" })).toBe("Untitled");
+  });
+});
+
+describe("правки ревью PR #16", () => {
+  it("update отклоняет version больше int32", () => {
+    expect(
+      documentUpdateValidationSchema.safeParse({
+        title: "",
+        content: EDITOR_DOCUMENT,
+        version: 3_000_000_000,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("оставляет по одной метке каждого типа — первую уцелевшую", () => {
+    const result = sanitize(
+      doc(
+        paragraph(
+          text("x", [
+            { type: "bold" },
+            { type: "bold" },
+            editorLink("javascript:alert(1)"),
+            editorLink("https://a.example/"),
+            editorLink("https://b.example/"),
+          ]),
+        ),
+      ),
+    );
+
+    expect(result.content[0]).toEqual({
+      type: "paragraph",
+      content: [
+        {
+          type: "text",
+          text: "x",
+          marks: [
+            { type: "bold" },
+            { type: "link", attrs: { href: "https://a.example/" } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it.each([
+    [null, 1],
+    [-3, 1],
+    [0, 1],
+    [5, 5],
+  ])("orderedList со start %j хранится со start %j", (start, stored) => {
+    const content = doc({
+      type: "orderedList",
+      attrs: { start, type: null },
+      content: [{ type: "listItem", content: [paragraph()] }],
+    });
+
+    expect(documentContentValidationSchema.safeParse(content).success).toBe(
+      true,
+    );
+    expect(sanitize(content).content[0]).toMatchObject({
+      attrs: { start: stored, type: null },
+    });
+  });
 });

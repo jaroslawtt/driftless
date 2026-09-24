@@ -79,7 +79,7 @@ type BlockNodePayload =
   | {
       attrs?:
         | {
-            start?: number | undefined;
+            start?: null | number | undefined;
             type?: "1" | "a" | "A" | "i" | "I" | null | undefined;
           }
         | undefined;
@@ -119,7 +119,8 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
       type: z.literal("orderedList"),
       attrs: z
         .strictObject({
-          start: z.int().optional(),
+          // Tiptap writes null for an <ol start> it cannot parse (NaN).
+          start: z.int().nullable().optional(),
           // The list style Tiptap reads from an <ol type="…"> attribute.
           type: z.enum(["1", "a", "A", "i", "I"]).nullable().optional(),
         })

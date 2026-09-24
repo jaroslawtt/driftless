@@ -383,6 +383,31 @@ describe("PATCH /documents/:id", () => {
     const row = await storedRow(created.id);
     expect(row?.version).toBe(2);
     expect(row?.content).toEqual(content);
+    // The UPDATE sets updated_at itself; created_at stays.
+    expect(row?.updatedAt.getTime()).toBeGreaterThan(
+      row?.createdAt.getTime() ?? Infinity,
+    );
+  });
+
+  test("200: a javascript: link sent in an update loses its mark in the row", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc(paragraph("click", [editorLink("javascript:alert(1)")])),
+        version: 1,
+      },
+    });
+    const expected = doc(paragraph("click"));
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
+    expect((await storedRow(created.id))?.content).toEqual(expected);
   });
 
   test("409: a stale version gets the stored version and writes nothing", async () => {
@@ -468,6 +493,11 @@ describe("PATCH /documents/:id", () => {
       { title: "", content: doc({ type: "image" }), version: 1 },
     ],
     ["no version", { title: "", content: doc(paragraph("x")) }],
+    // Past PostgreSQL's integer: must be a 422, not a query error and a 500.
+    [
+      "a version above int32",
+      { title: "", content: doc(paragraph("x")), version: 3_000_000_000 },
+    ],
     [
       "content over 1 MB",
       { title: "", content: doc(paragraph("ж".repeat(600_000))), version: 1 },
