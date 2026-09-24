@@ -17,6 +17,8 @@ export {
   DocumentErrorMessage,
   type DocumentInlineNode,
   type DocumentMark,
+  DocumentMarkType,
+  DocumentNodeType,
   type DocumentResponseDto,
   documentResponseValidationSchema,
   DocumentsApiPath,

@@ -1,6 +1,8 @@
 export { DEFAULT_DOCUMENT_TITLE } from "./libs/constants/constants";
 export {
   DocumentErrorMessage,
+  DocumentMarkType,
+  DocumentNodeType,
   DocumentsApiPath,
   DocumentValidationRule,
 } from "./libs/enums/enums";
