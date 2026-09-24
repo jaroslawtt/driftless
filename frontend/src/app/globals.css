@@ -34,6 +34,11 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-foreground-700: var(--foreground-700);
+  --color-foreground-600: var(--foreground-600);
+  --color-foreground-400: var(--foreground-400);
+  --color-avatar-medium: var(--avatar-medium);
+  --color-avatar-light: var(--avatar-light);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -65,6 +70,16 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
   --muted-foreground: oklch(0.556 0 0);
+  /* Greys from the Documents design with no shadcn token, named by their
+     neutral-scale step. 700 and 600 are text (nav links, outline buttons,
+     badges); 400 is 2.6:1 on white, so it is for icons only, never text.
+     Avatar fills get their own tokens. Light theme only: the app has no
+     dark theme yet, so there are no .dark values to get wrong. */
+  --foreground-700: oklch(0.371 0 0);
+  --foreground-600: oklch(0.439 0 0);
+  --foreground-400: oklch(0.708 0 0);
+  --avatar-medium: oklch(0.439 0 0);
+  --avatar-light: oklch(0.922 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);

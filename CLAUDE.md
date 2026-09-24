@@ -14,8 +14,9 @@ workspace packages. It is **early**: the backend serves only the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user), the frontend has
-its first screens (`/sign-in`, `/sign-up`, and `/` — the first page behind
-sign-in) and `shared`
+its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
+behind sign-in, static data apart from the signed-in user in its sidebar
+footer) and `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
 `AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas). Tests run on two runners: vitest for `shared` and `frontend`
@@ -203,7 +204,11 @@ Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
 `frontend/src/app/globals.css` via `@import "tailwindcss"` and an `@theme inline`
 block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
-`next/font`.
+`next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
+light theme only, `foreground-700`, `foreground-600` (text) and
+`foreground-400` (icons only: 2.6:1 on white is too faint for text), named by
+neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`.
+Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
 primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
