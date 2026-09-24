@@ -1,0 +1,95 @@
+import { type FC, type ReactNode } from "react";
+
+// The design's own line icons, copied path for path: lucide has close
+// relatives, but their shapes differ enough to show beside the design.
+const ICON_PATHS = {
+  logo: (
+    <>
+      <path d="M4 7h16" />
+      <path d="M4 12h10" />
+      <path d="M4 17h7" />
+    </>
+  ),
+  plus: (
+    <>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="M20 20l-3.2-3.2" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v5h4" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6" />
+      <path d="M18 19a5.5 5.5 0 0 0-2-4.3" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l3 2" />
+    </>
+  ),
+  archive: (
+    <>
+      <path d="M4 7h16v13H4z" />
+      <path d="M3 4h18v3H3z" />
+      <path d="M10 12h4" />
+    </>
+  ),
+  chevronDown: <path d="M6 9l6 6 6-6" />,
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>;
+
+type Properties = {
+  name: keyof typeof ICON_PATHS;
+  className: string;
+  strokeWidth?: number;
+};
+
+// Decorative only: every icon sits next to text or inside a control that
+// carries its own label.
+const Icon: FC<Properties> = ({ name, className, strokeWidth = 2 }) => {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      {ICON_PATHS[name]}
+    </svg>
+  );
+};
+
+export { Icon };

@@ -34,6 +34,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  --color-soft-foreground: var(--soft-foreground);
+  --color-medium-foreground: var(--medium-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -65,6 +68,13 @@
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
   --muted-foreground: oklch(0.556 0 0);
+  /* Three more text greys from the Documents design, around muted-foreground
+     (neutral-500): soft is neutral-700 (nav links, outline buttons), medium
+     is neutral-600 (badge text, mid-grey avatars), subtle is neutral-400
+     (section labels, counts, timestamps). */
+  --soft-foreground: oklch(0.371 0 0);
+  --medium-foreground: oklch(0.439 0 0);
+  --subtle-foreground: oklch(0.708 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -100,6 +110,9 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
+  --soft-foreground: oklch(0.87 0 0);
+  --medium-foreground: oklch(0.439 0 0);
+  --subtle-foreground: oklch(0.556 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
