@@ -16,7 +16,9 @@ the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user), the frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in, static data apart from the signed-in user in its sidebar
-footer; cards by default, a table with row selection at `/?view=table`) and
+footer; cards by default, a table with row selection at `/?view=table`; and
+`/documents/[id]` — the document editor's layout, also behind sign-in and
+static: only `/documents/weekly-plan` exists, any other id is a 404) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
@@ -62,7 +64,9 @@ there redirects to the `/session-expired` route handler, which deletes the
 cookie once the backend confirms the rejection and sends the user to
 `/sign-in`. `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
 by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
-from `/sign-in` and `/sign-up`, signed-out users away from `/`.
+from `/sign-in` and `/sign-up`, signed-out users away from `/` and
+`/documents/:id` (a key there may hold `:name` segments, each matching one
+path segment).
 `requestApi` (`frontend/src/libs/packages/api/`) returns unchecked JSON with the
 HTTP status and never parses an empty body (204); callers validate the data
 with the shared Zod schema. Details: `.claude/architecture.md` §5, "Route

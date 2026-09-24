@@ -1,6 +1,6 @@
 import { type FC } from "react";
 import { DOCUMENTS_SUMMARY, TABLE_DOCUMENTS } from "../../constants/constants";
-import { Icon } from "../icon/icon";
+import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
 const PAGE_SIZE = TABLE_DOCUMENTS.length;

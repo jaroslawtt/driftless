@@ -1,5 +1,8 @@
 const AppRoute = {
   ROOT: "/",
+  // A pattern, not a URL: `:id` stands for one path segment. Links build the
+  // URL with getDocumentPath(); the access map below matches it as is.
+  DOCUMENT: "/documents/:id",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
   // A route handler, not a page: deletes a session cookie the backend has
@@ -19,9 +22,11 @@ const RouteAccess = {
 } as const;
 
 // The one list of guarded URLs. `src/proxy.ts` reads it through
-// getAccessRedirect(); pages link through AppRoute above.
+// getAccessRedirect(); pages link through AppRoute above. A key may hold
+// `:name` segments, each matching exactly one non-empty path segment.
 const APP_ROUTE_ACCESS = {
   [AppRoute.ROOT]: RouteAccess.SIGNED_IN,
+  [AppRoute.DOCUMENT]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
 } as const;

@@ -172,12 +172,16 @@ describe("DocumentsPage", () => {
     expect(screen.queryByText("Research")).toBeNull();
     expect(screen.queryByText("Personal")).toBeNull();
 
+    // Пока ничего не делают: помечены неактивными, в поиск нельзя печатать.
     expect(
       screen.getByRole("button", { name: "New document" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search documents" })).toBe(
-      screen.getByPlaceholderText("Search"),
-    );
+    ).toHaveAttribute("aria-disabled", "true");
+
+    const search = screen.getByRole("searchbox", { name: "Search documents" });
+
+    expect(search).toBe(screen.getByPlaceholderText("Search"));
+    expect(search).toHaveAttribute("aria-disabled", "true");
+    expect(search).toHaveAttribute("readonly");
   });
 
   it.each([
@@ -453,6 +457,37 @@ describe("DocumentsPage", () => {
         .getByRole("checkbox", { name: "Select Reading list" })
         .querySelector(checkIcon),
     ).not.toBeNull();
+  });
+
+  // Редактор есть только у Weekly plan: остальные документы не открываются.
+  it("карточка Weekly plan ведёт в редактор, остальные карточки — нет", async () => {
+    await renderSignedIn();
+
+    const pinned = screen.getByRole("region", { name: "Pinned" });
+
+    expect(within(pinned).getAllByRole("link")).toHaveLength(1);
+    expect(
+      within(
+        within(pinned).getByRole("article", { name: "Weekly plan" }),
+      ).getByRole("link", { name: "Weekly plan" }),
+    ).toHaveAttribute("href", "/documents/weekly-plan");
+  });
+
+  it("строка Weekly plan ведёт в редактор, остальные строки — нет", async () => {
+    await renderSignedIn({ view: "table" });
+
+    const table = screen.getByRole("table", { name: "All documents" });
+
+    expect(
+      within(table).getByRole("link", { name: "Weekly plan" }),
+    ).toHaveAttribute("href", "/documents/weekly-plan");
+
+    for (const document of TABLE_DOCUMENTS.slice(1)) {
+      const link = within(table).getByRole("link", { name: document.title });
+
+      expect(link).toHaveAttribute("aria-disabled", "true");
+      expect(link).not.toHaveAttribute("href");
+    }
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {

@@ -1,12 +1,15 @@
-import { AvatarTone, PinnedStatus, Space } from "../enums/enums";
+import { PinnedStatus, Space } from "../enums/enums";
+import { AvatarTone } from "~/libs/enums/enums";
+import { getDocumentPath } from "~/libs/helpers/helpers";
 
 // The first page of the table view: 8 of the 12 documents, newest edit
 // first. `overflowCount` is how many more people share the document than
-// the avatars show.
+// the avatars show. `href` is the document's page, or null while it has none.
 const TABLE_DOCUMENTS = [
   {
     id: "weekly-plan",
     title: "Weekly plan",
+    href: getDocumentPath("weekly-plan"),
     status: { kind: PinnedStatus.EDITING, label: "2 editing" },
     commentCount: null,
     space: Space.PRODUCT,
@@ -22,6 +25,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "product-roadmap-q4",
     title: "Product roadmap Q4",
+    href: null,
     status: null,
     commentCount: null,
     space: Space.PRODUCT,
@@ -38,6 +42,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "onboarding-email-copy",
     title: "Onboarding email copy",
+    href: null,
     status: null,
     commentCount: null,
     space: Space.PRODUCT,
@@ -50,6 +55,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "interview-questions",
     title: "Interview questions",
+    href: null,
     status: { kind: PinnedStatus.SHARED, label: "Shared" },
     commentCount: null,
     space: Space.RESEARCH,
@@ -65,6 +71,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "reading-list",
     title: "Reading list",
+    href: null,
     status: null,
     commentCount: null,
     space: Space.PERSONAL,
@@ -77,6 +84,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "team-handbook",
     title: "Team handbook",
+    href: null,
     status: null,
     commentCount: 3,
     space: Space.PRODUCT,
@@ -92,6 +100,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "trip-checklist",
     title: "Trip checklist",
+    href: null,
     status: null,
     commentCount: null,
     space: Space.PERSONAL,
@@ -104,6 +113,7 @@ const TABLE_DOCUMENTS = [
   {
     id: "user-research-notes",
     title: "User research notes",
+    href: null,
     status: null,
     commentCount: null,
     space: Space.RESEARCH,

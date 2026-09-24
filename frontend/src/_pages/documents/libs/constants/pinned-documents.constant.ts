@@ -1,9 +1,14 @@
-import { AvatarTone, PinnedStatus } from "../enums/enums";
+import { PinnedStatus } from "../enums/enums";
+import { AvatarTone } from "~/libs/enums/enums";
+import { getDocumentPath } from "~/libs/helpers/helpers";
 
+// `href` is the document's page, or null while it has none: only Weekly plan
+// has content to show so far.
 const PINNED_DOCUMENTS = [
   {
     id: "weekly-plan",
     title: "Weekly plan",
+    href: getDocumentPath("weekly-plan"),
     excerpt:
       "Three things matter this week, everything else can wait. Keep the list short enough that it still fits on one screen on Friday…",
     status: { kind: PinnedStatus.EDITING, label: "2 editing" },
@@ -16,6 +21,7 @@ const PINNED_DOCUMENTS = [
   {
     id: "onboarding-email-copy",
     title: "Onboarding email copy",
+    href: null,
     excerpt:
       "Day 1 welcome, day 3 first document, day 7 invite a teammate. Keep every message under 120 words…",
     status: null,
@@ -25,6 +31,7 @@ const PINNED_DOCUMENTS = [
   {
     id: "interview-questions",
     title: "Interview questions",
+    href: null,
     excerpt:
       "Start with how they decide what not to build. Then walk through one project end to end, no slides…",
     status: { kind: PinnedStatus.SHARED, label: "Shared" },

@@ -1,10 +1,35 @@
 import { APP_ROUTE_ACCESS, AppRoute, RouteAccess } from "~/libs/enums/enums";
 import { type ValueOf } from "~/libs/types/types";
 
-type GuardedRoute = keyof typeof APP_ROUTE_ACCESS;
+// Whether `pathname` is the URL `route` describes. A `:name` segment of the
+// route matches any one non-empty path segment; every other segment has to
+// be equal. So "/documents/:id" matches "/documents/weekly-plan" but neither
+// "/documents" nor "/documents/weekly-plan/extra".
+const matchesRoute = (route: string, pathname: string): boolean => {
+  const routeSegments = route.split("/");
+  const pathSegments = pathname.split("/");
 
-const isGuardedRoute = (pathname: string): pathname is GuardedRoute => {
-  return Object.hasOwn(APP_ROUTE_ACCESS, pathname);
+  if (routeSegments.length !== pathSegments.length) {
+    return false;
+  }
+
+  return routeSegments.every((segment, index) => {
+    const pathSegment = pathSegments[index] ?? "";
+
+    return segment.startsWith(":")
+      ? pathSegment !== ""
+      : segment === pathSegment;
+  });
+};
+
+const getRouteAccess = (
+  pathname: string,
+): null | ValueOf<typeof RouteAccess> => {
+  const match = Object.entries(APP_ROUTE_ACCESS).find(([route]) => {
+    return matchesRoute(route, pathname);
+  });
+
+  return match ? match[1] : null;
 };
 
 // Where the proxy sends a request for `pathname`, or null to let it through.
@@ -15,11 +40,7 @@ const getAccessRedirect = (
   pathname: string,
   hasSession: boolean,
 ): null | ValueOf<typeof AppRoute> => {
-  if (!isGuardedRoute(pathname)) {
-    return null;
-  }
-
-  const access = APP_ROUTE_ACCESS[pathname];
+  const access = getRouteAccess(pathname);
 
   if (access === RouteAccess.SIGNED_IN && !hasSession) {
     return AppRoute.SIGN_IN;

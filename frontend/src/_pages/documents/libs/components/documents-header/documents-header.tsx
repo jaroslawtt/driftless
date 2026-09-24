@@ -2,7 +2,7 @@ import { type FC } from "react";
 import { DOCUMENTS_SUMMARY } from "../../constants/constants";
 import { type DocumentsView } from "../../types/types";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
-import { Icon } from "../icon/icon";
+import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 

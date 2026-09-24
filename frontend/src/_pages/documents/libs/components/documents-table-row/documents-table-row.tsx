@@ -1,10 +1,13 @@
+import Link from "next/link";
 import { type FC } from "react";
 import { type TableDocument } from "../../types/types";
-import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
-import { DisabledLink } from "../disabled-link/disabled-link";
 import { DocumentStatusLabel } from "../document-status-label/document-status-label";
-import { Icon } from "../icon/icon";
 import { SpaceLabel } from "../space-label/space-label";
+import {
+  CollaboratorAvatars,
+  DisabledLink,
+  Icon,
+} from "~/libs/components/components";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
@@ -28,6 +31,7 @@ const DocumentsTableRow: FC<Properties> = ({
 }) => {
   const sharedWithCount =
     document.collaborators.length + document.overflowCount;
+  const titleClass = cn("truncate text-[13.5px]", isSelected && "font-medium");
 
   return (
     <TableRow
@@ -51,15 +55,20 @@ const DocumentsTableRow: FC<Properties> = ({
             strokeWidth={1.8}
             className="size-4 shrink-0 text-foreground-400"
           />
-          {/* The editor has no screen yet. */}
-          <DisabledLink
-            className={cn(
-              "truncate text-[13.5px]",
-              isSelected && "font-medium",
-            )}
-          >
-            {document.title}
-          </DisabledLink>
+          {/* Only a document with a page opens; the rest stay unavailable. */}
+          {document.href === null ? (
+            <DisabledLink className={titleClass}>{document.title}</DisabledLink>
+          ) : (
+            <Link
+              href={document.href}
+              className={cn(
+                titleClass,
+                "rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+              )}
+            >
+              {document.title}
+            </Link>
+          )}
           {document.status && <DocumentStatusLabel status={document.status} />}
           {document.commentCount !== null && (
             <span className="inline-flex shrink-0 items-center gap-[5px] text-[11.5px] text-muted-foreground">

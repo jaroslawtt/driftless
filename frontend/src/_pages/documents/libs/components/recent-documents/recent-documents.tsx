@@ -1,8 +1,7 @@
 import { type FC } from "react";
 import { RECENT_DOCUMENTS } from "../../constants/constants";
-import { DisabledLink } from "../disabled-link/disabled-link";
 import { RecentDocumentRow } from "../recent-document-row/recent-document-row";
-import { SectionHeading } from "../section-heading/section-heading";
+import { DisabledLink, SectionHeading } from "~/libs/components/components";
 
 const HEADING_ID = "recent-heading";
 
