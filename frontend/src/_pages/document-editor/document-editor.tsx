@@ -11,6 +11,7 @@ import {
 import { getEditorDocument } from "./libs/helpers/helpers";
 import { AppSidebar } from "~/libs/components/components";
 import { getCurrentUser } from "~/packages/users/api/api";
+import { userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   params: Promise<{ id: string }>;
@@ -34,7 +35,11 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
 
   return (
     <div className="flex h-svh overflow-hidden bg-background">
-      <AppSidebar fullName={fullName} email={email}>
+      <AppSidebar
+        fullName={fullName}
+        email={email}
+        signOutAction={userSignOutAction}
+      >
         <RecentDocumentsNav activeDocumentId={document.id} />
       </AppSidebar>
       <main className="flex min-w-0 flex-1 flex-col">

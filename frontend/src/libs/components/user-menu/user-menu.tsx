@@ -12,18 +12,20 @@ import {
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { getNameParts } from "~/libs/helpers/helpers";
-import { userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   fullName: string;
   email: string;
+  // The sign-out server action. It comes from the page, so this shared
+  // component does not import the users domain package.
+  signOutAction: () => Promise<void>;
 };
 
 // Sign-out lives in this menu. Selecting the item does not close the menu:
 // closing can unmount the form before the browser submits it, so the select
 // event is cancelled and the menu stays open, showing "Signing out…", until
 // the action redirects.
-const UserMenu: FC<Properties> = ({ fullName, email }) => {
+const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
   const { initials, shortName } = getNameParts(fullName);
 
   return (
@@ -44,7 +46,7 @@ const UserMenu: FC<Properties> = ({ fullName, email }) => {
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <form action={userSignOutAction}>
+        <form action={signOutAction}>
           <DropdownMenuItem
             asChild
             onSelect={(event) => {

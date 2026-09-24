@@ -23,11 +23,11 @@ const DocumentBody: FC<Properties> = ({ document }) => {
     <article aria-labelledby={TITLE_ID} className="w-full max-w-[640px]">
       <h1
         id={TITLE_ID}
-        className="mb-2 font-serif text-4xl font-semibold tracking-[-0.02em]"
+        className="mb-2 font-serif text-4xl leading-[normal] font-semibold tracking-[-0.02em]"
       >
         {document.title}
       </h1>
-      <p className="mb-7 text-[12.5px] text-muted-foreground">
+      <p className="mb-7 text-[12.5px] leading-[normal] text-muted-foreground">
         {document.editedLabel}
       </p>
 

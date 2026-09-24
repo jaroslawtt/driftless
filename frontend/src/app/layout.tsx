@@ -10,9 +10,13 @@ const instrumentSans = Instrument_Sans({
   subsets: ["latin"],
 });
 
+// With the optical-size axis, as the design requests it (opsz 8..60): the
+// browser picks the cut drawn for each size, so the 36px title and the 17px
+// body text do not share one design.
 const sourceSerif = Source_Serif_4({
   variable: "--font-serif",
   subsets: ["latin"],
+  axes: ["opsz"],
 });
 
 const metadata = {

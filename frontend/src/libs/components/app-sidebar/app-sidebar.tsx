@@ -1,4 +1,4 @@
-import { type FC, type PropsWithChildren } from "react";
+import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
 import { Button, Input, Label } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
@@ -6,6 +6,7 @@ import { UserMenu } from "../user-menu/user-menu";
 type Properties = PropsWithChildren<{
   fullName: string;
   email: string;
+  signOutAction: ComponentProps<typeof UserMenu>["signOutAction"];
 }>;
 
 const SEARCH_INPUT_ID = "document-search";
@@ -15,7 +16,12 @@ const SEARCH_INPUT_ID = "document-search";
 // sign-out menu in the footer. "New document" and search do nothing yet, so
 // both are marked unavailable; the search field is also read-only, so it
 // does not take text it would ignore.
-const AppSidebar: FC<Properties> = ({ fullName, email, children }) => {
+const AppSidebar: FC<Properties> = ({
+  fullName,
+  email,
+  signOutAction,
+  children,
+}) => {
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-4 text-sidebar-foreground">
       <div className="flex items-center gap-[9px] px-1.5 pt-1 pb-4">
@@ -57,7 +63,11 @@ const AppSidebar: FC<Properties> = ({ fullName, email, children }) => {
       {children}
 
       <div className="mt-auto border-t border-sidebar-border pt-2.5">
-        <UserMenu fullName={fullName} email={email} />
+        <UserMenu
+          fullName={fullName}
+          email={email}
+          signOutAction={signOutAction}
+        />
       </div>
     </aside>
   );

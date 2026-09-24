@@ -2,7 +2,10 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocumentEditorPage } from "./document-editor";
+import {
+  DocumentEditorPage,
+  generateDocumentEditorMetadata,
+} from "./document-editor";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -259,6 +262,40 @@ describe("DocumentEditorPage", () => {
     await vi.waitFor(() => {
       expect(userSignOutAction).toHaveBeenCalledOnce();
     });
+  });
+
+  // Сначала сессия, потом 404: без входа не видно, какие id существуют.
+  it("неизвестный id без cookie — sign-in, а не notFound", async () => {
+    cookieStore.get.mockReturnValue(undefined);
+    const fetchMock = stubFetch(() => Response.json({ user: USER }));
+
+    await expect(
+      DocumentEditorPage(pageProperties("no-such-document")),
+    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    expect(notFound).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Сессию отозвали на другом устройстве: cookie есть, backend отвечает 401.
+  it("с отозванной сессией уводит на /session-expired", async () => {
+    stubFetch(() =>
+      Response.json({ message: "Authentication required" }, { status: 401 }),
+    );
+
+    await expect(
+      DocumentEditorPage(pageProperties("weekly-plan")),
+    ).rejects.toThrow("NEXT_REDIRECT /session-expired");
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["weekly-plan", "Weekly plan · Syncpad"],
+    ["no-such-document", "Syncpad"],
+  ])("заголовок вкладки для %s — %s", async (id, title) => {
+    await expect(
+      generateDocumentEditorMetadata(pageProperties(id)),
+    ).resolves.toEqual({ title });
   });
 
   it("без cookie уводит на sign-in, не спрашивая backend", async () => {

@@ -172,12 +172,16 @@ describe("DocumentsPage", () => {
     expect(screen.queryByText("Research")).toBeNull();
     expect(screen.queryByText("Personal")).toBeNull();
 
+    // Пока ничего не делают: помечены неактивными, в поиск нельзя печатать.
     expect(
       screen.getByRole("button", { name: "New document" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "Search documents" })).toBe(
-      screen.getByPlaceholderText("Search"),
-    );
+    ).toHaveAttribute("aria-disabled", "true");
+
+    const search = screen.getByRole("searchbox", { name: "Search documents" });
+
+    expect(search).toBe(screen.getByPlaceholderText("Search"));
+    expect(search).toHaveAttribute("aria-disabled", "true");
+    expect(search).toHaveAttribute("readonly");
   });
 
   it.each([

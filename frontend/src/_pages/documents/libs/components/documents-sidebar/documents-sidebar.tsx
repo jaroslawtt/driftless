@@ -3,6 +3,7 @@ import { type FC } from "react";
 import { SIDEBAR_NAV_ITEMS } from "../../constants/constants";
 import { AppSidebar, DisabledLink, Icon } from "~/libs/components/components";
 import { cn } from "~/libs/helpers/helpers";
+import { userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   fullName: string;
@@ -16,7 +17,11 @@ const NAV_ITEM_CLASS =
 // a page. The design's "Spaces" section is left out.
 const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
   return (
-    <AppSidebar fullName={fullName} email={email}>
+    <AppSidebar
+      fullName={fullName}
+      email={email}
+      signOutAction={userSignOutAction}
+    >
       <nav aria-label="Documents">
         <ul className="flex flex-col gap-px">
           {SIDEBAR_NAV_ITEMS.map((item) => {
