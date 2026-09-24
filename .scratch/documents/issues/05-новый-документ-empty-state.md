@@ -1,7 +1,7 @@
 # 05 — «New document» открывает пустой документ (empty state)
 
 Type: task
-Status: claimed — 2026-09-24
+Status: done — 2026-09-24, PR #15
 Blocked by: 04
 Source: макет «Syncpad — collaborative documents», артборд «New document — empty state»
 (https://claude.ai/artifact/JE8NGEqro8ZxY2w82ckzsx); копия исходника —
