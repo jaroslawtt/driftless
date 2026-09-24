@@ -23,6 +23,9 @@ describe("getAccessRedirect", () => {
     ["/documents/", false, null],
     ["/documents/weekly-plan/extra", false, null],
     ["/documents/:id", false, "/sign-in"],
+    // Новый документ — отдельная страница, тоже только после входа.
+    ["/documents/new", false, "/sign-in"],
+    ["/documents/new", true, null],
   ] as const)("%s, cookie: %s → %s", (pathname, hasSession, expected) => {
     expect(getAccessRedirect(pathname, hasSession)).toBe(expected);
   });

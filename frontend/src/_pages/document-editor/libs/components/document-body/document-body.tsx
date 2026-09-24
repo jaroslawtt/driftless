@@ -32,16 +32,20 @@ const DocumentBody: FC<Properties> = ({
   extensions,
 }) => {
   const descriptionId = useId();
+  // A new document has no "Edited …" line, so nothing to describe it with.
+  const hasDescription = editedLabel !== "";
 
   return (
     <article
       aria-label={name}
-      aria-describedby={descriptionId}
+      aria-describedby={hasDescription ? descriptionId : undefined}
       className="w-full max-w-[640px]"
     >
-      <p id={descriptionId} className="sr-only">
-        {editedLabel}
-      </p>
+      {hasDescription && (
+        <p id={descriptionId} className="sr-only">
+          {editedLabel}
+        </p>
+      )}
       {editor === null ? (
         <StaticDocumentContent
           content={content}

@@ -10,8 +10,15 @@ import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
 type Properties = {
-  // null until the editor mounts on the client (immediatelyRender: false).
+  // The editor the controls act on, or null while there is none to act on:
+  // until the editor mounts on the client (immediatelyRender: false), and
+  // while a new document is still blank (DocumentWorkspace).
   editor: Editor | null;
+  // A blank new document: the toolbar is drawn grey, as in the design,
+  // until there is text to format. WCAG sets no contrast minimum for an
+  // inactive control, and aria-disabled says it is one. Not set before
+  // mount, so an existing document's toolbar does not flash grey.
+  isInert: boolean;
 };
 
 type ToolbarState = {
@@ -154,8 +161,8 @@ const ToolbarDivider: FC = () => {
 // The formatting controls over the document. Each toggle's aria-pressed
 // follows the formatting under the caret. One toolbar tab stop: arrow keys,
 // Home and End move between the controls (Radix Toolbar's roving tabindex).
-// Until the editor exists the controls are drawn but marked unavailable.
-const FormattingToolbar: FC<Properties> = ({ editor }) => {
+// Without an editor the controls are drawn but marked unavailable.
+const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
   // The selector reads the `editor` prop, not the snapshot's: when the editor
   // appears after mount, Tiptap's snapshot still holds null until the first
   // transaction, and the toolbar would show defaults (Paragraph, nothing
@@ -174,7 +181,10 @@ const FormattingToolbar: FC<Properties> = ({ editor }) => {
   return (
     <Toolbar.Root
       aria-label="Formatting"
-      className="flex h-11 shrink-0 items-center gap-0.5 border-b border-muted px-5"
+      className={cn(
+        "flex h-11 shrink-0 items-center gap-0.5 border-b border-muted px-5",
+        isInert && "[&_button]:text-foreground-400",
+      )}
     >
       <BlockTypeMenu
         editor={editor}

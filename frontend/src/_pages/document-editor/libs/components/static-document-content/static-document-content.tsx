@@ -1,6 +1,7 @@
 import { type Extensions, type JSONContent } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
-import { type FC, type ReactNode } from "react";
+import { type FC, Fragment, type ReactNode } from "react";
+import { getBlockPlaceholder } from "../../helpers/helpers";
 
 type Properties = {
   content: JSONContent;
@@ -37,6 +38,31 @@ const StaticTaskItem: FC<TaskItemProperties> = ({ node, children }) => {
   );
 };
 
+type TextBlockNode = Parameters<typeof getBlockPlaceholder>[0];
+
+// The hint the editor's Placeholder extension puts on an empty top-level line
+// (class and data attribute), so an empty title reads "Untitled" before the
+// editor mounts too. Nested lines get none, as in the editor.
+const getPlaceholderAttributes = (
+  node: TextBlockNode,
+  parent: TextBlockNode | undefined,
+): { className?: string; "data-placeholder"?: string } => {
+  const placeholder =
+    parent?.type.name === "doc" ? getBlockPlaceholder(node) : "";
+
+  return placeholder === ""
+    ? {}
+    : { className: "is-empty", "data-placeholder": placeholder };
+};
+
+const HEADING_TAGS = { 1: "h1", 2: "h2", 3: "h3" } as const;
+
+const getHeadingTag = (node: TextBlockNode): "h1" | "h2" | "h3" => {
+  const level: unknown = node.attrs["level"];
+
+  return level === 2 || level === 3 ? HEADING_TAGS[level] : HEADING_TAGS[1];
+};
+
 const render = (content: JSONContent, extensions: Extensions): ReactNode => {
   return renderToReactElement({
     content,
@@ -46,6 +72,16 @@ const render = (content: JSONContent, extensions: Extensions): ReactNode => {
         taskItem: ({ node, children }) => (
           <StaticTaskItem node={node}>{children}</StaticTaskItem>
         ),
+        heading: ({ node, parent, children }) => {
+          const Tag = getHeadingTag(node);
+
+          return (
+            <Tag {...getPlaceholderAttributes(node, parent)}>{children}</Tag>
+          );
+        },
+        paragraph: ({ node, parent, children }) => (
+          <p {...getPlaceholderAttributes(node, parent)}>{children}</p>
+        ),
       },
     },
   });
@@ -53,9 +89,13 @@ const render = (content: JSONContent, extensions: Extensions): ReactNode => {
 
 // The document as plain HTML, for the server render and the first frame,
 // before the editor exists (it is created after mount). Same blocks, same
-// .document-content styles, the edited label after the first block as the
-// editor's widget puts it — so the page opens with its text and nothing
-// moves when the editor takes over. Nothing here is editable.
+// .document-content styles, the edited label (if any) after the first block
+// as the editor's widget puts it — so the page opens with its text and
+// nothing moves when the editor takes over. Nothing here is editable.
+//
+// Each render numbers its elements' keys from 0, so two renders side by side
+// can hand React the same key twice (a one-block title and a one-block rest
+// both come back as key 1); the fragments keep the two apart.
 const StaticDocumentContent: FC<Properties> = ({
   content,
   extensions,
@@ -65,12 +105,18 @@ const StaticDocumentContent: FC<Properties> = ({
 
   return (
     <div className="document-content">
-      {firstBlock !== undefined &&
-        render({ type: "doc", content: [firstBlock] }, extensions)}
-      <p aria-hidden="true" className="document-edited-label">
-        {editedLabel}
-      </p>
-      {render({ type: "doc", content: restBlocks }, extensions)}
+      <Fragment key="first-block">
+        {firstBlock !== undefined &&
+          render({ type: "doc", content: [firstBlock] }, extensions)}
+      </Fragment>
+      {editedLabel !== "" && (
+        <p aria-hidden="true" className="document-edited-label">
+          {editedLabel}
+        </p>
+      )}
+      <Fragment key="rest-blocks">
+        {render({ type: "doc", content: restBlocks }, extensions)}
+      </Fragment>
     </div>
   );
 };

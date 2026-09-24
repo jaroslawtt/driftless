@@ -19,7 +19,9 @@ behind sign-in, static data apart from the signed-in user in its sidebar
 footer; cards by default, a table with row selection at `/?view=table`; and
 `/documents/[id]` — the document editor, also behind sign-in: only
 `/documents/weekly-plan` exists, any other id is a 404; its body is a working
-rich-text editor, but nothing is saved and the rest of the screen is static) and
+rich-text editor, but nothing is saved and the rest of the screen is static;
+and `/documents/new` — a blank document the sidebar's "New document" opens,
+the same editor with templates, also behind sign-in and also unsaved) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
@@ -65,8 +67,8 @@ there redirects to the `/session-expired` route handler, which deletes the
 cookie once the backend confirms the rejection and sends the user to
 `/sign-in`. `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
 by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
-from `/sign-in` and `/sign-up`, signed-out users away from `/` and
-`/documents/:id` (a key there may hold `:name` segments, each matching one
+from `/sign-in` and `/sign-up`, signed-out users away from `/`,
+`/documents/:id` and `/documents/new` (a key there may hold `:name` segments, each matching one
 path segment).
 `requestApi` (`frontend/src/libs/packages/api/`) returns unchecked JSON with the
 HTTP status and never parses an empty body (204); callers validate the data
@@ -230,19 +232,38 @@ the like. Installed (`radix-nova` preset, neutral base) into
 The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 (ADR-0006): `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`,
 `@tiptap/extension-list` (checklist), `@tiptap/extension-link` (extended as
-`DocumentLink`) and `@tiptap/static-renderer` (the server-rendered text before
-the editor mounts), all in `frontend` only and pinned to one
+`DocumentLink`), `@tiptap/extensions` (its `Placeholder`: the "Untitled" and
+"Start writing" hints) and `@tiptap/static-renderer` (the server-rendered
+text before the editor mounts), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
-It lives in `frontend/src/_pages/document-editor/`: `DocumentWorkspace` is
-the page's one client component (toolbar, text, word count share one
-editor, created with `immediatelyRender: false`; until it exists the text is
+It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
+`DocumentWorkspace` is the page's one client component (toolbar, text, word
+count share one editor, created with `immediatelyRender: false`; until it exists the text is
 `StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
 into the same styles, so the server HTML has the text and nothing shifts);
 the extension list is
 `libs/extensions/get-document-extensions.ts`; the initial content is Tiptap
 JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
 the `.document-content` rules in `globals.css` (no
-`@tailwindcss/typography`). Links accept only `http:`, `https:` and `mailto:`
+`@tailwindcss/typography`).
+
+`/documents/new` (a static segment, so App Router matches it before `[id]`)
+runs the same `DocumentWorkspace` and has more client components:
+`DraftDocumentProvider` (a context around the whole page holding the draft's
+title), `NewDocumentWorkspace` (the workspace on `NEW_DOCUMENT`, an empty
+title and paragraph, with the caret in the title, the design's own spacing
+and `EmptyDocumentState` under the text), and `DraftDocumentTitle`, which
+the server-rendered breadcrumb and the sidebar's Recent item embed to show
+the title as it is typed. While the text is blank (`isDocumentBlank`) the
+templates (`DOCUMENT_TEMPLATES`, Tiptap JSON loaded with `setContent`, never
+HTML) and the invite note show and the toolbar is inert and grey.
+`BlankDocumentTitle` turns a blank document's first line back into a title
+(after select-all and delete). "New document" links carry a fresh
+`?draft=<uuid>` (`getNewDocumentPath`, drawn by the server-rendered sidebar)
+and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
+page starts a new draft: a same-URL navigation would keep the client state.
+
+Links accept only `http:`, `https:` and `mailto:`
 (`getLinkHref`, which strips control characters before reading the scheme),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The

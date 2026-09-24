@@ -301,5 +301,17 @@
     & .document-edited-label {
       @apply mb-7 font-sans text-[12.5px] leading-[normal] text-muted-foreground select-none;
     }
+
+    /* The hint of an empty title ("Untitled") and of an empty line right
+       under it ("Start writing"): Tiptap's Placeholder marks the empty line
+       with is-empty and data-placeholder, the static HTML before mount does
+       the same. Other empty lines keep quiet. muted-foreground (4.7:1 on
+       white), not the design's #D4D4D8 (1.5:1): a hint is text to read. The
+       hint takes no room, so the caret sits at the start of the line. */
+    & > h1:first-child.is-empty::before,
+    & > h1:first-child + p.is-empty::before {
+      @apply pointer-events-none float-left h-0 text-muted-foreground;
+      content: attr(data-placeholder);
+    }
   }
 }
