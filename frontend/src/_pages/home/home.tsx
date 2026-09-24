@@ -1,5 +1,5 @@
 import { type FC } from "react";
-import { SignOutButton } from "./libs/components/components";
+import { SignOutButton } from "~/libs/components/components";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
 
