@@ -66,18 +66,17 @@ const DocumentsTable: FC = () => {
 
   return (
     <>
-      {/* A fixed-height slot for the selection bar, so selecting the first
-          row does not push the table down under the pointer. The status
-          line is always in the DOM: a live region added together with its
-          text is often not announced, so it exists empty and then changes. */}
-      <div className="h-[52px]">
-        <p role="status" className="sr-only">
-          {selectedIds.size > 0 ? `${selectedIds.size} selected` : ""}
-        </p>
-        {selectedIds.size > 0 && (
-          <DocumentsSelectionBar selectedCount={selectedIds.size} />
-        )}
-      </div>
+      {/* The status line is always in the DOM: a live region added together
+          with its text is often not announced, so it exists empty and then
+          changes. The selection bar exists only while a row is selected, as
+          in the design; the table moving down on the first selection is
+          accepted. */}
+      <p role="status" className="sr-only">
+        {selectedIds.size > 0 ? `${selectedIds.size} selected` : ""}
+      </p>
+      {selectedIds.size > 0 && (
+        <DocumentsSelectionBar selectedCount={selectedIds.size} />
+      )}
       <div className="overflow-hidden rounded-lg border">
         <Table aria-label="All documents" className="table-fixed">
           <TableHeader>

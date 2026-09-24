@@ -343,10 +343,17 @@ describe("DocumentsPage", () => {
       screen.getByRole("checkbox", { name: `Select ${document.title}` }),
     );
 
-    // Видимый счётчик на панели; строку статуса проверяет expectSelected.
+    const table = screen.getByRole("table", { name: "All documents" });
+
+    // Видимый счётчик на панели и строка статуса. Без выбора между строкой
+    // статуса и таблицей нет ничего — ни панели, ни пустого места под неё;
+    // с выбором там ровно панель.
     const expectSelected = (count: number): void => {
+      const between = status.nextElementSibling;
+
       if (count === 0) {
         expect(status).toBeEmptyDOMElement();
+        expect(between?.contains(table)).toBe(true);
         expect(
           screen.queryByText(/ selected$/, { ignore: "[role=status]" }),
         ).toBeNull();
@@ -358,9 +365,14 @@ describe("DocumentsPage", () => {
       }
 
       expect(status).toHaveTextContent(`${count} selected`);
-      expect(
+      expect(between?.contains(table)).toBe(false);
+      expect(between).toContainElement(
         screen.getByText(`${count} selected`, { ignore: "[role=status]" }),
-      ).toBeVisible();
+      );
+      expect(between).toContainElement(
+        screen.getByRole("button", { name: "Move to space" }),
+      );
+      expect(between?.nextElementSibling?.contains(table)).toBe(true);
     };
 
     expectSelected(0);

@@ -14,7 +14,7 @@ type Properties = {
 // carries the same text and announces each change.
 const DocumentsSelectionBar: FC<Properties> = ({ selectedCount }) => {
   return (
-    <div className="flex h-10 items-center justify-between rounded-lg border bg-row-selected px-3.5">
+    <div className="mb-3 flex h-10 items-center justify-between rounded-lg border bg-row-selected px-3.5">
       <p
         aria-hidden="true"
         className="text-[12.5px] font-medium text-foreground-700"
