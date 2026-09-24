@@ -1,4 +1,5 @@
-import { AvatarTone, PinnedStatus, Space } from "../enums/enums";
+import { PinnedStatus, Space } from "../enums/enums";
+import { AvatarTone } from "~/libs/enums/enums";
 
 // The first page of the table view: 8 of the 12 documents, newest edit
 // first. `overflowCount` is how many more people share the document than

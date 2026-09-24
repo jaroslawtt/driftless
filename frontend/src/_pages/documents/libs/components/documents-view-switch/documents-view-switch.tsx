@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { type DocumentsView } from "../../types/types";
-import { Icon } from "../icon/icon";
+import { Icon } from "~/libs/components/components";
 import { Button, ButtonGroup } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 

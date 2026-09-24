@@ -1,10 +1,12 @@
 import { type FC } from "react";
 import { type TableDocument } from "../../types/types";
-import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
-import { DisabledLink } from "../disabled-link/disabled-link";
 import { DocumentStatusLabel } from "../document-status-label/document-status-label";
-import { Icon } from "../icon/icon";
 import { SpaceLabel } from "../space-label/space-label";
+import {
+  CollaboratorAvatars,
+  DisabledLink,
+  Icon,
+} from "~/libs/components/components";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 

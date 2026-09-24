@@ -1,4 +1,5 @@
-import { AvatarTone, PinnedStatus } from "../enums/enums";
+import { PinnedStatus } from "../enums/enums";
+import { AvatarTone } from "~/libs/enums/enums";
 
 const PINNED_DOCUMENTS = [
   {

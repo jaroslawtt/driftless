@@ -89,6 +89,37 @@ const ICON_PATHS = {
   comment: (
     <path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />
   ),
+  bulletedList: (
+    <>
+      <path d="M9 6h11" />
+      <path d="M9 12h11" />
+      <path d="M9 18h11" />
+      <path d="M4.5 6h.01" />
+      <path d="M4.5 12h.01" />
+      <path d="M4.5 18h.01" />
+    </>
+  ),
+  checklist: (
+    <>
+      <path d="M3.5 6.5l2 2 3-3.5" />
+      <path d="M3.5 16.5l2 2 3-3.5" />
+      <path d="M12 7h9" />
+      <path d="M12 17h9" />
+    </>
+  ),
+  quote: (
+    <>
+      <path d="M5 6v12" />
+      <path d="M10 8h9" />
+      <path d="M10 16h9" />
+    </>
+  ),
+  link: (
+    <>
+      <path d="M10 13a4 4 0 0 0 5.7.4l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.4 1.4" />
+      <path d="M14 11a4 4 0 0 0-5.7-.4L5.7 13.2a4 4 0 0 0 5.7 5.7l1.4-1.4" />
+    </>
+  ),
   // The one filled icon: three dots with no outline.
   more: (
     <g fill="currentColor" stroke="none">

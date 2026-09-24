@@ -1,4 +1,4 @@
-import { AvatarTone } from "../enums/enums";
+import { AvatarTone } from "~/libs/enums/enums";
 
 const RECENT_DOCUMENTS = [
   {

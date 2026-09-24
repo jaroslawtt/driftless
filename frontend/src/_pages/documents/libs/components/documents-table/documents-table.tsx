@@ -5,7 +5,7 @@ import { TABLE_DOCUMENTS } from "../../constants/constants";
 import { type TableDocument } from "../../types/types";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
-import { Icon } from "../icon/icon";
+import { Icon } from "~/libs/components/components";
 import {
   Checkbox,
   Table,

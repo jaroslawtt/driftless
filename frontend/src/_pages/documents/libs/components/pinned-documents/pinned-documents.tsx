@@ -1,7 +1,7 @@
 import { type FC } from "react";
 import { PINNED_DOCUMENTS } from "../../constants/constants";
 import { PinnedDocumentCard } from "../pinned-document-card/pinned-document-card";
-import { SectionHeading } from "../section-heading/section-heading";
+import { SectionHeading } from "~/libs/components/components";
 
 const HEADING_ID = "pinned-heading";
 

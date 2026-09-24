@@ -1,7 +1,6 @@
 "use client";
 import { type FC } from "react";
-import { getNameParts } from "../../helpers/helpers";
-import { SignOutButton } from "~/libs/components/components";
+import { SignOutButton } from "../sign-out-button/sign-out-button";
 import {
   Avatar,
   AvatarFallback,
@@ -12,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
+import { getNameParts } from "~/libs/helpers/helpers";
 import { userSignOutAction } from "~/packages/users/users";
 
 type Properties = {

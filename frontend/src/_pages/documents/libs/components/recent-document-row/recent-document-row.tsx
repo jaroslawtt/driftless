@@ -1,7 +1,6 @@
 import { type FC } from "react";
 import { type RecentDocument } from "../../types/types";
-import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
-import { Icon } from "../icon/icon";
+import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 
 type Properties = {
   document: RecentDocument;

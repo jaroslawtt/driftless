@@ -1,7 +1,7 @@
 import { type FC } from "react";
 import { type PinnedDocument } from "../../types/types";
-import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
 import { DocumentStatusLabel } from "../document-status-label/document-status-label";
+import { CollaboratorAvatars } from "~/libs/components/components";
 
 type Properties = {
   document: PinnedDocument;
