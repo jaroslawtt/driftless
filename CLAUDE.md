@@ -206,7 +206,8 @@ block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
 `next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
 light theme only, `foreground-700`, `foreground-600` (text) and
-`foreground-400` (icons only: 2.6:1 on white is too faint for text), named by
+`foreground-400` (icons only: 2.6:1 on white is too faint for text) and
+`foreground-300` (a fill for the Documents table's space markers), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`.
 Use a token before a hex.
 

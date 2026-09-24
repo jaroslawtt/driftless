@@ -6,6 +6,7 @@ import {
   PINNED_DOCUMENTS,
   RECENT_DOCUMENTS,
   SIDEBAR_NAV_ITEMS,
+  TABLE_DOCUMENTS,
 } from "./libs/constants/constants";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import { userSignOutAction } from "~/packages/users/users";
@@ -47,10 +48,20 @@ const stubFetch = (response: () => Response): ReturnType<typeof vi.fn> => {
   return fetchMock;
 };
 
-const renderSignedIn = async (): Promise<ReturnType<typeof vi.fn>> => {
+type SearchParameters = Record<string, string | string[] | undefined>;
+
+const pageProperties = (
+  searchParameters: SearchParameters = {},
+): Parameters<typeof DocumentsPage>[0] => ({
+  searchParams: Promise.resolve(searchParameters),
+});
+
+const renderSignedIn = async (
+  searchParameters: SearchParameters = {},
+): Promise<ReturnType<typeof vi.fn>> => {
   const fetchMock = stubFetch(() => Response.json({ user: USER }));
 
-  render(await DocumentsPage({}));
+  render(await DocumentsPage(pageProperties(searchParameters)));
 
   return fetchMock;
 };
@@ -167,14 +178,194 @@ describe("DocumentsPage", () => {
     expect(screen.getByRole("searchbox", { name: "Search documents" })).toBe(
       screen.getByPlaceholderText("Search"),
     );
-    expect(screen.getByRole("button", { name: "Grid view" })).toHaveAttribute(
-      "aria-pressed",
+  });
+
+  it.each([
+    ["без параметра", {}],
+    ["с неизвестным view", { view: "grid" }],
+    ["с повтором view", { view: ["table", "cards"] }],
+    ["с view=cards", { view: "cards" }],
+  ])("%s — карточный вид", async (_, searchParameters) => {
+    await renderSignedIn(searchParameters);
+
+    expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Recently edited" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Last edited/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Filter/ })).toBeNull();
+
+    const cardView = screen.getByRole("link", { name: "Card view" });
+    const tableView = screen.getByRole("link", { name: "Table view" });
+
+    expect(cardView).toHaveAttribute("aria-current", "true");
+    expect(cardView).toHaveAttribute("href", "/?view=cards");
+    expect(tableView).not.toHaveAttribute("aria-current");
+    expect(tableView).toHaveAttribute("href", "/?view=table");
+  });
+
+  it("?view=table — таблица из 8 документов вместо карточек", async () => {
+    await renderSignedIn({ view: "table" });
+
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Recently edited" }),
+    ).toBeNull();
+
+    const table = screen.getByRole("table", { name: "All documents" });
+    const [head, body] = within(table).getAllByRole("rowgroup");
+
+    expect(head).toBeDefined();
+    expect(body).toBeDefined();
+    if (!head || !body) {
+      return;
+    }
+
+    const headerNames = [
+      "Select all documents",
+      "Name",
+      "Space",
+      "Shared with",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ];
+
+    expect(within(head).getAllByRole("columnheader")).toHaveLength(
+      headerNames.length,
+    );
+    for (const name of headerNames) {
+      expect(within(head).getByRole("columnheader", { name })).toHaveAttribute(
+        "scope",
+        "col",
+      );
+    }
+    expect(
+      within(head).getByRole("columnheader", { name: "Last edited" }),
+    ).toHaveAttribute("aria-sort", "descending");
+
+    const rows = within(body).getAllByRole("row");
+
+    expect(rows).toHaveLength(8);
+    TABLE_DOCUMENTS.forEach((document, index) => {
+      const row = rows[index];
+
+      expect(row).toBeDefined();
+      if (!row) {
+        return;
+      }
+
+      expect(
+        within(row).getByRole("checkbox", { name: `Select ${document.title}` }),
+      ).not.toBeChecked();
+      expect(within(row).getByText(document.title)).toBeVisible();
+      expect(within(row).getByText(document.space)).toBeVisible();
+      expect(within(row).getByText(String(document.versions))).toBeVisible();
+      expect(
+        within(row).getByText(`${document.editedLabel} · ${document.editedBy}`),
+      ).toBeVisible();
+      expect(
+        within(row).getByRole("button", {
+          name: `More options for ${document.title}`,
+        }),
+      ).toHaveAttribute("aria-disabled", "true");
+    });
+
+    const [weeklyPlan, , , interviewQuestions, , teamHandbook] = rows;
+
+    expect(
+      weeklyPlan && within(weeklyPlan).getByText("2 editing"),
+    ).toBeVisible();
+    expect(
+      interviewQuestions && within(interviewQuestions).getByText("Shared"),
+    ).toBeVisible();
+    expect(
+      teamHandbook && within(teamHandbook).getByText("3 comments"),
+    ).toBeInTheDocument();
+    expect(teamHandbook && within(teamHandbook).getByText("+4")).toBeVisible();
+    expect(
+      teamHandbook && within(teamHandbook).getByText("Shared with 6 people"),
+    ).toBeInTheDocument();
+
+    expect(screen.getByText("Showing 8 of 12 documents")).toBeVisible();
+    for (const name of [/^Filter/, /^Columns/, "Previous", "Next"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    }
+    expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
+
+    expect(screen.getByRole("link", { name: "Table view" })).toHaveAttribute(
+      "aria-current",
       "true",
     );
-    expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+    expect(screen.getByRole("link", { name: "Card view" })).not.toHaveAttribute(
+      "aria-current",
     );
+  });
+
+  it("выбор строк: счётчик, панель действий, Select all", async () => {
+    await renderSignedIn({ view: "table" });
+
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all documents",
+    });
+    const rowCheckboxes = TABLE_DOCUMENTS.map((document) =>
+      screen.getByRole("checkbox", { name: `Select ${document.title}` }),
+    );
+
+    // Без выбора панели действий нет.
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to space" })).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Weekly plan" }),
+    );
+
+    expect(screen.getByText("1 selected")).toBeVisible();
+    expect(selectAll).toHaveAttribute("aria-checked", "mixed");
+    for (const name of ["Move to space", "Share", "Archive"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    }
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Product roadmap Q4" }),
+    );
+
+    expect(screen.getByText("2 selected")).toBeVisible();
+
+    fireEvent.click(selectAll);
+
+    expect(screen.getByText("8 selected")).toBeVisible();
+    expect(selectAll).toBeChecked();
+    for (const checkbox of rowCheckboxes) {
+      expect(checkbox).toBeChecked();
+    }
+
+    fireEvent.click(selectAll);
+
+    expect(selectAll).not.toBeChecked();
+    for (const checkbox of rowCheckboxes) {
+      expect(checkbox).not.toBeChecked();
+    }
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move to space" })).toBeNull();
+
+    const tripChecklist = screen.getByRole("checkbox", {
+      name: "Select Trip checklist",
+    });
+
+    fireEvent.click(tripChecklist);
+    expect(screen.getByText("1 selected")).toBeVisible();
+    fireEvent.click(tripChecklist);
+    expect(screen.queryByText(/ selected$/)).toBeNull();
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {
@@ -216,7 +407,9 @@ describe("DocumentsPage", () => {
     cookieStore.get.mockReturnValue(undefined);
     const fetchMock = stubFetch(() => Response.json({ user: USER }));
 
-    await expect(DocumentsPage({})).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -229,7 +422,7 @@ describe("DocumentsPage", () => {
       Response.json({ message: "Authentication required" }, { status: 401 }),
     );
 
-    await expect(DocumentsPage({})).rejects.toThrow(
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "NEXT_REDIRECT /session-expired",
     );
     expect(cookieStore.delete).not.toHaveBeenCalled();
@@ -245,7 +438,7 @@ describe("DocumentsPage", () => {
   it("ответ /auth/me не той формы — ошибка, а не пустая страница", async () => {
     stubFetch(() => Response.json({ user: { email: "grace@example.com" } }));
 
-    await expect(DocumentsPage({})).rejects.toThrow(
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "Something went wrong. Please try again.",
     );
   });

@@ -1,7 +1,7 @@
 # 02 — Табличный вид экрана Documents и переключатель «карточки / таблица»
 
 Type: task
-Status: open
+Status: claimed — 2026-09-24
 Blocked by: 01
 Source: макет «Syncpad — collaborative documents», артборды «Documents — cards» и
 «Documents — table» (https://claude.ai/artifact/JE8NGEqro8ZxY2w82ckzsx); копии исходников —

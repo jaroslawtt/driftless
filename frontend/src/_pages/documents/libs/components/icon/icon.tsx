@@ -65,6 +65,24 @@ const ICON_PATHS = {
       <path d="M4 17h16" />
     </>
   ),
+  filter: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M7 12h10" />
+      <path d="M10 18h4" />
+    </>
+  ),
+  comment: (
+    <path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />
+  ),
+  // The one filled icon: three dots with no outline.
+  more: (
+    <g fill="currentColor" stroke="none">
+      <circle cx="5" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="19" cy="12" r="1.6" />
+    </g>
+  ),
 } satisfies Record<string, ReactNode>;
 
 type Properties = {
