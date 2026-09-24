@@ -6,7 +6,7 @@ import {
 } from "@shared/index";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FC } from "react";
+import { type FC, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { PasswordStrength } from "../password-strength/password-strength";
@@ -36,6 +36,10 @@ const DEFAULT_VALUES: UserSignUpRequestDto = {
 
 const SignUpForm: FC = () => {
   const router = useRouter();
+  // The action resolves before the navigation to the root finishes. Without
+  // the transition the button would be enabled again for that moment, and a
+  // second click would hit 409 for the account just created.
+  const [isNavigating, startNavigation] = useTransition();
   const {
     control,
     formState: { errors, isSubmitting },
@@ -61,9 +65,12 @@ const SignUpForm: FC = () => {
 
     toast.success(result.data.message, { description: result.data.email });
     // The action has set the session cookie; the root is the signed-in home.
-    router.replace(AppRoute.ROOT);
+    startNavigation(() => {
+      router.replace(AppRoute.ROOT);
+    });
   };
 
+  const isBusy = isSubmitting || isNavigating;
   const submit = handleSubmit(handleSignUp);
 
   return (
@@ -160,11 +167,11 @@ const SignUpForm: FC = () => {
         <Button
           type="submit"
           size="lg"
-          disabled={isSubmitting}
-          aria-busy={isSubmitting}
+          disabled={isBusy}
+          aria-busy={isBusy}
           className="h-9.5 w-full"
         >
-          {isSubmitting ? (
+          {isBusy ? (
             <>
               <Spinner />
               Creating account…
