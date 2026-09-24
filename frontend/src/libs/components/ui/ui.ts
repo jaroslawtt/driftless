@@ -22,6 +22,8 @@ export {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./dropdown-menu";
@@ -39,6 +41,7 @@ export {
 } from "./field";
 export { Input } from "./input";
 export { Label } from "./label";
+export { Popover, PopoverContent, PopoverTrigger } from "./popover";
 export { Separator } from "./separator";
 export { Spinner } from "./spinner";
 export { Toaster } from "./sonner";
