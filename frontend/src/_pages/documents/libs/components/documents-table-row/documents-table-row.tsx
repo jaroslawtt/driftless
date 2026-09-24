@@ -3,7 +3,7 @@ import { type TableDocument } from "../../types/types";
 import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
 import { DisabledLink } from "../disabled-link/disabled-link";
 import { Icon } from "../icon/icon";
-import { PinnedStatusLabel } from "../pinned-status-label/pinned-status-label";
+import { DocumentStatusLabel } from "../document-status-label/document-status-label";
 import { SpaceLabel } from "../space-label/space-label";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -32,7 +32,7 @@ const DocumentsTableRow: FC<Properties> = ({
   return (
     <TableRow
       data-state={isSelected ? "selected" : undefined}
-      className="group/row h-[52px] border-muted data-[state=selected]:bg-muted/50"
+      className="group/row h-[52px] border-muted data-[state=selected]:bg-row-selected"
     >
       <TableCell className={CELL_CLASS}>
         <Checkbox
@@ -60,7 +60,7 @@ const DocumentsTableRow: FC<Properties> = ({
           >
             {document.title}
           </DisabledLink>
-          {document.status && <PinnedStatusLabel status={document.status} />}
+          {document.status && <DocumentStatusLabel status={document.status} />}
           {document.commentCount !== null && (
             <span className="inline-flex shrink-0 items-center gap-[5px] text-[11.5px] text-muted-foreground">
               <Icon name="comment" className="size-3" />
@@ -77,6 +77,7 @@ const DocumentsTableRow: FC<Properties> = ({
         <CollaboratorAvatars
           collaborators={document.collaborators}
           overflowCount={document.overflowCount}
+          isOnSelectedRow={isSelected}
         />
         <span className="sr-only">{getSharedWithLabel(sharedWithCount)}</span>
       </TableCell>
@@ -87,15 +88,16 @@ const DocumentsTableRow: FC<Properties> = ({
         {`${document.editedLabel} · ${document.editedBy}`}
       </TableCell>
       <TableCell className="py-0 pr-3.5 pl-3.5">
-        {/* Shown on hover, on keyboard focus and on a selected row, as the
-            design shows it only on the selected ones. No menu yet. */}
+        {/* The design shows it only on selected rows. Here it also shows
+            on hover, on keyboard focus, and always on a device that cannot
+            hover (touch), where hover would never reveal it. No menu yet. */}
         <Button
           type="button"
           variant="ghost"
           size="icon-xs"
           aria-label={`More options for ${document.title}`}
           aria-disabled="true"
-          className="rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100"
+          className="rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Icon name="more" className="size-3.5" />
         </Button>

@@ -40,6 +40,7 @@
   --color-foreground-300: var(--foreground-300);
   --color-avatar-medium: var(--avatar-medium);
   --color-avatar-light: var(--avatar-light);
+  --color-row-selected: var(--row-selected);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -83,6 +84,10 @@
   --foreground-300: oklch(0.87 0 0);
   --avatar-medium: oklch(0.439 0 0);
   --avatar-light: oklch(0.922 0 0);
+  /* A selected table row: the design's #FAFAFA, which is also what
+     muted/50 over white comes to. Opaque, so the 2px ring around an avatar
+     in that row can take the same colour and still hide what it overlaps. */
+  --row-selected: oklch(0.985 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);

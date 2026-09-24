@@ -267,11 +267,18 @@ describe("DocumentsPage", () => {
       expect(
         within(row).getByText(`${document.editedLabel} · ${document.editedBy}`),
       ).toBeVisible();
-      expect(
-        within(row).getByRole("button", {
-          name: `More options for ${document.title}`,
-        }),
-      ).toHaveAttribute("aria-disabled", "true");
+      const moreOptions = within(row).getByRole("button", {
+        name: `More options for ${document.title}`,
+      });
+
+      expect(moreOptions).toHaveAttribute("aria-disabled", "true");
+      // Скрыта до hover, но видна при фокусе с клавиатуры и на устройствах
+      // без hover. jsdom не считает CSS, поэтому проверяются классы.
+      expect(moreOptions).toHaveClass(
+        "opacity-0",
+        "focus-visible:opacity-100",
+        "[@media(hover:none)]:opacity-100",
+      );
     });
 
     const [weeklyPlan, , , interviewQuestions, , teamHandbook] = rows;
@@ -311,6 +318,9 @@ describe("DocumentsPage", () => {
   it("выбор строк: счётчик, панель действий, Select all", async () => {
     await renderSignedIn({ view: "table" });
 
+    // Строка статуса есть в DOM до любого выбора, иначе screen reader может
+    // не объявить первое изменение.
+    const status = screen.getByRole("status");
     const selectAll = screen.getByRole("checkbox", {
       name: "Select all documents",
     });
@@ -318,15 +328,33 @@ describe("DocumentsPage", () => {
       screen.getByRole("checkbox", { name: `Select ${document.title}` }),
     );
 
-    // Без выбора панели действий нет.
-    expect(screen.queryByText(/ selected$/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Move to space" })).toBeNull();
+    // Видимый счётчик на панели; строку статуса проверяет expectSelected.
+    const expectSelected = (count: number): void => {
+      if (count === 0) {
+        expect(status).toBeEmptyDOMElement();
+        expect(
+          screen.queryByText(/ selected$/, { ignore: "[role=status]" }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole("button", { name: "Move to space" }),
+        ).toBeNull();
+
+        return;
+      }
+
+      expect(status).toHaveTextContent(`${count} selected`);
+      expect(
+        screen.getByText(`${count} selected`, { ignore: "[role=status]" }),
+      ).toBeVisible();
+    };
+
+    expectSelected(0);
 
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Select Weekly plan" }),
     );
 
-    expect(screen.getByText("1 selected")).toBeVisible();
+    expectSelected(1);
     expect(selectAll).toHaveAttribute("aria-checked", "mixed");
     for (const name of ["Move to space", "Share", "Archive"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute(
@@ -339,11 +367,11 @@ describe("DocumentsPage", () => {
       screen.getByRole("checkbox", { name: "Select Product roadmap Q4" }),
     );
 
-    expect(screen.getByText("2 selected")).toBeVisible();
+    expectSelected(2);
 
     fireEvent.click(selectAll);
 
-    expect(screen.getByText("8 selected")).toBeVisible();
+    expectSelected(8);
     expect(selectAll).toBeChecked();
     for (const checkbox of rowCheckboxes) {
       expect(checkbox).toBeChecked();
@@ -355,17 +383,49 @@ describe("DocumentsPage", () => {
     for (const checkbox of rowCheckboxes) {
       expect(checkbox).not.toBeChecked();
     }
-    expect(screen.queryByText(/ selected$/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Move to space" })).toBeNull();
+    expectSelected(0);
 
     const tripChecklist = screen.getByRole("checkbox", {
       name: "Select Trip checklist",
     });
 
     fireEvent.click(tripChecklist);
-    expect(screen.getByText("1 selected")).toBeVisible();
+    expectSelected(1);
     fireEvent.click(tripChecklist);
-    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expectSelected(0);
+  });
+
+  // Частичный выбор выглядит иначе, чем полный: минус вместо галочки.
+  it("Select all: минус при частичном выборе, галочка при полном", async () => {
+    await renderSignedIn({ view: "table" });
+
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all documents",
+    });
+    const checkIcon = '[data-slot="checkbox-check-icon"]';
+    const minusIcon = '[data-slot="checkbox-indeterminate-icon"]';
+
+    expect(selectAll.querySelector(checkIcon)).toBeNull();
+    expect(selectAll.querySelector(minusIcon)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Reading list" }),
+    );
+
+    expect(selectAll).toHaveAttribute("data-state", "indeterminate");
+    expect(selectAll.querySelector(minusIcon)).not.toBeNull();
+    expect(selectAll.querySelector(checkIcon)).toBeNull();
+
+    fireEvent.click(selectAll);
+
+    expect(selectAll).toHaveAttribute("data-state", "checked");
+    expect(selectAll.querySelector(checkIcon)).not.toBeNull();
+    expect(selectAll.querySelector(minusIcon)).toBeNull();
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Reading list" })
+        .querySelector(checkIcon),
+    ).not.toBeNull();
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {

@@ -9,11 +9,16 @@ type Properties = {
 
 // Shown above the table while at least one row is selected. The actions do
 // nothing yet (spaces, sharing and the archive have no screens), so they
-// are marked unavailable while keeping the design's look.
+// are marked unavailable while keeping the design's look. The count is
+// hidden from screen readers: the table's status line right before it
+// carries the same text and announces each change.
 const DocumentsSelectionBar: FC<Properties> = ({ selectedCount }) => {
   return (
-    <div className="mb-3 flex h-10 items-center justify-between rounded-lg border bg-muted/50 px-3.5">
-      <p className="text-[12.5px] font-medium text-foreground-700">
+    <div className="flex h-10 items-center justify-between rounded-lg border bg-row-selected px-3.5">
+      <p
+        aria-hidden="true"
+        className="text-[12.5px] font-medium text-foreground-700"
+      >
         {selectedCount} selected
       </p>
       <div className="flex items-center gap-1.5">

@@ -17,15 +17,15 @@ type Collaborator = (
   | TableDocument
 )["collaborators"][number];
 // The "2 editing" / "Shared" label, on a pinned card and in a table row.
-type PinnedDocumentStatus = NonNullable<
+type DocumentStatus = NonNullable<
   PinnedDocument["status"] | TableDocument["status"]
 >;
 
 export {
   type Collaborator,
+  type DocumentStatus,
   type DocumentsView,
   type PinnedDocument,
-  type PinnedDocumentStatus,
   type RecentDocument,
   type TableDocument,
 };

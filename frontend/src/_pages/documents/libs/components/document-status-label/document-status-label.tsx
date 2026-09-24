@@ -1,14 +1,15 @@
 import { type FC } from "react";
 import { PinnedStatus } from "../../enums/enums";
-import { type PinnedDocumentStatus } from "../../types/types";
+import { type DocumentStatus } from "../../types/types";
 import { Badge } from "~/libs/components/ui/ui";
 
 type Properties = {
-  status: PinnedDocumentStatus;
+  status: DocumentStatus;
 };
 
-// The label in the top right corner of a pinned card.
-const PinnedStatusLabel: FC<Properties> = ({ status }) => {
+// A document's "2 editing" or "Shared" label: in the top right corner of a
+// pinned card and after the name in a table row.
+const DocumentStatusLabel: FC<Properties> = ({ status }) => {
   switch (status.kind) {
     case PinnedStatus.EDITING: {
       return (
@@ -41,4 +42,4 @@ const PinnedStatusLabel: FC<Properties> = ({ status }) => {
   }
 };
 
-export { PinnedStatusLabel };
+export { DocumentStatusLabel };
