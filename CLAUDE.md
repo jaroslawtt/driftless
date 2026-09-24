@@ -228,8 +228,10 @@ the like. Installed (`radix-nova` preset, neutral base) into
 ### Document editor (Tiptap)
 
 The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
-(ADR-0006): `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit` and
-`@tiptap/extension-list` (checklist), all in `frontend` only and pinned to one
+(ADR-0006): `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`,
+`@tiptap/extension-list` (checklist), `@tiptap/extension-link` (extended as
+`DocumentLink`) and `@tiptap/static-renderer` (the server-rendered text before
+the editor mounts), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`: `DocumentWorkspace` is
 the page's one client component (toolbar, text, word count share one
@@ -238,7 +240,9 @@ editor, created with `immediatelyRender: false`); the extension list is
 JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
 the `.document-content` rules in `globals.css` (no
 `@tailwindcss/typography`). Links accept only `http:`, `https:` and `mailto:`
-(`getLinkHref`), both in the toolbar field and in the Link extension. The
+(`getLinkHref`, which strips control characters before reading the scheme),
+both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
+fixed whatever pasted HTML says. The
 toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar). Nothing
 is saved: a reload starts from the constant. In tests, jsdom cannot type into
 `contenteditable` or measure a selection: they set the selection and insert

@@ -19,6 +19,12 @@ describe("getLinkHref", () => {
     "javascript:alert(1)",
     " JavaScript:alert(document.cookie)",
     "java\tscript:alert(1)",
+    // С «портом» и «путём» они разбираются как https://javascript:80/…,
+    // если приклеить https:// к сырому тексту, а браузер видит javascript:.
+    "java\tscript:80/alert(1)",
+    "javascript\n:80/alert(1)",
+    "jav\rascript:1/alert(1)",
+    "java\u0000script:1/alert(1)",
     "data:text/html,<script>alert(1)</script>",
     "vbscript:msgbox(1)",
     "file:///etc/passwd",

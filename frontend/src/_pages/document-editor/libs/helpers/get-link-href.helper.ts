@@ -3,20 +3,32 @@ import { ALLOWED_LINK_PROTOCOLS } from "../constants/constants";
 // Starts with a URL scheme ("name:"), as opposed to a bare "example.com".
 const SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
 
-// The href to store for what was typed in the link field, or null when the
-// link is not allowed. A bare address gets https://. The scheme is checked on
-// the parsed URL, not on the raw text: the URL parser drops tabs and newlines,
-// so "java\tscript:" is javascript: to a browser and must be to us too.
-const getLinkHref = (input: string): string | null => {
-  const trimmed = input.trim();
+// Control characters: a browser's URL parser drops tabs and newlines anywhere
+// in an address, so "java\tscript:" is javascript: once clicked.
+// eslint-disable-next-line no-control-regex -- matching them is the point
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/g;
 
-  if (trimmed === "") {
+const WHITESPACE = /\s/g;
+
+// The href to store for a link, or null when the link is not allowed: only
+// http:, https: and mailto:. A bare address gets https://.
+//
+// Control characters are removed before anything else, and the scheme is
+// looked for with spaces removed too. Otherwise "java\tscript:80/x" has no
+// scheme by the pattern, gets https:// glued on, and parses as the harmless
+// https://javascript:80/x — while the browser, which strips the tab, runs it
+// as javascript:. The returned href is the parsed URL, so what is stored is
+// what the browser will open.
+const getLinkHref = (input: string): string | null => {
+  const cleaned = input.replace(CONTROL_CHARACTERS, "").trim();
+
+  if (cleaned === "") {
     return null;
   }
 
-  const candidate = SCHEME_PATTERN.test(trimmed)
-    ? trimmed
-    : `https://${trimmed}`;
+  const candidate = SCHEME_PATTERN.test(cleaned.replace(WHITESPACE, ""))
+    ? cleaned
+    : `https://${cleaned}`;
 
   if (!URL.canParse(candidate)) {
     return null;
