@@ -1,7 +1,7 @@
 # 01 — Таблица documents и endpoint'ы создания, чтения и обновления
 
 Type: task
-Status: claimed — 2026-09-24
+Status: done — 2026-09-24, PR #16
 Blocked by: none
 Source: [ADR-0007](../../../docs/adr/0007-document-storage-json-and-optimistic-version.md)
 
