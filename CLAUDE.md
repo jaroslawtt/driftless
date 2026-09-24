@@ -204,10 +204,11 @@ Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
 `frontend/src/app/globals.css` via `@import "tailwindcss"` and an `@theme inline`
 block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
-`next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds
-three text greys: `soft-foreground` (neutral-700), `medium-foreground`
-(neutral-600) and `subtle-foreground` (neutral-400), around shadcn's
-`muted-foreground` (neutral-500). Use a token before a hex.
+`next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
+light theme only, `foreground-700`, `foreground-600` (text) and
+`foreground-400` (icons only: 2.6:1 on white is too faint for text), named by
+neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`.
+Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
 primitive with the CLI rather than hand-rolling buttons, dialogs, selects and

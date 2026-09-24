@@ -12,7 +12,7 @@ const SectionHeading: FC<Properties> = ({ id, className, children }) => {
     <h2
       id={id}
       className={cn(
-        "text-[11px] font-medium tracking-[0.06em] text-subtle-foreground uppercase",
+        "text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase",
         className,
       )}
     >

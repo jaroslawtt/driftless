@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { type FC } from "react";
 import { RECENT_DOCUMENTS } from "../../constants/constants";
+import { DisabledLink } from "../disabled-link/disabled-link";
 import { RecentDocumentRow } from "../recent-document-row/recent-document-row";
 import { SectionHeading } from "../section-heading/section-heading";
 
@@ -11,13 +11,10 @@ const RecentDocuments: FC = () => {
     <section aria-labelledby={HEADING_ID}>
       <div className="flex items-baseline justify-between pb-2.5">
         <SectionHeading id={HEADING_ID}>Recently edited</SectionHeading>
-        {/* The activity history has no page yet. */}
-        <Link
-          href="#"
-          className="text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
-        >
+        {/* The activity history has no screen yet. */}
+        <DisabledLink className="text-[12.5px] text-muted-foreground">
           Activity
-        </Link>
+        </DisabledLink>
       </div>
       <ul className="overflow-hidden rounded-lg border">
         {RECENT_DOCUMENTS.map((document) => (

@@ -6,8 +6,8 @@ import { cn } from "~/libs/helpers/helpers";
 
 const TONE_CLASS = {
   [AvatarTone.DARK]: "bg-primary text-primary-foreground",
-  [AvatarTone.MEDIUM]: "bg-medium-foreground text-primary-foreground",
-  [AvatarTone.LIGHT]: "bg-border text-soft-foreground",
+  [AvatarTone.MEDIUM]: "bg-avatar-medium text-primary-foreground",
+  [AvatarTone.LIGHT]: "bg-avatar-light text-foreground-700",
 } satisfies Record<Collaborator["tone"], string>;
 
 type Properties = {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { SIDEBAR_NAV_ITEMS } from "../../constants/constants";
+import { DisabledLink } from "../disabled-link/disabled-link";
 import { Icon } from "../icon/icon";
 import { UserMenu } from "../user-menu/user-menu";
 import { Button, Input, Label } from "~/libs/components/ui/ui";
@@ -12,6 +13,9 @@ type Properties = {
 };
 
 const SEARCH_INPUT_ID = "document-search";
+
+const NAV_ITEM_CLASS =
+  "flex h-[34px] items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors";
 
 // Static apart from the footer: "New document" and search do nothing yet, and
 // only "All documents" has a page. The design's "Spaces" section is left out.
@@ -53,18 +57,9 @@ const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
 
       <nav aria-label="Documents">
         <ul className="flex flex-col gap-px">
-          {SIDEBAR_NAV_ITEMS.map((item) => (
-            <li key={item.label}>
-              <Link
-                href={item.href}
-                aria-current={item.isActive ? "page" : undefined}
-                className={cn(
-                  "flex h-[34px] items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors",
-                  item.isActive
-                    ? "bg-sidebar-accent font-medium text-foreground"
-                    : "text-soft-foreground hover:bg-sidebar-accent hover:text-foreground",
-                )}
-              >
+          {SIDEBAR_NAV_ITEMS.map((item) => {
+            const content = (
+              <>
                 <Icon
                   name={item.icon}
                   strokeWidth={1.8}
@@ -76,16 +71,42 @@ const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
                     className={cn(
                       "ml-auto text-xs",
                       item.isActive
-                        ? "text-muted-foreground"
-                        : "text-subtle-foreground",
+                        ? "text-foreground-600"
+                        : "text-muted-foreground",
                     )}
                   >
                     {item.count}
                   </span>
                 )}
-              </Link>
-            </li>
-          ))}
+              </>
+            );
+
+            return (
+              <li key={item.label}>
+                {item.href === null ? (
+                  <DisabledLink
+                    className={cn(NAV_ITEM_CLASS, "text-foreground-700")}
+                  >
+                    {content}
+                  </DisabledLink>
+                ) : (
+                  <Link
+                    href={item.href}
+                    aria-current={item.isActive ? "page" : undefined}
+                    className={cn(
+                      NAV_ITEM_CLASS,
+                      "outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                      item.isActive
+                        ? "bg-sidebar-accent font-medium text-foreground"
+                        : "text-foreground-700 hover:bg-sidebar-accent hover:text-foreground",
+                    )}
+                  >
+                    {content}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </nav>
 

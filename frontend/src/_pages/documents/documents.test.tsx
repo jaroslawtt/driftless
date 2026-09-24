@@ -139,6 +139,22 @@ describe("DocumentsPage", () => {
     expect(
       within(nav).getByRole("link", { current: "page" }),
     ).toHaveTextContent("All documents");
+    expect(
+      within(nav).getByRole("link", { name: /^All documents/ }),
+    ).toHaveAttribute("href", "/");
+
+    // Разделы без экранов: ссылки без href, вне порядка табуляции.
+    for (const name of [/^Shared with me/, /^Recent$/, /^Archive/]) {
+      const link = within(nav).getByRole("link", { name });
+
+      expect(link).toHaveAttribute("aria-disabled", "true");
+      expect(link).not.toHaveAttribute("href");
+    }
+
+    const activity = screen.getByRole("link", { name: "Activity" });
+
+    expect(activity).toHaveAttribute("aria-disabled", "true");
+    expect(activity).not.toHaveAttribute("href");
 
     expect(screen.queryByText("Spaces")).toBeNull();
     expect(screen.queryByText("Product")).toBeNull();

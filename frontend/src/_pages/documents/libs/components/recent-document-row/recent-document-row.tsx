@@ -13,7 +13,7 @@ const RecentDocumentRow: FC<Properties> = ({ document }) => {
       <Icon
         name="file"
         strokeWidth={1.8}
-        className="size-4 shrink-0 text-subtle-foreground"
+        className="size-4 shrink-0 text-foreground-400"
       />
       <span className="w-[210px] shrink-0 truncate text-[13.5px] font-medium">
         {document.title}
@@ -22,7 +22,7 @@ const RecentDocumentRow: FC<Properties> = ({ document }) => {
         {document.activity}
       </span>
       <CollaboratorAvatars collaborators={document.collaborators} />
-      <span className="w-[78px] shrink-0 text-right text-xs text-subtle-foreground">
+      <span className="w-[78px] shrink-0 text-right text-xs text-muted-foreground">
         {document.editedLabel}
       </span>
     </li>

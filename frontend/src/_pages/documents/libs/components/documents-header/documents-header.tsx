@@ -21,7 +21,7 @@ const DocumentsHeader: FC = () => {
         <Button
           type="button"
           variant="outline"
-          className="h-[34px] gap-[7px] px-3 text-[13px] font-normal text-soft-foreground"
+          className="h-[34px] gap-[7px] px-3 text-[13px] font-normal text-foreground-700"
         >
           Last edited
           <Icon name="chevronDown" className="size-[13px]" />
@@ -30,15 +30,17 @@ const DocumentsHeader: FC = () => {
           <Button
             type="button"
             variant="outline"
+            size="icon"
             aria-label="Grid view"
             aria-pressed="true"
-            className="size-[34px] bg-muted text-soft-foreground"
+            className="size-[34px] bg-muted text-foreground-700"
           >
             <Icon name="grid" className="size-[15px]" />
           </Button>
           <Button
             type="button"
             variant="outline"
+            size="icon"
             aria-label="List view"
             aria-pressed="false"
             className="size-[34px] text-muted-foreground"

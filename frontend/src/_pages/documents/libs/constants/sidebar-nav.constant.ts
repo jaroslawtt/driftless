@@ -1,8 +1,8 @@
 import { DOCUMENTS_SUMMARY } from "./documents-summary.constant";
 import { AppRoute } from "~/libs/enums/enums";
 
-// Only "All documents" has a page so far; the other sections link nowhere
-// until their screens exist.
+// Only "All documents" has a page so far. The others have no href until
+// their screens exist: the sidebar shows them as disabled links.
 const SIDEBAR_NAV_ITEMS = [
   {
     label: "All documents",
@@ -13,21 +13,21 @@ const SIDEBAR_NAV_ITEMS = [
   },
   {
     label: "Shared with me",
-    href: "#",
+    href: null,
     icon: "users",
     count: DOCUMENTS_SUMMARY.shared,
     isActive: false,
   },
   {
     label: "Recent",
-    href: "#",
+    href: null,
     icon: "clock",
     count: null,
     isActive: false,
   },
   {
     label: "Archive",
-    href: "#",
+    href: null,
     icon: "archive",
     count: DOCUMENTS_SUMMARY.archived,
     isActive: false,

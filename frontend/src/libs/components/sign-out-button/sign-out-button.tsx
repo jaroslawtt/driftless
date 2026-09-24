@@ -9,8 +9,9 @@ type Properties = Omit<
 >;
 
 // The submit button of the sign-out form. A client leaf only for the pending
-// state: the form and its server action stay in the server component, so
-// signing out works before hydration too. Other props pass through to the
+// state. On the error page the form sits in plain markup, so signing out
+// there works before hydration; on the Documents screen it is inside the user
+// menu, which needs JavaScript to open. Other props pass through to the
 // button, so a menu can render it as its own item (`asChild` hands it the
 // role, the handlers and the ref).
 const SignOutButton: FC<Properties> = ({

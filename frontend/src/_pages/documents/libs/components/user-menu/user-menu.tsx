@@ -28,7 +28,7 @@ const UserMenu: FC<Properties> = ({ fullName, email }) => {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex w-full items-center gap-[9px] rounded-lg px-1.5 py-1 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent">
+      <DropdownMenuTrigger className="flex w-full items-center gap-[9px] rounded-lg px-1.5 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent">
         <Avatar aria-hidden="true" className="size-[26px] after:hidden">
           <AvatarFallback className="bg-primary text-[10.5px] font-medium text-primary-foreground">
             {initials}
