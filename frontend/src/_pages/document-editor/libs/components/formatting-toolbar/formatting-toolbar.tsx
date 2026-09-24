@@ -10,7 +10,9 @@ import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
 type Properties = {
-  // null until the editor mounts on the client (immediatelyRender: false).
+  // The editor the controls act on, or null while there is none to act on:
+  // until the editor mounts on the client (immediatelyRender: false), and
+  // while a new document is still blank (DocumentWorkspace).
   editor: Editor | null;
 };
 
@@ -154,7 +156,8 @@ const ToolbarDivider: FC = () => {
 // The formatting controls over the document. Each toggle's aria-pressed
 // follows the formatting under the caret. One toolbar tab stop: arrow keys,
 // Home and End move between the controls (Radix Toolbar's roving tabindex).
-// Until the editor exists the controls are drawn but marked unavailable.
+// Without an editor the controls are drawn but marked unavailable, and grey
+// (TOOLBAR_TOOL_CLASS).
 const FormattingToolbar: FC<Properties> = ({ editor }) => {
   // The selector reads the `editor` prop, not the snapshot's: when the editor
   // appears after mount, Tiptap's snapshot still holds null until the first

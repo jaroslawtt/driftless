@@ -1,5 +1,6 @@
 import {
   type BLOCK_TYPES,
+  type DOCUMENT_TEMPLATES,
   type EDITOR_DOCUMENTS,
   type EDITOR_RECENT_DOCUMENTS,
 } from "../constants/constants";
@@ -9,5 +10,11 @@ import {
 type EditorDocument = (typeof EDITOR_DOCUMENTS)[number];
 type EditorRecentDocument = (typeof EDITOR_RECENT_DOCUMENTS)[number];
 type BlockType = (typeof BLOCK_TYPES)[number]["value"];
+type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
 
-export { type BlockType, type EditorDocument, type EditorRecentDocument };
+export {
+  type BlockType,
+  type DocumentTemplate,
+  type EditorDocument,
+  type EditorRecentDocument,
+};

@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
 import { Button, Input, Label } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
+import { AppRoute } from "~/libs/enums/enums";
 
 type Properties = PropsWithChildren<{
   fullName: string;
@@ -13,9 +15,9 @@ const SEARCH_INPUT_ID = "document-search";
 
 // The sidebar every signed-in screen shares: logo, "New document", search,
 // the screen's own section (children), and the signed-in user with the
-// sign-out menu in the footer. "New document" and search do nothing yet, so
-// both are marked unavailable; the search field is also read-only, so it
-// does not take text it would ignore.
+// sign-out menu in the footer. "New document" opens a blank document. Search
+// does nothing yet, so it is marked unavailable and read-only, so it does
+// not take text it would ignore.
 const AppSidebar: FC<Properties> = ({
   fullName,
   email,
@@ -33,13 +35,16 @@ const AppSidebar: FC<Properties> = ({
         </span>
       </div>
 
+      {/* The ring token (2.6:1) is under the 3:1 a focus indicator needs
+          against the sidebar; foreground-600 with an offset clears it. */}
       <Button
-        type="button"
-        aria-disabled="true"
-        className="mb-2.5 h-9 w-full gap-[7px] text-[13.5px]"
+        asChild
+        className="mb-2.5 h-9 w-full gap-[7px] text-[13.5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600"
       >
-        <Icon name="plus" strokeWidth={2.2} className="size-3.5" />
-        New document
+        <Link href={AppRoute.NEW_DOCUMENT}>
+          <Icon name="plus" strokeWidth={2.2} className="size-3.5" />
+          New document
+        </Link>
       </Button>
 
       <search className="relative mb-[18px]">

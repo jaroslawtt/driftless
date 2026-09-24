@@ -3,11 +3,17 @@ import { notFound } from "next/navigation";
 import { type FC } from "react";
 import {
   DocumentWorkspace,
+  DraftDocumentProvider,
+  DraftDocumentTitle,
   EditorTopBar,
+  NewDocumentWorkspace,
   RecentDocumentsNav,
 } from "./libs/components/components";
+import { NEW_DOCUMENT } from "./libs/constants/constants";
 import { getEditorDocument } from "./libs/helpers/helpers";
 import { AppSidebar } from "~/libs/components/components";
+import { AvatarTone } from "~/libs/enums/enums";
+import { getNameParts } from "~/libs/helpers/helpers";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -40,10 +46,15 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
         email={email}
         signOutAction={userSignOutAction}
       >
-        <RecentDocumentsNav activeDocumentId={document.id} />
+        <RecentDocumentsNav current={{ kind: "document", id: document.id }} />
       </AppSidebar>
       <main className="flex min-w-0 flex-1 flex-col">
-        <EditorTopBar document={document} />
+        <EditorTopBar
+          title={document.title}
+          isDraft={false}
+          savedLabel={document.savedLabel}
+          collaborators={document.collaborators}
+        />
         <DocumentWorkspace
           title={document.title}
           editedLabel={document.editedLabel}
@@ -52,6 +63,42 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
         />
       </main>
     </div>
+  );
+};
+
+// A blank document, opened by "New document": the same editor on an empty
+// title and paragraph, with templates to start from. Nothing is saved, so
+// the draft has no id and lives at its own route; a reload starts it again.
+// The signed-in user is the one avatar in the top bar. The draft's name is
+// typed in the editor and shown in the top bar and the sidebar, so the page
+// sits inside DraftDocumentProvider, which carries it between them.
+const NewDocumentEditorPage: FC = async () => {
+  const { fullName, email } = await getCurrentUser();
+  const { initials, shortName } = getNameParts(fullName);
+
+  return (
+    <DraftDocumentProvider>
+      <div className="flex h-svh overflow-hidden bg-background">
+        <AppSidebar
+          fullName={fullName}
+          email={email}
+          signOutAction={userSignOutAction}
+        >
+          <RecentDocumentsNav current={{ kind: "draft" }} />
+        </AppSidebar>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <EditorTopBar
+            title={<DraftDocumentTitle />}
+            isDraft
+            savedLabel={NEW_DOCUMENT.savedLabel}
+            collaborators={[
+              { name: shortName, initials, tone: AvatarTone.DARK },
+            ]}
+          />
+          <NewDocumentWorkspace />
+        </main>
+      </div>
+    </DraftDocumentProvider>
   );
 };
 
@@ -67,4 +114,8 @@ const generateDocumentEditorMetadata = async ({
   };
 };
 
-export { DocumentEditorPage, generateDocumentEditorMetadata };
+export {
+  DocumentEditorPage,
+  generateDocumentEditorMetadata,
+  NewDocumentEditorPage,
+};

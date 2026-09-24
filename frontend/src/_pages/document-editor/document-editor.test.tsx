@@ -1,11 +1,29 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { type Editor } from "@tiptap/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   DocumentEditorPage,
   generateDocumentEditorMetadata,
+  NewDocumentEditorPage,
 } from "./document-editor";
+import NewDocumentRoute from "~/app/documents/new/page";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -25,6 +43,19 @@ vi.mock("~/packages/users/users", () => ({
 }));
 
 const TOKEN = "raw-session-token";
+
+// jsdom не считает геометрию: у Range нет getClientRects, у document нет
+// elementFromPoint, а ProseMirror зовёт их, когда прокручивает к курсору после
+// focus() — автофокуса нового документа и команд с focus().
+beforeAll(() => {
+  const emptyRect = (): DOMRect => new DOMRect(0, 0, 0, 0);
+  const emptyRects = (): DOMRectList =>
+    Object.assign([], { item: () => null }) as unknown as DOMRectList;
+
+  Range.prototype.getBoundingClientRect = emptyRect;
+  Range.prototype.getClientRects = emptyRects;
+  document.elementFromPoint = (): Element | null => null;
+});
 
 // Инициалы не совпадают с участниками документа (YB, MK), иначе проверка
 // подвала сайдбара нашла бы аватар из верхней панели.
@@ -163,7 +194,7 @@ describe("DocumentEditorPage", () => {
     expect(screen.getByText("Created 14 Sep")).toBeVisible();
   });
 
-  it("сайдбар: Recent с активным Weekly plan, остальное неактивно", async () => {
+  it("сайдбар: Recent с активным Weekly plan, остальное неактивно, New document — ссылка", async () => {
     await renderSignedIn();
 
     const recent = screen.getByRole("navigation", { name: "Recent" });
@@ -185,9 +216,10 @@ describe("DocumentEditorPage", () => {
       expect(link).not.toHaveAttribute("href");
     }
 
-    expect(
-      screen.getByRole("button", { name: "New document" }),
-    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("link", { name: "New document" })).toHaveAttribute(
+      "href",
+      "/documents/new",
+    );
     expect(
       screen.getByRole("searchbox", { name: "Search documents" }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -267,4 +299,262 @@ describe("DocumentEditorPage", () => {
     ).rejects.toThrow("NEXT_REDIRECT /sign-in");
     expect(fetchMock).not.toHaveBeenCalled();
   });
+});
+
+type EditorElement = HTMLElement & { editor: Editor };
+
+const renderNewDocument = async (): Promise<{
+  editor: Editor;
+  textbox: HTMLElement;
+}> => {
+  stubFetch(() => Response.json({ user: USER }));
+
+  render(await NewDocumentEditorPage({}));
+
+  // Редактор создаётся после маунта: поле появляется не в первом кадре.
+  const textbox = await screen.findByRole("textbox", {
+    name: "Document text",
+  });
+
+  return { editor: (textbox as EditorElement).editor, textbox };
+};
+
+const getToolbarTools = (): HTMLElement[] => {
+  return within(
+    screen.getByRole("toolbar", { name: "Formatting" }),
+  ).getAllByRole("button");
+};
+
+const getRecentLinks = (): HTMLElement[] => {
+  return within(
+    screen.getByRole("navigation", { name: "Recent" }),
+  ).getAllByRole("link");
+};
+
+const getCurrentCrumb = (): HTMLElement => {
+  return within(
+    screen.getByRole("navigation", { name: "Breadcrumb" }),
+  ).getByText((_, element) => element?.getAttribute("aria-current") === "page");
+};
+
+const EMPTY_STATE_LABEL = "Or start from a template";
+
+describe("NewDocumentEditorPage", () => {
+  // Статический сегмент new выигрывает у [id] по правилам App Router; файл
+  // маршрута должен отдавать именно страницу нового документа.
+  it("маршрут /documents/new отдаёт страницу нового документа", () => {
+    expect(NewDocumentRoute).toBe(NewDocumentEditorPage);
+  });
+
+  it("без cookie уводит на sign-in, не спрашивая backend", async () => {
+    cookieStore.get.mockReturnValue(undefined);
+    const fetchMock = stubFetch(() => Response.json({ user: USER }));
+
+    await expect(NewDocumentEditorPage({})).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("пустой документ: плейсхолдеры, курсор в заголовке, панель неактивна, 0 words", async () => {
+    const { editor, textbox } = await renderNewDocument();
+
+    const title = within(textbox).getByRole("heading", { level: 1 });
+    const body = textbox.children.item(1);
+
+    expect(title).toHaveTextContent("");
+    expect(title).toHaveAttribute("data-placeholder", "Untitled");
+    expect(title).toHaveClass("is-empty");
+    expect(body?.tagName).toBe("P");
+    expect(body).toHaveAttribute("data-placeholder", "Start writing");
+    expect(body).toHaveClass("is-empty");
+
+    await waitFor(() => {
+      expect(editor.isFocused).toBe(true);
+    });
+    expect(editor.state.selection.$from.parent.type.name).toBe("heading");
+
+    const tools = getToolbarTools();
+
+    expect(tools[0]).toHaveAccessibleName("Block type: Paragraph");
+    for (const tool of tools) {
+      expect(tool).toHaveAttribute("aria-disabled", "true");
+    }
+
+    expect(screen.getByText("0 words")).toBeVisible();
+    expect(screen.getByText("Created just now · version 1")).toBeVisible();
+  });
+
+  it("пустой документ: шаблоны и баннер с неактивным Invite", async () => {
+    await renderNewDocument();
+
+    const templates = screen.getByRole("group", { name: EMPTY_STATE_LABEL });
+    const buttons = within(templates).getAllByRole("button");
+
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      "Meeting notesAgenda · notes",
+      "Weekly planPriorities · tasks",
+      "SpecProblem · scope",
+    ]);
+    for (const button of buttons) {
+      expect(button).not.toHaveAttribute("aria-disabled");
+    }
+
+    expect(
+      screen.getByText(
+        "You are the only one here. Invite someone and you will see their cursor as they type.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Invite" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("верхняя панель: Untitled, Draft, Saved, аватар пользователя, неактивные кнопки", async () => {
+    await renderNewDocument();
+
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+
+    expect(
+      within(breadcrumb).getByRole("link", { name: "Documents" }),
+    ).toHaveAttribute("href", "/");
+    expect(getCurrentCrumb()).toHaveTextContent("Untitled");
+    expect(screen.getByText("Draft")).toBeVisible();
+    expect(screen.getByText("Saved")).toBeVisible();
+    // Аватар в верхней панели и в подвале сайдбара — оба текущего пользователя.
+    expect(screen.getAllByText("GH")).toHaveLength(2);
+    expect(screen.queryByText(/^Shared with/)).toBeNull();
+
+    for (const name of ["Share", "More options"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    }
+  });
+
+  it("сайдбар: черновик сверху активен, Weekly plan — ссылка, New document ведёт сюда же", async () => {
+    await renderNewDocument();
+
+    const links = getRecentLinks();
+
+    expect(links.map((link) => link.textContent)).toEqual([
+      "UntitledJust now · draft",
+      "Weekly plan2 min ago",
+      "Interview questionsYesterday",
+      "Reading listTuesday",
+      "Trip checklist12 Sep",
+    ]);
+
+    const [draft, weeklyPlan, ...inactive] = links;
+
+    expect(draft).toHaveAttribute("href", "/documents/new");
+    expect(draft).toHaveAttribute("aria-current", "page");
+    expect(weeklyPlan).toHaveAttribute("href", "/documents/weekly-plan");
+    expect(weeklyPlan).not.toHaveAttribute("aria-current");
+    expect(weeklyPlan).not.toHaveAttribute("aria-disabled");
+    for (const link of inactive) {
+      expect(link).toHaveAttribute("aria-disabled", "true");
+    }
+
+    expect(screen.getByRole("link", { name: "New document" })).toHaveAttribute(
+      "href",
+      "/documents/new",
+    );
+  });
+
+  // jsdom не печатает в contenteditable: текст вводится командой редактора.
+  it("ввод заголовка включает панель, скрывает шаблоны и баннер, называет документ", async () => {
+    const { editor } = await renderNewDocument();
+
+    await waitFor(() => {
+      expect(editor.isFocused).toBe(true);
+    });
+    act(() => {
+      editor.commands.insertContent("Q4 planning notes");
+    });
+
+    for (const tool of getToolbarTools()) {
+      expect(tool).not.toHaveAttribute("aria-disabled");
+    }
+    expect(getToolbarTools()[0]).toHaveAccessibleName("Block type: Heading 1");
+    expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(screen.getByText("3 words")).toBeVisible();
+
+    expect(getCurrentCrumb()).toHaveTextContent("Q4 planning notes");
+    expect(getRecentLinks()[0]).toHaveTextContent(
+      "Q4 planning notesJust now · draft",
+    );
+    expect(
+      screen.getByRole("article", { name: "Q4 planning notes" }),
+    ).toBeInTheDocument();
+  });
+
+  it("ввод в абзац тоже прячет шаблоны; отмена ввода показывает их снова", async () => {
+    const { editor } = await renderNewDocument();
+    const titleSize = editor.state.doc.firstChild?.nodeSize ?? 0;
+
+    act(() => {
+      editor
+        .chain()
+        .setTextSelection(titleSize + 1)
+        .insertContent("Hello")
+        .run();
+    });
+
+    expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
+    expect(screen.getByText("1 word")).toBeVisible();
+    expect(getCurrentCrumb()).toHaveTextContent("Untitled");
+
+    act(() => {
+      editor.commands.undo();
+    });
+
+    expect(screen.getByText(EMPTY_STATE_LABEL)).toBeVisible();
+    expect(screen.getByText("0 words")).toBeVisible();
+  });
+
+  it.each([
+    ["Meeting notes", ["Agenda", "Notes", "Next steps"]],
+    ["Weekly plan", ["Priorities", "Notes"]],
+    ["Spec", ["Problem", "Scope", "Open questions"]],
+  ])(
+    "шаблон %s вставляет свои разделы и заполняет пустой заголовок",
+    async (name, sections) => {
+      const { editor, textbox } = await renderNewDocument();
+      const templates = screen.getByRole("group", {
+        name: EMPTY_STATE_LABEL,
+      });
+
+      fireEvent.click(
+        within(templates).getByRole("button", {
+          name: new RegExp(`^${name}`),
+        }),
+      );
+
+      expect(
+        within(textbox).getByRole("heading", { level: 1, name }),
+      ).toBeVisible();
+      expect(
+        within(textbox)
+          .getAllByRole("heading", { level: 2 })
+          .map((heading) => heading.textContent),
+      ).toEqual(sections);
+
+      expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+      for (const tool of getToolbarTools()) {
+        expect(tool).not.toHaveAttribute("aria-disabled");
+      }
+
+      expect(getCurrentCrumb()).toHaveTextContent(name);
+      expect(getRecentLinks()[0]).toHaveTextContent(`${name}Just now · draft`);
+      expect(screen.getByRole("article", { name })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(editor.isFocused).toBe(true);
+      });
+    },
+  );
 });

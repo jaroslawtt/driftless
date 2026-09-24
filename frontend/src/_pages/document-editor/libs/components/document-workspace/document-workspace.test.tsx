@@ -11,6 +11,8 @@ import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { EDITOR_DOCUMENTS } from "../../constants/constants";
+import { DraftDocumentProvider } from "../draft-document-provider/draft-document-provider";
+import { NewDocumentWorkspace } from "../new-document-workspace/new-document-workspace";
 import { DocumentWorkspace } from "./document-workspace";
 
 // jsdom не считает геометрию: у Range нет getClientRects, у document нет
@@ -162,6 +164,68 @@ describe("DocumentWorkspace", () => {
 
     expect(consoleError).not.toHaveBeenCalled();
     expect(describeBlocks(textbox)).toEqual(staticBlocks);
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    consoleError.mockRestore();
+  });
+
+  // Новый документ до маунта: пустые заголовок и абзац уже с подсказками (те
+  // же класс и атрибут, что ставит Placeholder), шаблоны нарисованы, но
+  // неактивны. Гидрация без расхождений, после маунта подсказки те же.
+  it("новый документ: серверная разметка с подсказками гидрируется без расхождений", async () => {
+    const workspace = (
+      <DraftDocumentProvider>
+        <NewDocumentWorkspace />
+      </DraftDocumentProvider>
+    );
+    const container = document.createElement("div");
+    const describePlaceholders = (root: Element): (string | null)[] => {
+      return Array.from(root.children, (element) => {
+        return element.classList.contains("is-empty")
+          ? element.getAttribute("data-placeholder")
+          : null;
+      });
+    };
+
+    container.innerHTML = renderToString(workspace);
+    document.body.append(container);
+
+    const staticContent = container.querySelector(".document-content");
+
+    expect(staticContent).not.toBeNull();
+    expect(describeBlocks(staticContent as Element)).toEqual(["h1::", "p::"]);
+    expect(describePlaceholders(staticContent as Element)).toEqual([
+      "Untitled",
+      "Start writing",
+    ]);
+    expect(within(container).getByText("0 words")).toBeInTheDocument();
+
+    const templates = within(container).getByRole("group", {
+      name: "Or start from a template",
+    });
+
+    for (const button of within(templates).getAllByRole("button")) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+    }
+
+    const consoleError = vi.spyOn(console, "error");
+    const root = await act(() => hydrateRoot(container, workspace));
+    const textbox = await within(container).findByRole("textbox", {
+      name: "Document text",
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(describeBlocks(textbox)).toEqual(["h1::", "p::"]);
+    expect(describePlaceholders(textbox)).toEqual([
+      "Untitled",
+      "Start writing",
+    ]);
+    for (const button of within(templates).getAllByRole("button")) {
+      expect(button).not.toHaveAttribute("aria-disabled");
+    }
 
     act(() => {
       root.unmount();

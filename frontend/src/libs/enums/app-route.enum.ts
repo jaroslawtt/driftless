@@ -3,6 +3,9 @@ const AppRoute = {
   // A pattern, not a URL: `:id` stands for one path segment. Links build the
   // URL with getDocumentPath(); the access map below matches it as is.
   DOCUMENT: "/documents/:id",
+  // A document not yet saved, so without an id. Its own static route, which
+  // App Router matches before /documents/:id.
+  NEW_DOCUMENT: "/documents/new",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
   // A route handler, not a page: deletes a session cookie the backend has
@@ -27,6 +30,9 @@ const RouteAccess = {
 const APP_ROUTE_ACCESS = {
   [AppRoute.ROOT]: RouteAccess.SIGNED_IN,
   [AppRoute.DOCUMENT]: RouteAccess.SIGNED_IN,
+  // Also covered by the pattern above; listed so it stays guarded if the
+  // document pattern ever changes shape.
+  [AppRoute.NEW_DOCUMENT]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
 } as const;

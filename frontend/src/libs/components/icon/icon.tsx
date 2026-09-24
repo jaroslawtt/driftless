@@ -10,6 +10,14 @@ const ICON_PATHS = {
       <path d="M4 17h7" />
     </>
   ),
+  // The logo's three lines, spaced a little wider: the Meeting notes template.
+  lines: (
+    <>
+      <path d="M4 6h16" />
+      <path d="M4 12h10" />
+      <path d="M4 18h7" />
+    </>
+  ),
   plus: (
     <>
       <path d="M12 5v14" />
