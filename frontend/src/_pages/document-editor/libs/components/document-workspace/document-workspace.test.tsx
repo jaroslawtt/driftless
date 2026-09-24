@@ -9,7 +9,7 @@ import {
 import { type Editor } from "@tiptap/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { EDITOR_DOCUMENTS } from "../../constants/constants";
 import { DocumentWorkspace } from "./document-workspace";
 
@@ -80,6 +80,26 @@ const selectText = (editor: Editor, text: string): void => {
   });
 };
 
+// Блоки верхнего уровня как тег и класс: у статичной разметки до маунта и у
+// редактора они должны совпасть, иначе текст сдвинется при подмене.
+const describeBlocks = (root: Element): string[] => {
+  return Array.from(root.children, (element) => {
+    const type = element.getAttribute("data-type");
+
+    return [
+      element.tagName.toLowerCase(),
+      element.classList.contains("document-edited-label") ? "label" : "",
+      type ?? "",
+    ].join(":");
+  });
+};
+
+// requestAnimationFrame, который ничего не вызывает: так видно, что делает
+// код, кроме отложенного на кадр focus() в командах Tiptap.
+const stubAnimationFrames = (): { mockRestore: () => void } => {
+  return vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+};
+
 const getToolbar = (): HTMLElement => {
   return screen.getByRole("toolbar", { name: "Formatting" });
 };
@@ -88,9 +108,16 @@ const getTool = (name: string | RegExp): HTMLElement => {
   return within(getToolbar()).getByRole("button", { name });
 };
 
+// Заглушка requestAnimationFrame из теста, упавшего до своего mockRestore,
+// не должна доставаться следующим.
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("DocumentWorkspace", () => {
-  // Серверная разметка — панель без редактора и счётчик из JSON; первый
-  // клиентский рендер обязан совпасть с ней, и только потом создаётся редактор.
+  // Серверная разметка — панель без редактора, текст статичным HTML и счётчик
+  // из JSON; первый клиентский рендер обязан совпасть с ней, и только потом
+  // создаётся редактор — с теми же блоками, чтобы ничего не сдвинулось.
   it("серверная разметка гидрируется без расхождений", async () => {
     const workspace = (
       <DocumentWorkspace
@@ -106,18 +133,35 @@ describe("DocumentWorkspace", () => {
     document.body.append(container);
 
     expect(within(container).queryByRole("textbox")).toBeNull();
+    expect(
+      within(container).getByRole("heading", { level: 1, name: "Weekly plan" }),
+    ).toBeInTheDocument();
+    expect(
+      within(container).getByText(/^Three things matter this week/),
+    ).toBeInTheDocument();
+    expect(
+      within(container)
+        .getAllByRole("checkbox")
+        .map((checkbox) => (checkbox as HTMLInputElement).checked),
+    ).toEqual([true, false, false]);
     expect(within(container).getByText("71 words")).toBeInTheDocument();
     for (const tool of within(container).getAllByRole("button")) {
       expect(tool).toHaveAttribute("aria-disabled", "true");
     }
 
+    const staticContent = container.querySelector(".document-content");
+
+    expect(staticContent).not.toBeNull();
+
+    const staticBlocks = describeBlocks(staticContent as Element);
     const consoleError = vi.spyOn(console, "error");
     const root = await act(() => hydrateRoot(container, workspace));
+    const textbox = await within(container).findByRole("textbox", {
+      name: "Document text",
+    });
 
-    expect(
-      await within(container).findByRole("textbox", { name: "Document text" }),
-    ).toBeInTheDocument();
     expect(consoleError).not.toHaveBeenCalled();
+    expect(describeBlocks(textbox)).toEqual(staticBlocks);
 
     act(() => {
       root.unmount();
@@ -135,11 +179,15 @@ describe("DocumentWorkspace", () => {
     expect(
       within(textbox).getByRole("heading", { level: 1, name: "Weekly plan" }),
     ).toBeVisible();
-    // Подпись под заголовком — не текст документа, её нельзя править.
-    expect(within(textbox).getByText("Edited 2 minutes ago")).toHaveAttribute(
-      "contenteditable",
-      "false",
-    );
+    expect(textbox).toHaveAttribute("aria-multiline", "true");
+    // Подпись под заголовком — не текст документа: её нельзя править, и
+    // внутри поля она скрыта от вспомогательных технологий, а объявляется
+    // как описание статьи.
+    const editedLabel = within(textbox).getByText("Edited 2 minutes ago");
+
+    expect(editedLabel).toHaveAttribute("contenteditable", "false");
+    expect(editedLabel).toHaveAttribute("aria-hidden", "true");
+    expect(article).toHaveAccessibleDescription("Edited 2 minutes ago");
     expect(
       within(textbox).getByText(/^Three things matter this week/),
     ).toBeVisible();
@@ -265,6 +313,11 @@ describe("DocumentWorkspace", () => {
       ["Heading 3", "false"],
     ]);
 
+    // Отложенный на кадр focus() команды отключён: в браузере меню
+    // закрывается анимацией уже после этого кадра, и курсор в текст должен
+    // вернуть сам обработчик закрытия, а не он.
+    const frames = stubAnimationFrames();
+
     fireEvent.click(
       within(menu).getByRole("menuitemradio", { name: "Heading 2" }),
     );
@@ -278,6 +331,11 @@ describe("DocumentWorkspace", () => {
       ).toBeInTheDocument();
     });
     expect(getTool("Block type: Heading 2")).toBeInTheDocument();
+    // После выбора курсор возвращается в текст, а не на кнопку меню.
+    await waitFor(() => {
+      expect(textbox).toHaveFocus();
+    });
+    frames.mockRestore();
   });
 
   it("Bulleted list, Checklist и Quote переключают блок под курсором", async () => {
@@ -360,6 +418,81 @@ describe("DocumentWorkspace", () => {
     });
   });
 
+  it("чекбокс с клавиатуры: фокус остаётся на нём, пробел не пишется в текст", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const draft = within(textbox).getByRole("checkbox", {
+      name: "Draft the onboarding email sequence",
+    });
+    const textBefore = editor.getText();
+
+    act(() => {
+      draft.focus();
+    });
+    // Так браузер отмечает чекбокс пробелом: keydown и keypress, затем click.
+    fireEvent.keyDown(draft, { key: " ", code: "Space", charCode: 32 });
+    fireEvent.keyPress(draft, { key: " ", code: "Space", charCode: 32 });
+    fireEvent.keyUp(draft, { key: " ", code: "Space" });
+    fireEvent.click(draft);
+
+    await waitFor(() => {
+      expect(draft).toBeChecked();
+    });
+    expect(draft.closest("li")).toHaveAttribute("data-checked", "true");
+    expect(editor.state.doc.child(3).child(1).attrs).toEqual({ checked: true });
+    // Первая правка документа добавляет пустой абзац в конец (TrailingNode из
+    // StarterKit), поэтому хвостовые переводы строк не сравниваются.
+    expect(editor.getText().trimEnd()).toBe(textBefore.trimEnd());
+
+    // Tiptap по умолчанию переводит фокус в редактор через кадр — ждём его.
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+    expect(draft).toHaveFocus();
+
+    // Enter и Backspace на чекбоксе — клавиши чекбокса, не редактора: без
+    // stopEvent ProseMirror разбил бы пункт или стёр текст.
+    // Курсор в тексте этого же пункта: так пользователь и приходит к чекбоксу.
+    act(() => {
+      editor.commands.setTextSelection(
+        findTextPosition(editor, "onboarding email"),
+      );
+    });
+
+    const json = JSON.stringify(editor.getJSON());
+
+    fireEvent.keyDown(draft, { key: "Enter", code: "Enter" });
+    fireEvent.keyDown(draft, { key: "Backspace", code: "Backspace" });
+
+    expect(JSON.stringify(editor.getJSON())).toBe(json);
+  });
+
+  it("имя статьи следует за заголовком H1", async () => {
+    const { editor } = await renderWorkspace();
+
+    act(() => {
+      editor.commands.insertContentAt(
+        { from: 1, to: 1 + "Weekly".length },
+        "Monday",
+      );
+    });
+
+    expect(
+      await screen.findByRole("article", { name: "Monday plan" }),
+    ).toBeInTheDocument();
+
+    // Пустой заголовок — имя из данных документа.
+    act(() => {
+      editor.commands.insertContentAt(
+        { from: 1, to: 1 + "Monday plan".length },
+        "",
+      );
+    });
+
+    expect(
+      await screen.findByRole("article", { name: "Weekly plan" }),
+    ).toBeInTheDocument();
+  });
+
   it("счётчик слов следует за текстом документа", async () => {
     const { editor } = await renderWorkspace();
 
@@ -390,6 +523,12 @@ describe("DocumentWorkspace", () => {
     const dialog = await screen.findByRole("dialog", { name: "Link" });
     const input = within(dialog).getByRole("textbox", { name: "URL" });
 
+    // Поле ссылки получает фокус, как только popover открылся.
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+    expect(input).not.toHaveAccessibleDescription();
+
     fireEvent.change(input, { target: { value: "javascript:alert(1)" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
 
@@ -397,6 +536,9 @@ describe("DocumentWorkspace", () => {
       "Use a link that starts with http://, https:// or mailto:",
     );
     expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(
+      "Use a link that starts with http://, https:// or mailto:",
+    );
     expect(textbox.querySelector("a")).toBeNull();
 
     // Расширение Link проверяет ту же схему: команда в обход поля тоже
@@ -407,11 +549,21 @@ describe("DocumentWorkspace", () => {
     expect(textbox.querySelector("a")).toBeNull();
 
     fireEvent.change(input, { target: { value: "example.com/pricing" } });
+
+    // Как с меню блоков: курсор в текст возвращает закрытие popover, а не
+    // отложенный focus() команды.
+    const frames = stubAnimationFrames();
+
     fireEvent.click(within(dialog).getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+    // После Apply курсор снова в тексте.
+    await waitFor(() => {
+      expect(textbox).toHaveFocus();
+    });
+    frames.mockRestore();
 
     const link = textbox.querySelector("a");
 
@@ -435,6 +587,43 @@ describe("DocumentWorkspace", () => {
       expect(textbox.querySelector("a")).toBeNull();
     });
     expect(getTool("Link")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("Escape закрывает popover ссылки и возвращает фокус на кнопку Link", async () => {
+    const { editor } = await renderWorkspace();
+
+    selectText(editor, INTRO_START);
+
+    const linkButton = getTool("Link");
+
+    act(() => {
+      linkButton.focus();
+    });
+    fireEvent.click(linkButton);
+
+    const dialog = await screen.findByRole("dialog", { name: "Link" });
+    const input = within(dialog).getByRole("textbox", { name: "URL" });
+
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(linkButton).toHaveFocus();
+    });
+  });
+
+  it("кнопка Checklist подсказывает сочетание для отметки пункта", async () => {
+    await renderWorkspace();
+
+    expect(getTool("Checklist")).toHaveAccessibleDescription(
+      "Ctrl+Enter (⌘+Enter on a Mac) ticks the checklist item under the caret",
+    );
   });
 
   it("панель — role=toolbar, фокус ходит стрелками (roving tabindex)", async () => {

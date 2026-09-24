@@ -9,6 +9,10 @@ describe("countWords", () => {
     ["  Thursday standup moves to 11:00  ", 5],
     ["Priorities\n\nSend the revised estimate", 5],
     ["twice, it either", 3],
+    // Отдельно стоящие тире и маркеры — не слова.
+    ["Plan — draft - review – ship", 4],
+    ["• * … ...", 0],
+    ["Ünïcode слова 42", 3],
   ])("%j — %i", (text, count) => {
     expect(countWords(text)).toBe(count);
   });

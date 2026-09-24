@@ -79,9 +79,13 @@ const BlockTypeMenu: FC<Properties> = ({ editor, blockType }) => {
         align="start"
         className="w-40"
         onCloseAutoFocus={(event) => {
+          // Runs when the menu has finished closing — in a browser after
+          // its close animation, which is later than the frame in which the
+          // command's own focus() lands. Without this Radix would then move
+          // focus back to the button. So the caret is put back here, at once.
           if (hasChosenReference.current && editor !== null) {
             event.preventDefault();
-            editor.commands.focus();
+            editor.view.focus();
           }
 
           hasChosenReference.current = false;

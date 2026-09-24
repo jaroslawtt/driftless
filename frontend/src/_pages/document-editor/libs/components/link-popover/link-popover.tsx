@@ -124,8 +124,13 @@ const LinkPopover: FC<Properties> = ({ editor, href, isActive, className }) => {
         aria-label="Link"
         className="w-80"
         onCloseAutoFocus={(event) => {
-          if (hasAppliedReference.current) {
+          // After Apply or Remove the caret goes back into the text, here
+          // rather than only in the command's delayed focus(): this runs
+          // after the close animation and would otherwise hand focus to the
+          // Link button. After Escape Radix returns focus to the button.
+          if (hasAppliedReference.current && editor !== null) {
             event.preventDefault();
+            editor.view.focus();
           }
 
           hasAppliedReference.current = false;

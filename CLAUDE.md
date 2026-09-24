@@ -235,7 +235,10 @@ the editor mounts), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`: `DocumentWorkspace` is
 the page's one client component (toolbar, text, word count share one
-editor, created with `immediatelyRender: false`); the extension list is
+editor, created with `immediatelyRender: false`; until it exists the text is
+`StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
+into the same styles, so the server HTML has the text and nothing shifts);
+the extension list is
 `libs/extensions/get-document-extensions.ts`; the initial content is Tiptap
 JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
 the `.document-content` rules in `globals.css` (no

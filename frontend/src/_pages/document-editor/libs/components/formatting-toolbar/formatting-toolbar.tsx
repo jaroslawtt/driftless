@@ -60,6 +60,7 @@ const BLOCK_TOOLS = [
     label: "Bulleted list",
     name: "bulletList",
     icon: "bulletedList",
+    hint: null,
     toggle: (editor: Editor): boolean =>
       editor.chain().focus().toggleBulletList().run(),
   },
@@ -67,6 +68,8 @@ const BLOCK_TOOLS = [
     label: "Checklist",
     name: "taskList",
     icon: "checklist",
+    // The one shortcut the toolbar cannot show by itself (ChecklistItem).
+    hint: "Ctrl+Enter (⌘+Enter on a Mac) ticks the checklist item under the caret",
     toggle: (editor: Editor): boolean =>
       editor.chain().focus().toggleTaskList().run(),
   },
@@ -74,6 +77,7 @@ const BLOCK_TOOLS = [
     label: "Quote",
     name: "blockquote",
     icon: "quote",
+    hint: null,
     toggle: (editor: Editor): boolean =>
       editor.chain().focus().toggleBlockquote().run(),
   },
@@ -107,6 +111,8 @@ const getToolbarState = (editor: Editor): ToolbarState => {
 
 type ToggleProperties = {
   label: string;
+  // A tooltip, and so the button's accessible description; null for none.
+  hint: string | null;
   isPressed: boolean;
   isDisabled: boolean;
   className: string;
@@ -116,6 +122,7 @@ type ToggleProperties = {
 
 const ToolbarToggle: FC<ToggleProperties> = ({
   label,
+  hint,
   isPressed,
   isDisabled,
   className,
@@ -128,6 +135,7 @@ const ToolbarToggle: FC<ToggleProperties> = ({
         type="button"
         variant="ghost"
         aria-label={label}
+        title={hint ?? undefined}
         aria-pressed={isPressed}
         aria-disabled={isDisabled ? "true" : undefined}
         className={className}
@@ -177,6 +185,7 @@ const FormattingToolbar: FC<Properties> = ({ editor }) => {
         <ToolbarToggle
           key={name}
           label={label}
+          hint={null}
           isPressed={isActive(name)}
           isDisabled={isDisabled}
           className={cn(LETTER_TOOL_CLASS, className)}
@@ -190,10 +199,11 @@ const FormattingToolbar: FC<Properties> = ({ editor }) => {
         </ToolbarToggle>
       ))}
       <ToolbarDivider />
-      {BLOCK_TOOLS.map(({ label, name, icon, toggle }) => (
+      {BLOCK_TOOLS.map(({ label, name, icon, hint, toggle }) => (
         <ToolbarToggle
           key={name}
           label={label}
+          hint={hint}
           isPressed={isActive(name)}
           isDisabled={isDisabled}
           className={ICON_TOOL_CLASS}

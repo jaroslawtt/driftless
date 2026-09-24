@@ -11,6 +11,9 @@ const createLabelElement = (label: string): HTMLElement => {
 
   element.className = "document-edited-label";
   element.setAttribute("contenteditable", "false");
+  // Inside the text field it would be read as part of the document; the
+  // article announces it as its description instead (DocumentBody).
+  element.setAttribute("aria-hidden", "true");
   element.textContent = label;
 
   return element;
