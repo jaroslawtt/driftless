@@ -79,68 +79,25 @@ afterEach(() => {
 });
 
 describe("DocumentEditorPage", () => {
-  it("рисует документ: заголовок, Priorities, цитату, Notes", async () => {
+  // Содержимое и поведение редактора проверяет document-workspace.test.tsx;
+  // здесь — что страница ставит редактор с документом по id.
+  it("рисует документ в редакторе: заголовок, подпись, текст", async () => {
     await renderSignedIn();
 
     const document = screen.getByRole("article", { name: "Weekly plan" });
-
-    expect(
-      within(document).getByRole("heading", { level: 1, name: "Weekly plan" }),
-    ).toBeVisible();
-    expect(within(document).getByText("Edited 2 minutes ago")).toBeVisible();
-    expect(
-      within(document).getByText(/^Three things matter this week/),
-    ).toBeVisible();
-
-    const priorities = within(document).getByRole("list", {
-      name: "Priorities",
+    const textbox = await within(document).findByRole("textbox", {
+      name: "Document text",
     });
-    const checkboxes = within(priorities).getAllByRole("checkbox");
 
-    expect(checkboxes).toHaveLength(3);
+    expect(textbox).toHaveAttribute("contenteditable", "true");
     expect(
-      within(priorities).getByRole("checkbox", {
-        name: "Send the revised estimate",
-      }),
-    ).toBeChecked();
-    for (const name of [
-      "Draft the onboarding email sequence",
-      "Review the pricing page copy with Maria",
-    ]) {
-      expect(
-        within(priorities).getByRole("checkbox", { name }),
-      ).not.toBeChecked();
-    }
-    // Только показывают состояние: выключены и вне порядка табуляции.
-    for (const checkbox of checkboxes) {
-      expect(checkbox).toBeDisabled();
-    }
+      within(textbox).getByRole("heading", { level: 1, name: "Weekly plan" }),
+    ).toBeVisible();
+    expect(within(textbox).getByText("Edited 2 minutes ago")).toBeVisible();
     expect(
-      within(priorities).getByText("Send the revised estimate"),
-    ).toHaveClass("line-through");
-
-    const quote = within(document)
-      .getByText(
-        "If a task has been carried over twice, it either gets scheduled or dropped.",
-      )
-      .closest("blockquote");
-
-    expect(quote).not.toBeNull();
-
-    const notes = within(document).getByRole("list", { name: "Notes" });
-
-    expect(
-      within(notes)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "Thursday standup moves to 11:00",
-      "Ask about the new invoicing flow before the demo",
-    ]);
-
-    // Документ статичен: ничего редактируемого.
-    expect(document.querySelector("[contenteditable]")).toBeNull();
-    expect(within(document).queryByRole("textbox")).toBeNull();
+      within(textbox).getByText(/^Three things matter this week/),
+    ).toBeVisible();
+    expect(within(textbox).getAllByRole("checkbox")).toHaveLength(3);
   });
 
   it("неизвестный id — notFound", async () => {
@@ -177,13 +134,16 @@ describe("DocumentEditorPage", () => {
       );
     }
 
-    const toolbar = screen.getByRole("group", { name: "Formatting" });
+    // Панель форматирования рабочая, как только редактор создан.
+    await screen.findByRole("textbox", { name: "Document text" });
+
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
     const tools = within(toolbar).getAllByRole("button");
 
     expect(
       tools.map((tool) => tool.getAttribute("aria-label") ?? tool.textContent),
     ).toEqual([
-      "Paragraph",
+      "Block type: Heading 1",
       "Bold",
       "Italic",
       "Underline",
@@ -193,13 +153,13 @@ describe("DocumentEditorPage", () => {
       "Link",
     ]);
     for (const tool of tools) {
-      expect(tool).toHaveAttribute("aria-disabled", "true");
+      expect(tool).not.toHaveAttribute("aria-disabled");
     }
     expect(
       within(toolbar).getByRole("button", { name: "Bold" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    ).toHaveAttribute("aria-pressed", "false");
 
-    expect(screen.getByText("182 words")).toBeVisible();
+    expect(screen.getByText("71 words")).toBeVisible();
     expect(screen.getByText("Created 14 Sep")).toBeVisible();
   });
 

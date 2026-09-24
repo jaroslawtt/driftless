@@ -2,10 +2,8 @@ import { type Metadata } from "next";
 import { notFound } from "next/navigation";
 import { type FC } from "react";
 import {
-  DocumentBody,
-  EditorStatusBar,
+  DocumentWorkspace,
   EditorTopBar,
-  FormattingToolbar,
   RecentDocumentsNav,
 } from "./libs/components/components";
 import { getEditorDocument } from "./libs/helpers/helpers";
@@ -17,8 +15,10 @@ type Properties = {
   params: Promise<{ id: string }>;
 };
 
-// One document, laid out as the editor will be. Only the layout exists: the
-// content is static, nothing can be edited and no control does anything yet.
+// One document in the editor. The page itself is a server component; the
+// toolbar, the editable text and the word count are one client component,
+// DocumentWorkspace. Edits live in the page's memory only: nothing is saved,
+// and the top bar and sidebar are still static.
 // Like the Documents screen it awaits the signed-in user before rendering, so
 // a rejected session redirects before the first byte. An id with no document
 // is a 404.
@@ -44,11 +44,12 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       </AppSidebar>
       <main className="flex min-w-0 flex-1 flex-col">
         <EditorTopBar document={document} />
-        <FormattingToolbar />
-        <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10">
-          <DocumentBody document={document} />
-        </div>
-        <EditorStatusBar document={document} />
+        <DocumentWorkspace
+          title={document.title}
+          editedLabel={document.editedLabel}
+          createdLabel={document.createdLabel}
+          content={document.content}
+        />
       </main>
     </div>
   );

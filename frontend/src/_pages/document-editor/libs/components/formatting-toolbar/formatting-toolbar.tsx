@@ -1,88 +1,212 @@
-import { type FC } from "react";
+import { type Editor, useEditorState } from "@tiptap/react";
+import { Toolbar } from "radix-ui";
+import { type FC, type ReactNode } from "react";
+import { BLOCK_TYPES, TOOLBAR_TOOL_CLASS } from "../../constants/constants";
+import { type BlockType } from "../../types/types";
+import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
+import { LinkPopover } from "../link-popover/link-popover";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
-const TOOL_CLASS = "h-[30px] rounded-md text-foreground-600";
-const LETTER_TOOL_CLASS = cn(TOOL_CLASS, "w-[30px] px-0 text-[13px]");
+type Properties = {
+  // null until the editor mounts on the client (immediatelyRender: false).
+  editor: Editor | null;
+};
 
-const ICON_TOOLS = [
-  { label: "Bulleted list", icon: "bulletedList" },
-  { label: "Checklist", icon: "checklist" },
-  { label: "Quote", icon: "quote" },
-  { label: "Link", icon: "link" },
+type ToolbarState = {
+  blockType: BlockType;
+  // Names of the marks and nodes under the caret. An array, not a Set: the
+  // selector result is compared by deep equality, which sees no entries in a
+  // Set and would never re-render.
+  active: string[];
+  linkHref: string | null;
+};
+
+const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
+const ICON_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0");
+
+// Each toggle names the Tiptap mark or node it reflects, so aria-pressed is
+// read off the editor rather than kept in React state.
+const MARK_TOOLS = [
+  {
+    label: "Bold",
+    name: "bold",
+    letter: "B",
+    className: "font-bold",
+    toggle: (editor: Editor) => editor.chain().focus().toggleBold().run(),
+  },
+  {
+    label: "Italic",
+    name: "italic",
+    letter: "I",
+    className: "font-normal italic",
+    toggle: (editor: Editor) => editor.chain().focus().toggleItalic().run(),
+  },
+  {
+    label: "Underline",
+    name: "underline",
+    letter: "U",
+    className: "font-normal underline",
+    toggle: (editor: Editor) => editor.chain().focus().toggleUnderline().run(),
+  },
 ] as const;
+
+const BLOCK_TOOLS = [
+  {
+    label: "Bulleted list",
+    name: "bulletList",
+    icon: "bulletedList",
+    toggle: (editor: Editor) => editor.chain().focus().toggleBulletList().run(),
+  },
+  {
+    label: "Checklist",
+    name: "taskList",
+    icon: "checklist",
+    toggle: (editor: Editor) => editor.chain().focus().toggleTaskList().run(),
+  },
+  {
+    label: "Quote",
+    name: "blockquote",
+    icon: "quote",
+    toggle: (editor: Editor) => editor.chain().focus().toggleBlockquote().run(),
+  },
+] as const;
+
+const TOGGLE_NAMES = [
+  ...MARK_TOOLS.map(({ name }) => name),
+  ...BLOCK_TOOLS.map(({ name }) => name),
+  "link",
+];
+
+const getBlockType = (editor: Editor): BlockType => {
+  const current = BLOCK_TYPES.find(({ level }) => {
+    return level === null
+      ? editor.isActive("paragraph")
+      : editor.isActive("heading", { level });
+  });
+
+  return current?.value ?? "paragraph";
+};
+
+const getToolbarState = (editor: Editor): ToolbarState => {
+  const href: unknown = editor.getAttributes("link")["href"];
+
+  return {
+    blockType: getBlockType(editor),
+    active: TOGGLE_NAMES.filter((name) => editor.isActive(name)),
+    linkHref: typeof href === "string" ? href : null,
+  };
+};
+
+type ToggleProperties = {
+  label: string;
+  isPressed: boolean;
+  isDisabled: boolean;
+  className: string;
+  onPress: () => void;
+  children: ReactNode;
+};
+
+const ToolbarToggle: FC<ToggleProperties> = ({
+  label,
+  isPressed,
+  isDisabled,
+  className,
+  onPress,
+  children,
+}) => {
+  return (
+    <Toolbar.Button asChild>
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={label}
+        aria-pressed={isPressed}
+        aria-disabled={isDisabled ? "true" : undefined}
+        className={className}
+        onClick={isDisabled ? undefined : onPress}
+      >
+        {children}
+      </Button>
+    </Toolbar.Button>
+  );
+};
 
 const ToolbarDivider: FC = () => {
   return <span aria-hidden="true" className="mx-1.5 h-[18px] w-px bg-border" />;
 };
 
-// The formatting controls of the design, none of which works yet: every one
-// is marked unavailable. Bold is drawn pressed, as in the design, and says so
-// with aria-pressed. A plain labelled group, not role="toolbar": that role
-// promises arrow-key navigation between the controls, which there is no
-// point building before they do anything.
-const FormattingToolbar: FC = () => {
+// The formatting controls over the document. Each toggle's aria-pressed
+// follows the formatting under the caret. One toolbar tab stop: arrow keys,
+// Home and End move between the controls (Radix Toolbar's roving tabindex).
+// Until the editor exists the controls are drawn but marked unavailable.
+const FormattingToolbar: FC<Properties> = ({ editor }) => {
+  // The selector reads the `editor` prop, not the snapshot's: when the editor
+  // appears after mount, Tiptap's snapshot still holds null until the first
+  // transaction, and the toolbar would show defaults (Paragraph, nothing
+  // pressed) over a caret in the title. The inline selector is re-run on
+  // every render and on every transaction.
+  const state = useEditorState({
+    editor,
+    selector: () => {
+      return editor === null ? null : getToolbarState(editor);
+    },
+  });
+  const isDisabled = editor === null;
+  const isActive = (name: string): boolean =>
+    state?.active.includes(name) ?? false;
+
   return (
-    <div
-      role="group"
+    <Toolbar.Root
       aria-label="Formatting"
       className="flex h-11 shrink-0 items-center gap-0.5 border-b border-muted px-5"
     >
-      <Button
-        type="button"
-        variant="ghost"
-        aria-disabled="true"
-        className={cn(
-          TOOL_CLASS,
-          "px-2.5 text-[12.5px] font-normal text-foreground-700",
-        )}
-      >
-        Paragraph
-      </Button>
+      <BlockTypeMenu
+        editor={editor}
+        blockType={state?.blockType ?? "paragraph"}
+      />
       <ToolbarDivider />
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Bold"
-        aria-pressed="true"
-        aria-disabled="true"
-        className={cn(LETTER_TOOL_CLASS, "bg-muted font-bold text-foreground")}
-      >
-        B
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Italic"
-        aria-disabled="true"
-        className={cn(LETTER_TOOL_CLASS, "font-normal italic")}
-      >
-        I
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Underline"
-        aria-disabled="true"
-        className={cn(LETTER_TOOL_CLASS, "font-normal underline")}
-      >
-        U
-      </Button>
+      {MARK_TOOLS.map(({ label, name, letter, className, toggle }) => (
+        <ToolbarToggle
+          key={name}
+          label={label}
+          isPressed={isActive(name)}
+          isDisabled={isDisabled}
+          className={cn(LETTER_TOOL_CLASS, className)}
+          onPress={() => {
+            if (editor !== null) {
+              toggle(editor);
+            }
+          }}
+        >
+          {letter}
+        </ToolbarToggle>
+      ))}
       <ToolbarDivider />
-      {ICON_TOOLS.map(({ label, icon }) => (
-        <Button
-          key={label}
-          type="button"
-          variant="ghost"
-          aria-label={label}
-          aria-disabled="true"
-          className={cn(TOOL_CLASS, "w-[30px] px-0")}
+      {BLOCK_TOOLS.map(({ label, name, icon, toggle }) => (
+        <ToolbarToggle
+          key={name}
+          label={label}
+          isPressed={isActive(name)}
+          isDisabled={isDisabled}
+          className={ICON_TOOL_CLASS}
+          onPress={() => {
+            if (editor !== null) {
+              toggle(editor);
+            }
+          }}
         >
           <Icon name={icon} className="size-[15px]" />
-        </Button>
+        </ToolbarToggle>
       ))}
-    </div>
+      <LinkPopover
+        editor={editor}
+        href={state?.linkHref ?? null}
+        isActive={isActive("link")}
+        className={ICON_TOOL_CLASS}
+      />
+    </Toolbar.Root>
   );
 };
 
