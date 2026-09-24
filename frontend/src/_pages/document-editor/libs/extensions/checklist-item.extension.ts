@@ -11,7 +11,7 @@ const ChecklistItem = TaskItem.extend({
   addKeyboardShortcuts() {
     return {
       ...this.parent?.(),
-      "Mod-Enter": () => {
+      "Mod-Enter": (): boolean => {
         return this.editor.commands.command(({ state, tr, dispatch }) => {
           const { $from } = state.selection;
 

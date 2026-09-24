@@ -1,4 +1,3 @@
-import { type Editor } from "@tiptap/react";
 import {
   act,
   fireEvent,
@@ -7,7 +6,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { type Editor } from "@tiptap/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EDITOR_DOCUMENTS } from "../../constants/constants";
 import { DocumentWorkspace } from "./document-workspace";
 
@@ -59,7 +61,7 @@ const findTextPosition = (editor: Editor, text: string): number => {
 
   editor.state.doc.descendants((node, nodePosition) => {
     if (position === -1 && node.isText && node.text?.includes(text)) {
-      position = nodePosition + (node.text.indexOf(text) ?? 0);
+      position = nodePosition + node.text.indexOf(text);
     }
   });
 
@@ -87,6 +89,43 @@ const getTool = (name: string | RegExp): HTMLElement => {
 };
 
 describe("DocumentWorkspace", () => {
+  // Серверная разметка — панель без редактора и счётчик из JSON; первый
+  // клиентский рендер обязан совпасть с ней, и только потом создаётся редактор.
+  it("серверная разметка гидрируется без расхождений", async () => {
+    const workspace = (
+      <DocumentWorkspace
+        title={WEEKLY_PLAN.title}
+        editedLabel={WEEKLY_PLAN.editedLabel}
+        createdLabel={WEEKLY_PLAN.createdLabel}
+        content={WEEKLY_PLAN.content}
+      />
+    );
+    const container = document.createElement("div");
+
+    container.innerHTML = renderToString(workspace);
+    document.body.append(container);
+
+    expect(within(container).queryByRole("textbox")).toBeNull();
+    expect(within(container).getByText("71 words")).toBeInTheDocument();
+    for (const tool of within(container).getAllByRole("button")) {
+      expect(tool).toHaveAttribute("aria-disabled", "true");
+    }
+
+    const consoleError = vi.spyOn(console, "error");
+    const root = await act(() => hydrateRoot(container, workspace));
+
+    expect(
+      await within(container).findByRole("textbox", { name: "Document text" }),
+    ).toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    consoleError.mockRestore();
+  });
+
   it("рисует начальное содержимое Weekly plan из JSON", async () => {
     const { textbox } = await renderWorkspace();
     const article = screen.getByRole("article", { name: "Weekly plan" });

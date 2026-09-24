@@ -35,7 +35,7 @@ const EditedLabel = Extension.create<EditedLabelOptions>({
       new Plugin({
         key: new PluginKey(this.name),
         props: {
-          decorations: (state) => {
+          decorations: (state): DecorationSet => {
             const firstBlock = state.doc.firstChild;
 
             if (firstBlock === null || label === "") {

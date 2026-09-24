@@ -34,21 +34,24 @@ const MARK_TOOLS = [
     name: "bold",
     letter: "B",
     className: "font-bold",
-    toggle: (editor: Editor) => editor.chain().focus().toggleBold().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleBold().run(),
   },
   {
     label: "Italic",
     name: "italic",
     letter: "I",
     className: "font-normal italic",
-    toggle: (editor: Editor) => editor.chain().focus().toggleItalic().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleItalic().run(),
   },
   {
     label: "Underline",
     name: "underline",
     letter: "U",
     className: "font-normal underline",
-    toggle: (editor: Editor) => editor.chain().focus().toggleUnderline().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleUnderline().run(),
   },
 ] as const;
 
@@ -57,19 +60,22 @@ const BLOCK_TOOLS = [
     label: "Bulleted list",
     name: "bulletList",
     icon: "bulletedList",
-    toggle: (editor: Editor) => editor.chain().focus().toggleBulletList().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleBulletList().run(),
   },
   {
     label: "Checklist",
     name: "taskList",
     icon: "checklist",
-    toggle: (editor: Editor) => editor.chain().focus().toggleTaskList().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleTaskList().run(),
   },
   {
     label: "Quote",
     name: "blockquote",
     icon: "quote",
-    toggle: (editor: Editor) => editor.chain().focus().toggleBlockquote().run(),
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleBlockquote().run(),
   },
 ] as const;
 

@@ -17,8 +17,9 @@ session's user), the frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in, static data apart from the signed-in user in its sidebar
 footer; cards by default, a table with row selection at `/?view=table`; and
-`/documents/[id]` — the document editor's layout, also behind sign-in and
-static: only `/documents/weekly-plan` exists, any other id is a 404) and
+`/documents/[id]` — the document editor, also behind sign-in: only
+`/documents/weekly-plan` exists, any other id is a 404; its body is a working
+rich-text editor, but nothing is saved and the rest of the screen is static) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
@@ -223,6 +224,27 @@ primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
 the like. Installed (`radix-nova` preset, neutral base) into
 `frontend/src/libs/components/ui/`, re-exported from `ui/ui.ts`; config in
 `frontend/components.json`. See `.claude/architecture.md` §5.
+
+### Document editor (Tiptap)
+
+The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
+(ADR-0006): `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit` and
+`@tiptap/extension-list` (checklist), all in `frontend` only and pinned to one
+version — Tiptap releases every package together, so upgrade them together.
+It lives in `frontend/src/_pages/document-editor/`: `DocumentWorkspace` is
+the page's one client component (toolbar, text, word count share one
+editor, created with `immediatelyRender: false`); the extension list is
+`libs/extensions/get-document-extensions.ts`; the initial content is Tiptap
+JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
+the `.document-content` rules in `globals.css` (no
+`@tailwindcss/typography`). Links accept only `http:`, `https:` and `mailto:`
+(`getLinkHref`), both in the toolbar field and in the Link extension. The
+toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar). Nothing
+is saved: a reload starts from the constant. In tests, jsdom cannot type into
+`contenteditable` or measure a selection: they set the selection and insert
+text through editor commands (the instance is on the editable root,
+`element.editor`) and stub `Range.getClientRects` and
+`document.elementFromPoint`.
 
 ## Linting & formatting
 
