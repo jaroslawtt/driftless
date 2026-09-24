@@ -1,5 +1,5 @@
+import { getLinkHref } from "@shared/index";
 import { Link } from "@tiptap/extension-link";
-import { getLinkHref } from "../helpers/helpers";
 
 const LINK_TARGET = "_blank";
 const LINK_REL = "noopener noreferrer nofollow";

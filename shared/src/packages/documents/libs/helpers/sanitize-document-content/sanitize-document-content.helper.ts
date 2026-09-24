@@ -1,0 +1,143 @@
+import {
+  type DocumentBlockNode,
+  type DocumentContent,
+  type DocumentContentPayload,
+  type DocumentInlineNode,
+  type DocumentListItemNode,
+  type DocumentMark,
+  type DocumentParagraphNode,
+} from "../../types/types";
+import { getLinkHref } from "../get-link-href/get-link-href.helper";
+
+type BlockPayload = DocumentContentPayload["content"][number];
+
+type ParagraphPayload = Extract<BlockPayload, { type: "paragraph" }>;
+
+type InlinePayload = NonNullable<ParagraphPayload["content"]>[number];
+
+type MarkPayload = NonNullable<InlinePayload["marks"]>[number];
+
+type ListItemPayload = Extract<
+  BlockPayload,
+  { type: "bulletList" }
+>["content"][number];
+
+// A link whose href getLinkHref refuses (javascript:, data:, a scheme
+// hidden behind a tab…) loses the mark and keeps its text. An accepted href
+// is stored as getLinkHref returns it, the parsed URL, and every other link
+// attribute (target, rel, class, title) is dropped: the editor sets target
+// and rel itself.
+const sanitizeMark = (mark: MarkPayload): DocumentMark | null => {
+  if (mark.type !== "link") {
+    return { type: mark.type };
+  }
+
+  const href = getLinkHref(mark.attrs.href ?? "");
+
+  return href === null ? null : { type: "link", attrs: { href } };
+};
+
+// `marks` is left out when none is left, as ProseMirror writes it.
+const sanitizeMarks = (
+  marks: MarkPayload[] | undefined,
+): { marks?: DocumentMark[] } => {
+  const kept = (marks ?? []).map(sanitizeMark).filter((mark) => mark !== null);
+
+  return kept.length > 0 ? { marks: kept } : {};
+};
+
+const sanitizeInline = (node: InlinePayload): DocumentInlineNode => {
+  return node.type === "text"
+    ? { type: "text", text: node.text, ...sanitizeMarks(node.marks) }
+    : { type: "hardBreak", ...sanitizeMarks(node.marks) };
+};
+
+const sanitizeInlineContent = (
+  content: InlinePayload[] | undefined,
+): { content?: DocumentInlineNode[] } => {
+  return content !== undefined && content.length > 0
+    ? { content: content.map(sanitizeInline) }
+    : {};
+};
+
+const sanitizeParagraph = (node: ParagraphPayload): DocumentParagraphNode => {
+  return { type: "paragraph", ...sanitizeInlineContent(node.content) };
+};
+
+const sanitizeListItem = (node: ListItemPayload): DocumentListItemNode => {
+  const [paragraph, ...blocks] = node.content;
+
+  return {
+    type: "listItem",
+    // sanitizeBlock is declared below: blocks and list items hold each other.
+    content: [sanitizeParagraph(paragraph), ...blocks.map(sanitizeBlock)],
+  };
+};
+
+const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
+  switch (node.type) {
+    case "paragraph": {
+      return sanitizeParagraph(node);
+    }
+
+    case "heading": {
+      return {
+        type: "heading",
+        attrs: { level: node.attrs?.level ?? 1 },
+        ...sanitizeInlineContent(node.content),
+      };
+    }
+
+    case "blockquote": {
+      return { type: "blockquote", content: node.content.map(sanitizeBlock) };
+    }
+
+    case "bulletList": {
+      return {
+        type: "bulletList",
+        content: node.content.map(sanitizeListItem),
+      };
+    }
+
+    case "orderedList": {
+      return {
+        type: "orderedList",
+        attrs: {
+          start: node.attrs?.start ?? 1,
+          type: node.attrs?.type ?? null,
+        },
+        content: node.content.map(sanitizeListItem),
+      };
+    }
+
+    case "taskList": {
+      return {
+        type: "taskList",
+        content: node.content.map((item) => ({
+          type: "taskItem",
+          attrs: { checked: item.attrs?.checked ?? false },
+          content: item.content.map(sanitizeParagraph),
+        })),
+      };
+    }
+
+    default: {
+      const exhaustive: never = node;
+
+      return exhaustive;
+    }
+  }
+};
+
+// The content to store, built afresh from content documentContent accepted
+// (ADR-0007, decision 4): links are rechecked and stripped as sanitizeMark
+// says, attributes Tiptap leaves at their defaults are written out, and
+// nothing outside the known shape can pass through. A pure function: the
+// backend runs it before every write.
+const sanitizeDocumentContent = (
+  content: DocumentContentPayload,
+): DocumentContent => {
+  return { type: "doc", content: content.content.map(sanitizeBlock) };
+};
+
+export { sanitizeDocumentContent };

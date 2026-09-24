@@ -1,0 +1,206 @@
+import { z } from "zod";
+import { DocumentValidationRule } from "../enums/enums";
+import { isStorableText } from "../helpers/is-storable-text/is-storable-text.helper";
+
+// Tiptap JSON as the editor sends it (ADR-0007, decision 4). Only the nodes
+// and marks getDocumentExtensions enables in the frontend are accepted, each
+// with the attributes Tiptap writes for it and the children ProseMirror's
+// schema allows; anything else is a 422. A new editor extension therefore
+// needs a matching change here, or saving a document that uses it fails.
+//
+// This schema only checks. The stored shape comes from
+// sanitizeDocumentContent, which normalizes every link href and drops link
+// attributes other than href.
+
+const optionalAttribute = z.string().nullable().optional();
+
+const linkMark = z.strictObject({
+  type: z.literal("link"),
+  // Tiptap writes all five; target and rel are the editor's fixed values,
+  // class and title are never set by it.
+  attrs: z.strictObject({
+    href: optionalAttribute,
+    target: optionalAttribute,
+    rel: optionalAttribute,
+    class: optionalAttribute,
+    title: optionalAttribute,
+  }),
+});
+
+const plainMark = z.strictObject({
+  type: z.enum(["bold", "italic", "strike", "underline"]),
+});
+
+const mark = z.discriminatedUnion("type", [linkMark, plainMark]);
+
+const marks = z.array(mark).optional();
+
+const textNode = z.strictObject({
+  type: z.literal("text"),
+  // ProseMirror refuses an empty text node.
+  text: z.string().min(1).refine(isStorableText),
+  marks,
+});
+
+const hardBreakNode = z.strictObject({
+  type: z.literal("hardBreak"),
+  marks,
+});
+
+const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode]);
+
+const paragraphNode = z.strictObject({
+  type: z.literal("paragraph"),
+  content: z.array(inlineNode).optional(),
+});
+
+const headingNode = z.strictObject({
+  type: z.literal("heading"),
+  attrs: z.strictObject({ level: z.literal([1, 2, 3]) }).optional(),
+  content: z.array(inlineNode).optional(),
+});
+
+type ParagraphNodePayload = z.infer<typeof paragraphNode>;
+
+type ListItemNodePayload = {
+  content: [ParagraphNodePayload, ...BlockNodePayload[]];
+  type: "listItem";
+};
+
+type TaskItemNodePayload = {
+  attrs?: { checked?: boolean | undefined } | undefined;
+  content: ParagraphNodePayload[];
+  type: "taskItem";
+};
+
+type BlockNodePayload =
+  | ParagraphNodePayload
+  | z.infer<typeof headingNode>
+  | {
+      attrs?:
+        | {
+            start?: number | undefined;
+            type?: "1" | "a" | "A" | "i" | "I" | null | undefined;
+          }
+        | undefined;
+      content: ListItemNodePayload[];
+      type: "orderedList";
+    }
+  | { content: BlockNodePayload[]; type: "blockquote" }
+  | { content: ListItemNodePayload[]; type: "bulletList" }
+  | { content: TaskItemNodePayload[]; type: "taskList" };
+
+// The nodes that hold other blocks refer back to this one. z.lazy builds the
+// union once, on first use, after every const above exists.
+const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
+  const listItemNode = z.strictObject({
+    type: z.literal("listItem"),
+    content: z.tuple([paragraphNode], blockNode),
+  });
+
+  const taskItemNode = z.strictObject({
+    type: z.literal("taskItem"),
+    attrs: z.strictObject({ checked: z.boolean().optional() }).optional(),
+    content: z.array(paragraphNode).min(1),
+  });
+
+  return z.discriminatedUnion("type", [
+    paragraphNode,
+    headingNode,
+    z.strictObject({
+      type: z.literal("blockquote"),
+      content: z.array(blockNode).min(1),
+    }),
+    z.strictObject({
+      type: z.literal("bulletList"),
+      content: z.array(listItemNode).min(1),
+    }),
+    z.strictObject({
+      type: z.literal("orderedList"),
+      attrs: z
+        .strictObject({
+          start: z.int().optional(),
+          // The list style Tiptap reads from an <ol type="…"> attribute.
+          type: z.enum(["1", "a", "A", "i", "I"]).nullable().optional(),
+        })
+        .optional(),
+      content: z.array(listItemNode).min(1),
+    }),
+    z.strictObject({
+      type: z.literal("taskList"),
+      content: z.array(taskItemNode).min(1),
+    }),
+  ]);
+});
+
+const docNode = z.strictObject({
+  type: z.literal("doc"),
+  content: z.array(blockNode).min(1),
+});
+
+// Deepest nesting of objects and arrays, walked with an explicit stack: a
+// recursive walk (or Zod's own recursive parse) of a hostile payload nested
+// thousands deep would overflow the call stack before any limit applied.
+const exceedsDepth = (value: unknown, maxDepth: number): boolean => {
+  const stack: { depth: number; value: unknown }[] = [{ depth: 1, value }];
+
+  for (let entry = stack.pop(); entry !== undefined; entry = stack.pop()) {
+    if (typeof entry.value !== "object" || entry.value === null) {
+      continue;
+    }
+
+    if (entry.depth > maxDepth) {
+      return true;
+    }
+
+    for (const child of Object.values(entry.value)) {
+      stack.push({ depth: entry.depth + 1, value: child });
+    }
+  }
+
+  return false;
+};
+
+const getSerializedSize = (value: unknown): null | number => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(value)).length;
+  } catch {
+    return null;
+  }
+};
+
+// Depth and size are checked on the raw value first; the pipe runs the
+// structural schema only when both pass.
+const documentContent = z
+  .unknown()
+  .superRefine((value, context) => {
+    if (exceedsDepth(value, DocumentValidationRule.CONTENT_MAX_DEPTH)) {
+      context.addIssue({
+        code: "custom",
+        message: "Content is nested too deeply",
+        abort: true,
+      });
+
+      return;
+    }
+
+    const size = getSerializedSize(value);
+
+    if (size === null || size > DocumentValidationRule.CONTENT_MAX_BYTES) {
+      context.addIssue({
+        code: "custom",
+        message: "Content is too large",
+        abort: true,
+      });
+    }
+  })
+  .pipe(docNode);
+
+// The recursive payload types are exported only because shared emits
+// declarations, which must be able to name them.
+export { documentContent };
+export {
+  type BlockNodePayload,
+  type ListItemNodePayload,
+  type TaskItemNodePayload,
+};
