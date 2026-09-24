@@ -297,12 +297,27 @@ describe("DocumentsPage", () => {
       teamHandbook && within(teamHandbook).getByText("Shared with 6 people"),
     ).toBeInTheDocument();
 
-    expect(screen.getByText("Showing 8 of 12 documents")).toBeVisible();
-    for (const name of [/^Filter/, /^Columns/, "Previous", "Next"]) {
-      expect(screen.getByRole("button", { name })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
+    expect(screen.getByText("Showing 1–8 of 12 documents")).toBeVisible();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" && element.textContent === "Page 1 of 2",
+      ),
+    ).toBeVisible();
+
+    // Первая страница: First и Previous действительно disabled, Next и Last
+    // пока без поведения — aria-disabled, как прочие неактивные элементы.
+    for (const name of ["First page", "Previous page"]) {
+      const button = screen.getByRole("button", { name });
+
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveAttribute("aria-disabled");
+    }
+    for (const name of [/^Filter/, /^Columns/, "Next page", "Last page"]) {
+      const button = screen.getByRole("button", { name });
+
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute("aria-disabled", "true");
     }
     expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
 

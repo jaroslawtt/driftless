@@ -311,10 +311,23 @@ button { font: inherit; }
     </div>
 
     <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 14px;">
-      <span style="font-size: 12.5px; color: #A1A1AA;">Showing 8 of 12 documents</span>
-      <div style="display: flex; gap: 6px;">
-        <button type="button" style="height: 30px; padding: 0 11px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12.5px; color: #A1A1AA; cursor: pointer;">Previous</button>
-        <button type="button" style="height: 30px; padding: 0 11px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12.5px; color: #3F3F46; cursor: pointer;">Next</button>
+      <span style="font-size: 12.5px; color: #A1A1AA;">Showing 1&ndash;8 of 12 documents</span>
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <span style="font-size: 12.5px; color: #3F3F46;">Page <strong style="font-weight: 500;">1</strong> of 2</span>
+        <div style="display: flex; gap: 4px;">
+          <button type="button" aria-label="First page" disabled style="width: 30px; height: 30px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FAFAFA; display: flex; align-items: center; justify-content: center; cursor: default;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#D4D4D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6l-6 6 6 6"></path><path d="M8 6v12"></path></svg>
+          </button>
+          <button type="button" aria-label="Previous page" disabled style="width: 30px; height: 30px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FAFAFA; display: flex; align-items: center; justify-content: center; cursor: default;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#D4D4D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6l-6 6 6 6"></path></svg>
+          </button>
+          <button type="button" aria-label="Next page" style="width: 30px; height: 30px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3F3F46" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 6l6 6-6 6"></path></svg>
+          </button>
+          <button type="button" aria-label="Last page" style="width: 30px; height: 30px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#3F3F46" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6l6 6-6 6"></path><path d="M16 6v12"></path></svg>
+          </button>
+        </div>
       </div>
     </div>
   </main>

@@ -65,6 +65,20 @@ const ICON_PATHS = {
       <path d="M4 17h16" />
     </>
   ),
+  firstPage: (
+    <>
+      <path d="M17 6l-6 6 6 6" />
+      <path d="M8 6v12" />
+    </>
+  ),
+  previousPage: <path d="M14 6l-6 6 6 6" />,
+  nextPage: <path d="M10 6l6 6-6 6" />,
+  lastPage: (
+    <>
+      <path d="M7 6l6 6-6 6" />
+      <path d="M16 6v12" />
+    </>
+  ),
   filter: (
     <>
       <path d="M4 6h16" />
