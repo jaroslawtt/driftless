@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Documents — table view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&amp;display=swap">
+<style>
+body { margin: 0; font-family: 'Instrument Sans', system-ui, sans-serif; background: #FFFFFF; color: #09090B; -webkit-font-smoothing: antialiased; }
+a { color: #18181B; } a:hover { color: #09090B; }
+button { font: inherit; }
+</style>
+</helmet>
+
+<div style="width: 1280px; height: 860px; box-sizing: border-box; display: flex; background: #FFFFFF; overflow: hidden;">
+
+  <!-- Sidebar -->
+  <aside style="width: 248px; flex-shrink: 0; box-sizing: border-box; height: 100%; background: #FAFAFA; border-right: 1px solid #E4E4E7; display: flex; flex-direction: column; padding: 16px 12px;">
+
+    <div style="display: flex; align-items: center; gap: 9px; padding: 4px 6px 16px 6px;">
+      <div style="width: 24px; height: 24px; border-radius: 6px; background: {{accent}}; display: flex; align-items: center; justify-content: center;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M4 12h10"></path><path d="M4 17h7"></path></svg>
+      </div>
+      <span style="font-size: 14px; font-weight: 600; letter-spacing: -0.01em;">Syncpad</span>
+    </div>
+
+    <button type="button" style="display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 36px; margin-bottom: 10px; border: none; border-radius: 8px; background: {{accent}}; color: #FFFFFF; font-size: 13.5px; font-weight: 500; cursor: pointer;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+      New document
+    </button>
+
+    <label for="q" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Search documents</label>
+    <div style="position: relative; margin-bottom: 18px;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#71717A" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position: absolute; left: 10px; top: 11px;"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.2-3.2"></path></svg>
+      <input id="q" type="search" placeholder="Search" style="width: 100%; height: 36px; box-sizing: border-box; padding: 0 12px 0 31px; border: 1px solid #E4E4E7; border-radius: 8px; background: #FFFFFF; font-family: inherit; font-size: 13px; color: #09090B;">
+    </div>
+
+    <nav style="display: flex; flex-direction: column; gap: 1px;">
+      <a href="Main.dc.html" style="display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 8px; background: #F4F4F5; color: #09090B; font-size: 13px; font-weight: 500; text-decoration: none;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+        All documents
+        <span style="margin-left: auto; font-size: 12px; color: #71717A;">12</span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 19a5.5 5.5 0 0 1 11 0"></path><path d="M16 5.2a3 3 0 0 1 0 5.6"></path><path d="M18 19a5.5 5.5 0 0 0-2-4.3"></path></svg>
+        Shared with me
+        <span style="margin-left: auto; font-size: 12px; color: #A1A1AA;">5</span>
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l3 2"></path></svg>
+        Recent
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v13H4z"></path><path d="M3 4h18v3H3z"></path><path d="M10 12h4"></path></svg>
+        Archive
+        <span style="margin-left: auto; font-size: 12px; color: #A1A1AA;">31</span>
+      </a>
+    </nav>
+
+    <div style="margin: 22px 0 8px 6px; font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: #A1A1AA;">Spaces</div>
+    <div style="display: flex; flex-direction: column; gap: 1px;">
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <span style="width: 7px; height: 7px; border-radius: 2px; background: #18181B;"></span>Product
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <span style="width: 7px; height: 7px; border-radius: 2px; background: #A1A1AA;"></span>Research
+      </a>
+      <a href="#" style="display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 8px; color: #3F3F46; font-size: 13px; text-decoration: none;">
+        <span style="width: 7px; height: 7px; border-radius: 2px; background: #D4D4D8;"></span>Personal
+      </a>
+    </div>
+
+    <div style="margin-top: auto; padding: 10px 6px 0 6px; border-top: 1px solid #E4E4E7; display: flex; align-items: center; gap: 9px;">
+      <span style="width: 26px; height: 26px; border-radius: 50%; background: #18181B; color: #FFFFFF; font-size: 10.5px; font-weight: 500; display: flex; align-items: center; justify-content: center;">YB</span>
+      <span style="font-size: 12.5px; font-weight: 500;">Yaroslav B.</span>
+    </div>
+  </aside>
+
+  <!-- Main column -->
+  <main style="flex-grow: 1; min-width: 0; box-sizing: border-box; height: 100%; display: flex; flex-direction: column; padding: 28px 32px;">
+
+    <header style="display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 20px;">
+      <div>
+        <h1 style="margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em;">All documents</h1>
+        <p style="margin: 5px 0 0 0; font-size: 13px; color: #71717A;">12 documents &middot; 3 people editing right now</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button type="button" style="display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid #E4E4E7; border-radius: 8px; background: #FFFFFF; font-size: 13px; color: #3F3F46; cursor: pointer;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16"></path><path d="M7 12h10"></path><path d="M10 18h4"></path></svg>
+          Filter
+        </button>
+        <button type="button" style="display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid #E4E4E7; border-radius: 8px; background: #FFFFFF; font-size: 13px; color: #3F3F46; cursor: pointer;">
+          Columns
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+        </button>
+        <div style="display: flex; border: 1px solid #E4E4E7; border-radius: 8px; overflow: hidden; background: #FFFFFF;">
+          <a href="Main.dc.html" aria-label="Card view" style="width: 34px; height: 34px; background: #FFFFFF; display: flex; align-items: center; justify-content: center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#71717A" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"></rect><rect x="13" y="4" width="7" height="7" rx="1.5"></rect><rect x="4" y="13" width="7" height="7" rx="1.5"></rect><rect x="13" y="13" width="7" height="7" rx="1.5"></rect></svg>
+          </a>
+          <a href="#" aria-label="Table view" aria-current="true" style="width: 34px; height: 34px; border-left: 1px solid #E4E4E7; background: #F4F4F5; display: flex; align-items: center; justify-content: center;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#3F3F46" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <!-- Bulk selection bar -->
+    <div style="display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 14px; margin-bottom: 12px; border: 1px solid #E4E4E7; border-radius: 8px; background: #FAFAFA;">
+      <span style="font-size: 12.5px; color: #3F3F46;"><strong style="font-weight: 500;">2 selected</strong></span>
+      <div style="display: flex; align-items: center; gap: 6px;">
+        <button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12px; color: #3F3F46; cursor: pointer;">Move to space</button>
+        <button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12px; color: #3F3F46; cursor: pointer;">Share</button>
+        <button type="button" style="height: 28px; padding: 0 10px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12px; color: #3F3F46; cursor: pointer;">Archive</button>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div style="border: 1px solid #E4E4E7; border-radius: 8px; overflow: hidden;">
+
+      <!-- Head -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 14px; background: #FAFAFA; border-bottom: 1px solid #E4E4E7; font-size: 11.5px; font-weight: 500; color: #71717A;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select all documents</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0;">Name</span>
+        <span style="width: 96px; flex-shrink: 0;">Space</span>
+        <span style="width: 104px; flex-shrink: 0;">Shared with</span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right;">Versions</span>
+        <span style="width: 156px; flex-shrink: 0; display: flex; align-items: center; gap: 5px; color: #18181B;">
+          Last edited
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+        </span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row: selected -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; background: #FAFAFA; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Weekly plan</span>
+          <input type="checkbox" checked style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="Editor.dc.html" style="font-size: 13.5px; font-weight: 500; text-decoration: none;">Weekly plan</a>
+          <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #3F3F46;">
+            <span style="width: 6px; height: 6px; border-radius: 50%; background: #18181B;"></span>2 editing
+          </span>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #18181B;"></span>Product</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #18181B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FAFAFA;">YB</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FAFAFA;">MK</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">57</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">2 min ago &middot; Maria K.</span>
+        <button type="button" aria-label="More options for Weekly plan" style="width: 24px; height: 24px; flex-shrink: 0; border: none; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="#71717A" aria-hidden="true"><circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle></svg>
+        </button>
+      </div>
+
+      <!-- Row: selected 2 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; background: #FAFAFA; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Product roadmap Q4</span>
+          <input type="checkbox" checked style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="History.dc.html" style="font-size: 13.5px; font-weight: 500; text-decoration: none;">Product roadmap Q4</a>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #18181B;"></span>Product</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FAFAFA;">MK</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #18181B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FAFAFA;">YB</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #52525B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FAFAFA;">AL</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">41</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">4 min ago &middot; Maria K.</span>
+        <button type="button" aria-label="More options for Product roadmap Q4" style="width: 24px; height: 24px; flex-shrink: 0; border: none; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="#71717A" aria-hidden="true"><circle cx="5" cy="12" r="1.6"></circle><circle cx="12" cy="12" r="1.6"></circle><circle cx="19" cy="12" r="1.6"></circle></svg>
+        </button>
+      </div>
+
+      <!-- Row 3 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Onboarding email copy</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">Onboarding email copy</a>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #18181B;"></span>Product</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">MK</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">23</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">1 h ago &middot; Maria K.</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row 4 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Interview questions</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">Interview questions</a>
+          <span style="display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid #E4E4E7; font-size: 11px; color: #52525B;">Shared</span>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #A1A1AA;"></span>Research</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #52525B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">AL</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">IV</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">12</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">Yesterday &middot; Andrii L.</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row 5 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Reading list</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">Reading list</a>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #D4D4D8;"></span>Personal</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #18181B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">YB</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">8</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">Tuesday &middot; You</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row 6 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Team handbook</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">Team handbook</a>
+          <span style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: #71717A;">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"></path></svg>
+            3
+          </span>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #18181B;"></span>Product</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #52525B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">AL</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">MK</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #F4F4F5; color: #52525B; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">+4</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">96</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">10 Sep &middot; Andrii L.</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row 7 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px; border-bottom: 1px solid #F4F4F5;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select Trip checklist</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">Trip checklist</a>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #D4D4D8;"></span>Personal</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #52525B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">IV</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">19</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">12 Sep &middot; Ivan V.</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+
+      <!-- Row 8 -->
+      <div style="display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 14px;">
+        <label style="display: flex; align-items: center; flex-shrink: 0; cursor: pointer;">
+          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Select User research notes</span>
+          <input type="checkbox" style="width: 15px; height: 15px; margin: 0; accent-color: #18181B;">
+        </label>
+        <span style="flex-grow: 1; min-width: 0; display: flex; align-items: center; gap: 10px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0;"><path d="M6 3h8l4 4v14H6z"></path><path d="M14 3v5h4"></path></svg>
+          <a href="#" style="font-size: 13.5px; text-decoration: none;">User research notes</a>
+        </span>
+        <span style="width: 96px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #52525B;"><span style="width: 7px; height: 7px; border-radius: 2px; background: #A1A1AA;"></span>Research</span>
+        <span style="width: 104px; flex-shrink: 0; display: flex;">
+          <span style="width: 22px; height: 22px; border-radius: 50%; background: #E4E4E7; color: #3F3F46; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">MK</span>
+          <span style="width: 22px; height: 22px; margin-left: -7px; border-radius: 50%; background: #18181B; color: #FFFFFF; font-size: 9.5px; font-weight: 500; display: flex; align-items: center; justify-content: center; border: 2px solid #FFFFFF;">YB</span>
+        </span>
+        <span style="width: 76px; flex-shrink: 0; text-align: right; font-size: 12.5px; color: #52525B;">34</span>
+        <span style="width: 156px; flex-shrink: 0; font-size: 12.5px; color: #52525B;">8 Sep &middot; You</span>
+        <span style="width: 24px; flex-shrink: 0;"></span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 14px;">
+      <span style="font-size: 12.5px; color: #A1A1AA;">Showing 8 of 12 documents</span>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" style="height: 30px; padding: 0 11px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12.5px; color: #A1A1AA; cursor: pointer;">Previous</button>
+        <button type="button" style="height: 30px; padding: 0 11px; border: 1px solid #E4E4E7; border-radius: 6px; background: #FFFFFF; font-size: 12.5px; color: #3F3F46; cursor: pointer;">Next</button>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#18181B","options":["#18181B","#3F3F46","#2563EB","#7C3AED"]},"$preview":{"width":1280,"height":860}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#18181B' };
+  }
+}
+</script>
+</body>
+</html>
