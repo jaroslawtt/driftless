@@ -138,8 +138,10 @@ const endSession = async (): Promise<void> => {
 /**
  * The GET handler behind AppRoute.SESSION_EXPIRED. It deletes the cookie only
  * after the backend confirms it rejects the token, so a link to this URL from
- * another site cannot sign a user out of a live session. With a live session
- * it sends the user back to the root; with no cookie, to sign-in.
+ * another site cannot sign a user out of a live session. With a live session,
+ * or when the backend fails (5xx, unreachable) and says nothing about the
+ * session, the cookie stays and the user goes back to the root, where the
+ * error page offers a retry and sign-out. With no cookie, to sign-in.
  */
 const closeRejectedSession = async (): Promise<never> => {
   const token = await getSessionToken();

@@ -231,6 +231,32 @@ describe("closeRejectedSession", () => {
     expect(cookieStore.delete).not.toHaveBeenCalled();
   });
 
+  // Отказ подтверждает только 401. Сбой backend ничего не говорит о сессии:
+  // cookie остаётся, пользователь уходит на главную, где ошибку покажет
+  // error.tsx с повтором и выходом.
+  it.each([
+    [
+      "500",
+      (): Promise<Response> =>
+        Promise.resolve(Response.json({ message: "Boom" }, { status: 500 })),
+    ],
+    [
+      "сетевой сбой",
+      (): Promise<Response> => Promise.reject(new TypeError("fetch failed")),
+    ],
+  ])(
+    "при ответе %s cookie не удаляет и уводит на главную",
+    async (_case, response) => {
+      useCookie(TOKEN);
+      vi.stubGlobal("fetch", vi.fn(response));
+
+      await expect(closeRejectedSession()).rejects.toThrow(
+        /^NEXT_REDIRECT \/$/,
+      );
+      expect(cookieStore.delete).not.toHaveBeenCalled();
+    },
+  );
+
   it("без cookie сразу уводит на sign-in", async () => {
     const fetchMock = stubFetch(() => Response.json({}));
 
