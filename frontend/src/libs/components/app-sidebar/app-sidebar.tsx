@@ -3,7 +3,7 @@ import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
 import { Button, Input, Label } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
-import { AppRoute } from "~/libs/enums/enums";
+import { getNewDocumentPath } from "~/libs/helpers/helpers";
 
 type Properties = PropsWithChildren<{
   fullName: string;
@@ -15,7 +15,9 @@ const SEARCH_INPUT_ID = "document-search";
 
 // The sidebar every signed-in screen shares: logo, "New document", search,
 // the screen's own section (children), and the signed-in user with the
-// sign-out menu in the footer. "New document" opens a blank document. Search
+// sign-out menu in the footer. "New document" opens a blank document. The
+// sidebar is a server component rendered with every page (no layout keeps
+// it), so each navigation draws the link with a new draft id. Search
 // does nothing yet, so it is marked unavailable and read-only, so it does
 // not take text it would ignore.
 const AppSidebar: FC<Properties> = ({
@@ -41,7 +43,9 @@ const AppSidebar: FC<Properties> = ({
         asChild
         className="mb-2.5 h-9 w-full gap-[7px] text-[13.5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600"
       >
-        <Link href={AppRoute.NEW_DOCUMENT}>
+        {/* A fresh draft id on every render of the sidebar, so the link on
+            a draft's own page leads to another draft (getNewDocumentPath). */}
+        <Link href={getNewDocumentPath(crypto.randomUUID())}>
           <Icon name="plus" strokeWidth={2.2} className="size-3.5" />
           New document
         </Link>

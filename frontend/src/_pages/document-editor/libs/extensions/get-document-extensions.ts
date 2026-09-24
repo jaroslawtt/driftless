@@ -3,6 +3,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { getBlockPlaceholder } from "../helpers/helpers";
+import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { ChecklistItem } from "./checklist-item.extension";
 import { DocumentLink } from "./document-link.extension";
 import { EditedLabel } from "./edited-label.extension";
@@ -18,6 +19,8 @@ import { EditedLabel } from "./edited-label.extension";
 // (getBlockPlaceholder), not only the one under the caret: a new document
 // shows "Untitled" and "Start writing" together while the caret is in the
 // title. globals.css draws the hint for the title and the line under it.
+// BlankDocumentTitle keeps a blank document's first line a title, so the
+// hint is there after select-all and delete too.
 const getDocumentExtensions = (editedLabel: string): Extensions => {
   return [
     StarterKit.configure({
@@ -35,6 +38,7 @@ const getDocumentExtensions = (editedLabel: string): Extensions => {
       placeholder: ({ node }) => getBlockPlaceholder(node),
       showOnlyCurrent: false,
     }),
+    BlankDocumentTitle,
   ];
 };
 

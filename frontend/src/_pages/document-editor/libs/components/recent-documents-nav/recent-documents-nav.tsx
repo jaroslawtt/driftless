@@ -8,13 +8,14 @@ import { getEditorDocument } from "../../helpers/helpers";
 import { type EditorDocument } from "../../types/types";
 import { DraftDocumentTitle } from "../draft-document-title/draft-document-title";
 import { DisabledLink } from "~/libs/components/components";
-import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 
 type Properties = {
-  // The page open in the editor: one of the documents, or the new draft,
-  // which is listed first as the newest.
-  current: { kind: "document"; id: EditorDocument["id"] } | { kind: "draft" };
+  // The page open in the editor: one of the documents, or the new draft at
+  // its own URL (with its draft id), listed first as the newest.
+  current:
+    | { kind: "document"; id: EditorDocument["id"] }
+    | { kind: "draft"; href: string };
 };
 
 const LABEL_ID = "recent-documents-label";
@@ -81,7 +82,7 @@ const RecentDocumentsNav: FC<Properties> = ({ current }) => {
         {current.kind === "draft" && (
           <li>
             <CurrentItem
-              href={AppRoute.NEW_DOCUMENT}
+              href={current.href}
               title={<DraftDocumentTitle />}
               editedLabel={NEW_DOCUMENT.recentLabel}
             />

@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { closeHistory } from "@tiptap/pm/history";
 import { type Editor } from "@tiptap/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
@@ -186,9 +187,17 @@ describe("DocumentEditorPage", () => {
     for (const tool of tools) {
       expect(tool).not.toHaveAttribute("aria-disabled");
     }
+    expect(toolbar.className).not.toContain("text-foreground-400");
     expect(
       within(toolbar).getByRole("button", { name: "Bold" }),
     ).toHaveAttribute("aria-pressed", "false");
+
+    const column = screen
+      .getByRole("textbox", { name: "Document text" })
+      .closest(".overflow-y-auto");
+
+    expect(column).toHaveClass("pt-11");
+    expect(column).not.toHaveClass("pt-14");
 
     expect(screen.getByText("71 words")).toBeVisible();
     expect(screen.getByText("Created 14 Sep")).toBeVisible();
@@ -216,10 +225,9 @@ describe("DocumentEditorPage", () => {
       expect(link).not.toHaveAttribute("href");
     }
 
-    expect(screen.getByRole("link", { name: "New document" })).toHaveAttribute(
-      "href",
-      "/documents/new",
-    );
+    expect(
+      screen.getByRole("link", { name: "New document" }).getAttribute("href"),
+    ).toMatch(/^\/documents\/new\?draft=[\da-f-]{36}$/);
     expect(
       screen.getByRole("searchbox", { name: "Search documents" }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -303,20 +311,50 @@ describe("DocumentEditorPage", () => {
 
 type EditorElement = HTMLElement & { editor: Editor };
 
-const renderNewDocument = async (): Promise<{
+const newDocumentProperties = (
+  draft?: string,
+): Parameters<typeof NewDocumentEditorPage>[0] => ({
+  searchParams: Promise.resolve(draft === undefined ? {} : { draft }),
+});
+
+const findEditor = async (): Promise<{
   editor: Editor;
   textbox: HTMLElement;
 }> => {
-  stubFetch(() => Response.json({ user: USER }));
-
-  render(await NewDocumentEditorPage({}));
-
   // Редактор создаётся после маунта: поле появляется не в первом кадре.
   const textbox = await screen.findByRole("textbox", {
     name: "Document text",
   });
 
   return { editor: (textbox as EditorElement).editor, textbox };
+};
+
+const renderNewDocument = async (
+  draft?: string,
+): Promise<{
+  editor: Editor;
+  textbox: HTMLElement;
+  rerenderWithDraft: (next: string) => Promise<void>;
+}> => {
+  stubFetch(() => Response.json({ user: USER }));
+
+  const { rerender } = render(
+    await NewDocumentEditorPage(newDocumentProperties(draft)),
+  );
+
+  return {
+    ...(await findEditor()),
+    rerenderWithDraft: async (next) => {
+      rerender(await NewDocumentEditorPage(newDocumentProperties(next)));
+    },
+  };
+};
+
+const NEW_DOCUMENT_LINK = /^\/documents\/new\?draft=[\da-f-]{36}$/;
+
+// Колонка с текстом, которая прокручивается: у нового документа свои отступы.
+const getColumn = (textbox: HTMLElement): Element | null => {
+  return textbox.closest(".overflow-y-auto");
 };
 
 const getToolbarTools = (): HTMLElement[] => {
@@ -350,9 +388,9 @@ describe("NewDocumentEditorPage", () => {
     cookieStore.get.mockReturnValue(undefined);
     const fetchMock = stubFetch(() => Response.json({ user: USER }));
 
-    await expect(NewDocumentEditorPage({})).rejects.toThrow(
-      "NEXT_REDIRECT /sign-in",
-    );
+    await expect(
+      NewDocumentEditorPage(newDocumentProperties()),
+    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -380,6 +418,16 @@ describe("NewDocumentEditorPage", () => {
     for (const tool of tools) {
       expect(tool).toHaveAttribute("aria-disabled", "true");
     }
+    // Серая, как в макете, — только пока документ пуст.
+    expect(
+      screen.getByRole("toolbar", { name: "Formatting" }).className,
+    ).toContain("[&_button]:text-foreground-400");
+
+    // Свои отступы макета: текст на 56px ниже панели, 10px под заголовком.
+    expect(getColumn(textbox)).toHaveClass(
+      "pt-14",
+      "[&_.document-content>h1]:mb-2.5",
+    );
 
     expect(screen.getByText("0 words")).toBeVisible();
     expect(screen.getByText("Created just now · version 1")).toBeVisible();
@@ -390,14 +438,18 @@ describe("NewDocumentEditorPage", () => {
 
     const templates = screen.getByRole("group", { name: EMPTY_STATE_LABEL });
     const buttons = within(templates).getAllByRole("button");
+    const expected = [
+      ["Meeting notes", "Agenda · notes"],
+      ["Weekly plan", "Priorities · tasks"],
+      ["Spec", "Problem · scope"],
+    ] as const;
 
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "Meeting notesAgenda · notes",
-      "Weekly planPriorities · tasks",
-      "SpecProblem · scope",
-    ]);
-    for (const button of buttons) {
-      expect(button).not.toHaveAttribute("aria-disabled");
+    // Имя карточки — только название шаблона, разделы — её описание.
+    expect(buttons).toHaveLength(expected.length);
+    for (const [index, [name, description]] of expected.entries()) {
+      expect(buttons[index]).toHaveAccessibleName(name);
+      expect(buttons[index]).toHaveAccessibleDescription(description);
+      expect(buttons[index]).not.toHaveAttribute("aria-disabled");
     }
 
     expect(
@@ -449,6 +501,7 @@ describe("NewDocumentEditorPage", () => {
 
     const [draft, weeklyPlan, ...inactive] = links;
 
+    // Черновик без ?draft= ссылается на свой же адрес.
     expect(draft).toHaveAttribute("href", "/documents/new");
     expect(draft).toHaveAttribute("aria-current", "page");
     expect(weeklyPlan).toHaveAttribute("href", "/documents/weekly-plan");
@@ -458,9 +511,54 @@ describe("NewDocumentEditorPage", () => {
       expect(link).toHaveAttribute("aria-disabled", "true");
     }
 
-    expect(screen.getByRole("link", { name: "New document" })).toHaveAttribute(
+    expect(
+      screen.getByRole("link", { name: "New document" }).getAttribute("href"),
+    ).toMatch(NEW_DOCUMENT_LINK);
+  });
+
+  // Переход на тот же адрес App Router делает без перемонтирования, поэтому
+  // у каждой ссылки New document свой ?draft=, и черновик ключуется по нему.
+  it("New document на странице черновика ведёт на новый черновик и сбрасывает его", async () => {
+    const { editor, rerenderWithDraft } = await renderNewDocument("first");
+
+    expect(getRecentLinks()[0]).toHaveAttribute(
       "href",
-      "/documents/new",
+      "/documents/new?draft=first",
+    );
+
+    const newDocumentHref = screen
+      .getByRole("link", { name: "New document" })
+      .getAttribute("href");
+
+    expect(newDocumentHref).toMatch(NEW_DOCUMENT_LINK);
+    expect(newDocumentHref).not.toBe("/documents/new?draft=first");
+
+    act(() => {
+      editor.commands.insertContent("Q4 planning notes");
+    });
+    expect(getCurrentCrumb()).toHaveTextContent("Q4 planning notes");
+    expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
+
+    // Тот же черновик (тот же ?draft=) — состояние сохраняется.
+    await rerenderWithDraft("first");
+    expect(getCurrentCrumb()).toHaveTextContent("Q4 planning notes");
+
+    // Другой ?draft= — всё сначала: заголовок, текст, шаблоны.
+    await rerenderWithDraft("second");
+
+    await waitFor(() => {
+      expect(getCurrentCrumb()).toHaveTextContent("Untitled");
+    });
+
+    const { editor: next } = await findEditor();
+
+    expect(next).not.toBe(editor);
+    expect(next.state.doc.textContent).toBe("");
+    expect(screen.getByText(EMPTY_STATE_LABEL)).toBeVisible();
+    expect(getRecentLinks()[0]).toHaveTextContent("UntitledJust now · draft");
+    expect(getRecentLinks()[0]).toHaveAttribute(
+      "href",
+      "/documents/new?draft=second",
     );
   });
 
@@ -478,6 +576,9 @@ describe("NewDocumentEditorPage", () => {
     for (const tool of getToolbarTools()) {
       expect(tool).not.toHaveAttribute("aria-disabled");
     }
+    expect(
+      screen.getByRole("toolbar", { name: "Formatting" }).className,
+    ).not.toContain("text-foreground-400");
     expect(getToolbarTools()[0]).toHaveAccessibleName("Block type: Heading 1");
     expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
     expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
@@ -516,6 +617,40 @@ describe("NewDocumentEditorPage", () => {
     expect(screen.getByText("0 words")).toBeVisible();
   });
 
+  // Выделить всё и удалить — ProseMirror оставляет один пустой абзац; первая
+  // строка снова становится заголовком с подсказкой Untitled.
+  it("выделить всё и удалить возвращает пустой заголовок с подсказкой", async () => {
+    const { editor, textbox } = await renderNewDocument();
+
+    act(() => {
+      editor.commands.insertContent("Q4 planning notes");
+      // Без паузы история склеила бы ввод и удаление в один шаг отмены.
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    });
+    act(() => {
+      editor.chain().selectAll().deleteSelection().run();
+    });
+
+    const title = within(textbox).getByRole("heading", { level: 1 });
+
+    expect(textbox.children).toHaveLength(2);
+    expect(textbox.firstElementChild).toBe(title);
+    expect(title).toHaveAttribute("data-placeholder", "Untitled");
+    expect(textbox.children.item(1)).toHaveAttribute(
+      "data-placeholder",
+      "Start writing",
+    );
+    expect(editor.state.selection.$from.parent.type.name).toBe("heading");
+    expect(getCurrentCrumb()).toHaveTextContent("Untitled");
+    expect(screen.getByText(EMPTY_STATE_LABEL)).toBeVisible();
+
+    // Отмена возвращает текст одним шагом, вместе с восстановленным заголовком.
+    act(() => {
+      editor.commands.undo();
+    });
+    expect(getCurrentCrumb()).toHaveTextContent("Q4 planning notes");
+  });
+
   it.each([
     ["Meeting notes", ["Agenda", "Notes", "Next steps"]],
     ["Weekly plan", ["Priorities", "Notes"]],
@@ -527,12 +662,20 @@ describe("NewDocumentEditorPage", () => {
       const templates = screen.getByRole("group", {
         name: EMPTY_STATE_LABEL,
       });
+      const card = within(templates).getByRole("button", { name });
 
-      fireEvent.click(
-        within(templates).getByRole("button", {
-          name: new RegExp(`^${name}`),
-        }),
-      );
+      // Как с клавиатуры: фокус на карточке, потом нажатие. Карточка
+      // исчезает, и фокус должен уйти в текст, а не на body. Сначала
+      // дожидаемся автофокуса в заголовке, иначе он придёт позже и сам
+      // вернёт фокус в текст.
+      await waitFor(() => {
+        expect(editor.isFocused).toBe(true);
+      });
+      act(() => {
+        card.focus();
+      });
+      expect(card).toHaveFocus();
+      fireEvent.click(card);
 
       expect(
         within(textbox).getByRole("heading", { level: 1, name }),
@@ -553,8 +696,9 @@ describe("NewDocumentEditorPage", () => {
       expect(getRecentLinks()[0]).toHaveTextContent(`${name}Just now · draft`);
       expect(screen.getByRole("article", { name })).toBeInTheDocument();
       await waitFor(() => {
-        expect(editor.isFocused).toBe(true);
+        expect(textbox.contains(document.activeElement)).toBe(true);
       });
+      expect(editor.isFocused).toBe(true);
     },
   );
 });

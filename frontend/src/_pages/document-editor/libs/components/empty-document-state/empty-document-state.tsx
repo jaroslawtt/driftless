@@ -17,15 +17,61 @@ const CARD_CLASS =
 
 // The template replaces the blank document whole, title included: templates
 // show only while the document is blank, so there is nothing to keep. The
-// content goes in as JSON through the editor's own schema, and the caret
-// lands at its end, since the button that was clicked is about to go away.
+// content goes in as JSON through the editor's own schema. The caret lands
+// at its end: the button that had focus is about to go away, and focus
+// would otherwise fall back to the page.
 const applyTemplate = (editor: Editor, template: DocumentTemplate): void => {
   editor.chain().setContent(template.content).focus("end").run();
 };
 
+type TemplateCardProperties = {
+  editor: Editor | null;
+  template: DocumentTemplate;
+};
+
+// One template: named by its title alone, with the sections it brings
+// ("Agenda · notes") as the description, so a screen reader says the name
+// first and the detail after.
+const TemplateCard: FC<TemplateCardProperties> = ({ editor, template }) => {
+  const nameId = useId();
+  const descriptionId = useId();
+
+  return (
+    <button
+      type="button"
+      aria-labelledby={nameId}
+      aria-describedby={descriptionId}
+      aria-disabled={editor === null ? "true" : undefined}
+      className={CARD_CLASS}
+      onClick={() => {
+        if (editor !== null) {
+          applyTemplate(editor, template);
+        }
+      }}
+    >
+      <Icon
+        name={template.icon}
+        strokeWidth={1.8}
+        className="size-4 text-foreground-600"
+      />
+      <span id={nameId} className="block pt-2.5 text-[13px] font-medium">
+        {template.name}
+      </span>
+      <span
+        id={descriptionId}
+        className="block text-[11.5px] text-muted-foreground"
+      >
+        {template.description}
+      </span>
+    </button>
+  );
+};
+
 // What a blank new document offers under its text: three templates to start
 // from, and the note that nobody else is here yet with an Invite button,
-// which does nothing yet. DocumentWorkspace shows it until the first edit.
+// which does nothing yet. DocumentWorkspace shows it whenever the text is
+// blank: the first character or a template hides it, and it comes back if
+// everything is deleted again.
 const EmptyDocumentState: FC<Properties> = ({ editor }) => {
   const labelId = useId();
 
@@ -43,29 +89,7 @@ const EmptyDocumentState: FC<Properties> = ({ editor }) => {
         className="grid grid-cols-3 gap-2.5 pb-7"
       >
         {DOCUMENT_TEMPLATES.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            aria-disabled={editor === null ? "true" : undefined}
-            className={CARD_CLASS}
-            onClick={() => {
-              if (editor !== null) {
-                applyTemplate(editor, template);
-              }
-            }}
-          >
-            <Icon
-              name={template.icon}
-              strokeWidth={1.8}
-              className="size-4 text-foreground-600"
-            />
-            <span className="block pt-2.5 text-[13px] font-medium">
-              {template.name}
-            </span>
-            <span className="block text-[11.5px] text-muted-foreground">
-              {template.description}
-            </span>
-          </button>
+          <TemplateCard key={template.id} editor={editor} template={template} />
         ))}
       </div>
 

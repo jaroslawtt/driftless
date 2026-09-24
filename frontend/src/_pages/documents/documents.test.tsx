@@ -176,7 +176,9 @@ describe("DocumentsPage", () => {
     // помечен неактивным, в него нельзя печатать.
     const newDocument = screen.getByRole("link", { name: "New document" });
 
-    expect(newDocument).toHaveAttribute("href", "/documents/new");
+    expect(newDocument.getAttribute("href")).toMatch(
+      /^\/documents\/new\?draft=[\da-f-]{36}$/,
+    );
     expect(newDocument).not.toHaveAttribute("aria-disabled");
 
     const search = screen.getByRole("searchbox", { name: "Search documents" });

@@ -12,8 +12,8 @@ import {
 import { NEW_DOCUMENT } from "./libs/constants/constants";
 import { getEditorDocument } from "./libs/helpers/helpers";
 import { AppSidebar } from "~/libs/components/components";
-import { AvatarTone } from "~/libs/enums/enums";
-import { getNameParts } from "~/libs/helpers/helpers";
+import { AppRoute, AvatarTone } from "~/libs/enums/enums";
+import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -66,25 +66,41 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   );
 };
 
+type NewDocumentProperties = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
 // A blank document, opened by "New document": the same editor on an empty
 // title and paragraph, with templates to start from. Nothing is saved, so
-// the draft has no id and lives at its own route; a reload starts it again.
-// The signed-in user is the one avatar in the top bar. The draft's name is
-// typed in the editor and shown in the top bar and the sidebar, so the page
-// sits inside DraftDocumentProvider, which carries it between them.
-const NewDocumentEditorPage: FC = async () => {
-  const { fullName, email } = await getCurrentUser();
+// the draft has no document id and lives at its own route; a reload starts
+// it again. The signed-in user is the one avatar in the top bar. The draft's
+// name is typed in the editor and shown in the top bar and the sidebar, so
+// the page sits inside DraftDocumentProvider, which carries it between them.
+//
+// `?draft=` names this draft (getNewDocumentPath). The provider is keyed by
+// it, so "New document" clicked here — a link with another id — remounts the
+// draft: title, text and templates start over. The bare route is a draft too.
+const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
+  searchParams,
+}) => {
+  const [{ fullName, email }, { draft }] = await Promise.all([
+    getCurrentUser(),
+    searchParams,
+  ]);
   const { initials, shortName } = getNameParts(fullName);
+  const draftId = typeof draft === "string" ? draft : "";
+  const draftPath =
+    draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId);
 
   return (
-    <DraftDocumentProvider>
+    <DraftDocumentProvider key={draftId}>
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
           fullName={fullName}
           email={email}
           signOutAction={userSignOutAction}
         >
-          <RecentDocumentsNav current={{ kind: "draft" }} />
+          <RecentDocumentsNav current={{ kind: "draft", href: draftPath }} />
         </AppSidebar>
         <main className="flex min-w-0 flex-1 flex-col">
           <EditorTopBar

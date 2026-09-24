@@ -236,23 +236,34 @@ The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 "Start writing" hints) and `@tiptap/static-renderer` (the server-rendered
 text before the editor mounts), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
-It lives in `frontend/src/_pages/document-editor/`: `DocumentWorkspace` is
-the page's one client component (toolbar, text, word count share one
-editor, created with `immediatelyRender: false`; until it exists the text is
+It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
+`DocumentWorkspace` is the page's one client component (toolbar, text, word
+count share one editor, created with `immediatelyRender: false`; until it exists the text is
 `StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
 into the same styles, so the server HTML has the text and nothing shifts);
 the extension list is
 `libs/extensions/get-document-extensions.ts`; the initial content is Tiptap
 JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
 the `.document-content` rules in `globals.css` (no
-`@tailwindcss/typography`). `/documents/new` (a static segment, so App
-Router matches it before `[id]`) runs the same `DocumentWorkspace` through
-`NewDocumentWorkspace`: empty title and paragraph (`NEW_DOCUMENT`), caret in
-the title, and while the text is blank (`isDocumentBlank`) the templates
-(`DOCUMENT_TEMPLATES`, Tiptap JSON loaded with `setContent`, never HTML) and
-the invite note show under it and the toolbar is inert. The draft's title
-reaches the breadcrumb and the sidebar's Recent through
-`DraftDocumentProvider`, a context around the page. Links accept only `http:`, `https:` and `mailto:`
+`@tailwindcss/typography`).
+
+`/documents/new` (a static segment, so App Router matches it before `[id]`)
+runs the same `DocumentWorkspace` and has more client components:
+`DraftDocumentProvider` (a context around the whole page holding the draft's
+title), `NewDocumentWorkspace` (the workspace on `NEW_DOCUMENT`, an empty
+title and paragraph, with the caret in the title, the design's own spacing
+and `EmptyDocumentState` under the text), and `DraftDocumentTitle`, which
+the server-rendered breadcrumb and the sidebar's Recent item embed to show
+the title as it is typed. While the text is blank (`isDocumentBlank`) the
+templates (`DOCUMENT_TEMPLATES`, Tiptap JSON loaded with `setContent`, never
+HTML) and the invite note show and the toolbar is inert and grey.
+`BlankDocumentTitle` turns a blank document's first line back into a title
+(after select-all and delete). "New document" links carry a fresh
+`?draft=<uuid>` (`getNewDocumentPath`, drawn by the server-rendered sidebar)
+and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
+page starts a new draft: a same-URL navigation would keep the client state.
+
+Links accept only `http:`, `https:` and `mailto:`
 (`getLinkHref`, which strips control characters before reading the scheme),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The

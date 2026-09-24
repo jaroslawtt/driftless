@@ -14,6 +14,7 @@ import { countWords, isDocumentBlank } from "../../helpers/helpers";
 import { DocumentBody } from "../document-body/document-body";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
 import { FormattingToolbar } from "../formatting-toolbar/formatting-toolbar";
+import { cn } from "~/libs/helpers/helpers";
 
 type DocumentSummary = {
   // The first block's text when it is a heading: what the article is called.
@@ -40,6 +41,10 @@ type Properties = {
   // before mount): the new document's templates. While it shows, the
   // formatting toolbar is inert, since there is no text to format yet.
   renderEmptyState?: (editor: Editor | null) => ReactNode;
+  // Extra classes for the scrolling column around the text, merged over its
+  // own: the new document's design sets it lower and spaces its title
+  // differently.
+  className?: string;
 };
 
 const getHeading = (document: Node): string | null => {
@@ -73,6 +78,7 @@ const DocumentWorkspace: FC<Properties> = ({
   autofocus = false,
   onHeadingChange,
   renderEmptyState,
+  className,
 }) => {
   const [extensions] = useState(() => getDocumentExtensions(editedLabel));
   // Read off the JSON with the same schema, so the server render and the
@@ -117,8 +123,16 @@ const DocumentWorkspace: FC<Properties> = ({
 
   return (
     <>
-      <FormattingToolbar editor={hasEmptyState ? null : editor} />
-      <div className="flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10">
+      <FormattingToolbar
+        editor={hasEmptyState ? null : editor}
+        isInert={hasEmptyState}
+      />
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10",
+          className,
+        )}
+      >
         <div className="w-full max-w-[640px]">
           <DocumentBody
             editor={editor}
