@@ -112,9 +112,9 @@ describe("DocumentEditorPage", () => {
     for (const checkbox of checkboxes) {
       expect(checkbox).toBeDisabled();
     }
-    expect(within(priorities).getByText("Send the revised estimate")).toHaveClass(
-      "line-through",
-    );
+    expect(
+      within(priorities).getByText("Send the revised estimate"),
+    ).toHaveClass("line-through");
 
     const quote = within(document)
       .getByText(
@@ -177,7 +177,9 @@ describe("DocumentEditorPage", () => {
     const toolbar = screen.getByRole("group", { name: "Formatting" });
     const tools = within(toolbar).getAllByRole("button");
 
-    expect(tools.map((tool) => tool.getAttribute("aria-label") ?? tool.textContent)).toEqual([
+    expect(
+      tools.map((tool) => tool.getAttribute("aria-label") ?? tool.textContent),
+    ).toEqual([
       "Paragraph",
       "Bold",
       "Italic",
@@ -190,10 +192,9 @@ describe("DocumentEditorPage", () => {
     for (const tool of tools) {
       expect(tool).toHaveAttribute("aria-disabled", "true");
     }
-    expect(within(toolbar).getByRole("button", { name: "Bold" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(
+      within(toolbar).getByRole("button", { name: "Bold" }),
+    ).toHaveAttribute("aria-pressed", "true");
 
     expect(screen.getByText("182 words")).toBeVisible();
     expect(screen.getByText("Created 14 Sep")).toBeVisible();
