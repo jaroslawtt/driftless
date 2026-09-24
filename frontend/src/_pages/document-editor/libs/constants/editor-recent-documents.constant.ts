@@ -1,7 +1,7 @@
-// The editor sidebar's "Recent" list, newest first. Only the open document
-// is a link; the others have no page yet.
+// The rest of the editor sidebar's "Recent" list, newest first: static
+// entries with no page, shown as unavailable, until the list comes from the
+// backend. The open document is drawn above them from its own data.
 const EDITOR_RECENT_DOCUMENTS = [
-  { id: "weekly-plan", title: "Weekly plan", editedLabel: "2 min ago" },
   {
     id: "interview-questions",
     title: "Interview questions",

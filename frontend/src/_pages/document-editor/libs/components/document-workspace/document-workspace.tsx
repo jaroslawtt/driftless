@@ -37,6 +37,8 @@ type Properties = {
   // edit. The new document's name shows outside this component too, in the
   // top bar and the sidebar.
   onHeadingChange?: (heading: string | null) => void;
+  // Told about every edit to the text, with the editor: the page's autosave.
+  onEdit?: (editor: Editor) => void;
   // What the column offers under a blank document, given the editor (null
   // before mount): the new document's templates. While it shows, the
   // formatting toolbar is inert, since there is no text to format yet.
@@ -68,8 +70,8 @@ const getDocumentSummary = (editor: Editor): DocumentSummary => {
 // they live together under it. The editor is created after mount
 // (immediatelyRender: false): the server renders the toolbar, the text as
 // static HTML and the status bar without it, and the first client render
-// matches, so hydration has nothing to disagree about. Nothing is saved; a
-// reload starts from `content` again.
+// matches, so hydration has nothing to disagree about. Saving is not done
+// here: every edit is reported through onEdit.
 const DocumentWorkspace: FC<Properties> = ({
   title,
   editedLabel,
@@ -77,6 +79,7 @@ const DocumentWorkspace: FC<Properties> = ({
   content,
   autofocus = false,
   onHeadingChange,
+  onEdit,
   renderEmptyState,
   className,
 }) => {
@@ -107,6 +110,7 @@ const DocumentWorkspace: FC<Properties> = ({
     },
     onUpdate: ({ editor: updated }) => {
       onHeadingChange?.(getHeading(updated.state.doc));
+      onEdit?.(updated);
     },
   });
   // Reads the `editor` variable rather than the snapshot's, for the reason

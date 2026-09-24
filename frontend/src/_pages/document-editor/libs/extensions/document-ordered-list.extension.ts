@@ -1,4 +1,5 @@
 import { OrderedList } from "@tiptap/extension-list";
+import { type Attributes } from "@tiptap/react";
 
 // The list styles an <ol type="…"> may name, and the only ones the documents
 // API stores (documentContentValidationSchema).
@@ -14,7 +15,7 @@ const DEFAULT_START = 1;
 // five list styles is none.
 const DocumentOrderedList = OrderedList.extend({
   addAttributes() {
-    const parentAttributes = this.parent?.() ?? {};
+    const parentAttributes: Attributes = this.parent?.() ?? {};
     const parseType = parentAttributes["type"]?.parseHTML;
 
     return {

@@ -14,16 +14,17 @@ workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user) and the `documents` controller (`POST /documents`,
-`GET /documents/:id`, `PATCH /documents/:id`; nothing in the frontend calls
-it yet), the frontend has
+`GET /documents/:id`, `PATCH /documents/:id`, which the editor calls), the
+frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in, static data apart from the signed-in user in its sidebar
 footer; cards by default, a table with row selection at `/?view=table`; and
-`/documents/[id]` — the document editor, also behind sign-in: only
-`/documents/weekly-plan` exists, any other id is a 404; its body is a working
-rich-text editor, but nothing is saved and the rest of the screen is static;
-and `/documents/new` — a blank document the sidebar's "New document" opens,
-the same editor with templates, also behind sign-in and also unsaved) and
+`/documents/[id]` — the document editor, also behind sign-in: it loads the
+document from the backend (an id the backend answers 404 is a 404) and
+autosaves every edit; the sidebar's other entries and the Documents screen's
+lists are still static; and `/documents/new` — a blank document the
+sidebar's "New document" opens, the same editor with templates, created by
+its first edit) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
@@ -262,13 +263,19 @@ The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 text before the editor mounts), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
-`DocumentWorkspace` is the page's one client component (toolbar, text, word
-count share one editor, created with `immediatelyRender: false`; until it exists the text is
+`DocumentWorkspace` is the editing client component, wrapped by
+`StoredDocumentWorkspace` for the autosave (toolbar, text, word count share
+one editor, created with `immediatelyRender: false`; until it exists the text is
 `StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
 into the same styles, so the server HTML has the text and nothing shifts);
 the extension list is
-`libs/extensions/get-document-extensions.ts`; the initial content is Tiptap
-JSON in `libs/constants/weekly-plan-content.constant.ts`. Content styles are
+`libs/extensions/get-document-extensions.ts`; the content is the document's
+Tiptap JSON from `GET /documents/:id` (`getDocument`,
+`frontend/src/packages/documents/api/`, `cache()`d, `null` on 404 →
+`notFound()`), and "Edited … ago", "Created …" and the sidebar's date come
+from its dates (`getDocumentLabels`, UTC). Weekly plan's JSON
+(`weekly-plan-content.constant.ts`) survives only as a template. Content
+styles are
 the `.document-content` rules in `globals.css` (no
 `@tailwindcss/typography`).
 
@@ -293,8 +300,40 @@ Links accept only `http:`, `https:` and `mailto:`
 reading the scheme; the backend runs the same function before a save),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The
-toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar). Nothing
-is saved: a reload starts from the constant. In tests, jsdom cannot type into
+toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar).
+`DocumentOrderedList` replaces StarterKit's numbered list so a pasted
+`<ol start="x">` or `<ol type="disc">` becomes start 1 / no type instead of
+`NaN` / `"disc"`, which the backend would refuse.
+
+Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
+pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s
+after the last edit, keeps one request in flight and sends edits made during
+it next, stops for good on a 409 and does not retry an error by itself.
+Saves go through the server actions `documentCreateAction` /
+`documentUpdateAction` (`frontend/src/packages/documents/`), which check the
+payload and the answer with the shared Zod schemas and add the session
+through `requestApiWithSession` (401 → `/session-expired`); the browser gets
+only `{ id, version, createdAt, updatedAt }`, or `{ status: "conflict" }` for
+a 409. Each save sends `editor.getJSON()` whole with the fallback title
+"Untitled" (the backend takes the first heading) and the version of the last
+answer. On `/documents/new` the first edit, a template included, is a POST,
+then `history.replaceState` moves the URL to `/documents/<id>`: the App
+Router syncs the URL without a navigation, so the page, the editor and the
+caret stay (`router.replace` would render the `[id]` page and start the
+editor over). `pagehide`, `visibilitychange` to hidden and unmount send
+unsaved edits at once (best effort). The top bar's `SaveStatus` is a
+`role="status"` region — "Saving…", "Saved", "Couldn't save" + Retry, "This
+document was changed in another tab" + Reload (a full reload); `DraftBadge`
+shows "Draft" until the document exists; the status bar shows
+"Created … · version N". Server actions accept bodies up to 2 MB
+(`experimental.serverActions.bodySizeLimit` in `next.config.ts`), matching
+the backend's limit. `document-schema-sync.test.ts` builds a real editor and
+checks that its node and mark types equal `DocumentNodeType` /
+`DocumentMarkType` (shared, the lists the content schema is built from) and
+that `getJSON()` of every block and mark passes
+`documentContentValidationSchema`: a new extension must change both.
+
+In tests, jsdom cannot type into
 `contenteditable` or measure a selection: they set the selection and insert
 text through editor commands (the instance is on the editable root,
 `element.editor`) and stub `Range.getClientRects` and

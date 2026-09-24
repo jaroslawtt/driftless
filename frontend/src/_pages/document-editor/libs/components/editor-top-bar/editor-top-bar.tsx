@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { type FC, type ReactNode } from "react";
+import { DraftBadge } from "../draft-badge/draft-badge";
+import { SaveStatus } from "../save-status/save-status";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
@@ -9,24 +11,17 @@ type Properties = {
   // The last breadcrumb: the document's name, as text or as a component
   // that follows a name being typed.
   title: ReactNode;
-  // A document that has never been saved is marked "Draft".
-  isDraft: boolean;
-  savedLabel: string;
   collaborators: readonly (Collaborator & { name: string })[];
 };
 
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 
-// Breadcrumbs back to Documents, the save state, who has the document open,
-// and Share / More options, which do nothing yet. "Shared with …" is read
+// Breadcrumbs back to Documents, the Draft badge and the save state (both
+// from DocumentSaveProvider, which the page puts around the top bar), who
+// has the document open, and Share / More options, which do nothing yet. "Shared with …" is read
 // out only when someone besides the owner is there: a draft only you have
 // seen is shared with nobody.
-const EditorTopBar: FC<Properties> = ({
-  title,
-  isDraft,
-  savedLabel,
-  collaborators,
-}) => {
+const EditorTopBar: FC<Properties> = ({ title, collaborators }) => {
   const sharedWith =
     collaborators.length > 1
       ? LIST_FORMAT.format(collaborators.map(({ name }) => name))
@@ -61,17 +56,11 @@ const EditorTopBar: FC<Properties> = ({
             </li>
           </ol>
         </nav>
-        {isDraft && (
-          <span className="inline-flex h-5 shrink-0 items-center rounded-md border px-[7px] text-[11px] text-foreground-600">
-            Draft
-          </span>
-        )}
+        <DraftBadge />
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
-        <span className="text-[12.5px] text-muted-foreground">
-          {savedLabel}
-        </span>
+        <SaveStatus />
         <CollaboratorAvatars collaborators={collaborators} size="md" />
         {sharedWith !== null && (
           <span className="sr-only">{`Shared with ${sharedWith}`}</span>
