@@ -1,7 +1,7 @@
 # 04 — Редактор документа становится интерактивным: rich text на Tiptap, без сохранения
 
 Type: task
-Status: claimed — 2026-09-24
+Status: done — 2026-09-24, PR #14
 Blocked by: 03
 Source: решение владельца после тикета 03; макет — `.scratch/documents/design-editor.dc.html`
 
