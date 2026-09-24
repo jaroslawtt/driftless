@@ -192,3 +192,114 @@
     transition-duration: 1ms;
   }
 }
+
+/* The document body in the editor (ticket documents/04). ProseMirror renders
+   plain tags, so the values the static page of documents/03 set with utility
+   classes live here, block by block: Source Serif 4 (its opsz axis picks the
+   cut per size), 17px body text, the design's spacing. The checklist is
+   Tiptap's task list: an <li data-checked> holding a <label> with the
+   checkbox and a <div> with the text. */
+@layer components {
+  /* The text field shows focus by its caret, as a text field does; a ring
+     around the whole 640px column would frame the page the design leaves
+     open. The white-space and ligature values are Tiptap's own .ProseMirror
+     ones, repeated here so the static HTML before the editor mounts wraps
+     and sets the text exactly as the editor will. */
+  .document-content {
+    @apply font-serif text-[17px] leading-[1.7] text-primary outline-none;
+    white-space: break-spaces;
+    overflow-wrap: break-word;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0;
+
+    & h1 {
+      @apply mb-2 text-4xl leading-[normal] font-semibold tracking-[-0.02em] text-foreground;
+    }
+
+    & h2 {
+      @apply mb-3 text-xl font-semibold text-foreground;
+    }
+
+    /* A heading right above a bulleted or numbered list sits 10px over it
+       (the design's Notes); above a checklist it keeps 12px (Priorities). */
+    & h2:has(+ ul:not([data-type="taskList"])),
+    & h2:has(+ ol) {
+      @apply mb-2.5;
+    }
+
+    & h3 {
+      @apply mb-2 text-lg font-semibold text-foreground;
+    }
+
+    & p {
+      @apply mb-5;
+    }
+
+    & a {
+      @apply underline underline-offset-2;
+    }
+
+    & blockquote {
+      @apply mb-6 border-l-2 border-border py-0.5 pl-4 text-base leading-[1.6] text-foreground-600;
+    }
+
+    & ul:not([data-type="taskList"]) {
+      @apply mb-5 list-disc pl-5;
+    }
+
+    & ol {
+      @apply mb-5 list-decimal pl-5;
+    }
+
+    & ul:not([data-type="taskList"]) > li,
+    & ol > li {
+      @apply mb-1;
+    }
+
+    & ul[data-type="taskList"] {
+      @apply mb-6 flex flex-col gap-2.5;
+    }
+
+    & ul[data-type="taskList"] > li {
+      @apply flex items-start gap-2.5 leading-normal;
+    }
+
+    & ul[data-type="taskList"] > li > label {
+      @apply mt-[3px] flex shrink-0;
+    }
+
+    & ul[data-type="taskList"] input[type="checkbox"] {
+      /* foreground-600 is 7.5:1 on white; the ring token (2.6:1) is under
+         the 3:1 a focus indicator needs. */
+      @apply m-0 size-4 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600;
+    }
+
+    & ul[data-type="taskList"] > li > div {
+      @apply min-w-0 flex-1;
+    }
+
+    /* Done items: muted-foreground (4.7:1 on white), not the design's
+       #A1A1AA (2.6:1), as on the static page. */
+    & ul[data-type="taskList"] > li[data-checked="true"] > div {
+      @apply text-muted-foreground line-through;
+    }
+
+    /* Blocks inside a list item (a checklist item's text sits in a div) or
+       a quote sit flush: the list or the quote carries the spacing. So do
+       the last item of a list and the last block of the document. */
+    & li > *,
+    & li > div > p,
+    & ul > li:last-child,
+    & ol > li:last-child,
+    & blockquote > :last-child,
+    & > :last-child {
+      @apply mb-0;
+    }
+
+    /* "Edited 2 minutes ago": a widget under the title, not document text.
+       Nested so it outranks the `p` rule above. */
+    & .document-edited-label {
+      @apply mb-7 font-sans text-[12.5px] leading-[normal] text-muted-foreground select-none;
+    }
+  }
+}

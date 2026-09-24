@@ -1,4 +1,5 @@
 import {
+  type BLOCK_TYPES,
   type EDITOR_DOCUMENTS,
   type EDITOR_RECENT_DOCUMENTS,
 } from "../constants/constants";
@@ -7,5 +8,6 @@ import {
 // documents come from the backend.
 type EditorDocument = (typeof EDITOR_DOCUMENTS)[number];
 type EditorRecentDocument = (typeof EDITOR_RECENT_DOCUMENTS)[number];
+type BlockType = (typeof BLOCK_TYPES)[number]["value"];
 
-export { type EditorDocument, type EditorRecentDocument };
+export { type BlockType, type EditorDocument, type EditorRecentDocument };
