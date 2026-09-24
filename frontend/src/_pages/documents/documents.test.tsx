@@ -6,6 +6,7 @@ import {
   PINNED_DOCUMENTS,
   RECENT_DOCUMENTS,
   SIDEBAR_NAV_ITEMS,
+  TABLE_DOCUMENTS,
 } from "./libs/constants/constants";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import { userSignOutAction } from "~/packages/users/users";
@@ -47,10 +48,20 @@ const stubFetch = (response: () => Response): ReturnType<typeof vi.fn> => {
   return fetchMock;
 };
 
-const renderSignedIn = async (): Promise<ReturnType<typeof vi.fn>> => {
+type SearchParameters = Record<string, string | string[] | undefined>;
+
+const pageProperties = (
+  searchParameters: SearchParameters = {},
+): Parameters<typeof DocumentsPage>[0] => ({
+  searchParams: Promise.resolve(searchParameters),
+});
+
+const renderSignedIn = async (
+  searchParameters: SearchParameters = {},
+): Promise<ReturnType<typeof vi.fn>> => {
   const fetchMock = stubFetch(() => Response.json({ user: USER }));
 
-  render(await DocumentsPage({}));
+  render(await DocumentsPage(pageProperties(searchParameters)));
 
   return fetchMock;
 };
@@ -167,14 +178,281 @@ describe("DocumentsPage", () => {
     expect(screen.getByRole("searchbox", { name: "Search documents" })).toBe(
       screen.getByPlaceholderText("Search"),
     );
-    expect(screen.getByRole("button", { name: "Grid view" })).toHaveAttribute(
-      "aria-pressed",
+  });
+
+  it.each([
+    ["без параметра", {}],
+    ["с неизвестным view", { view: "grid" }],
+    ["с повтором view", { view: ["table", "cards"] }],
+    ["с view=cards", { view: "cards" }],
+  ])("%s — карточный вид", async (_, searchParameters) => {
+    await renderSignedIn(searchParameters);
+
+    expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Recently edited" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^Last edited/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Filter/ })).toBeNull();
+
+    const cardView = screen.getByRole("link", { name: "Card view" });
+    const tableView = screen.getByRole("link", { name: "Table view" });
+
+    expect(cardView).toHaveAttribute("aria-current", "true");
+    expect(cardView).toHaveAttribute("href", "/?view=cards");
+    expect(tableView).not.toHaveAttribute("aria-current");
+    expect(tableView).toHaveAttribute("href", "/?view=table");
+  });
+
+  it("?view=table — таблица из 8 документов вместо карточек", async () => {
+    await renderSignedIn({ view: "table" });
+
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Recently edited" }),
+    ).toBeNull();
+
+    const table = screen.getByRole("table", { name: "All documents" });
+    const [head, body] = within(table).getAllByRole("rowgroup");
+
+    expect(head).toBeDefined();
+    expect(body).toBeDefined();
+    if (!head || !body) {
+      return;
+    }
+
+    const headerNames = [
+      "Select all documents",
+      "Name",
+      "Space",
+      "Shared with",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ];
+
+    expect(within(head).getAllByRole("columnheader")).toHaveLength(
+      headerNames.length,
+    );
+    for (const name of headerNames) {
+      expect(within(head).getByRole("columnheader", { name })).toHaveAttribute(
+        "scope",
+        "col",
+      );
+    }
+    expect(
+      within(head).getByRole("columnheader", { name: "Last edited" }),
+    ).toHaveAttribute("aria-sort", "descending");
+
+    const rows = within(body).getAllByRole("row");
+
+    expect(rows).toHaveLength(8);
+    TABLE_DOCUMENTS.forEach((document, index) => {
+      const row = rows[index];
+
+      expect(row).toBeDefined();
+      if (!row) {
+        return;
+      }
+
+      expect(
+        within(row).getByRole("checkbox", { name: `Select ${document.title}` }),
+      ).not.toBeChecked();
+      expect(within(row).getByText(document.title)).toBeVisible();
+      expect(within(row).getByText(document.space)).toBeVisible();
+      expect(within(row).getByText(String(document.versions))).toBeVisible();
+      expect(
+        within(row).getByText(`${document.editedLabel} · ${document.editedBy}`),
+      ).toBeVisible();
+      const moreOptions = within(row).getByRole("button", {
+        name: `More options for ${document.title}`,
+      });
+
+      expect(moreOptions).toHaveAttribute("aria-disabled", "true");
+      // Скрыта до hover, но видна при фокусе с клавиатуры и на устройствах
+      // без hover. jsdom не считает CSS, поэтому проверяются классы.
+      expect(moreOptions).toHaveClass(
+        "opacity-0",
+        "focus-visible:opacity-100",
+        "[@media(hover:none)]:opacity-100",
+      );
+    });
+
+    const [weeklyPlan, , , interviewQuestions, , teamHandbook] = rows;
+
+    expect(
+      weeklyPlan && within(weeklyPlan).getByText("2 editing"),
+    ).toBeVisible();
+    expect(
+      interviewQuestions && within(interviewQuestions).getByText("Shared"),
+    ).toBeVisible();
+    expect(
+      teamHandbook && within(teamHandbook).getByText("3 comments"),
+    ).toBeInTheDocument();
+    expect(teamHandbook && within(teamHandbook).getByText("+4")).toBeVisible();
+    expect(
+      teamHandbook && within(teamHandbook).getByText("Shared with 6 people"),
+    ).toBeInTheDocument();
+
+    expect(screen.getByText("Showing 1–8 of 12 documents")).toBeVisible();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" && element.textContent === "Page 1 of 2",
+      ),
+    ).toBeVisible();
+
+    // Первая страница: First и Previous действительно disabled, Next и Last
+    // пока без поведения — aria-disabled, как прочие неактивные элементы.
+    for (const name of ["First page", "Previous page"]) {
+      const button = screen.getByRole("button", { name });
+
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveAttribute("aria-disabled");
+    }
+    for (const name of [/^Filter/, /^Columns/, "Next page", "Last page"]) {
+      const button = screen.getByRole("button", { name });
+
+      expect(button).toBeEnabled();
+      expect(button).toHaveAttribute("aria-disabled", "true");
+    }
+    expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
+
+    expect(screen.getByRole("link", { name: "Table view" })).toHaveAttribute(
+      "aria-current",
       "true",
     );
-    expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
+    expect(screen.getByRole("link", { name: "Card view" })).not.toHaveAttribute(
+      "aria-current",
     );
+  });
+
+  it("выбор строк: счётчик, панель действий, Select all", async () => {
+    await renderSignedIn({ view: "table" });
+
+    // Строка статуса есть в DOM до любого выбора, иначе screen reader может
+    // не объявить первое изменение.
+    const status = screen.getByRole("status");
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all documents",
+    });
+    const rowCheckboxes = TABLE_DOCUMENTS.map((document) =>
+      screen.getByRole("checkbox", { name: `Select ${document.title}` }),
+    );
+
+    const table = screen.getByRole("table", { name: "All documents" });
+
+    // Видимый счётчик на панели и строка статуса. Без выбора между строкой
+    // статуса и таблицей нет ничего — ни панели, ни пустого места под неё;
+    // с выбором там ровно панель.
+    const expectSelected = (count: number): void => {
+      const between = status.nextElementSibling;
+
+      if (count === 0) {
+        expect(status).toBeEmptyDOMElement();
+        expect(between?.contains(table)).toBe(true);
+        expect(
+          screen.queryByText(/ selected$/, { ignore: "[role=status]" }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole("button", { name: "Move to space" }),
+        ).toBeNull();
+
+        return;
+      }
+
+      expect(status).toHaveTextContent(`${count} selected`);
+      expect(between?.contains(table)).toBe(false);
+      expect(between).toContainElement(
+        screen.getByText(`${count} selected`, { ignore: "[role=status]" }),
+      );
+      expect(between).toContainElement(
+        screen.getByRole("button", { name: "Move to space" }),
+      );
+      expect(between?.nextElementSibling?.contains(table)).toBe(true);
+    };
+
+    expectSelected(0);
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Weekly plan" }),
+    );
+
+    expectSelected(1);
+    expect(selectAll).toHaveAttribute("aria-checked", "mixed");
+    for (const name of ["Move to space", "Share", "Archive"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    }
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Product roadmap Q4" }),
+    );
+
+    expectSelected(2);
+
+    fireEvent.click(selectAll);
+
+    expectSelected(8);
+    expect(selectAll).toBeChecked();
+    for (const checkbox of rowCheckboxes) {
+      expect(checkbox).toBeChecked();
+    }
+
+    fireEvent.click(selectAll);
+
+    expect(selectAll).not.toBeChecked();
+    for (const checkbox of rowCheckboxes) {
+      expect(checkbox).not.toBeChecked();
+    }
+    expectSelected(0);
+
+    const tripChecklist = screen.getByRole("checkbox", {
+      name: "Select Trip checklist",
+    });
+
+    fireEvent.click(tripChecklist);
+    expectSelected(1);
+    fireEvent.click(tripChecklist);
+    expectSelected(0);
+  });
+
+  // Частичный выбор выглядит иначе, чем полный: минус вместо галочки.
+  it("Select all: минус при частичном выборе, галочка при полном", async () => {
+    await renderSignedIn({ view: "table" });
+
+    const selectAll = screen.getByRole("checkbox", {
+      name: "Select all documents",
+    });
+    const checkIcon = "[data-slot=checkbox-check-icon]";
+    const minusIcon = "[data-slot=checkbox-indeterminate-icon]";
+
+    expect(selectAll.querySelector(checkIcon)).toBeNull();
+    expect(selectAll.querySelector(minusIcon)).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Reading list" }),
+    );
+
+    expect(selectAll).toHaveAttribute("data-state", "indeterminate");
+    expect(selectAll.querySelector(minusIcon)).not.toBeNull();
+    expect(selectAll.querySelector(checkIcon)).toBeNull();
+
+    fireEvent.click(selectAll);
+
+    expect(selectAll).toHaveAttribute("data-state", "checked");
+    expect(selectAll.querySelector(checkIcon)).not.toBeNull();
+    expect(selectAll.querySelector(minusIcon)).toBeNull();
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Reading list" })
+        .querySelector(checkIcon),
+    ).not.toBeNull();
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {
@@ -216,7 +494,9 @@ describe("DocumentsPage", () => {
     cookieStore.get.mockReturnValue(undefined);
     const fetchMock = stubFetch(() => Response.json({ user: USER }));
 
-    await expect(DocumentsPage({})).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
+      "NEXT_REDIRECT /sign-in",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -229,7 +509,7 @@ describe("DocumentsPage", () => {
       Response.json({ message: "Authentication required" }, { status: 401 }),
     );
 
-    await expect(DocumentsPage({})).rejects.toThrow(
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "NEXT_REDIRECT /session-expired",
     );
     expect(cookieStore.delete).not.toHaveBeenCalled();
@@ -245,7 +525,7 @@ describe("DocumentsPage", () => {
   it("ответ /auth/me не той формы — ошибка, а не пустая страница", async () => {
     stubFetch(() => Response.json({ user: { email: "grace@example.com" } }));
 
-    await expect(DocumentsPage({})).rejects.toThrow(
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "Something went wrong. Please try again.",
     );
   });

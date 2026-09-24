@@ -42,3 +42,13 @@ export { Label } from "./label";
 export { Separator } from "./separator";
 export { Spinner } from "./spinner";
 export { Toaster } from "./sonner";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./table";

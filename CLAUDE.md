@@ -16,7 +16,8 @@ the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user), the frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in, static data apart from the signed-in user in its sidebar
-footer) and `shared`
+footer; cards by default, a table with row selection at `/?view=table`) and
+`shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
 `AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas). Tests run on two runners: vitest for `shared` and `frontend`
@@ -206,8 +207,11 @@ block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
 `next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
 light theme only, `foreground-700`, `foreground-600` (text) and
-`foreground-400` (icons only: 2.6:1 on white is too faint for text), named by
-neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`.
+`foreground-400` (icons only: 2.6:1 on white is too faint for text) and
+`foreground-300` (a fill for the Documents table's space markers), named by
+neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
+and `row-selected` (an opaque selected-row fill, so avatar rings can match
+it).
 Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the

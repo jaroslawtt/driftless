@@ -1,7 +1,7 @@
 import { type FC } from "react";
 import { type PinnedDocument } from "../../types/types";
 import { CollaboratorAvatars } from "../collaborator-avatars/collaborator-avatars";
-import { PinnedStatusLabel } from "../pinned-status-label/pinned-status-label";
+import { DocumentStatusLabel } from "../document-status-label/document-status-label";
 
 type Properties = {
   document: PinnedDocument;
@@ -19,7 +19,7 @@ const PinnedDocumentCard: FC<Properties> = ({ document }) => {
         <h3 id={headingId} className="truncate text-[14.5px] font-medium">
           {document.title}
         </h3>
-        {document.status && <PinnedStatusLabel status={document.status} />}
+        {document.status && <DocumentStatusLabel status={document.status} />}
       </div>
       <p className="flex-1 overflow-hidden font-serif text-[13.5px] leading-[1.55] text-muted-foreground">
         {document.excerpt}
