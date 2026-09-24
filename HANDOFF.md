@@ -9,11 +9,12 @@
   ADR-0005): PostgreSQL в Docker Compose, Drizzle, `Bun.password`, сессии в базе и одна
   httpOnly cookie `session`, которую ставит только `frontend/src/libs/packages/session`. `/` — первая закрытая страница;
   `proxy.ts` уводит без cookie на `/sign-in`, с cookie — с `/sign-in` и `/sign-up` на `/`.
-- `/` — экран Documents по макету «Syncpad» (эпик `documents`, PR #11): сайдбар без
-  Spaces, Pinned и Recently edited на статичных константах, реальный только пользователь из
+- `/` — экран Documents по макету «Syncpad» (эпик `documents`, PR #11 и #12): сайдбар без
+  Spaces; вид задаёт `?view=` — карточки (Pinned, Recently edited) или таблица с выбором
+  строк и пагинацией; всё на статичных константах, реальный только пользователь из
   `/auth/me` и выход в меню подвала. Пункты без экранов (Shared with me, Recent, Archive,
   Activity) — `aria-disabled`; сырые серые макета на мелком тексте заменены на токены с
-  контрастом ≥4.5:1. Исходник артборда — `.scratch/documents/design-documents.dc.html`.
+  контрастом ≥4.5:1. Исходники артбордов — `.scratch/documents/design-documents*.dc.html`.
 - Нового эпика нет. Эпик `auth-aside` — 4 из 5, `03` (контраст и тёмная тема) отложен
   владельцем.
 
