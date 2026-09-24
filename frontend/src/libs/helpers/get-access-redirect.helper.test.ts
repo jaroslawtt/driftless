@@ -15,6 +15,14 @@ describe("getAccessRedirect", () => {
     ["/terms", true, null],
     ["/sign-in/extra", true, null],
     ["/constructor", false, null],
+    // A document page: any id, known or not, is behind sign-in.
+    ["/documents/weekly-plan", false, "/sign-in"],
+    ["/documents/weekly-plan", true, null],
+    ["/documents/no-such-document", false, "/sign-in"],
+    ["/documents", false, null],
+    ["/documents/", false, null],
+    ["/documents/weekly-plan/extra", false, null],
+    ["/documents/:id", false, "/sign-in"],
   ] as const)("%s, cookie: %s → %s", (pathname, hasSession, expected) => {
     expect(getAccessRedirect(pathname, hasSession)).toBe(expected);
   });
