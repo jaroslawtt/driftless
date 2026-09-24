@@ -1,7 +1,7 @@
 # 01 — Экран Documents на `/`: вёрстка по макету, без бизнес-логики
 
 Type: task
-Status: open
+Status: claimed — 2026-09-24
 Blocked by: none
 Source: макет «Syncpad — collaborative documents», артборд «Documents»
 (https://claude.ai/artifact/JE8NGEqro8ZxY2w82ckzsx); копия исходника артборда —
