@@ -40,22 +40,16 @@ const DocumentsSidebar: FC<Properties> = ({
                 />
                 {item.label}
                 {item.showsDocumentCount && (
-                  <>
-                    {/* A screen reader would read the label and the number
-                        as one word ("All documents12"); the hidden comma
-                        makes it "All documents, 12". */}
-                    <span className="sr-only">, </span>
-                    <span
-                      className={cn(
-                        "ml-auto text-xs",
-                        item.isActive
-                          ? "text-foreground-600"
-                          : "text-muted-foreground",
-                      )}
-                    >
-                      {documentCount}
-                    </span>
-                  </>
+                  <span
+                    className={cn(
+                      "ml-auto text-xs",
+                      item.isActive
+                        ? "text-foreground-600"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {documentCount}
+                  </span>
                 )}
               </>
             );
@@ -72,6 +66,15 @@ const DocumentsSidebar: FC<Properties> = ({
                   <Link
                     href={item.href}
                     aria-current={item.isActive ? "page" : undefined}
+                    // The label and the number are adjacent text, which a
+                    // screen reader reads as one word ("All documents12").
+                    // A hidden separator does not help: the accessible name
+                    // trims each piece of text, so the name says it itself.
+                    aria-label={
+                      item.showsDocumentCount
+                        ? `${item.label}, ${documentCount}`
+                        : undefined
+                    }
                     className={cn(
                       NAV_ITEM_CLASS,
                       "outline-none focus-visible:ring-3 focus-visible:ring-ring/50",

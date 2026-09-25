@@ -197,7 +197,7 @@ describe("DocumentsPage", () => {
     const links = within(nav).getAllByRole("link");
 
     expect(links.map((link) => link.textContent)).toEqual([
-      "All documents, 12",
+      "All documents12",
       "Shared with me",
       "Recent",
       "Archive",
@@ -520,7 +520,7 @@ describe("DocumentsPage", () => {
           "link",
           { name: /^All documents/ },
         ),
-      ).toHaveTextContent("All documents, 0");
+      ).toHaveAccessibleName("All documents, 0");
 
       const empty = screen.getByRole("region", { name: "No documents yet" });
       const newDocument = within(empty).getByRole("link", {
