@@ -99,6 +99,54 @@ const getBackendDocument = (): Record<string, unknown> => ({
   updatedAt: new Date(Date.now() - 2 * MINUTE - 5000).toISOString(),
 });
 
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+// Строка списка GET /documents: правили `ago` мс назад. Время считается,
+// когда backend отвечает, то есть чуть позже, чем страница берёт «сейчас»,
+// поэтому у каждого срока запас от границы подписи.
+const getSummary = (
+  id: string,
+  title: string,
+  ago: number,
+): Record<string, unknown> => ({
+  id,
+  title,
+  excerpt: "",
+  version: 3,
+  createdAt: new Date(Date.now() - 30 * DAY).toISOString(),
+  updatedAt: new Date(Date.now() - ago).toISOString(),
+});
+
+const OTHER_IDS = [
+  "11111111-1111-4111-8111-111111111111",
+  "22222222-2222-4222-8222-222222222222",
+  "33333333-3333-4333-8333-333333333333",
+] as const;
+
+// Последние документы пользователя для сайдбара Recent, новые сверху.
+// Открытый документ по умолчанию в списке первым.
+const getRecentList = (
+  { withCurrent }: { withCurrent: boolean } = { withCurrent: true },
+): Record<string, unknown> => {
+  const others = [
+    getSummary(OTHER_IDS[0], "Trip checklist", 2 * HOUR + 10 * MINUTE),
+    getSummary(OTHER_IDS[1], "Interview questions", DAY + 2 * HOUR),
+    getSummary(OTHER_IDS[2], "Reading list", 3 * DAY + 2 * HOUR),
+  ];
+  const items = withCurrent
+    ? [getSummary(DOCUMENT_ID, "Weekly plan", 2 * MINUTE + 5000), ...others]
+    : others;
+
+  return { items, total: items.length, page: 1, pageSize: 5 };
+};
+
+const RECENT_OTHERS = [
+  "Trip checklist2 hours ago",
+  "Interview questionsYesterday",
+  "Reading list3 days ago",
+];
+
 const cookieStore = {
   get: vi.fn(),
   set: vi.fn(),
@@ -115,14 +163,19 @@ const stubFetch = (response: (url: string) => Response): FetchMock => {
   return fetchMock;
 };
 
-// Backend страницы: пользователь на /auth/me и документ (или 404) на
-// /documents/:id.
+// Backend страницы: пользователь на /auth/me, последние документы на
+// /documents?page=&pageSize= и документ (или 404) на /documents/:id.
 const stubBackend = (
   document: null | Record<string, unknown> = getBackendDocument(),
+  recentList: Record<string, unknown> = getRecentList(),
 ): FetchMock => {
   return stubFetch((url) => {
     if (url.endsWith("/auth/me")) {
       return Response.json({ user: USER });
+    }
+
+    if (url.includes("/documents?")) {
+      return Response.json(recentList);
     }
 
     return document === null
@@ -243,6 +296,50 @@ describe("DocumentEditorPage", () => {
     );
   });
 
+  it("сайдбар: открытый документ не среди последних — добавлен сверху", async () => {
+    stubBackend(getBackendDocument(), getRecentList({ withCurrent: false }));
+
+    render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    const links = within(
+      screen.getByRole("navigation", { name: "Recent" }),
+    ).getAllByRole("link");
+
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Weekly plan2 minutes ago",
+      ...RECENT_OTHERS,
+    ]);
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(
+      links.filter((link) => link.hasAttribute("aria-current")),
+    ).toHaveLength(1);
+  });
+
+  it("сайдбар: открытый документ в середине списка отмечен на своём месте", async () => {
+    const list = getRecentList({ withCurrent: false });
+
+    stubBackend(getBackendDocument(), {
+      ...list,
+      items: [
+        getSummary(OTHER_IDS[0], "Trip checklist", MINUTE / 2),
+        getSummary(DOCUMENT_ID, "Weekly plan", 2 * MINUTE + 5000),
+      ],
+    });
+
+    render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    const links = within(
+      screen.getByRole("navigation", { name: "Recent" }),
+    ).getAllByRole("link");
+
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Trip checklistJust now",
+      "Weekly plan2 minutes ago",
+    ]);
+    expect(links[0]).not.toHaveAttribute("aria-current");
+    expect(links[1]).toHaveAttribute("aria-current", "page");
+  });
+
   it("404 от backend — notFound", async () => {
     stubBackend(null);
 
@@ -313,27 +410,32 @@ describe("DocumentEditorPage", () => {
     expect(screen.getByText("Created 14 Jan · version 4")).toBeVisible();
   });
 
-  it("сайдбар: открытый документ сверху, статичные записи неактивны", async () => {
-    await renderSignedIn();
+  it("сайдбар: последние документы из GET /documents, открытый — текущий", async () => {
+    const fetchMock = await renderSignedIn();
+
+    expect(
+      fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes("/documents?")),
+    ).toEqual(["http://localhost:3001/documents?page=1&pageSize=5"]);
 
     const recent = screen.getByRole("navigation", { name: "Recent" });
     const links = within(recent).getAllByRole("link");
 
     expect(links.map((link) => link.textContent)).toEqual([
       "Weekly plan2 minutes ago",
-      "Interview questionsYesterday",
-      "Reading listTuesday",
-      "Trip checklist12 Sep",
+      ...RECENT_OTHERS,
     ]);
 
-    const [active, ...inactive] = links;
+    const [active, ...others] = links;
 
     expect(active).toHaveAttribute("href", `/documents/${DOCUMENT_ID}`);
     expect(active).toHaveAttribute("aria-current", "page");
-    for (const link of inactive) {
-      expect(link).toHaveAttribute("aria-disabled", "true");
-      expect(link).not.toHaveAttribute("href");
-    }
+    others.forEach((link, index) => {
+      expect(link).toHaveAttribute("href", `/documents/${OTHER_IDS[index]}`);
+      expect(link).not.toHaveAttribute("aria-current");
+      expect(link).not.toHaveAttribute("aria-disabled");
+    });
 
     expect(
       screen.getByRole("link", { name: "New document" }).getAttribute("href"),
@@ -428,7 +530,11 @@ const renderNewDocument = async (
   textbox: HTMLElement;
   rerenderWithDraft: (next: string) => Promise<void>;
 }> => {
-  stubFetch(() => Response.json({ user: USER }));
+  stubFetch((url) =>
+    url.includes("/documents?")
+      ? Response.json(getRecentList())
+      : Response.json({ user: USER }),
+  );
 
   const { rerender } = render(
     await NewDocumentEditorPage(newDocumentProperties(draft)),
@@ -580,25 +686,29 @@ describe("NewDocumentEditorPage", () => {
     }
   });
 
-  it("сайдбар: черновик сверху активен, статичные записи неактивны, New document — ссылка", async () => {
+  it("сайдбар: черновик сверху активен, под ним последние документы, New document — ссылка", async () => {
     await renderNewDocument();
 
     const links = getRecentLinks();
 
     expect(links.map((link) => link.textContent)).toEqual([
       "UntitledJust now · draft",
-      "Interview questionsYesterday",
-      "Reading listTuesday",
-      "Trip checklist12 Sep",
+      "Weekly plan2 minutes ago",
+      ...RECENT_OTHERS,
     ]);
 
-    const [draft, ...inactive] = links;
+    const [draft, ...others] = links;
 
     // Черновик без ?draft= ссылается на свой же адрес.
     expect(draft).toHaveAttribute("href", "/documents/new");
     expect(draft).toHaveAttribute("aria-current", "page");
-    for (const link of inactive) {
-      expect(link).toHaveAttribute("aria-disabled", "true");
+    expect(others.map((link) => link.getAttribute("href"))).toEqual([
+      `/documents/${DOCUMENT_ID}`,
+      ...OTHER_IDS.map((id) => `/documents/${id}`),
+    ]);
+    for (const link of others) {
+      expect(link).not.toHaveAttribute("aria-current");
+      expect(link).not.toHaveAttribute("aria-disabled");
     }
 
     expect(

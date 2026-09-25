@@ -1,11 +1,17 @@
 import {
   type BLOCK_TYPES,
   type DOCUMENT_TEMPLATES,
-  type EDITOR_RECENT_DOCUMENTS,
 } from "../constants/constants";
 
+// One entry of the editor sidebar's "Recent" list: a document from
+// GET /documents, its page, and when it was last edited ("5 minutes ago").
+type EditorRecentDocument = {
+  id: string;
+  href: string;
+  title: string;
+  editedLabel: string;
+};
 // Read off the static data, so the data stays the one place to edit.
-type EditorRecentDocument = (typeof EDITOR_RECENT_DOCUMENTS)[number];
 type BlockType = (typeof BLOCK_TYPES)[number]["value"];
 type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
 
