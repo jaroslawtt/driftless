@@ -26,6 +26,7 @@ import {
   NewDocumentEditorPage,
 } from "./document-editor";
 import { WEEKLY_PLAN_CONTENT } from "./libs/constants/constants";
+import { reloadPage, savedVersions } from "./libs/helpers/helpers";
 import NewDocumentRoute from "~/app/documents/new/page";
 import {
   documentCreateAction,
@@ -57,6 +58,9 @@ vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(),
   documentUpdateAction: vi.fn(),
 }));
+
+// jsdom не перезагружает страницу, а location.reload не подменить шпионом.
+vi.mock("./libs/helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
 
 const TOKEN = "raw-session-token";
 
@@ -177,6 +181,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  // Версии, сохранённые во вкладке, живут в модуле, как в браузере.
+  savedVersions.clear();
   // Создание документа меняет адрес страницы; следующий тест начинает с /.
   window.history.replaceState(null, "", "/");
 });
@@ -1084,5 +1090,136 @@ describe("автосохранение", () => {
 
     expect(documentCreateAction).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe("/");
+  });
+
+  // Back/Forward достаёт страницу из кэша роутера в памяти — с текстом и
+  // версией первого рендера. PATCH оттуда ушёл бы со старой версией, и
+  // собственное сохранение вкладки вернулось бы 409 «changed in another tab».
+  it("Back/Forward: страница со старой версией перезагружается, PATCH со старой версией не уходит", async () => {
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    // Уход на другую страницу и Back: роутер отдаёт ту же страницу с версией 4,
+    // хотя вкладка уже сохранила версию 5.
+    cleanup();
+    vi.useRealTimers();
+    vi.mocked(documentUpdateAction).mockClear();
+
+    const { editor: cached } = await renderStoredDocument();
+
+    expect(reloadPage).toHaveBeenCalledOnce();
+
+    useAutosaveTimers();
+    type(cached, "More ");
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+  });
+
+  it("страница с версией, которую вкладка сохранила последней, не перезагружается", async () => {
+    savedVersions.set(DOCUMENT_ID, 4);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+  });
+
+  // beforeunload с preventDefault — браузер спрашивает, уходить ли.
+  const isLeavingStopped = (): boolean => {
+    const event = new Event("beforeunload", { cancelable: true });
+
+    window.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  };
+
+  it("beforeunload предупреждает, пока правка ждёт, сохраняется или не сохранилась; после Saved — нет", async () => {
+    const first = createDeferred<DocumentUpdateActionResult>();
+
+    vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    expect(isLeavingStopped()).toBe(false);
+
+    type(editor, "Mine: ");
+    expect(isLeavingStopped()).toBe(true);
+
+    await advance(AUTOSAVE_DELAY);
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(isLeavingStopped()).toBe(true);
+
+    await act(async () => {
+      first.resolve({ status: "error", message: "Something went wrong" });
+      await first.promise;
+    });
+    await advance(0);
+
+    expect(getSaveStatus()).toHaveTextContent("Couldn't save");
+    expect(isLeavingStopped()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advance(0);
+
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(isLeavingStopped()).toBe(false);
+  });
+
+  it("beforeunload предупреждает при конфликте версий", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "conflict",
+    });
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveStatus()).toHaveTextContent(
+      "This document was changed in another tab",
+    );
+    expect(isLeavingStopped()).toBe(true);
+  });
+
+  it("новый документ: после создания пункт Recent ведёт на /documents/<id> и больше не черновик", async () => {
+    const { editor } = await renderNewDocument();
+    const [draft] = getRecentLinks();
+
+    expect(draft).toHaveAttribute("href", "/documents/new");
+    expect(draft).toHaveTextContent("Just now · draft");
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    const [created] = getRecentLinks();
+
+    expect(created).toHaveAttribute("href", `/documents/${CREATED_ID}`);
+    expect(created).toHaveAttribute("aria-current", "page");
+    expect(created).toHaveTextContent("Just now");
+    expect(created).not.toHaveTextContent("draft");
   });
 });
