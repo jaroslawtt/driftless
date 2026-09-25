@@ -2,12 +2,6 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentsPage } from "./documents";
-import {
-  PINNED_DOCUMENTS,
-  RECENT_DOCUMENTS,
-  SIDEBAR_NAV_ITEMS,
-  TABLE_DOCUMENTS,
-} from "./libs/constants/constants";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -25,13 +19,46 @@ vi.mock("~/packages/users/users", () => ({
 }));
 
 const TOKEN = "raw-session-token";
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const PAGE_SIZE = 8;
 
-// Инициалы не совпадают ни с одним участником из статичных данных (YB, MK, AL,
-// IV), иначе проверка подвала сайдбара нашла бы аватар из карточки.
 const USER = {
   id: "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b",
   email: "grace@example.com",
   fullName: "Grace Brewster Hopper",
+};
+
+type SummaryDocument = {
+  id: string;
+  title: string;
+  excerpt: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Документы пользователя, новые сверху: первый правлен 5 минут назад,
+// каждый следующий на час раньше.
+const makeDocuments = (count: number): SummaryDocument[] => {
+  const now = Date.now();
+
+  return Array.from({ length: count }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    title: `Document ${index + 1}`,
+    excerpt: `First lines of document ${index + 1}`,
+    version: 30 - index,
+    createdAt: new Date(now - 30 * 24 * HOUR).toISOString(),
+    updatedAt: new Date(now - index * HOUR - 5 * MINUTE).toISOString(),
+  }));
+};
+
+const getEditedLabel = (index: number): string => {
+  if (index === 0) {
+    return "5 minutes ago";
+  }
+
+  return index === 1 ? "1 hour ago" : `${index} hours ago`;
 };
 
 const cookieStore = {
@@ -40,12 +67,36 @@ const cookieStore = {
   delete: vi.fn(),
 };
 
-const stubFetch = (response: () => Response): ReturnType<typeof vi.fn> => {
-  const fetchMock = vi.fn(() => Promise.resolve(response()));
+type FetchMock = ReturnType<typeof vi.fn>;
+
+const stubFetch = (response: (url: string) => Response): FetchMock => {
+  const fetchMock = vi.fn((url: string) => Promise.resolve(response(url)));
 
   vi.stubGlobal("fetch", fetchMock);
 
   return fetchMock;
+};
+
+// Backend страницы: пользователь на /auth/me и страница списка на
+// /documents?page=&pageSize= — как её режет backend: за последней
+// страницей пустой список и настоящий total.
+const stubBackend = (documents: readonly SummaryDocument[]): FetchMock => {
+  return stubFetch((url) => {
+    if (url.endsWith("/auth/me")) {
+      return Response.json({ user: USER });
+    }
+
+    const query = new URL(url).searchParams;
+    const page = Number(query.get("page"));
+    const pageSize = Number(query.get("pageSize"));
+
+    return Response.json({
+      items: documents.slice((page - 1) * pageSize, page * pageSize),
+      total: documents.length,
+      page,
+      pageSize,
+    });
+  });
 };
 
 type SearchParameters = Record<string, string | string[] | undefined>;
@@ -58,12 +109,25 @@ const pageProperties = (
 
 const renderSignedIn = async (
   searchParameters: SearchParameters = {},
-): Promise<ReturnType<typeof vi.fn>> => {
-  const fetchMock = stubFetch(() => Response.json({ user: USER }));
+  documents: readonly SummaryDocument[] = makeDocuments(12),
+): Promise<FetchMock> => {
+  const fetchMock = stubBackend(documents);
 
   render(await DocumentsPage(pageProperties(searchParameters)));
 
   return fetchMock;
+};
+
+const getListRequestUrls = (fetchMock: FetchMock): string[] => {
+  return fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes("/documents?"));
+};
+
+const getPageLabel = (text: string): HTMLElement => {
+  return screen.getByText(
+    (_, element) => element?.tagName === "P" && element.textContent === text,
+  );
 };
 
 beforeEach(() => {
@@ -81,50 +145,27 @@ afterEach(() => {
 });
 
 describe("DocumentsPage", () => {
-  it("рисует заголовок, три карточки Pinned и строки Recently edited", async () => {
-    await renderSignedIn();
+  it("карточный вид: Recently edited — первые 8 документов из GET /documents", async () => {
+    const documents = makeDocuments(12);
+    const fetchMock = await renderSignedIn({}, documents);
 
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    ]);
     expect(
       screen.getByRole("heading", { level: 1, name: "All documents" }),
     ).toBeVisible();
-    expect(
-      screen.getByText("12 documents · 3 people editing right now"),
-    ).toBeVisible();
+    expect(screen.getByText("12 documents")).toBeVisible();
+    expect(screen.queryByText(/people editing/)).toBeNull();
 
-    const pinned = screen.getByRole("region", { name: "Pinned" });
-    const cards = within(pinned).getAllByRole("article");
-
-    expect(cards).toHaveLength(3);
-    PINNED_DOCUMENTS.forEach((document, index) => {
-      const card = cards[index];
-
-      expect(card).toBeDefined();
-      if (!card) {
-        return;
-      }
-
-      expect(
-        within(card).getByRole("heading", { level: 3, name: document.title }),
-      ).toBeVisible();
-      expect(within(card).getByText(document.excerpt)).toBeVisible();
-      expect(within(card).getByText(document.editedLabel)).toBeVisible();
-    });
-    expect(
-      within(
-        within(pinned).getByRole("article", { name: "Weekly plan" }),
-      ).getByText("2 editing"),
-    ).toBeVisible();
-    expect(
-      within(
-        within(pinned).getByRole("article", { name: "Interview questions" }),
-      ).getByText("Shared"),
-    ).toBeVisible();
+    // Закреплять документы пока нельзя: секции Pinned нет.
+    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
 
     const recent = screen.getByRole("region", { name: "Recently edited" });
     const rows = within(recent).getAllByRole("listitem");
 
-    expect(rows).toHaveLength(RECENT_DOCUMENTS.length);
-    RECENT_DOCUMENTS.forEach((document, index) => {
+    expect(rows).toHaveLength(PAGE_SIZE);
+    documents.slice(0, PAGE_SIZE).forEach((document, index) => {
       const row = rows[index];
 
       expect(row).toBeDefined();
@@ -132,21 +173,35 @@ describe("DocumentsPage", () => {
         return;
       }
 
-      expect(within(row).getByText(document.title)).toBeVisible();
-      expect(within(row).getByText(document.activity)).toBeVisible();
-      expect(within(row).getByText(document.editedLabel)).toBeVisible();
+      expect(
+        within(row).getByRole("link", { name: document.title }),
+      ).toHaveAttribute("href", `/documents/${document.id}`);
+      expect(within(row).getByText(document.excerpt)).toBeVisible();
+      expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
+      // Единственный аватар — владельца.
+      expect(within(row).getByText("GH")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Document 9")).toBeNull();
   });
 
-  it("сайдбар: навигация без раздела Spaces, All documents — текущая", async () => {
+  it("один документ — «1 document»", async () => {
+    await renderSignedIn({}, makeDocuments(1));
+
+    expect(screen.getByText("1 document")).toBeVisible();
+  });
+
+  it("сайдбар: All documents со счётчиком, прочие неактивны и без чисел", async () => {
     await renderSignedIn();
 
     const nav = screen.getByRole("navigation", { name: "Documents" });
     const links = within(nav).getAllByRole("link");
 
-    expect(links.map((link) => link.textContent)).toEqual(
-      SIDEBAR_NAV_ITEMS.map((item) => `${item.label}${item.count ?? ""}`),
-    );
+    expect(links.map((link) => link.textContent)).toEqual([
+      "All documents12",
+      "Shared with me",
+      "Recent",
+      "Archive",
+    ]);
     expect(
       within(nav).getByRole("link", { current: "page" }),
     ).toHaveTextContent("All documents");
@@ -155,7 +210,7 @@ describe("DocumentsPage", () => {
     ).toHaveAttribute("href", "/");
 
     // Разделы без экранов: ссылки без href, вне порядка табуляции.
-    for (const name of [/^Shared with me/, /^Recent$/, /^Archive/]) {
+    for (const name of ["Shared with me", "Recent", "Archive"]) {
       const link = within(nav).getByRole("link", { name });
 
       expect(link).toHaveAttribute("aria-disabled", "true");
@@ -168,9 +223,6 @@ describe("DocumentsPage", () => {
     expect(activity).not.toHaveAttribute("href");
 
     expect(screen.queryByText("Spaces")).toBeNull();
-    expect(screen.queryByText("Product")).toBeNull();
-    expect(screen.queryByText("Research")).toBeNull();
-    expect(screen.queryByText("Personal")).toBeNull();
 
     // «New document» открывает пустой документ; поиск пока ничего не делает:
     // помечен неактивным, в него нельзя печатать.
@@ -193,10 +245,13 @@ describe("DocumentsPage", () => {
     ["с неизвестным view", { view: "grid" }],
     ["с повтором view", { view: ["table", "cards"] }],
     ["с view=cards", { view: "cards" }],
-  ])("%s — карточный вид", async (_, searchParameters) => {
-    await renderSignedIn(searchParameters);
+    ["с view=cards и page=2", { view: "cards", page: "2" }],
+  ])("%s — карточный вид, первая страница", async (_, searchParameters) => {
+    const fetchMock = await renderSignedIn(searchParameters);
 
-    expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible();
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    ]);
     expect(
       screen.getByRole("region", { name: "Recently edited" }),
     ).toBeVisible();
@@ -215,10 +270,13 @@ describe("DocumentsPage", () => {
     expect(tableView).toHaveAttribute("href", "/?view=table");
   });
 
-  it("?view=table — таблица из 8 документов вместо карточек", async () => {
-    await renderSignedIn({ view: "table" });
+  it("?view=table — первая страница таблицы из GET /documents", async () => {
+    const documents = makeDocuments(12);
+    const fetchMock = await renderSignedIn({ view: "table" }, documents);
 
-    expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    ]);
     expect(
       screen.queryByRole("region", { name: "Recently edited" }),
     ).toBeNull();
@@ -232,11 +290,10 @@ describe("DocumentsPage", () => {
       return;
     }
 
+    // Колонок без данных (Space, Shared with) нет.
     const headerNames = [
       "Select all documents",
       "Name",
-      "Space",
-      "Shared with",
       "Versions",
       "Last edited",
       "Actions",
@@ -257,8 +314,8 @@ describe("DocumentsPage", () => {
 
     const rows = within(body).getAllByRole("row");
 
-    expect(rows).toHaveLength(8);
-    TABLE_DOCUMENTS.forEach((document, index) => {
+    expect(rows).toHaveLength(PAGE_SIZE);
+    documents.slice(0, PAGE_SIZE).forEach((document, index) => {
       const row = rows[index];
 
       expect(row).toBeDefined();
@@ -269,12 +326,14 @@ describe("DocumentsPage", () => {
       expect(
         within(row).getByRole("checkbox", { name: `Select ${document.title}` }),
       ).not.toBeChecked();
-      expect(within(row).getByText(document.title)).toBeVisible();
-      expect(within(row).getByText(document.space)).toBeVisible();
-      expect(within(row).getByText(String(document.versions))).toBeVisible();
       expect(
-        within(row).getByText(`${document.editedLabel} · ${document.editedBy}`),
+        within(row).getByRole("link", { name: document.title }),
+      ).toHaveAttribute("href", `/documents/${document.id}`);
+      expect(within(row).getByText(String(document.version))).toBeVisible();
+      expect(
+        within(row).getByText(`${getEditedLabel(index)} · You`),
       ).toBeVisible();
+
       const moreOptions = within(row).getByRole("button", {
         name: `More options for ${document.title}`,
       });
@@ -288,44 +347,30 @@ describe("DocumentsPage", () => {
         "[@media(hover:none)]:opacity-100",
       );
     });
-
-    const [weeklyPlan, , , interviewQuestions, , teamHandbook] = rows;
-
-    expect(
-      weeklyPlan && within(weeklyPlan).getByText("2 editing"),
-    ).toBeVisible();
-    expect(
-      interviewQuestions && within(interviewQuestions).getByText("Shared"),
-    ).toBeVisible();
-    expect(
-      teamHandbook && within(teamHandbook).getByText("3 comments"),
-    ).toBeInTheDocument();
-    expect(teamHandbook && within(teamHandbook).getByText("+4")).toBeVisible();
-    expect(
-      teamHandbook && within(teamHandbook).getByText("Shared with 6 people"),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/editing$/)).toBeNull();
+    expect(screen.queryByText("Shared")).toBeNull();
 
     expect(screen.getByText("Showing 1–8 of 12 documents")).toBeVisible();
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "P" && element.textContent === "Page 1 of 2",
-      ),
-    ).toBeVisible();
+    expect(getPageLabel("Page 1 of 2")).toBeVisible();
 
-    // Первая страница: First и Previous действительно disabled, Next и Last
-    // пока без поведения — aria-disabled, как прочие неактивные элементы.
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    // Первая страница: First и Previous — disabled кнопки, Next и Last —
+    // ссылки на вторую.
     for (const name of ["First page", "Previous page"]) {
-      const button = screen.getByRole("button", { name });
-
-      expect(button).toBeDisabled();
-      expect(button).not.toHaveAttribute("aria-disabled");
+      expect(within(pagination).getByRole("button", { name })).toBeDisabled();
     }
-    for (const name of [/^Filter/, /^Columns/, "Next page", "Last page"]) {
-      const button = screen.getByRole("button", { name });
-
-      expect(button).toBeEnabled();
-      expect(button).toHaveAttribute("aria-disabled", "true");
+    for (const name of ["Next page", "Last page"]) {
+      expect(within(pagination).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        "/?view=table&page=2",
+      );
+    }
+    for (const name of [/^Filter/, /^Columns/]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     }
     expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
 
@@ -333,13 +378,152 @@ describe("DocumentsPage", () => {
       "aria-current",
       "true",
     );
-    expect(screen.getByRole("link", { name: "Card view" })).not.toHaveAttribute(
-      "aria-current",
-    );
   });
 
+  it("?view=table&page=2 — последняя страница: строки 9–12, Next и Last disabled", async () => {
+    const documents = makeDocuments(12);
+    const fetchMock = await renderSignedIn(
+      { view: "table", page: "2" },
+      documents,
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=2&pageSize=8",
+    ]);
+
+    const table = screen.getByRole("table", { name: "All documents" });
+    const body = within(table).getAllByRole("rowgroup")[1];
+
+    expect(body && within(body).getAllByRole("row")).toHaveLength(4);
+    expect(
+      within(table).getByRole("link", { name: "Document 9" }),
+    ).toBeVisible();
+    expect(
+      within(table).queryByRole("link", { name: "Document 8" }),
+    ).toBeNull();
+
+    expect(screen.getByText("Showing 9–12 of 12 documents")).toBeVisible();
+    expect(getPageLabel("Page 2 of 2")).toBeVisible();
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    for (const name of ["First page", "Previous page"]) {
+      expect(within(pagination).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        "/?view=table",
+      );
+    }
+    for (const name of ["Next page", "Last page"]) {
+      expect(within(pagination).getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
+  it("средняя страница: все четыре шага — ссылки", async () => {
+    await renderSignedIn({ view: "table", page: "2" }, makeDocuments(20));
+
+    expect(screen.getByText("Showing 9–16 of 20 documents")).toBeVisible();
+    expect(getPageLabel("Page 2 of 3")).toBeVisible();
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+    const hrefs = within(pagination)
+      .getAllByRole("link")
+      .map((link) => [
+        link.getAttribute("aria-label"),
+        link.getAttribute("href"),
+      ]);
+
+    expect(hrefs).toEqual([
+      ["First page", "/?view=table"],
+      ["Previous page", "/?view=table"],
+      ["Next page", "/?view=table&page=3"],
+      ["Last page", "/?view=table&page=3"],
+    ]);
+    expect(within(pagination).queryByRole("button")).toBeNull();
+  });
+
+  it("одна страница: все четыре шага disabled", async () => {
+    await renderSignedIn({ view: "table" }, makeDocuments(3));
+
+    expect(screen.getByText("Showing 1–3 of 3 documents")).toBeVisible();
+    expect(getPageLabel("Page 1 of 1")).toBeVisible();
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    expect(within(pagination).queryAllByRole("link")).toHaveLength(0);
+    for (const button of within(pagination).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
+  });
+
+  it("страница за последней уводит на последнюю", async () => {
+    const fetchMock = stubBackend(makeDocuments(12));
+
+    await expect(
+      DocumentsPage(pageProperties({ view: "table", page: "7" })),
+    ).rejects.toThrow("NEXT_REDIRECT /?view=table&page=2");
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=7&pageSize=8",
+    ]);
+  });
+
+  it("без документов страница 3 уводит на первую, где empty state", async () => {
+    stubBackend([]);
+
+    await expect(
+      DocumentsPage(pageProperties({ view: "table", page: "3" })),
+    ).rejects.toThrow("NEXT_REDIRECT /?view=table");
+  });
+
+  it.each([["abc"], ["0"], ["-1"], ["1.5"]])(
+    "page=%s — первая страница",
+    async (page) => {
+      const fetchMock = await renderSignedIn({ view: "table", page });
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8",
+      ]);
+      expect(getPageLabel("Page 1 of 2")).toBeVisible();
+    },
+  );
+
+  it.each([
+    ["карточный вид", {}],
+    ["таблица", { view: "table" }],
+  ])(
+    "без документов — empty state со ссылкой New document (%s)",
+    async (_, searchParameters) => {
+      await renderSignedIn(searchParameters, []);
+
+      expect(screen.getByText("0 documents")).toBeVisible();
+      expect(
+        within(screen.getByRole("navigation", { name: "Documents" })).getByRole(
+          "link",
+          { name: /^All documents/ },
+        ),
+      ).toHaveTextContent("All documents0");
+
+      const empty = screen.getByRole("region", { name: "No documents yet" });
+      const newDocument = within(empty).getByRole("link", {
+        name: "New document",
+      });
+
+      expect(newDocument.getAttribute("href")).toMatch(
+        /^\/documents\/new\?draft=[\da-f-]{36}$/,
+      );
+      expect(
+        screen.queryByRole("region", { name: "Recently edited" }),
+      ).toBeNull();
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(
+        screen.queryByRole("navigation", { name: "Pagination" }),
+      ).toBeNull();
+    },
+  );
+
   it("выбор строк: счётчик, панель действий, Select all", async () => {
-    await renderSignedIn({ view: "table" });
+    const documents = makeDocuments(12);
+
+    await renderSignedIn({ view: "table" }, documents);
 
     // Строка статуса есть в DOM до любого выбора, иначе screen reader может
     // не объявить первое изменение.
@@ -347,9 +531,11 @@ describe("DocumentsPage", () => {
     const selectAll = screen.getByRole("checkbox", {
       name: "Select all documents",
     });
-    const rowCheckboxes = TABLE_DOCUMENTS.map((document) =>
-      screen.getByRole("checkbox", { name: `Select ${document.title}` }),
-    );
+    const rowCheckboxes = documents
+      .slice(0, PAGE_SIZE)
+      .map((document) =>
+        screen.getByRole("checkbox", { name: `Select ${document.title}` }),
+      );
 
     const table = screen.getByRole("table", { name: "All documents" });
 
@@ -386,7 +572,7 @@ describe("DocumentsPage", () => {
     expectSelected(0);
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Weekly plan" }),
+      screen.getByRole("checkbox", { name: "Select Document 1" }),
     );
 
     expectSelected(1);
@@ -399,14 +585,14 @@ describe("DocumentsPage", () => {
     }
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Product roadmap Q4" }),
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
     );
 
     expectSelected(2);
 
     fireEvent.click(selectAll);
 
-    expectSelected(8);
+    expectSelected(PAGE_SIZE);
     expect(selectAll).toBeChecked();
     for (const checkbox of rowCheckboxes) {
       expect(checkbox).toBeChecked();
@@ -420,13 +606,11 @@ describe("DocumentsPage", () => {
     }
     expectSelected(0);
 
-    const tripChecklist = screen.getByRole("checkbox", {
-      name: "Select Trip checklist",
-    });
+    const last = screen.getByRole("checkbox", { name: "Select Document 8" });
 
-    fireEvent.click(tripChecklist);
+    fireEvent.click(last);
     expectSelected(1);
-    fireEvent.click(tripChecklist);
+    fireEvent.click(last);
     expectSelected(0);
   });
 
@@ -444,7 +628,7 @@ describe("DocumentsPage", () => {
     expect(selectAll.querySelector(minusIcon)).toBeNull();
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Reading list" }),
+      screen.getByRole("checkbox", { name: "Select Document 5" }),
     );
 
     expect(selectAll).toHaveAttribute("data-state", "indeterminate");
@@ -456,49 +640,17 @@ describe("DocumentsPage", () => {
     expect(selectAll).toHaveAttribute("data-state", "checked");
     expect(selectAll.querySelector(checkIcon)).not.toBeNull();
     expect(selectAll.querySelector(minusIcon)).toBeNull();
-    expect(
-      screen
-        .getByRole("checkbox", { name: "Select Reading list" })
-        .querySelector(checkIcon),
-    ).not.toBeNull();
-  });
-
-  // Статичные строки — образцы: у них нет документа в backend, и
-  // /documents/weekly-plan был бы 404. Ни одна не ведёт в редактор.
-  it("ни одна карточка Pinned не ведёт в редактор", async () => {
-    await renderSignedIn();
-
-    const pinned = screen.getByRole("region", { name: "Pinned" });
-
-    expect(within(pinned).queryAllByRole("link")).toHaveLength(0);
-    expect(
-      within(pinned).getByRole("article", { name: "Weekly plan" }),
-    ).toBeVisible();
-  });
-
-  it("ни одна строка таблицы не ведёт в редактор", async () => {
-    await renderSignedIn({ view: "table" });
-
-    const table = screen.getByRole("table", { name: "All documents" });
-
-    for (const document of TABLE_DOCUMENTS) {
-      const link = within(table).getByRole("link", { name: document.title });
-
-      expect(link).toHaveAttribute("aria-disabled", "true");
-      expect(link).not.toHaveAttribute("href");
-    }
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {
     const fetchMock = await renderSignedIn();
 
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/auth/me"),
+    ) as unknown as [string, RequestInit] | undefined;
 
-    expect(url).toMatch(/\/auth\/me$/);
-    expect(new Headers(init.headers).get("authorization")).toBe(
+    expect(call).toBeDefined();
+    expect(new Headers(call?.[1].headers).get("authorization")).toBe(
       `Bearer ${TOKEN}`,
     );
 
@@ -526,7 +678,7 @@ describe("DocumentsPage", () => {
 
   it("без cookie уводит на sign-in, не спрашивая backend", async () => {
     cookieStore.get.mockReturnValue(undefined);
-    const fetchMock = stubFetch(() => Response.json({ user: USER }));
+    const fetchMock = stubBackend(makeDocuments(3));
 
     await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "NEXT_REDIRECT /sign-in",
@@ -557,7 +709,23 @@ describe("DocumentsPage", () => {
   });
 
   it("ответ /auth/me не той формы — ошибка, а не пустая страница", async () => {
-    stubFetch(() => Response.json({ user: { email: "grace@example.com" } }));
+    stubFetch((url) =>
+      url.endsWith("/auth/me")
+        ? Response.json({ user: { email: "grace@example.com" } })
+        : Response.json({ items: [], total: 0, page: 1, pageSize: 8 }),
+    );
+
+    await expect(DocumentsPage(pageProperties())).rejects.toThrow(
+      "Something went wrong. Please try again.",
+    );
+  });
+
+  it("ответ /documents не той формы — ошибка, а не пустая страница", async () => {
+    stubFetch((url) =>
+      url.endsWith("/auth/me")
+        ? Response.json({ user: USER })
+        : Response.json({ items: [], total: "0", page: 1, pageSize: 8 }),
+    );
 
     await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "Something went wrong. Please try again.",

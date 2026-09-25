@@ -1,35 +1,36 @@
-import { DOCUMENTS_SUMMARY } from "./documents-summary.constant";
 import { AppRoute } from "~/libs/enums/enums";
 
-// Only "All documents" has a page so far. The others have no href until
-// their screens exist: the sidebar shows them as disabled links.
+// Only "All documents" has a page so far, and only it shows a count: how
+// many documents the user has. The others have no href until their screens
+// exist: the sidebar shows them as disabled links, with no count until
+// there is data behind one.
 const SIDEBAR_NAV_ITEMS = [
   {
     label: "All documents",
     href: AppRoute.ROOT,
     icon: "file",
-    count: DOCUMENTS_SUMMARY.total,
+    showsDocumentCount: true,
     isActive: true,
   },
   {
     label: "Shared with me",
     href: null,
     icon: "users",
-    count: DOCUMENTS_SUMMARY.shared,
+    showsDocumentCount: false,
     isActive: false,
   },
   {
     label: "Recent",
     href: null,
     icon: "clock",
-    count: null,
+    showsDocumentCount: false,
     isActive: false,
   },
   {
     label: "Archive",
     href: null,
     icon: "archive",
-    count: DOCUMENTS_SUMMARY.archived,
+    showsDocumentCount: false,
     isActive: false,
   },
 ] as const;
