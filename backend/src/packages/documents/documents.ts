@@ -5,7 +5,7 @@ import { database } from "~/libs/packages/database/database";
 import { sessionPlugin } from "~/packages/auth/auth";
 
 const documentRepository = new DocumentRepository(database.client);
-const documentService = new DocumentService({ documentRepository });
+const documentService = new DocumentService({ database, documentRepository });
 const documentController = new DocumentController({
   documentService,
   sessionPlugin,
@@ -17,6 +17,7 @@ export {
   DocumentVersionConflictError,
 } from "./libs/exceptions/exceptions";
 export { DocumentEntity } from "./document.entity";
+export { backfillDocumentExcerpts } from "./libs/helpers/backfill-document-excerpts/backfill-document-excerpts.helper";
 export { type DocumentService } from "./document.service";
 export {
   type DocumentNewObject,

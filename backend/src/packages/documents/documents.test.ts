@@ -1,8 +1,11 @@
+import { documentListResponseValidationSchema } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentModel } from "~/packages/documents/document.model";
+import { DocumentRepository } from "~/packages/documents/document.repository";
+import { backfillDocumentExcerpts } from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -173,6 +176,8 @@ describe("POST /documents", () => {
     expect(row?.ownerId).toBe(author.id);
     expect(row?.version).toBe(1);
     expect(row?.content).toEqual(content);
+    // The text after the title heading, stored for lists.
+    expect(row?.excerpt).toBe("Monday");
 
     // Stored as a JSON object, not a JSON string holding one.
     const [kind] = await database.client.execute<{ kind: string }>(
@@ -317,6 +322,280 @@ describe("POST /documents", () => {
   });
 });
 
+describe("GET /documents", () => {
+  type ListBody = {
+    items: Record<string, unknown>[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+
+  const list = async (author: Author, query = ""): Promise<Response> => {
+    return await request({
+      method: "GET",
+      path: `/documents${query}`,
+      token: author.token,
+    });
+  };
+
+  const listBody = async (author: Author, query = ""): Promise<ListBody> => {
+    const response = await list(author, query);
+    expect(response.status).toBe(200);
+
+    return (await response.json()) as ListBody;
+  };
+
+  const ids = (body: ListBody): unknown[] => {
+    return body.items.map((item) => item["id"]);
+  };
+
+  // Rows written one after another may share a timestamp; the order under
+  // test is set explicitly instead.
+  const setUpdatedAt = async (id: string, updatedAt: Date): Promise<void> => {
+    await database.client
+      .update(documentModel)
+      .set({ updatedAt })
+      .where(eq(documentModel.id, id));
+  };
+
+  const createDocuments = async (
+    author: Author,
+    count: number,
+  ): Promise<DocumentBody[]> => {
+    const documents: DocumentBody[] = [];
+
+    for (let index = 0; index < count; index += 1) {
+      documents.push(await createDocument(author));
+    }
+
+    return documents;
+  };
+
+  test("200: only the caller's documents, newest update first, without content", async () => {
+    const author = await signUp();
+    const stranger = await signUp();
+    const oldest = await createDocument(author, {
+      title: "",
+      content: doc(heading("Oldest"), paragraph("First  line"), paragraph("x")),
+    });
+    const newest = await createDocument(author);
+    const middle = await createDocument(author);
+    await createDocument(stranger);
+    const now = Date.now();
+    await setUpdatedAt(oldest.id, new Date(now - 3 * 60_000));
+    await setUpdatedAt(middle.id, new Date(now - 2 * 60_000));
+    await setUpdatedAt(newest.id, new Date(now - 60_000));
+
+    const body = await listBody(author);
+
+    expect(body).toMatchObject({ total: 3, page: 1, pageSize: 8 });
+    expect(ids(body)).toEqual([newest.id, middle.id, oldest.id]);
+    expect(body.items[2]).toEqual({
+      id: oldest.id,
+      title: "Oldest",
+      excerpt: "First line x",
+      version: 1,
+      createdAt: oldest.createdAt,
+      updatedAt: new Date(now - 3 * 60_000).toISOString(),
+    });
+    expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
+      true,
+    );
+  });
+
+  test("200: documents updated at the same moment are ordered by id", async () => {
+    const author = await signUp();
+    // Eight ids that differ only in the last digit, so their order is known;
+    // the random rest keeps parallel runs on driftless_test apart. They are
+    // inserted in ascending order, the reverse of the expected one: without
+    // the id tie-break the rows come back as inserted and the test fails.
+    const base = crypto.randomUUID().slice(0, -1);
+    const ascending = Array.from(
+      { length: 8 },
+      (_, index) => `${base}${String(index)}`,
+    );
+    const moment = new Date();
+
+    for (const id of ascending) {
+      await database.client.insert(documentModel).values({
+        id,
+        ownerId: author.id,
+        title: "Same moment",
+        content: { type: "doc", content: [] },
+        updatedAt: moment,
+        createdAt: moment,
+      });
+    }
+
+    const body = await listBody(author);
+
+    expect(ids(body)).toEqual([...ascending].reverse());
+  });
+
+  test("200: pages split the list and each carries the total", async () => {
+    const author = await signUp();
+    const documents = await createDocuments(author, 5);
+    const now = Date.now();
+
+    // documents[0] is the newest.
+    for (const [index, document] of documents.entries()) {
+      await setUpdatedAt(document.id, new Date(now - index * 60_000));
+    }
+
+    const expected = documents.map((document) => document.id);
+    const pages = await Promise.all(
+      [1, 2, 3, 4].map((page) =>
+        listBody(author, `?page=${String(page)}&pageSize=2`),
+      ),
+    );
+
+    expect(pages.map(ids)).toEqual([
+      expected.slice(0, 2),
+      expected.slice(2, 4),
+      expected.slice(4),
+      [],
+    ]);
+
+    for (const [index, body] of pages.entries()) {
+      expect(body).toMatchObject({ total: 5, page: index + 1, pageSize: 2 });
+    }
+  });
+
+  test("200: page 1 and 8 per page by default; 50 per page is allowed", async () => {
+    const author = await signUp();
+    await createDocuments(author, 9);
+
+    const byDefault = await listBody(author);
+    const largest = await listBody(author, "?pageSize=50");
+
+    expect(byDefault).toMatchObject({ total: 9, page: 1, pageSize: 8 });
+    expect(byDefault.items).toHaveLength(8);
+    expect(largest).toMatchObject({ total: 9, page: 1, pageSize: 50 });
+    expect(largest.items).toHaveLength(9);
+  });
+
+  test("200: no documents is an empty page", async () => {
+    const author = await signUp();
+
+    expect(await listBody(author)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  test.each([
+    "?page=0",
+    "?page=-1",
+    "?page=abc",
+    "?page=1.5",
+    "?page=",
+    "?page=1e1",
+    "?page=99999999999999999999",
+    "?pageSize=0",
+    "?pageSize=51",
+    "?pageSize=",
+    "?pageSize=8x",
+    // A repeated key has no single meaning, in either order of its values.
+    "?page=1&page=2",
+    "?page=2&page=1",
+    "?pageSize=8&pageSize=9",
+    "?pageSize=9&pageSize=8",
+  ])("422: %s", async (query) => {
+    const author = await signUp();
+
+    const response = await list(author, query);
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      message: "Invalid page or page size",
+    });
+  });
+
+  test("200: other query keys are ignored, repeated or not", async () => {
+    const author = await signUp();
+
+    expect(await listBody(author, "?view=table&view=cards&page=1")).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  test("200: the excerpt comes from its column, not from the content", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    await database.client
+      .update(documentModel)
+      .set({ excerpt: "Stored excerpt" })
+      .where(eq(documentModel.id, created.id));
+
+    const body = await listBody(author);
+
+    expect(body.items[0]?.["excerpt"]).toBe("Stored excerpt");
+  });
+
+  test("the list query reads the list columns only, never content", async () => {
+    const author = await signUp();
+    await createDocument(author);
+
+    const rows = await new DocumentRepository(database.client).findOwnedPage({
+      limit: 8,
+      offset: 0,
+      ownerId: author.id,
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
+      ["createdAt", "excerpt", "id", "title", "updatedAt", "version"].sort(),
+    );
+  });
+});
+
+describe("backfillDocumentExcerpts", () => {
+  test("fills empty excerpts in batches, leaves updated_at, and a second run changes nothing", async () => {
+    const author = await signUp();
+    const first = await createDocument(author, {
+      title: "",
+      content: doc(heading("One"), paragraph("First text")),
+    });
+    const second = await createDocument(author, {
+      title: "",
+      content: doc(heading("Two"), paragraph("Second text")),
+    });
+    const titleOnly = await createDocument(author, {
+      title: "",
+      content: doc(heading("Three")),
+    });
+    // As rows saved before migration 0004 look.
+    await database.client
+      .update(documentModel)
+      .set({ excerpt: "" })
+      .where(eq(documentModel.ownerId, author.id));
+    const before = await storedRow(first.id);
+
+    const run = await backfillDocumentExcerpts({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+    const rerun = await backfillDocumentExcerpts({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+
+    expect(run).toEqual({ updated: 2 });
+    expect(rerun).toEqual({ updated: 0 });
+    expect((await storedRow(first.id))?.excerpt).toBe("First text");
+    expect((await storedRow(second.id))?.excerpt).toBe("Second text");
+    expect((await storedRow(titleOnly.id))?.excerpt).toBe("");
+    expect((await storedRow(first.id))?.updatedAt).toEqual(before?.updatedAt);
+  });
+});
+
 describe("GET /documents/:id", () => {
   test("200: the author reads the document", async () => {
     const author = await signUp();
@@ -383,6 +662,8 @@ describe("PATCH /documents/:id", () => {
     const row = await storedRow(created.id);
     expect(row?.version).toBe(2);
     expect(row?.content).toEqual(content);
+    // The excerpt is rewritten with the content: "x" was the created one.
+    expect(row?.excerpt).toBe("Tuesday");
     // The UPDATE sets updated_at itself; created_at stays.
     expect(row?.updatedAt.getTime()).toBeGreaterThan(
       row?.createdAt.getTime() ?? Infinity,
@@ -519,9 +800,11 @@ describe("PATCH /documents/:id", () => {
 });
 
 describe("without a session", () => {
-  test("401 on create, read and update", async () => {
+  test("401 on create, list, read and update", async () => {
     const id = crypto.randomUUID();
     const responses = await Promise.all([
+      request({ method: "GET", path: "/documents" }),
+      request({ method: "GET", path: "/documents?page=0" }),
       request({
         method: "POST",
         path: "/documents",

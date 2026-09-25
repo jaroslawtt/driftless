@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "excerpt" text DEFAULT '' NOT NULL;

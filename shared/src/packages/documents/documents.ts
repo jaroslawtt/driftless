@@ -7,6 +7,7 @@ export {
   DocumentValidationRule,
 } from "./libs/enums/enums";
 export {
+  getDocumentExcerpt,
   getDocumentTitle,
   getLinkHref,
   sanitizeDocumentContent,
@@ -17,14 +18,19 @@ export {
   type DocumentContentPayload,
   type DocumentCreateRequestDto,
   type DocumentInlineNode,
+  type DocumentListQueryDto,
+  type DocumentListResponseDto,
   type DocumentMark,
   type DocumentResponseDto,
+  type DocumentSummaryDto,
   type DocumentUpdateRequestDto,
   type DocumentVersionConflictResponseDto,
 } from "./libs/types/types";
 export {
   documentContentValidationSchema,
   documentCreateValidationSchema,
+  documentListQueryValidationSchema,
+  documentListResponseValidationSchema,
   documentResponseValidationSchema,
   documentUpdateValidationSchema,
   documentVersionConflictResponseValidationSchema,

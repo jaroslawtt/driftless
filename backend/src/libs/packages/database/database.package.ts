@@ -1,3 +1,4 @@
+import { type PgTransactionConfig } from "drizzle-orm/pg-core";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres, { type Sql } from "postgres";
@@ -29,11 +30,14 @@ class Database {
 
   // Runs the callback in one transaction: it commits when the callback
   // resolves and rolls back when it throws, rethrowing the same error. Only
-  // queries issued on the executor it hands over are part of it.
+  // queries issued on the executor it hands over are part of it. `config`
+  // sets the isolation level and access mode; PostgreSQL's default is READ
+  // COMMITTED, read-write.
   public async transaction<T>(
     callback: (executor: DatabaseExecutor) => Promise<T>,
+    config?: PgTransactionConfig,
   ): Promise<T> {
-    return await this.client.transaction(callback);
+    return await this.client.transaction(callback, config);
   }
 }
 

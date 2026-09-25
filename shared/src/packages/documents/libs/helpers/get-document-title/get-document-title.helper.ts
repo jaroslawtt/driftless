@@ -5,6 +5,9 @@ import {
   type DocumentContent,
   type DocumentInlineNode,
 } from "../../types/types";
+import { getInlineText } from "../get-inline-text/get-inline-text.helper";
+import { normalizeLine } from "../normalize-line/normalize-line.helper";
+import { truncateText } from "../truncate-text/truncate-text.helper";
 
 type Properties = {
   content: DocumentContent;
@@ -12,32 +15,13 @@ type Properties = {
   fallback: string;
 };
 
-// Control characters and every run of whitespace become one space: a title
-// is one line of text in a list.
-// eslint-disable-next-line no-control-regex -- matching them is the point
-const CONTROL_OR_WHITESPACE = /[\s\u0000-\u001F\u007F]+/g;
-
-// Invisible format characters (zero-width space and joiners, BOM, direction
-// marks) are removed: a title made only of them would look empty.
-const FORMAT_CHARACTERS = /\p{Cf}/gu;
-
 const normalizeTitle = (value: string): string => {
-  const line = value
-    .replace(FORMAT_CHARACTERS, "")
-    .replace(CONTROL_OR_WHITESPACE, " ")
-    .trim();
-
-  // Cut by code points, so a surrogate pair is never split in half.
-  return Array.from(line)
-    .slice(0, DocumentValidationRule.TITLE_MAX_LENGTH)
-    .join("")
-    .trim();
-};
-
-const getInlineText = (content: DocumentInlineNode[] | undefined): string => {
-  return (content ?? [])
-    .map((node) => (node.type === "text" ? node.text : " "))
-    .join("");
+  // Cut on a grapheme boundary, so neither a surrogate pair nor an emoji
+  // sequence is split.
+  return truncateText({
+    value: normalizeLine(value),
+    maxLength: DocumentValidationRule.TITLE_MAX_LENGTH,
+  }).trim();
 };
 
 // The first heading in document order, blocks inside quotes and lists

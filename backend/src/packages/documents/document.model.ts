@@ -24,6 +24,11 @@ const documentModel = pgTable(
     // The first heading's text, kept apart so lists need not read the JSON
     // (ADR-0007, decision 2).
     title: text("title").notNull(),
+    // The content's plain text after the title, cut for a list
+    // (getDocumentExcerpt), written with the content so a list reads neither
+    // the JSON nor computes it. Rows older than the column hold '' until
+    // `db:backfill-excerpts` fills them.
+    excerpt: text("excerpt").notNull().default(""),
     // Tiptap JSON after sanitizeDocumentContent; DocumentRepository is the
     // only writer.
     content: jsonb("content").$type<DocumentContent>().notNull(),

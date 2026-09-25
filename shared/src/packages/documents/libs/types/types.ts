@@ -8,6 +8,11 @@ export { type DocumentContentPayload } from "./document-content-payload.type";
 export { type DocumentContent } from "./document-content.type";
 export { type DocumentCreateRequestDto } from "./document-create-request-dto.type";
 export { type DocumentInlineNode } from "./document-inline-node.type";
+export { type DocumentListQueryDto } from "./document-list-query-dto.type";
+export {
+  type DocumentListResponseDto,
+  type DocumentSummaryDto,
+} from "./document-list-response-dto.type";
 export { type DocumentMark } from "./document-mark.type";
 export { type DocumentResponseDto } from "./document-response-dto.type";
 export { type DocumentUpdateRequestDto } from "./document-update-request-dto.type";
