@@ -1,6 +1,10 @@
 export { countWords } from "./count-words.helper";
 export { createAutosave } from "./create-autosave.helper";
-export { createDocumentSaver } from "./create-document-saver.helper";
+export {
+  createDocumentSaver,
+  savedVersions,
+} from "./create-document-saver.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";
+export { reloadPage } from "./reload-page.helper";
