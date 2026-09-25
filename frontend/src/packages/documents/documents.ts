@@ -6,6 +6,7 @@ export {
   documentUpdateAction,
 } from "./libs/actions/actions";
 export {
+  type DocumentCreateActionResult,
   type DocumentSaveResponse,
   type DocumentUpdateActionResult,
 } from "./libs/types/types";

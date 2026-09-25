@@ -1,7 +1,12 @@
 "use server";
 import { documentUpdateValidationSchema } from "@shared/index";
 import { z } from "zod";
-import { getDocumentApiPath, toDocumentSaveResponse } from "../helpers/helpers";
+import {
+  getDocumentApiPath,
+  toDocumentSaveFailure,
+  toDocumentSaveResponse,
+  toRejectedPayloadFailure,
+} from "../helpers/helpers";
 import { type DocumentUpdateActionResult } from "../types/types";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import { requestApiWithSession } from "~/libs/packages/session/session";
@@ -18,7 +23,8 @@ const documentIdSchema = z.guid();
 // passed on: there is no merge, the way forward is a reload. The id and
 // the payload come from the browser and are checked before anything is
 // sent; the answer is checked before it is passed on. A 401 redirects to
-// /session-expired inside requestApiWithSession.
+// /session-expired inside requestApiWithSession. A 413 or a 422 comes back
+// as its own result too (toDocumentSaveFailure).
 const documentUpdateAction = async (
   id: string,
   payload: z.input<typeof documentUpdateValidationSchema>,
@@ -26,8 +32,12 @@ const documentUpdateAction = async (
   const documentId = documentIdSchema.safeParse(id);
   const request = documentUpdateValidationSchema.safeParse(payload);
 
-  if (!documentId.success || !request.success) {
+  if (!documentId.success) {
     return { status: "error", message: GENERIC_ERROR_MESSAGE };
+  }
+
+  if (!request.success) {
+    return toRejectedPayloadFailure(payload.content);
   }
 
   const result = await requestApiWithSession(
@@ -38,7 +48,7 @@ const documentUpdateAction = async (
   if (result.status === "error") {
     return result.statusCode === HTTP_CONFLICT
       ? { status: "conflict" }
-      : { status: "error", message: result.message };
+      : toDocumentSaveFailure(result.statusCode, result.message);
   }
 
   const response = toDocumentSaveResponse(result.data);

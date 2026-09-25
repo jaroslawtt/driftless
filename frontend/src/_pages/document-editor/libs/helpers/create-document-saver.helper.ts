@@ -80,7 +80,7 @@ const createDocumentSaver = ({
           });
 
     if (result.status !== "success") {
-      return result.status === "conflict" ? "conflict" : "error";
+      return result.status;
     }
 
     current = { id: result.data.id, version: result.data.version };

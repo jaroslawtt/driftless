@@ -11,15 +11,19 @@ type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
 
 // Where the autosave stands. idle: nothing edited since the page opened;
 // pending: edits wait for the pause; saving: a request is in flight; saved;
-// error: the last save failed; conflict: another tab saved first, and
-// saving has stopped (ADR-0007, decision 3).
+// error: the last save failed and may pass on the next try; too-large
+// (413) and invalid (422): the backend refused the document as it is, so
+// the same save fails again until the text changes; conflict: another tab
+// saved first, and saving has stopped (ADR-0007, decision 3).
 type AutosaveStatus =
   | "conflict"
   | "error"
   | "idle"
+  | "invalid"
   | "pending"
   | "saved"
-  | "saving";
+  | "saving"
+  | "too-large";
 
 // A document the backend has: its id and the version the next save starts
 // from.
@@ -29,7 +33,10 @@ type StoredDocument = {
 };
 
 // How one save ended.
-type AutosaveOutcome = Extract<AutosaveStatus, "conflict" | "error" | "saved">;
+type AutosaveOutcome = Extract<
+  AutosaveStatus,
+  "conflict" | "error" | "invalid" | "saved" | "too-large"
+>;
 
 export {
   type AutosaveOutcome,

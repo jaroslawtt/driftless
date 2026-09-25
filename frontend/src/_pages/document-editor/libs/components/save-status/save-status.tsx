@@ -10,6 +10,8 @@ const STATUS_LABEL = {
   saving: "Saving…",
   saved: "Saved",
   error: "Couldn't save",
+  "too-large": "This document is too large to save",
+  invalid: "This document can't be saved",
   conflict:
     "This document was changed in another tab. Your edits here aren't saved.",
 } as const satisfies Record<AutosaveStatus, string>;

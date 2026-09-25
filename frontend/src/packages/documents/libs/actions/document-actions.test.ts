@@ -1,3 +1,4 @@
+import { DocumentValidationRule } from "@shared/index";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentCreateAction } from "./document-create.action";
@@ -102,7 +103,7 @@ describe("documentCreateAction", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
-  it("содержимое не по схеме — ошибка без запроса", async () => {
+  it("содержимое не по схеме — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
     const result = await documentCreateAction({
@@ -110,11 +111,36 @@ describe("documentCreateAction", () => {
       content: { type: "doc", content: [{ type: "codeBlock" }] },
     });
 
-    expect(result).toEqual({
-      status: "error",
-      message: "Something went wrong. Please try again.",
-    });
+    expect(result).toEqual({ status: "invalid" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("содержимое больше предела backend — too-large без запроса", async () => {
+    const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
+    const text = "x".repeat(DocumentValidationRule.CONTENT_MAX_BYTES);
+
+    const result = await documentCreateAction({
+      title: "Untitled",
+      content: {
+        type: "doc",
+        content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+      },
+    });
+
+    expect(result).toEqual({ status: "too-large" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [413, { status: "too-large" }],
+    [422, { status: "invalid" }],
+    [500, { status: "error", message: "Internal server error" }],
+  ])("ответ %i — %o", async (statusCode, expected) => {
+    stubFetch(statusCode, { message: "Internal server error" });
+
+    expect(
+      await documentCreateAction({ title: "Untitled", content: CONTENT }),
+    ).toEqual(expected);
   });
 
   it("ответ другой формы — общая ошибка", async () => {
@@ -176,8 +202,11 @@ describe("documentUpdateAction", () => {
     ).toEqual({ status: "conflict" });
   });
 
-  it("422 и недоступный backend — ошибка", async () => {
-    stubFetch(422, { message: "Invalid document payload" });
+  it.each([
+    [413, { status: "too-large" }],
+    [422, { status: "invalid" }],
+  ])("ответ %i — %o, а не общая ошибка", async (statusCode, expected) => {
+    stubFetch(statusCode, { message: "Invalid document payload" });
 
     expect(
       await documentUpdateAction(ID, {
@@ -185,7 +214,19 @@ describe("documentUpdateAction", () => {
         content: CONTENT,
         version: 1,
       }),
-    ).toEqual({ status: "error", message: "Invalid document payload" });
+    ).toEqual(expected);
+  });
+
+  it("5xx и недоступный backend — ошибка", async () => {
+    stubFetch(503, { message: "Service unavailable" });
+
+    expect(
+      await documentUpdateAction(ID, {
+        title: "Untitled",
+        content: CONTENT,
+        version: 1,
+      }),
+    ).toEqual({ status: "error", message: "Service unavailable" });
 
     vi.stubGlobal(
       "fetch",

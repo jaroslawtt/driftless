@@ -994,6 +994,36 @@ describe("автосохранение", () => {
     },
   );
 
+  it.each([
+    ["413", "too-large", "This document is too large to save"],
+    ["422", "invalid", "This document can't be saved"],
+  ] as const)(
+    "%s: своё сообщение без Retry; следующая правка отправляет снова",
+    async (_code, status, message) => {
+      vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
+
+      const { editor } = await renderStoredDocument();
+
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.queryByText("Couldn't save")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+      await advance(5 * AUTOSAVE_DELAY);
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+      type(editor, "x");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Saved")).toBeVisible();
+      expect(screen.queryByText(message)).toBeNull();
+    },
+  );
+
   it("уход со страницы (pagehide) отправляет правку, не дожидаясь паузы", async () => {
     const { editor } = await renderStoredDocument();
 
