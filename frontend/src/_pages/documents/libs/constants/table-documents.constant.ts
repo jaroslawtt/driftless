@@ -1,15 +1,16 @@
 import { PinnedStatus, Space } from "../enums/enums";
 import { AvatarTone } from "~/libs/enums/enums";
-import { getDocumentPath } from "~/libs/helpers/helpers";
 
 // The first page of the table view: 8 of the 12 documents, newest edit
 // first. `overflowCount` is how many more people share the document than
-// the avatars show. `href` is the document's page, or null while it has none.
+// the avatars show. `href` is the document's page, or null while it has
+// none: these are sample rows, and none of their ids is a real document's
+// uuid, so none of them links anywhere yet.
 const TABLE_DOCUMENTS = [
   {
     id: "weekly-plan",
     title: "Weekly plan",
-    href: getDocumentPath("weekly-plan"),
+    href: null,
     status: { kind: PinnedStatus.EDITING, label: "2 editing" },
     commentCount: null,
     space: Space.PRODUCT,

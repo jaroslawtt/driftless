@@ -10,7 +10,8 @@ import { type Editor } from "@tiptap/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EDITOR_DOCUMENTS } from "../../constants/constants";
+import { WEEKLY_PLAN_CONTENT } from "../../constants/constants";
+import { DocumentSaveProvider } from "../document-save-provider/document-save-provider";
 import { DraftDocumentProvider } from "../draft-document-provider/draft-document-provider";
 import { NewDocumentWorkspace } from "../new-document-workspace/new-document-workspace";
 import { DocumentWorkspace } from "./document-workspace";
@@ -28,7 +29,19 @@ beforeAll(() => {
   document.elementFromPoint = (): Element | null => null;
 });
 
-const [WEEKLY_PLAN] = EDITOR_DOCUMENTS;
+// Сохранение здесь не проверяется (его проверяет document-editor.test.tsx):
+// действия, которые ходят в backend, подменены.
+vi.mock("~/packages/documents/documents", () => ({
+  documentCreateAction: vi.fn(),
+  documentUpdateAction: vi.fn(),
+}));
+
+const WEEKLY_PLAN = {
+  title: "Weekly plan",
+  editedLabel: "Edited 2 minutes ago",
+  createdLabel: "Created 14 Sep",
+  content: WEEKLY_PLAN_CONTENT,
+};
 
 type EditorElement = HTMLElement & { editor: Editor };
 
@@ -178,7 +191,9 @@ describe("DocumentWorkspace", () => {
   it("новый документ: серверная разметка с подсказками гидрируется без расхождений", async () => {
     const workspace = (
       <DraftDocumentProvider>
-        <NewDocumentWorkspace />
+        <DocumentSaveProvider document={null}>
+          <NewDocumentWorkspace />
+        </DocumentSaveProvider>
       </DraftDocumentProvider>
     );
     const container = document.createElement("div");

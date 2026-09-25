@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -24,7 +25,15 @@ import {
   generateDocumentEditorMetadata,
   NewDocumentEditorPage,
 } from "./document-editor";
+import { WEEKLY_PLAN_CONTENT } from "./libs/constants/constants";
+import { reloadPage, savedVersions } from "./libs/helpers/helpers";
 import NewDocumentRoute from "~/app/documents/new/page";
+import {
+  documentCreateAction,
+  type DocumentSaveResponse,
+  documentUpdateAction,
+  type DocumentUpdateActionResult,
+} from "~/packages/documents/documents";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -43,6 +52,16 @@ vi.mock("~/packages/users/users", () => ({
   userSignOutAction: vi.fn(() => Promise.resolve()),
 }));
 
+// Действия сохранения проверяются в своём тесте (document-actions.test.ts);
+// здесь — когда и с чем автосохранение их зовёт и что показывает в ответ.
+vi.mock("~/packages/documents/documents", () => ({
+  documentCreateAction: vi.fn(),
+  documentUpdateAction: vi.fn(),
+}));
+
+// jsdom не перезагружает страницу, а location.reload не подменить шпионом.
+vi.mock("./libs/helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
+
 const TOKEN = "raw-session-token";
 
 // jsdom не считает геометрию: у Range нет getClientRects, у document нет
@@ -58,13 +77,27 @@ beforeAll(() => {
   document.elementFromPoint = (): Element | null => null;
 });
 
-// Инициалы не совпадают с участниками документа (YB, MK), иначе проверка
-// подвала сайдбара нашла бы аватар из верхней панели.
 const USER = {
   id: "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b",
   email: "grace@example.com",
   fullName: "Grace Brewster Hopper",
 };
+
+const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+const CREATED_ID = "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a";
+
+const MINUTE = 60_000;
+
+// Документ, как его отдаёт GET /documents/:id. Правили 2 минуты (и немного)
+// назад; создан 14 января этого года, так что подпись без года.
+const getBackendDocument = (): Record<string, unknown> => ({
+  id: DOCUMENT_ID,
+  title: "Weekly plan",
+  content: WEEKLY_PLAN_CONTENT,
+  version: 4,
+  createdAt: `${new Date().getUTCFullYear()}-01-14T10:00:00.000Z`,
+  updatedAt: new Date(Date.now() - 2 * MINUTE - 5000).toISOString(),
+});
 
 const cookieStore = {
   get: vi.fn(),
@@ -72,12 +105,30 @@ const cookieStore = {
   delete: vi.fn(),
 };
 
-const stubFetch = (response: () => Response): ReturnType<typeof vi.fn> => {
-  const fetchMock = vi.fn(() => Promise.resolve(response()));
+type FetchMock = ReturnType<typeof vi.fn>;
+
+const stubFetch = (response: (url: string) => Response): FetchMock => {
+  const fetchMock = vi.fn((url: string) => Promise.resolve(response(url)));
 
   vi.stubGlobal("fetch", fetchMock);
 
   return fetchMock;
+};
+
+// Backend страницы: пользователь на /auth/me и документ (или 404) на
+// /documents/:id.
+const stubBackend = (
+  document: null | Record<string, unknown> = getBackendDocument(),
+): FetchMock => {
+  return stubFetch((url) => {
+    if (url.endsWith("/auth/me")) {
+      return Response.json({ user: USER });
+    }
+
+    return document === null
+      ? Response.json({ message: "Document not found" }, { status: 404 })
+      : Response.json(document);
+  });
 };
 
 const pageProperties = (
@@ -86,15 +137,23 @@ const pageProperties = (
   params: Promise.resolve({ id }),
 });
 
-const renderSignedIn = async (
-  id = "weekly-plan",
-): Promise<ReturnType<typeof vi.fn>> => {
-  const fetchMock = stubFetch(() => Response.json({ user: USER }));
+const renderSignedIn = async (): Promise<FetchMock> => {
+  const fetchMock = stubBackend();
 
-  render(await DocumentEditorPage(pageProperties(id)));
+  render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
 
   return fetchMock;
 };
+
+const getSaveResponse = (
+  id: string,
+  version: number,
+): DocumentSaveResponse => ({
+  id,
+  version,
+  createdAt: "2026-09-25T10:00:00.000Z",
+  updatedAt: "2026-09-25T10:00:00.000Z",
+});
 
 beforeEach(() => {
   vi.mocked(cookies).mockResolvedValue(
@@ -103,18 +162,61 @@ beforeEach(() => {
   cookieStore.get.mockImplementation((name: string) => {
     return name === "session" ? { name, value: TOKEN } : undefined;
   });
+  vi.mocked(documentCreateAction).mockResolvedValue({
+    status: "success",
+    data: getSaveResponse(CREATED_ID, 1),
+  });
+  vi.mocked(documentUpdateAction).mockImplementation((id, payload) => {
+    return Promise.resolve({
+      status: "success",
+      data: getSaveResponse(id, payload.version + 1),
+    });
+  });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Размонтирование отправляет несохранённые правки (уход со страницы):
+  // это должно случиться до сброса моков, а не в следующем тесте.
+  cleanup();
+  vi.useRealTimers();
+  // Ответ на это сохранение записывает версию в savedVersions: он должен
+  // прийти до её очистки, иначе следующий тест увидит свою страницу старой.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  // Версии, сохранённые во вкладке, живут в модуле, как в браузере.
+  savedVersions.clear();
+  // Создание документа меняет адрес страницы; следующий тест начинает с /.
+  window.history.replaceState(null, "", "/");
 });
+
+// Строка статуса в верхней панели, как её видно: ход сохранения и проблема
+// (alert) в одном месте.
+const getSaveStatus = (): HTMLElement => {
+  const alert = within(screen.getByRole("banner")).getByRole("alert");
+
+  if (alert.parentElement === null) {
+    throw new Error("alert без родителя");
+  }
+
+  return alert.parentElement;
+};
+
+// Что слышит экранный диктор: проблемы — в alert, «Saved» после проблемы —
+// в status.
+const getSaveAlert = (): HTMLElement => {
+  return within(screen.getByRole("banner")).getByRole("alert");
+};
+
+const getSaveAnnouncement = (): HTMLElement => {
+  return within(screen.getByRole("banner")).getByRole("status");
+};
 
 describe("DocumentEditorPage", () => {
   // Содержимое и поведение редактора проверяет document-workspace.test.tsx;
-  // здесь — что страница ставит редактор с документом по id.
-  it("рисует документ в редакторе: заголовок, подпись, текст", async () => {
-    await renderSignedIn();
+  // здесь — что страница ставит редактор с документом из backend.
+  it("рисует документ из GET /documents/:id: заголовок, подпись, текст", async () => {
+    const fetchMock = await renderSignedIn();
 
     const document = screen.getByRole("article", { name: "Weekly plan" });
     const textbox = await within(document).findByRole("textbox", {
@@ -130,18 +232,27 @@ describe("DocumentEditorPage", () => {
       within(textbox).getByText(/^Three things matter this week/),
     ).toBeVisible();
     expect(within(textbox).getAllByRole("checkbox")).toHaveLength(3);
+
+    const documentRequest = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith(`/documents/${DOCUMENT_ID}`),
+    ) as [string, RequestInit] | undefined;
+
+    expect(documentRequest).toBeDefined();
+    expect(new Headers(documentRequest?.[1].headers).get("authorization")).toBe(
+      `Bearer ${TOKEN}`,
+    );
   });
 
-  it("неизвестный id — notFound", async () => {
-    stubFetch(() => Response.json({ user: USER }));
+  it("404 от backend — notFound", async () => {
+    stubBackend(null);
 
     await expect(
-      DocumentEditorPage(pageProperties("product-roadmap-q4")),
+      DocumentEditorPage(pageProperties("weekly-plan")),
     ).rejects.toThrow("NEXT_NOT_FOUND");
     expect(notFound).toHaveBeenCalledOnce();
   });
 
-  it("верхняя панель: крошка Documents ведёт на /, кнопки неактивны", async () => {
+  it("верхняя панель: крошка Documents ведёт на /, Saved, кнопки неактивны", async () => {
     await renderSignedIn();
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
@@ -154,10 +265,12 @@ describe("DocumentEditorPage", () => {
       "page",
     );
 
-    expect(screen.getByText("Saved")).toBeVisible();
-    expect(
-      screen.getByText("Shared with Yaroslav B. and Maria K."),
-    ).toBeInTheDocument();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(screen.queryByText("Draft")).toBeNull();
+    // Документ открыт только владельцем: его аватар в верхней панели и в
+    // подвале сайдбара, и ни с кем он не «shared».
+    expect(screen.getAllByText("GH")).toHaveLength(2);
+    expect(screen.queryByText(/^Shared with/)).toBeNull();
 
     for (const name of ["Share", "More options"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute(
@@ -188,9 +301,6 @@ describe("DocumentEditorPage", () => {
       expect(tool).not.toHaveAttribute("aria-disabled");
     }
     expect(toolbar.className).not.toContain("text-foreground-400");
-    expect(
-      within(toolbar).getByRole("button", { name: "Bold" }),
-    ).toHaveAttribute("aria-pressed", "false");
 
     const column = screen
       .getByRole("textbox", { name: "Document text" })
@@ -200,17 +310,17 @@ describe("DocumentEditorPage", () => {
     expect(column).not.toHaveClass("pt-14");
 
     expect(screen.getByText("71 words")).toBeVisible();
-    expect(screen.getByText("Created 14 Sep")).toBeVisible();
+    expect(screen.getByText("Created 14 Jan · version 4")).toBeVisible();
   });
 
-  it("сайдбар: Recent с активным Weekly plan, остальное неактивно, New document — ссылка", async () => {
+  it("сайдбар: открытый документ сверху, статичные записи неактивны", async () => {
     await renderSignedIn();
 
     const recent = screen.getByRole("navigation", { name: "Recent" });
     const links = within(recent).getAllByRole("link");
 
     expect(links.map((link) => link.textContent)).toEqual([
-      "Weekly plan2 min ago",
+      "Weekly plan2 minutes ago",
       "Interview questionsYesterday",
       "Reading listTuesday",
       "Trip checklist12 Sep",
@@ -218,7 +328,7 @@ describe("DocumentEditorPage", () => {
 
     const [active, ...inactive] = links;
 
-    expect(active).toHaveAttribute("href", "/documents/weekly-plan");
+    expect(active).toHaveAttribute("href", `/documents/${DOCUMENT_ID}`);
     expect(active).toHaveAttribute("aria-current", "page");
     for (const link of inactive) {
       expect(link).toHaveAttribute("aria-disabled", "true");
@@ -234,17 +344,7 @@ describe("DocumentEditorPage", () => {
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {
-    const fetchMock = await renderSignedIn();
-
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
-
-    expect(url).toMatch(/\/auth\/me$/);
-    expect(new Headers(init.headers).get("authorization")).toBe(
-      `Bearer ${TOKEN}`,
-    );
+    await renderSignedIn();
 
     const trigger = screen.getByRole("button", { name: "Grace H." });
 
@@ -265,12 +365,12 @@ describe("DocumentEditorPage", () => {
   });
 
   // Сначала сессия, потом 404: без входа не видно, какие id существуют.
-  it("неизвестный id без cookie — sign-in, а не notFound", async () => {
+  it("без cookie — sign-in, а не notFound, и backend не спрашивается", async () => {
     cookieStore.get.mockReturnValue(undefined);
-    const fetchMock = stubFetch(() => Response.json({ user: USER }));
+    const fetchMock = stubBackend(null);
 
     await expect(
-      DocumentEditorPage(pageProperties("no-such-document")),
+      DocumentEditorPage(pageProperties(DOCUMENT_ID)),
     ).rejects.toThrow("NEXT_REDIRECT /sign-in");
     expect(notFound).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -283,29 +383,21 @@ describe("DocumentEditorPage", () => {
     );
 
     await expect(
-      DocumentEditorPage(pageProperties("weekly-plan")),
+      DocumentEditorPage(pageProperties(DOCUMENT_ID)),
     ).rejects.toThrow("NEXT_REDIRECT /session-expired");
     expect(cookieStore.delete).not.toHaveBeenCalled();
     expect(notFound).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["weekly-plan", "Weekly plan · Syncpad"],
-    ["no-such-document", "Syncpad"],
-  ])("заголовок вкладки для %s — %s", async (id, title) => {
+    ["документ есть", getBackendDocument(), "Weekly plan · Syncpad"],
+    ["документа нет", null, "Syncpad"],
+  ])("заголовок вкладки: %s", async (_case, document, title) => {
+    stubBackend(document);
+
     await expect(
-      generateDocumentEditorMetadata(pageProperties(id)),
+      generateDocumentEditorMetadata(pageProperties(DOCUMENT_ID)),
     ).resolves.toEqual({ title });
-  });
-
-  it("без cookie уводит на sign-in, не спрашивая backend", async () => {
-    cookieStore.get.mockReturnValue(undefined);
-    const fetchMock = stubFetch(() => Response.json({ user: USER }));
-
-    await expect(
-      DocumentEditorPage(pageProperties("weekly-plan")),
-    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -430,7 +522,8 @@ describe("NewDocumentEditorPage", () => {
     );
 
     expect(screen.getByText("0 words")).toBeVisible();
-    expect(screen.getByText("Created just now · version 1")).toBeVisible();
+    // Документа ещё нет: ни версии, ни даты создания.
+    expect(screen.getByText("Not saved yet")).toBeVisible();
   });
 
   it("пустой документ: шаблоны и баннер с неактивным Invite", async () => {
@@ -463,7 +556,7 @@ describe("NewDocumentEditorPage", () => {
     );
   });
 
-  it("верхняя панель: Untitled, Draft, Saved, аватар пользователя, неактивные кнопки", async () => {
+  it("верхняя панель: Untitled, Draft, пустой статус, аватар пользователя, неактивные кнопки", async () => {
     await renderNewDocument();
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
@@ -473,7 +566,8 @@ describe("NewDocumentEditorPage", () => {
     ).toHaveAttribute("href", "/");
     expect(getCurrentCrumb()).toHaveTextContent("Untitled");
     expect(screen.getByText("Draft")).toBeVisible();
-    expect(screen.getByText("Saved")).toBeVisible();
+    // Сохранять нечего, пока ничего не написано: о черновике говорит Draft.
+    expect(getSaveStatus().textContent).toBe("");
     // Аватар в верхней панели и в подвале сайдбара — оба текущего пользователя.
     expect(screen.getAllByText("GH")).toHaveLength(2);
     expect(screen.queryByText(/^Shared with/)).toBeNull();
@@ -486,27 +580,23 @@ describe("NewDocumentEditorPage", () => {
     }
   });
 
-  it("сайдбар: черновик сверху активен, Weekly plan — ссылка, New document ведёт сюда же", async () => {
+  it("сайдбар: черновик сверху активен, статичные записи неактивны, New document — ссылка", async () => {
     await renderNewDocument();
 
     const links = getRecentLinks();
 
     expect(links.map((link) => link.textContent)).toEqual([
       "UntitledJust now · draft",
-      "Weekly plan2 min ago",
       "Interview questionsYesterday",
       "Reading listTuesday",
       "Trip checklist12 Sep",
     ]);
 
-    const [draft, weeklyPlan, ...inactive] = links;
+    const [draft, ...inactive] = links;
 
     // Черновик без ?draft= ссылается на свой же адрес.
     expect(draft).toHaveAttribute("href", "/documents/new");
     expect(draft).toHaveAttribute("aria-current", "page");
-    expect(weeklyPlan).toHaveAttribute("href", "/documents/weekly-plan");
-    expect(weeklyPlan).not.toHaveAttribute("aria-current");
-    expect(weeklyPlan).not.toHaveAttribute("aria-disabled");
     for (const link of inactive) {
       expect(link).toHaveAttribute("aria-disabled", "true");
     }
@@ -701,4 +791,633 @@ describe("NewDocumentEditorPage", () => {
       expect(editor.isFocused).toBe(true);
     },
   );
+});
+
+// Пауза автосохранения после последней правки.
+const AUTOSAVE_DELAY = 1000;
+
+const renderStoredDocument = async (): Promise<{
+  editor: Editor;
+  textbox: HTMLElement;
+}> => {
+  stubBackend();
+  render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+  return findEditor();
+};
+
+// Таймеры подменяются, когда редактор уже создан: findByRole ждёт его на
+// настоящих. Подменяются только setTimeout и clearTimeout — ими пользуется
+// автосохранение.
+const useAutosaveTimers = (): void => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+};
+
+// Время вперёд и ответы server actions, которые к этому моменту готовы.
+const advance = async (milliseconds: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(milliseconds);
+  });
+};
+
+const type = (editor: Editor, text: string): void => {
+  act(() => {
+    editor.commands.insertContent(text);
+  });
+};
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+};
+
+const createDeferred = <T,>(): Deferred<T> => {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+
+  return { promise, resolve };
+};
+
+describe("автосохранение", () => {
+  it("без правок ничего не отправляется", async () => {
+    await renderStoredDocument();
+    useAutosaveTimers();
+
+    await advance(5 * AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+    expect(documentCreateAction).not.toHaveBeenCalled();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("правка: через паузу PATCH с текстом и версией, Saving… → Saved, версия из ответа", async () => {
+    const { editor, textbox } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Draft: ");
+
+    expect(getSaveStatus()).toHaveTextContent("Saving…");
+
+    await advance(AUTOSAVE_DELAY - 1);
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 4,
+    });
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    // «Saving…» и «Saved» видны, но не объявляются после каждой паузы.
+    expect(getSaveAnnouncement()).toBeEmptyDOMElement();
+    expect(getSaveAlert()).toBeEmptyDOMElement();
+    expect(screen.getByText("Created 14 Jan · version 5")).toBeVisible();
+    // «Edited 2 minutes ago» со страницы сменилось: документ правили сейчас.
+    expect(within(textbox).getByText("Edited just now")).toBeVisible();
+    expect(within(textbox).queryByText("Edited 2 minutes ago")).toBeNull();
+    expect(
+      screen.getByRole("article", { name: /Weekly plan$/ }),
+    ).toHaveAccessibleDescription("Edited just now");
+
+    // Следующая правка — с версией из ответа.
+    type(editor, "x");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 5 }),
+    );
+    expect(screen.getByText("Created 14 Jan · version 6")).toBeVisible();
+  });
+
+  it("пауза объединяет правки в одно сохранение", async () => {
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "One ");
+    await advance(AUTOSAVE_DELAY / 2);
+    type(editor, "two ");
+    await advance(AUTOSAVE_DELAY / 2);
+    type(editor, "three ");
+    await advance(AUTOSAVE_DELAY - 1);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+
+    await advance(1);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(editor.getText()).toMatch(/^One two three Weekly plan/);
+    expect(vi.mocked(documentUpdateAction).mock.calls[0]?.[1].content).toEqual(
+      editor.getJSON(),
+    );
+  });
+
+  it("в полёте один запрос; правки во время него уходят следующим, с новой версией", async () => {
+    const first = createDeferred<DocumentUpdateActionResult>();
+
+    vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "One ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+    type(editor, "two ");
+    await advance(5 * AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(getSaveStatus()).toHaveTextContent("Saving…");
+
+    await act(async () => {
+      first.resolve({
+        status: "success",
+        data: getSaveResponse(DOCUMENT_ID, 5),
+      });
+      await first.promise;
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 5,
+    });
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("409: сообщение и Reload, сохранение остановлено, текст остаётся в редакторе", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "conflict",
+    });
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent(
+      "This document was changed in another tab. Your edits here aren't saved.",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    type(editor, "more ");
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
+    expect(getSaveStatus()).toHaveTextContent(
+      "This document was changed in another tab. Your edits here aren't saved.",
+    );
+  });
+
+  it.each([
+    [
+      "backend недоступен",
+      (): Promise<DocumentUpdateActionResult> =>
+        Promise.reject(new TypeError("Failed to fetch")),
+    ],
+    [
+      "ответ с ошибкой",
+      (): Promise<DocumentUpdateActionResult> =>
+        Promise.resolve({ status: "error", message: "Something went wrong" }),
+    ],
+  ])(
+    "%s: Couldn't save и Retry, который отправляет снова",
+    async (_case, fail) => {
+      vi.mocked(documentUpdateAction).mockImplementationOnce(fail);
+
+      const { editor, textbox } = await renderStoredDocument();
+
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+      expect(getSaveAnnouncement()).toBeEmptyDOMElement();
+
+      // Сама ошибка не повторяется.
+      await advance(5 * AUTOSAVE_DELAY);
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+      // Как с клавиатуры: фокус на Retry, потом нажатие. Кнопка исчезает,
+      // и фокус должен вернуться в текст, а не упасть на body.
+      const retry = screen.getByRole("button", { name: "Retry" });
+
+      act(() => {
+        retry.focus();
+      });
+      expect(retry).toHaveFocus();
+      fireEvent.click(retry);
+      await advance(0);
+      // Редактор ставит фокус в следующем кадре.
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+
+      expect(textbox.contains(document.activeElement)).toBe(true);
+      expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+      expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+        title: "Untitled",
+        content: editor.getJSON(),
+        version: 4,
+      });
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+      expect(getSaveAlert()).toBeEmptyDOMElement();
+      // Конец проблемы объявляется один раз.
+      expect(getSaveAnnouncement()).toHaveTextContent("Saved");
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    },
+  );
+
+  it.each([
+    ["413", "too-large", "This document is too large to save"],
+    ["422", "invalid", "This document can't be saved"],
+  ] as const)(
+    "%s: своё сообщение без Retry; следующая правка отправляет снова",
+    async (_code, status, message) => {
+      vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
+
+      const { editor } = await renderStoredDocument();
+
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(getSaveAlert()).toHaveTextContent(message);
+      expect(screen.queryByText("Couldn't save")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+      await advance(5 * AUTOSAVE_DELAY);
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+      type(editor, "x");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+      expect(getSaveAlert()).toBeEmptyDOMElement();
+      expect(getSaveAnnouncement()).toHaveTextContent("Saved");
+    },
+  );
+
+  it("уход со страницы (pagehide) отправляет правку, не дожидаясь паузы", async () => {
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("Couldn't save: следующая правка остаётся с ошибкой до паузы, потом отправляет снова", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "Something went wrong",
+    });
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+    // Правка после ошибки не заменяет «Couldn't save» на «Saving…»: ошибка
+    // видна, пока следующая попытка не началась.
+    type(editor, "more ");
+    await advance(AUTOSAVE_DELAY - 1);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+    expect(getSaveStatus()).not.toHaveTextContent("Saving…");
+
+    await advance(1);
+
+    expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 4,
+    });
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(getSaveAlert()).toBeEmptyDOMElement();
+  });
+
+  it("вкладка скрыта (visibilitychange → hidden) — правка уходит, не дожидаясь паузы", async () => {
+    const { editor } = await renderStoredDocument();
+    let visibility: DocumentVisibilityState = "visible";
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+
+    try {
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+
+      // Вкладка снова видна — это не уход, сохранение ждёт паузу.
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await advance(0);
+      expect(documentUpdateAction).not.toHaveBeenCalled();
+
+      visibility = "hidden";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await advance(0);
+
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+    } finally {
+      // Своё свойство убрано — снова видно свойство jsdom из прототипа.
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it("уход во время запроса: правки за ним уходят сразу после ответа, без паузы", async () => {
+    const first = createDeferred<DocumentUpdateActionResult>();
+
+    vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "One ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+    // Правка во время запроса запускает паузу заново, а уход просит не ждать.
+    type(editor, "two ");
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+
+    await act(async () => {
+      first.resolve({
+        status: "success",
+        data: getSaveResponse(DOCUMENT_ID, 5),
+      });
+      await first.promise;
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 5,
+    });
+  });
+
+  it("новый документ: первая правка создаёт его и меняет адрес, не пересоздавая редактор", async () => {
+    const { editor, textbox } = await renderNewDocument();
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+
+    const caret = editor.state.selection.from;
+
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentCreateAction).toHaveBeenCalledExactlyOnceWith({
+      title: "Untitled",
+      content: editor.getJSON(),
+    });
+    expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+
+    // Та же страница: то же поле, тот же экземпляр редактора, курсор на месте.
+    expect(screen.getByRole("textbox", { name: "Document text" })).toBe(
+      textbox,
+    );
+    expect((textbox as EditorElement).editor).toBe(editor);
+    expect(editor.isDestroyed).toBe(false);
+    expect(editor.state.selection.from).toBe(caret);
+    expect(editor.getText()).toMatch(/^Q4 planning/);
+
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(screen.queryByText("Draft")).toBeNull();
+    expect(screen.getByText("Created just now · version 1")).toBeVisible();
+
+    // Следующие правки — PATCH созданного документа.
+    type(editor, " notes");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentCreateAction).toHaveBeenCalledOnce();
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(CREATED_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 1,
+    });
+  });
+
+  it("новый документ: шаблон тоже правка — создаёт документ", async () => {
+    const { editor } = await renderNewDocument();
+
+    useAutosaveTimers();
+    fireEvent.click(
+      within(screen.getByRole("group", { name: EMPTY_STATE_LABEL })).getByRole(
+        "button",
+        { name: "Spec" },
+      ),
+    );
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentCreateAction).toHaveBeenCalledOnce();
+    expect(vi.mocked(documentCreateAction).mock.calls[0]?.[0].content).toEqual(
+      editor.getJSON(),
+    );
+    expect(editor.getText()).toMatch(/^Spec/);
+  });
+
+  it("новый документ без правок не создаётся", async () => {
+    await renderNewDocument();
+    useAutosaveTimers();
+
+    await advance(5 * AUTOSAVE_DELAY);
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  // Переход на другую страницу приложения размонтирует редактор: несохранённое
+  // уходит сразу, а адрес уже открытой страницы не трогается.
+  it("новый документ: уход до паузы создаёт документ, но адрес не меняет", async () => {
+    const { editor } = await renderNewDocument();
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    cleanup();
+    await advance(0);
+
+    expect(documentCreateAction).toHaveBeenCalledOnce();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  // Back/Forward достаёт страницу из кэша роутера в памяти — с текстом и
+  // версией первого рендера. PATCH оттуда ушёл бы со старой версией, и
+  // собственное сохранение вкладки вернулось бы 409 «changed in another tab».
+  it("Back/Forward: страница со старой версией перезагружается, PATCH со старой версией не уходит", async () => {
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    // Уход на другую страницу и Back: роутер отдаёт ту же страницу с версией 4,
+    // хотя вкладка уже сохранила версию 5.
+    cleanup();
+    vi.useRealTimers();
+    vi.mocked(documentUpdateAction).mockClear();
+
+    const { editor: cached } = await renderStoredDocument();
+
+    expect(reloadPage).toHaveBeenCalledOnce();
+
+    useAutosaveTimers();
+    type(cached, "More ");
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+  });
+
+  it("страница с версией, которую вкладка сохранила последней, не перезагружается", async () => {
+    savedVersions.set(DOCUMENT_ID, 4);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+  });
+
+  // Back на запись, адрес которой черновик сам заменил после создания:
+  // роутер отдаёт пустой черновик по адресу документа.
+  it("Back: черновик по адресу /documents/<id> перезагружается, на /documents/new — нет", async () => {
+    window.history.replaceState(null, "", "/documents/new");
+    await renderNewDocument();
+
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    cleanup();
+    window.history.replaceState(null, "", `/documents/${CREATED_ID}`);
+    await renderNewDocument();
+
+    expect(reloadPage).toHaveBeenCalledOnce();
+  });
+
+  // beforeunload с preventDefault — браузер спрашивает, уходить ли.
+  const isLeavingStopped = (): boolean => {
+    const event = new Event("beforeunload", { cancelable: true });
+
+    window.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  };
+
+  it("beforeunload предупреждает, пока правка ждёт, сохраняется или не сохранилась; после Saved — нет", async () => {
+    const first = createDeferred<DocumentUpdateActionResult>();
+
+    vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    expect(isLeavingStopped()).toBe(false);
+
+    type(editor, "Mine: ");
+    expect(isLeavingStopped()).toBe(true);
+
+    await advance(AUTOSAVE_DELAY);
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(isLeavingStopped()).toBe(true);
+
+    await act(async () => {
+      first.resolve({ status: "error", message: "Something went wrong" });
+      await first.promise;
+    });
+    await advance(0);
+
+    expect(getSaveStatus()).toHaveTextContent("Couldn't save");
+    expect(isLeavingStopped()).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await advance(0);
+
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(isLeavingStopped()).toBe(false);
+  });
+
+  it("beforeunload предупреждает при конфликте версий", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "conflict",
+    });
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveStatus()).toHaveTextContent(
+      "This document was changed in another tab. Your edits here aren't saved.",
+    );
+    expect(isLeavingStopped()).toBe(true);
+  });
+
+  it("новый документ: после создания пункт Recent ведёт на /documents/<id> и больше не черновик", async () => {
+    const { editor } = await renderNewDocument();
+    const [draft] = getRecentLinks();
+
+    expect(draft).toHaveAttribute("href", "/documents/new");
+    expect(draft).toHaveTextContent("Just now · draft");
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    const [created] = getRecentLinks();
+
+    expect(created).toHaveAttribute("href", `/documents/${CREATED_ID}`);
+    expect(created).toHaveAttribute("aria-current", "page");
+    expect(created).toHaveTextContent("Just now");
+    expect(created).not.toHaveTextContent("draft");
+  });
 });

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { DocumentValidationRule } from "../enums/enums";
+import {
+  DocumentMarkType,
+  DocumentNodeType,
+  DocumentValidationRule,
+} from "../enums/enums";
 import { isStorableText } from "../helpers/is-storable-text/is-storable-text.helper";
 
 // Tiptap JSON as the editor sends it (ADR-0007, decision 4). Only the nodes
@@ -15,7 +19,7 @@ import { isStorableText } from "../helpers/is-storable-text/is-storable-text.hel
 const optionalAttribute = z.string().nullable().optional();
 
 const linkMark = z.strictObject({
-  type: z.literal("link"),
+  type: z.literal(DocumentMarkType.LINK),
   // Tiptap writes all five; target and rel are the editor's fixed values,
   // class and title are never set by it.
   attrs: z.strictObject({
@@ -28,7 +32,12 @@ const linkMark = z.strictObject({
 });
 
 const plainMark = z.strictObject({
-  type: z.enum(["bold", "italic", "strike", "underline"]),
+  type: z.enum([
+    DocumentMarkType.BOLD,
+    DocumentMarkType.ITALIC,
+    DocumentMarkType.STRIKE,
+    DocumentMarkType.UNDERLINE,
+  ]),
 });
 
 const mark = z.discriminatedUnion("type", [linkMark, plainMark]);
@@ -36,26 +45,26 @@ const mark = z.discriminatedUnion("type", [linkMark, plainMark]);
 const marks = z.array(mark).optional();
 
 const textNode = z.strictObject({
-  type: z.literal("text"),
+  type: z.literal(DocumentNodeType.TEXT),
   // ProseMirror refuses an empty text node.
   text: z.string().min(1).refine(isStorableText),
   marks,
 });
 
 const hardBreakNode = z.strictObject({
-  type: z.literal("hardBreak"),
+  type: z.literal(DocumentNodeType.HARD_BREAK),
   marks,
 });
 
 const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode]);
 
 const paragraphNode = z.strictObject({
-  type: z.literal("paragraph"),
+  type: z.literal(DocumentNodeType.PARAGRAPH),
   content: z.array(inlineNode).optional(),
 });
 
 const headingNode = z.strictObject({
-  type: z.literal("heading"),
+  type: z.literal(DocumentNodeType.HEADING),
   attrs: z.strictObject({ level: z.literal([1, 2, 3]) }).optional(),
   content: z.array(inlineNode).optional(),
 });
@@ -94,12 +103,12 @@ type BlockNodePayload =
 // union once, on first use, after every const above exists.
 const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
   const listItemNode = z.strictObject({
-    type: z.literal("listItem"),
+    type: z.literal(DocumentNodeType.LIST_ITEM),
     content: z.tuple([paragraphNode], blockNode),
   });
 
   const taskItemNode = z.strictObject({
-    type: z.literal("taskItem"),
+    type: z.literal(DocumentNodeType.TASK_ITEM),
     attrs: z.strictObject({ checked: z.boolean().optional() }).optional(),
     content: z.array(paragraphNode).min(1),
   });
@@ -108,15 +117,15 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
     paragraphNode,
     headingNode,
     z.strictObject({
-      type: z.literal("blockquote"),
+      type: z.literal(DocumentNodeType.BLOCKQUOTE),
       content: z.array(blockNode).min(1),
     }),
     z.strictObject({
-      type: z.literal("bulletList"),
+      type: z.literal(DocumentNodeType.BULLET_LIST),
       content: z.array(listItemNode).min(1),
     }),
     z.strictObject({
-      type: z.literal("orderedList"),
+      type: z.literal(DocumentNodeType.ORDERED_LIST),
       attrs: z
         .strictObject({
           // Tiptap writes null for an <ol start> it cannot parse (NaN).
@@ -128,14 +137,14 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
       content: z.array(listItemNode).min(1),
     }),
     z.strictObject({
-      type: z.literal("taskList"),
+      type: z.literal(DocumentNodeType.TASK_LIST),
       content: z.array(taskItemNode).min(1),
     }),
   ]);
 });
 
 const docNode = z.strictObject({
-  type: z.literal("doc"),
+  type: z.literal(DocumentNodeType.DOC),
   content: z.array(blockNode).min(1),
 });
 

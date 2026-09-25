@@ -1,20 +1,23 @@
+"use client";
 import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import {
   EDITOR_RECENT_DOCUMENTS,
   NEW_DOCUMENT,
 } from "../../constants/constants";
-import { getEditorDocument } from "../../helpers/helpers";
-import { type EditorDocument } from "../../types/types";
+import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { DraftDocumentTitle } from "../draft-document-title/draft-document-title";
 import { DisabledLink } from "~/libs/components/components";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 
 type Properties = {
-  // The page open in the editor: one of the documents, or the new draft at
-  // its own URL (with its draft id), listed first as the newest.
+  // The page open in the editor, listed first as the newest: a document,
+  // with its own title and when it was edited, or the new draft at its own
+  // URL (with its draft id). Once its first edit has created the document,
+  // the draft's item leads to the document's own address and is no longer
+  // marked a draft.
   current:
-    | { kind: "document"; id: EditorDocument["id"] }
+    | { kind: "document"; href: string; title: string; editedLabel: string }
     | { kind: "draft"; href: string };
 };
 
@@ -64,12 +67,14 @@ const ItemText: FC<ItemProperties> = ({ title, editedLabel }) => {
   );
 };
 
-// The editor's own sidebar section. The open document (or the new draft) is
-// the current page; the other documents that have a page are plain links,
-// and the rest are shown as unavailable links. "Recent" names the nav but is
+// The editor's own sidebar section, inside DocumentSaveProvider. The open document (or the new draft) is
+// the current page; the static entries below it have no page and are shown
+// as unavailable links. "Recent" names the nav but is
 // not a heading, so the first heading on the page is the document's own
 // title.
 const RecentDocumentsNav: FC<Properties> = ({ current }) => {
+  const { document: saved } = useDocumentSave();
+
   return (
     <nav aria-labelledby={LABEL_ID}>
       <p
@@ -82,45 +87,34 @@ const RecentDocumentsNav: FC<Properties> = ({ current }) => {
         {current.kind === "draft" && (
           <li>
             <CurrentItem
-              href={current.href}
+              href={saved === null ? current.href : getDocumentPath(saved.id)}
               title={<DraftDocumentTitle />}
-              editedLabel={NEW_DOCUMENT.recentLabel}
+              editedLabel={
+                saved === null
+                  ? NEW_DOCUMENT.recentLabel
+                  : NEW_DOCUMENT.createdRecentLabel
+              }
+            />
+          </li>
+        )}
+        {current.kind === "document" && (
+          <li>
+            <CurrentItem
+              href={current.href}
+              title={current.title}
+              editedLabel={current.editedLabel}
             />
           </li>
         )}
         {EDITOR_RECENT_DOCUMENTS.map((document) => {
-          const isCurrent =
-            current.kind === "document" && document.id === current.id;
-          const hasPage = getEditorDocument(document.id) !== null;
-
           return (
             <li key={document.id}>
-              {isCurrent && (
-                <CurrentItem
-                  href={getDocumentPath(document.id)}
+              <DisabledLink className={ITEM_CLASS}>
+                <ItemText
                   title={document.title}
                   editedLabel={document.editedLabel}
                 />
-              )}
-              {!isCurrent && hasPage && (
-                <Link
-                  href={getDocumentPath(document.id)}
-                  className={`${ITEM_CLASS} ${FOCUS_CLASS}`}
-                >
-                  <ItemText
-                    title={document.title}
-                    editedLabel={document.editedLabel}
-                  />
-                </Link>
-              )}
-              {!isCurrent && !hasPage && (
-                <DisabledLink className={ITEM_CLASS}>
-                  <ItemText
-                    title={document.title}
-                    editedLabel={document.editedLabel}
-                  />
-                </DisabledLink>
-              )}
+              </DisabledLink>
             </li>
           );
         })}

@@ -22,9 +22,8 @@ const listItem = (text: string): JSONContent => ({
   content: [paragraph(text)],
 });
 
-// Weekly plan as a Tiptap document: the same blocks the static page of ticket
-// documents/03 drew, in the JSON the editor loads and a backend will one day
-// store. Nothing is saved: a reload starts from this again.
+// Weekly plan as a Tiptap document: the blocks of the design's Weekly plan,
+// offered as a template for a new document (DOCUMENT_TEMPLATES).
 const WEEKLY_PLAN_CONTENT = {
   type: "doc",
   content: [

@@ -2,18 +2,23 @@ import { type Metadata } from "next";
 import { notFound } from "next/navigation";
 import { type FC } from "react";
 import {
-  DocumentWorkspace,
+  DocumentSaveProvider,
   DraftDocumentProvider,
   DraftDocumentTitle,
   EditorTopBar,
   NewDocumentWorkspace,
   RecentDocumentsNav,
+  StoredDocumentWorkspace,
 } from "./libs/components/components";
-import { NEW_DOCUMENT } from "./libs/constants/constants";
-import { getEditorDocument } from "./libs/helpers/helpers";
+import { getDocumentLabels } from "./libs/helpers/helpers";
 import { AppSidebar } from "~/libs/components/components";
 import { AppRoute, AvatarTone } from "~/libs/enums/enums";
-import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
+import {
+  getDocumentPath,
+  getNameParts,
+  getNewDocumentPath,
+} from "~/libs/helpers/helpers";
+import { getDocument } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -21,48 +26,70 @@ type Properties = {
   params: Promise<{ id: string }>;
 };
 
-// One document in the editor. The page itself is a server component; the
-// toolbar, the editable text and the word count are one client component,
-// DocumentWorkspace. Edits live in the page's memory only: nothing is saved,
-// and the top bar and sidebar are still static.
-// Like the Documents screen it awaits the signed-in user before rendering, so
-// a rejected session redirects before the first byte. An id with no document
-// is a 404.
+// One document in the editor, loaded from GET /documents/:id. The page
+// itself is a server component: it draws the text as static HTML until the
+// editor mounts (DocumentWorkspace), and the labels — "Edited … ago",
+// "Created …" — from the document's dates. Edits are saved as they happen
+// by DocumentSaveProvider, which also feeds the save state in the top bar
+// and the version in the status bar. The signed-in user is the one avatar
+// in the top bar: only the owner can open a document (ADR-0007, decision
+// 6). Like the Documents screen it awaits the signed-in user before
+// rendering, so a rejected session redirects before the first byte. An id
+// the backend does not know — malformed, missing or someone else's — is a
+// 404.
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
-  const [{ fullName, email }, { id }] = await Promise.all([
+  const { id } = await params;
+  const [{ fullName, email }, document] = await Promise.all([
     getCurrentUser(),
-    params,
+    getDocument(id),
   ]);
-  const document = getEditorDocument(id);
 
   if (document === null) {
     notFound();
   }
 
+  const { initials, shortName } = getNameParts(fullName);
+  const { editedLabel, createdLabel, recentLabel } = getDocumentLabels(
+    document,
+    new Date(),
+  );
+
   return (
-    <div className="flex h-svh overflow-hidden bg-background">
-      <AppSidebar
-        fullName={fullName}
-        email={email}
-        signOutAction={userSignOutAction}
-      >
-        <RecentDocumentsNav current={{ kind: "document", id: document.id }} />
-      </AppSidebar>
-      <main className="flex min-w-0 flex-1 flex-col">
-        <EditorTopBar
-          title={document.title}
-          isDraft={false}
-          savedLabel={document.savedLabel}
-          collaborators={document.collaborators}
-        />
-        <DocumentWorkspace
-          title={document.title}
-          editedLabel={document.editedLabel}
-          createdLabel={document.createdLabel}
-          content={document.content}
-        />
-      </main>
-    </div>
+    <DocumentSaveProvider
+      key={document.id}
+      document={{ id: document.id, version: document.version }}
+    >
+      <div className="flex h-svh overflow-hidden bg-background">
+        <AppSidebar
+          fullName={fullName}
+          email={email}
+          signOutAction={userSignOutAction}
+        >
+          <RecentDocumentsNav
+            current={{
+              kind: "document",
+              href: getDocumentPath(document.id),
+              title: document.title,
+              editedLabel: recentLabel,
+            }}
+          />
+        </AppSidebar>
+        <main className="flex min-w-0 flex-1 flex-col">
+          <EditorTopBar
+            title={document.title}
+            collaborators={[
+              { name: shortName, initials, tone: AvatarTone.DARK },
+            ]}
+          />
+          <StoredDocumentWorkspace
+            title={document.title}
+            editedLabel={editedLabel}
+            createdLabel={createdLabel}
+            content={document.content}
+          />
+        </main>
+      </div>
+    </DocumentSaveProvider>
   );
 };
 
@@ -71,15 +98,19 @@ type NewDocumentProperties = {
 };
 
 // A blank document, opened by "New document": the same editor on an empty
-// title and paragraph, with templates to start from. Nothing is saved, so
-// the draft has no document id and lives at its own route; a reload starts
-// it again. The signed-in user is the one avatar in the top bar. The draft's
+// title and paragraph, with templates to start from. It is not stored until
+// the first edit (ADR-0007, decision 5), so the draft has no document id and
+// lives at its own route; the first edit creates it and moves the address
+// to /documents/<id> without reloading (DocumentSaveProvider). A reload
+// before that starts the draft again. The signed-in user is the one avatar
+// in the top bar. The draft's
 // name is typed in the editor and shown in the top bar and the sidebar, so
 // the page sits inside DraftDocumentProvider, which carries it between them.
 //
 // `?draft=` names this draft (getNewDocumentPath). The provider is keyed by
 // it, so "New document" clicked here — a link with another id — remounts the
-// draft: title, text and templates start over. The bare route is a draft too.
+// draft: title, text, templates and autosave start over. The bare route is
+// a draft too.
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
@@ -94,36 +125,38 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
 
   return (
     <DraftDocumentProvider key={draftId}>
-      <div className="flex h-svh overflow-hidden bg-background">
-        <AppSidebar
-          fullName={fullName}
-          email={email}
-          signOutAction={userSignOutAction}
-        >
-          <RecentDocumentsNav current={{ kind: "draft", href: draftPath }} />
-        </AppSidebar>
-        <main className="flex min-w-0 flex-1 flex-col">
-          <EditorTopBar
-            title={<DraftDocumentTitle />}
-            isDraft
-            savedLabel={NEW_DOCUMENT.savedLabel}
-            collaborators={[
-              { name: shortName, initials, tone: AvatarTone.DARK },
-            ]}
-          />
-          <NewDocumentWorkspace />
-        </main>
-      </div>
+      <DocumentSaveProvider document={null}>
+        <div className="flex h-svh overflow-hidden bg-background">
+          <AppSidebar
+            fullName={fullName}
+            email={email}
+            signOutAction={userSignOutAction}
+          >
+            <RecentDocumentsNav current={{ kind: "draft", href: draftPath }} />
+          </AppSidebar>
+          <main className="flex min-w-0 flex-1 flex-col">
+            <EditorTopBar
+              title={<DraftDocumentTitle />}
+              collaborators={[
+                { name: shortName, initials, tone: AvatarTone.DARK },
+              ]}
+            />
+            <NewDocumentWorkspace />
+          </main>
+        </div>
+      </DocumentSaveProvider>
     </DraftDocumentProvider>
   );
 };
 
 // The browser tab names the document; an unknown id keeps the app's name.
+// The page reads the same document; getDocument's cache() makes that one
+// request.
 const generateDocumentEditorMetadata = async ({
   params,
 }: Properties): Promise<Metadata> => {
   const { id } = await params;
-  const document = getEditorDocument(id);
+  const document = await getDocument(id);
 
   return {
     title: document === null ? "Syncpad" : `${document.title} · Syncpad`,

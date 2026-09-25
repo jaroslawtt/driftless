@@ -6,6 +6,7 @@ import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { ChecklistItem } from "./checklist-item.extension";
 import { DocumentLink } from "./document-link.extension";
+import { DocumentOrderedList } from "./document-ordered-list.extension";
 import { EditedLabel } from "./edited-label.extension";
 
 // The editor's schema and behaviour for one document. StarterKit brings the
@@ -13,7 +14,8 @@ import { EditedLabel } from "./edited-label.extension";
 // blocks the design has no style for (code, code block, rule) are off, so no
 // shortcut or pasted HTML can produce them. StarterKit's own link is off too:
 // DocumentLink replaces it, with the href checks and the fixed target and rel
-// described there.
+// described there. So is its numbered list: DocumentOrderedList reads a
+// pasted list's start and style the way the documents API accepts them.
 //
 // Placeholder marks every empty top-level line with its hint
 // (getBlockPlaceholder), not only the one under the caret: a new document
@@ -29,8 +31,10 @@ const getDocumentExtensions = (editedLabel: string): Extensions => {
       codeBlock: false,
       horizontalRule: false,
       link: false,
+      orderedList: false,
     }),
     DocumentLink,
+    DocumentOrderedList,
     TaskList,
     ChecklistItem,
     EditedLabel.configure({ label: editedLabel }),
