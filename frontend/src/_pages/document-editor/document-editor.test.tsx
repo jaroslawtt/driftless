@@ -174,11 +174,14 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
   // Размонтирование отправляет несохранённые правки (уход со страницы):
   // это должно случиться до сброса моков, а не в следующем тесте.
   cleanup();
   vi.useRealTimers();
+  // Ответ на это сохранение записывает версию в savedVersions: он должен
+  // прийти до её очистки, иначе следующий тест увидит свою страницу старой.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   // Версии, сохранённые во вкладке, живут в модуле, как в браузере.
@@ -1083,6 +1086,111 @@ describe("автосохранение", () => {
     expect(getSaveStatus()).toHaveTextContent("Saved");
   });
 
+  it("Couldn't save: следующая правка остаётся с ошибкой до паузы, потом отправляет снова", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "Something went wrong",
+    });
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+    // Правка после ошибки не заменяет «Couldn't save» на «Saving…»: ошибка
+    // видна, пока следующая попытка не началась.
+    type(editor, "more ");
+    await advance(AUTOSAVE_DELAY - 1);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+    expect(getSaveStatus()).not.toHaveTextContent("Saving…");
+
+    await advance(1);
+
+    expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 4,
+    });
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(getSaveAlert()).toBeEmptyDOMElement();
+  });
+
+  it("вкладка скрыта (visibilitychange → hidden) — правка уходит, не дожидаясь паузы", async () => {
+    const { editor } = await renderStoredDocument();
+    let visibility: DocumentVisibilityState = "visible";
+
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+
+    try {
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+
+      // Вкладка снова видна — это не уход, сохранение ждёт паузу.
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await advance(0);
+      expect(documentUpdateAction).not.toHaveBeenCalled();
+
+      visibility = "hidden";
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await advance(0);
+
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+    } finally {
+      // Своё свойство убрано — снова видно свойство jsdom из прототипа.
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+  });
+
+  it("уход во время запроса: правки за ним уходят сразу после ответа, без паузы", async () => {
+    const first = createDeferred<DocumentUpdateActionResult>();
+
+    vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
+
+    const { editor } = await renderStoredDocument();
+
+    useAutosaveTimers();
+    type(editor, "One ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+
+    // Правка во время запроса запускает паузу заново, а уход просит не ждать.
+    type(editor, "two ");
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+
+    await act(async () => {
+      first.resolve({
+        status: "success",
+        data: getSaveResponse(DOCUMENT_ID, 5),
+      });
+      await first.promise;
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledTimes(2);
+    expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 5,
+    });
+  });
+
   it("новый документ: первая правка создаёт его и меняет адрес, не пересоздавая редактор", async () => {
     const { editor, textbox } = await renderNewDocument();
 
@@ -1218,6 +1326,21 @@ describe("автосохранение", () => {
       DOCUMENT_ID,
       expect.objectContaining({ version: 4 }),
     );
+  });
+
+  // Back на запись, адрес которой черновик сам заменил после создания:
+  // роутер отдаёт пустой черновик по адресу документа.
+  it("Back: черновик по адресу /documents/<id> перезагружается, на /documents/new — нет", async () => {
+    window.history.replaceState(null, "", "/documents/new");
+    await renderNewDocument();
+
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    cleanup();
+    window.history.replaceState(null, "", `/documents/${CREATED_ID}`);
+    await renderNewDocument();
+
+    expect(reloadPage).toHaveBeenCalledOnce();
   });
 
   // beforeunload с preventDefault — браузер спрашивает, уходить ли.
