@@ -23,7 +23,8 @@ type DocumentSave = {
   document: null | StoredDocument;
   // Told about every edit, with the editor to read the document from.
   onEdit: (editor: Editor) => void;
-  // Sends the failed save again ("Couldn't save" → Retry).
+  // Sends the failed save again ("Couldn't save" → Retry) and puts focus
+  // back in the text: the Retry button goes away as the save starts.
   retry: () => void;
 };
 
@@ -138,7 +139,10 @@ const DocumentSaveProvider: FC<Properties> = ({
       status,
       document,
       onEdit: isStale ? ignoreEdit : saver.onEdit,
-      retry: saver.flush,
+      retry: (): void => {
+        saver.flush();
+        saver.focusEditor();
+      },
     }),
     [status, document, saver, isStale],
   );

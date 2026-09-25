@@ -36,6 +36,8 @@ type DocumentSaver = {
   onEdit: (editor: Editor) => void;
   // Save now whatever is not saved yet.
   flush: () => void;
+  // Puts focus back in the editor the last edit came from.
+  focusEditor: () => void;
   // Whether the page is still open: a save that comes back after the page
   // was left must not move the address of the page the user went to.
   setMounted: (isMounted: boolean) => void;
@@ -106,6 +108,9 @@ const createDocumentSaver = ({
       autosave.schedule();
     },
     flush: autosave.flush,
+    focusEditor: () => {
+      editor?.commands.focus();
+    },
     setMounted: (next) => {
       isMounted = next;
     },

@@ -989,7 +989,7 @@ describe("автосохранение", () => {
     async (_case, fail) => {
       vi.mocked(documentUpdateAction).mockImplementationOnce(fail);
 
-      const { editor } = await renderStoredDocument();
+      const { editor, textbox } = await renderStoredDocument();
 
       useAutosaveTimers();
       type(editor, "Mine: ");
@@ -1002,9 +1002,22 @@ describe("автосохранение", () => {
       await advance(5 * AUTOSAVE_DELAY);
       expect(documentUpdateAction).toHaveBeenCalledOnce();
 
-      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-      await advance(0);
+      // Как с клавиатуры: фокус на Retry, потом нажатие. Кнопка исчезает,
+      // и фокус должен вернуться в текст, а не упасть на body.
+      const retry = screen.getByRole("button", { name: "Retry" });
 
+      act(() => {
+        retry.focus();
+      });
+      expect(retry).toHaveFocus();
+      fireEvent.click(retry);
+      await advance(0);
+      // Редактор ставит фокус в следующем кадре.
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+
+      expect(textbox.contains(document.activeElement)).toBe(true);
       expect(documentUpdateAction).toHaveBeenCalledTimes(2);
       expect(documentUpdateAction).toHaveBeenLastCalledWith(DOCUMENT_ID, {
         title: "Untitled",
