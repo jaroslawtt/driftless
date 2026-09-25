@@ -187,7 +187,25 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+// Строка статуса в верхней панели, как её видно: ход сохранения и проблема
+// (alert) в одном месте.
 const getSaveStatus = (): HTMLElement => {
+  const alert = within(screen.getByRole("banner")).getByRole("alert");
+
+  if (alert.parentElement === null) {
+    throw new Error("alert без родителя");
+  }
+
+  return alert.parentElement;
+};
+
+// Что слышит экранный диктор: проблемы — в alert, «Saved» после проблемы —
+// в status.
+const getSaveAlert = (): HTMLElement => {
+  return within(screen.getByRole("banner")).getByRole("alert");
+};
+
+const getSaveAnnouncement = (): HTMLElement => {
   return within(screen.getByRole("banner")).getByRole("status");
 };
 
@@ -849,6 +867,9 @@ describe("автосохранение", () => {
       version: 4,
     });
     expect(getSaveStatus()).toHaveTextContent("Saved");
+    // «Saving…» и «Saved» видны, но не объявляются после каждой паузы.
+    expect(getSaveAnnouncement()).toBeEmptyDOMElement();
+    expect(getSaveAlert()).toBeEmptyDOMElement();
     expect(screen.getByText("Created 14 Jan · version 5")).toBeVisible();
 
     // Следующая правка — с версией из ответа.
@@ -932,7 +953,7 @@ describe("автосохранение", () => {
     type(editor, "Mine: ");
     await advance(AUTOSAVE_DELAY);
 
-    expect(getSaveStatus()).toHaveTextContent(
+    expect(getSaveAlert()).toHaveTextContent(
       "This document was changed in another tab. Your edits here aren't saved.",
     );
     expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
@@ -974,7 +995,8 @@ describe("автосохранение", () => {
       type(editor, "Mine: ");
       await advance(AUTOSAVE_DELAY);
 
-      expect(getSaveStatus()).toHaveTextContent("Couldn't save");
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+      expect(getSaveAnnouncement()).toBeEmptyDOMElement();
 
       // Сама ошибка не повторяется.
       await advance(5 * AUTOSAVE_DELAY);
@@ -990,6 +1012,9 @@ describe("автосохранение", () => {
         version: 4,
       });
       expect(getSaveStatus()).toHaveTextContent("Saved");
+      expect(getSaveAlert()).toBeEmptyDOMElement();
+      // Конец проблемы объявляется один раз.
+      expect(getSaveAnnouncement()).toHaveTextContent("Saved");
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     },
   );
@@ -1008,7 +1033,7 @@ describe("автосохранение", () => {
       type(editor, "Mine: ");
       await advance(AUTOSAVE_DELAY);
 
-      expect(screen.getByText(message)).toBeVisible();
+      expect(getSaveAlert()).toHaveTextContent(message);
       expect(screen.queryByText("Couldn't save")).toBeNull();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
@@ -1019,8 +1044,9 @@ describe("автосохранение", () => {
       await advance(AUTOSAVE_DELAY);
 
       expect(documentUpdateAction).toHaveBeenCalledTimes(2);
-      expect(screen.getByText("Saved")).toBeVisible();
-      expect(screen.queryByText(message)).toBeNull();
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+      expect(getSaveAlert()).toBeEmptyDOMElement();
+      expect(getSaveAnnouncement()).toHaveTextContent("Saved");
     },
   );
 

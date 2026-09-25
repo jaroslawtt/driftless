@@ -1,5 +1,5 @@
 "use client";
-import { type FC } from "react";
+import { type FC, useState } from "react";
 import { type AutosaveStatus } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { Button } from "~/libs/components/ui/ui";
@@ -18,25 +18,88 @@ const STATUS_LABEL = {
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
+// Statuses that are a problem to report, not progress to show.
+const isProblem = (status: AutosaveStatus): boolean => {
+  return (
+    status === "conflict" ||
+    status === "error" ||
+    status === "invalid" ||
+    status === "too-large"
+  );
+};
+
+// What the screen reader hears besides problems: "Saved" once, when a save
+// goes through after a failed one, so the user learns the problem is over.
+type Announcement = {
+  status: AutosaveStatus;
+  hasFailed: boolean;
+  text: string;
+};
+
+const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
+  const [announcement, setAnnouncement] = useState<Announcement>({
+    status,
+    hasFailed: false,
+    text: "",
+  });
+
+  // Adjusted while rendering, not in an effect: the announcement follows the
+  // status it is derived from within the same render.
+  if (announcement.status !== status) {
+    const isRecovered = status === "saved" && announcement.hasFailed;
+    // A conflict is not a failure that a later save ends: saving stops.
+    const isFailed = isProblem(status) && status !== "conflict";
+
+    setAnnouncement({
+      status,
+      hasFailed: isFailed || (announcement.hasFailed && !isRecovered),
+      text: isRecovered
+        ? STATUS_LABEL.saved
+        : isFailed
+          ? ""
+          : announcement.text,
+    });
+  }
+
+  return announcement.text;
+};
+
 // Where saving stands, in the top bar: "Saving…" from the first edit until
-// the save is back, "Saved", "Couldn't save" with Retry, and, when another
-// tab saved first, that message with Reload. The text is a status region,
-// so a screen reader hears each change without losing its place; the
-// buttons sit outside it, so they are not read out with every change. A
-// new document that has not been created yet shows nothing: the Draft
-// badge says it.
+// the save is back, "Saved", "Couldn't save" with Retry, why the backend
+// refused the document (too large, cannot be stored), and, when another tab
+// saved first, that message with Reload. A new document that has not been
+// created yet shows nothing: the Draft badge says it.
 //
-// Reload loads the page again, the other tab's text with it. Until then
-// this tab's text stays in the editor, unsaved, so it can still be copied.
+// Progress is shown, not announced: a screen reader would hear "Saving…"
+// and "Saved" after every pause in typing. Problems go to an alert region,
+// which is always in the page so that its new text is read out, and the
+// "Saved" that ends a problem to a status region of its own. The buttons
+// sit outside both, so they are not read out with every change.
+//
+// Retry sends the failed save again and puts the caret back in the text:
+// the button goes away as the save starts, and focus would fall to the
+// page. Reload loads the page again, the other tab's text with it; until
+// then this tab's text stays in the editor, unsaved, so it can still be
+// copied, and closing or reloading the tab asks first (beforeunload,
+// DocumentSaveProvider).
 const SaveStatus: FC = () => {
   const { status, document, retry } = useDocumentSave();
-  const label =
-    status === "idle" && document === null ? "" : STATUS_LABEL[status];
+  const announcement = useRecoveryAnnouncement(status);
+  const hasProblem = isProblem(status);
+  const progress =
+    hasProblem || (status === "idle" && document === null)
+      ? ""
+      : STATUS_LABEL[status];
 
   return (
     <div className="flex items-center gap-2">
-      <span role="status" className="text-[12.5px] text-muted-foreground">
-        {label}
+      {/* One of the two is empty; the alert stays in the page either way. */}
+      <span className="text-[12.5px] text-muted-foreground">
+        {progress}
+        <span role="alert">{hasProblem ? STATUS_LABEL[status] : ""}</span>
+      </span>
+      <span role="status" className="sr-only">
+        {announcement}
       </span>
       {status === "error" && (
         <Button
