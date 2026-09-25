@@ -134,4 +134,70 @@ describe("схема редактора и схема содержимого sha
       { start: 1, type: null },
     ]);
   });
+
+  // Правило ввода «N. » берёт номер из текста как есть: 20 девяток давали
+  // start 1e20, и каждое сохранение получало 422. Номер правится на уровне
+  // узла, откуда бы он ни пришёл: ввод, вставка, команда.
+  const getOrderedListStarts = (json: JSONContent): unknown[] => {
+    return (json.content ?? [])
+      .filter((block) => block.type === DocumentNodeType.ORDERED_LIST)
+      .map((block) => block.attrs?.["start"]);
+  };
+
+  it("правило ввода «99999999999999999999. » — номер в пределах int32, JSON проходит схему", () => {
+    const current = createEditor("<h1>Title</h1><p></p>");
+
+    current.commands.setTextSelection(current.state.doc.content.size - 1);
+    current.commands.insertContent("99999999999999999999.");
+
+    const { from, to } = current.state.selection;
+
+    current.view.someProp("handleTextInput", (handleTextInput) => {
+      return handleTextInput(current.view, from, to, " ", () => {
+        return current.state.tr;
+      });
+    });
+
+    const json = current.getJSON();
+
+    expect(getOrderedListStarts(json)).toEqual([2_147_483_647]);
+    expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
+  });
+
+  it.each([
+    [1e20, 2_147_483_647],
+    [2_147_483_648, 2_147_483_647],
+    [0, 1],
+    [-5, 1],
+    [2.5, 1],
+    [Number.NaN, 1],
+    [null, 1],
+    [7, 7],
+  ])("список, вставленный со start %s, хранит start %s", (start, expected) => {
+    const current = createEditor("<h1>Title</h1><p></p>");
+
+    current.commands.insertContentAt(current.state.doc.content.size, {
+      type: DocumentNodeType.ORDERED_LIST,
+      attrs: { start },
+      content: [
+        {
+          type: DocumentNodeType.LIST_ITEM,
+          content: [{ type: DocumentNodeType.PARAGRAPH }],
+        },
+      ],
+    });
+
+    const json = current.getJSON();
+
+    expect(getOrderedListStarts(json)).toEqual([expected]);
+    expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
+  });
+
+  it("<ol start> больше int32 из HTML — тоже в пределах int32", () => {
+    const json = createEditor(
+      `<ol ${attribute("start", "99999999999999999999")}><li><p>Big</p></li></ol>`,
+    ).getJSON();
+
+    expect(getOrderedListStarts(json)).toEqual([2_147_483_647]);
+  });
 });
