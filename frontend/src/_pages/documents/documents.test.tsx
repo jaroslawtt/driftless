@@ -441,6 +441,22 @@ describe("DocumentsPage", () => {
     expect(within(pagination).queryByRole("button")).toBeNull();
   });
 
+  // Next и Last расходятся только при трёх страницах и больше.
+  it("первая из трёх страниц: Next — на вторую, Last — на третью", async () => {
+    await renderSignedIn({ view: "table" }, makeDocuments(20));
+
+    expect(getPageLabel("Page 1 of 3")).toBeVisible();
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    expect(
+      within(pagination).getByRole("link", { name: "Next page" }),
+    ).toHaveAttribute("href", "/?view=table&page=2");
+    expect(
+      within(pagination).getByRole("link", { name: "Last page" }),
+    ).toHaveAttribute("href", "/?view=table&page=3");
+  });
+
   it("одна страница: все четыре шага disabled", async () => {
     await renderSignedIn({ view: "table" }, makeDocuments(3));
 
