@@ -933,7 +933,7 @@ describe("автосохранение", () => {
     await advance(AUTOSAVE_DELAY);
 
     expect(getSaveStatus()).toHaveTextContent(
-      "This document was changed in another tab",
+      "This document was changed in another tab. Your edits here aren't saved.",
     );
     expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -948,7 +948,7 @@ describe("автосохранение", () => {
     expect(documentUpdateAction).toHaveBeenCalledOnce();
     expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
     expect(getSaveStatus()).toHaveTextContent(
-      "This document was changed in another tab",
+      "This document was changed in another tab. Your edits here aren't saved.",
     );
   });
 
@@ -1199,7 +1199,7 @@ describe("автосохранение", () => {
     await advance(AUTOSAVE_DELAY);
 
     expect(getSaveStatus()).toHaveTextContent(
-      "This document was changed in another tab",
+      "This document was changed in another tab. Your edits here aren't saved.",
     );
     expect(isLeavingStopped()).toBe(true);
   });

@@ -10,7 +10,8 @@ const STATUS_LABEL = {
   saving: "Saving…",
   saved: "Saved",
   error: "Couldn't save",
-  conflict: "This document was changed in another tab",
+  conflict:
+    "This document was changed in another tab. Your edits here aren't saved.",
 } as const satisfies Record<AutosaveStatus, string>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
