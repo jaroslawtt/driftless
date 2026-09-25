@@ -40,16 +40,22 @@ const DocumentsSidebar: FC<Properties> = ({
                 />
                 {item.label}
                 {item.showsDocumentCount && (
-                  <span
-                    className={cn(
-                      "ml-auto text-xs",
-                      item.isActive
-                        ? "text-foreground-600"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    {documentCount}
-                  </span>
+                  <>
+                    {/* A screen reader would read the label and the number
+                        as one word ("All documents12"); the hidden comma
+                        makes it "All documents, 12". */}
+                    <span className="sr-only">, </span>
+                    <span
+                      className={cn(
+                        "ml-auto text-xs",
+                        item.isActive
+                          ? "text-foreground-600"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {documentCount}
+                    </span>
+                  </>
                 )}
               </>
             );

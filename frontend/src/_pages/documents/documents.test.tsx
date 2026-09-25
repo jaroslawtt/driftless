@@ -197,7 +197,7 @@ describe("DocumentsPage", () => {
     const links = within(nav).getAllByRole("link");
 
     expect(links.map((link) => link.textContent)).toEqual([
-      "All documents12",
+      "All documents, 12",
       "Shared with me",
       "Recent",
       "Archive",
@@ -208,6 +208,10 @@ describe("DocumentsPage", () => {
     expect(
       within(nav).getByRole("link", { name: /^All documents/ }),
     ).toHaveAttribute("href", "/");
+    // Число отделено от подписи для screen reader: не «All documents12».
+    expect(
+      within(nav).getByRole("link", { name: "All documents, 12" }),
+    ).toBeInTheDocument();
 
     // Разделы без экранов: ссылки без href, вне порядка табуляции.
     for (const name of ["Shared with me", "Recent", "Archive"]) {
@@ -516,7 +520,7 @@ describe("DocumentsPage", () => {
           "link",
           { name: /^All documents/ },
         ),
-      ).toHaveTextContent("All documents0");
+      ).toHaveTextContent("All documents, 0");
 
       const empty = screen.getByRole("region", { name: "No documents yet" });
       const newDocument = within(empty).getByRole("link", {

@@ -26,7 +26,8 @@ state with "New document" when there are none; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
 autosaves every edit; its sidebar's "Recent" lists the user's 5 most
-recently edited documents, the open one marked; and `/documents/new` — a
+recently edited documents, the open one marked (if that list fails, only
+the open document or draft — the editor still opens); and `/documents/new` — a
 blank document the
 sidebar's "New document" opens, the same editor with templates, created by
 its first edit) and
@@ -298,9 +299,11 @@ Tiptap JSON from `GET /documents/:id` (`getDocument`,
 `frontend/src/packages/documents/api/`, `cache()`d, `null` on 404 →
 `notFound()`), and "Edited … ago", "Created …" and the sidebar's date come
 from its dates (`getDocumentLabels`, on `getRelativeTimeLabel` in
-`frontend/src/libs/helpers/`, which the Documents lists use too). Those labels are computed in **UTC**,
-not the reader's time zone: the server draws them without knowing it, and
-the browser must draw the same text. A document edited at 00:30 in Kyiv
+`frontend/src/libs/helpers/`, which the Documents lists use too). Those
+labels are computed in **UTC**, not the reader's time zone: the server draws
+them without knowing it, and the browser must draw the same text. Past a
+day they count UTC calendar days ("yesterday" is the previous date, 47 hours
+ago is "2 days ago"). A document edited at 00:30 in Kyiv
 (21:30 UTC the day before) reads as the day before. Weekly plan's JSON
 (`weekly-plan-content.constant.ts`) survives only as a template. Content
 styles are
