@@ -20,7 +20,9 @@ editor sidebar call), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
-`frontend/src/packages/documents/api/`) — "Recently edited" rows (the first 8) by default, a table with row selection at `/?view=table`, paged by
+`frontend/src/packages/documents/api/`) — "Recently edited" rows (the
+first eight) by default, a table with row selection at `/?view=table`, paged
+by
 `&page=N` (links; a page past the last one redirects to the last), an empty
 state with "New document" when there are none; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
