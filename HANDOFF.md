@@ -1,29 +1,26 @@
-# Передача контекста — снимок на 2026-09-25, main @ c9586e8, prod отсутствует, новый эпик не выбран
+# Передача контекста — снимок на 2026-09-25, main @ f8f8e1e, prod отсутствует, новый эпик не выбран
 
 Файл переписывается целиком, а не дополняется снизу (ADR-0002). Форму проверяет
 `node scripts/check-handoff.mjs`.
 
 ## Сейчас в работе
 
-- Регистрация и вход работают на настоящей базе (эпик `registration`, PR #6–#10, решения в
-  ADR-0005): PostgreSQL в Docker Compose, Drizzle, `Bun.password`, сессии в базе и одна
-  httpOnly cookie `session`, которую ставит только `frontend/src/libs/packages/session`. `/` — первая закрытая страница;
-  `proxy.ts` уводит без cookie на `/sign-in`, с cookie — с `/sign-in` и `/sign-up` на `/`.
-- `/` — экран Documents по макету «Syncpad» (эпик `documents`, PR #11 и #12): сайдбар без
-  Spaces; вид задаёт `?view=` — карточки (Pinned, Recently edited) или таблица с выбором
-  строк и пагинацией; всё на статичных константах, реальный только пользователь из
-  `/auth/me` и выход в меню подвала. Пункты без экранов (Shared with me, Recent, Archive,
-  Activity) — `aria-disabled`; сырые серые макета на мелком тексте заменены на токены с
-  контрастом ≥4.5:1. Исходники артбордов — `.scratch/documents/design-documents*.dc.html`.
-- `/documents/[id]` — редактор документа (эпик `documents`, PR #13, #14): открывается только
-  `weekly-plan`, остальные id — 404. Тело — rich text на Tiptap (ADR-0006): форматирование,
-  ссылки через popover (только http/https/mailto, `class`/`title`/`target`/`rel` из вставки
-  отбрасываются), чек-лист, счётчик слов; сервер отдаёт статичную HTML-версию до монтирования
-  редактора. Сохранения нет — правки живут до перезагрузки.
-- «New document» (сайдбар на `/` и в редакторе) открывает `/documents/new?draft=<uuid>` —
-  пустой черновик на том же редакторе (PR #15): плейсхолдеры «Untitled» / «Start writing»,
-  шаблоны Meeting notes / Weekly plan / Spec, пока документ пуст. Диалог «New document» из
-  макета и меню `/` не сделаны — отдельные тикеты, если понадобятся.
+- Регистрация и вход работают на настоящей базе (эпик `registration`, PR #6–#10, ADR-0005):
+  PostgreSQL в Docker Compose, Drizzle, `Bun.password`, сессии в базе и одна httpOnly cookie
+  `session`, которую ставит только `frontend/src/libs/packages/session`; `proxy.ts` закрывает
+  `/`, `/documents/:id`, `/documents/new`.
+- Документы хранятся в базе (эпик `document-storage`, PR #16–#19, ADR-0007): таблица
+  `documents` (Tiptap JSON в `jsonb`, `title`, `excerpt`, `version`), endpoint'ы
+  `POST/GET/PATCH /documents/:id` и `GET /documents?page=&pageSize=`; доступ только
+  владельцу, чужой id — 404; `PATCH` с устаревшей версией — 409. Сервер проверяет
+  содержимое схемой и нормализует ссылки перед записью.
+- Экраны (эпик `documents`, PR #11–#15, по макету «Syncpad», исходники
+  `.scratch/documents/design-*.dc.html`): `/` — список документов пользователя (карточки
+  «Recently edited» или `?view=table` с пагинацией по `&page=N`, empty state без
+  документов); `/documents/[id]` — редактор на Tiptap (ADR-0006) с автосохранением через ~1 с,
+  статусом Saving/Saved/Couldn't save и сообщением о конфликте с Reload; «New document» —
+  `/documents/new?draft=<uuid>`, документ создаётся первой правкой, адрес меняется через
+  `history.replaceState` без перемонтирования редактора.
 - Нового эпика нет. Эпик `auth-aside` — 4 из 5, `03` (контраст и тёмная тема) отложен
   владельцем.
 
@@ -46,8 +43,15 @@
 
 ## Риски и долги
 
-- Ссылки в документе проверяются только при отрисовке: в JSON Tiptap `href` лежит как есть.
-  До сохранения документов нормализовать `href` через `getLinkHref` на сервере (ADR-0006).
+- Совместного редактирования нет (ADR-0007): две вкладки одного документа получают 409 и
+  Reload, слияния правок нет. Переход на Yjs — отдельный эпик, JSON в `jsonb`
+  переводится в Y.Doc миграцией.
+- Схема содержимого на сервере (`documentContentValidationSchema`) должна меняться вместе с
+  расширениями редактора; `document-schema-sync.test.ts` ловит расхождение.
+- Даты в редакторе и списках считаются в UTC; у читателя далеко от UTC дата может сдвинуться
+  на день.
+- Документ больше лимита server action (2 МБ) отклоняется до вызова action — пользователь
+  видит «Couldn't save» с Retry, а не «too large».
 - `driftless_test` одна на все worktree. Строки тесты убирают за собой по `id`, но схема
   общая: ветки с разными миграциями не должны гонять backend-тесты одновременно — drizzle
   пропускает миграцию, чей `when` старше последней применённой. Миграции под
@@ -64,9 +68,10 @@
 
 ## Дальше
 
-- Выбрать следующий эпик: хранение документов (таблица, endpoint'ы, сохранение из
-  редактора), экран Version history, либо rate limiting входа, подтверждение
-  email, пакет `logger` (сейчас лог 500 без текста ошибки и stack trace), CI в GitHub Actions.
+- Выбрать следующий эпик: совместное редактирование (Yjs + сервер синхронизации), Share и
+  доступ для других людей, диалог «New document» и меню `/` из макета, экран Version
+  history; либо rate limiting входа, подтверждение email, пакет `logger`, CI в GitHub
+  Actions.
 - Убрать рабочие деревья влитых тикетов в `.claude/worktrees/`.
 
 ## Где остальное
