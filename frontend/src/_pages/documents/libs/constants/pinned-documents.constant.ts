@@ -1,14 +1,14 @@
 import { PinnedStatus } from "../enums/enums";
 import { AvatarTone } from "~/libs/enums/enums";
-import { getDocumentPath } from "~/libs/helpers/helpers";
 
-// `href` is the document's page, or null while it has none: only Weekly plan
-// has content to show so far.
+// `href` is the document's page, or null while it has none. These are
+// sample rows: the real documents live under /documents/<uuid>, and none of
+// these ids is one, so none of them links anywhere yet.
 const PINNED_DOCUMENTS = [
   {
     id: "weekly-plan",
     title: "Weekly plan",
-    href: getDocumentPath("weekly-plan"),
+    href: null,
     excerpt:
       "Three things matter this week, everything else can wait. Keep the list short enough that it still fits on one screen on Friday…",
     status: { kind: PinnedStatus.EDITING, label: "2 editing" },

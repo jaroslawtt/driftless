@@ -273,7 +273,10 @@ the extension list is
 Tiptap JSON from `GET /documents/:id` (`getDocument`,
 `frontend/src/packages/documents/api/`, `cache()`d, `null` on 404 →
 `notFound()`), and "Edited … ago", "Created …" and the sidebar's date come
-from its dates (`getDocumentLabels`, UTC). Weekly plan's JSON
+from its dates (`getDocumentLabels`). Those labels are computed in **UTC**,
+not the reader's time zone: the server draws them without knowing it, and
+the browser must draw the same text. A document edited at 00:30 in Kyiv
+(21:30 UTC the day before) reads as the day before. Weekly plan's JSON
 (`weekly-plan-content.constant.ts`) survives only as a template. Content
 styles are
 the `.document-content` rules in `globals.css` (no
