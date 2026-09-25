@@ -13,6 +13,8 @@ const NEW_DOCUMENT = {
   unsavedLabel: "Not saved yet",
   createdLabel: "Created just now",
   recentLabel: "Just now · draft",
+  // The sidebar's label once the first edit has created the document.
+  createdRecentLabel: "Just now",
   content: {
     type: "doc",
     content: [{ type: "heading", attrs: { level: 1 } }, { type: "paragraph" }],

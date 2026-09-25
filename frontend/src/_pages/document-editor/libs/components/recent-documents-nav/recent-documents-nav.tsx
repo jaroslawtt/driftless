@@ -1,16 +1,21 @@
+"use client";
 import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import {
   EDITOR_RECENT_DOCUMENTS,
   NEW_DOCUMENT,
 } from "../../constants/constants";
+import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { DraftDocumentTitle } from "../draft-document-title/draft-document-title";
 import { DisabledLink } from "~/libs/components/components";
+import { getDocumentPath } from "~/libs/helpers/helpers";
 
 type Properties = {
   // The page open in the editor, listed first as the newest: a document,
   // with its own title and when it was edited, or the new draft at its own
-  // URL (with its draft id).
+  // URL (with its draft id). Once its first edit has created the document,
+  // the draft's item leads to the document's own address and is no longer
+  // marked a draft.
   current:
     | { kind: "document"; href: string; title: string; editedLabel: string }
     | { kind: "draft"; href: string };
@@ -62,12 +67,14 @@ const ItemText: FC<ItemProperties> = ({ title, editedLabel }) => {
   );
 };
 
-// The editor's own sidebar section. The open document (or the new draft) is
+// The editor's own sidebar section, inside DocumentSaveProvider. The open document (or the new draft) is
 // the current page; the static entries below it have no page and are shown
 // as unavailable links. "Recent" names the nav but is
 // not a heading, so the first heading on the page is the document's own
 // title.
 const RecentDocumentsNav: FC<Properties> = ({ current }) => {
+  const { document: saved } = useDocumentSave();
+
   return (
     <nav aria-labelledby={LABEL_ID}>
       <p
@@ -80,9 +87,13 @@ const RecentDocumentsNav: FC<Properties> = ({ current }) => {
         {current.kind === "draft" && (
           <li>
             <CurrentItem
-              href={current.href}
+              href={saved === null ? current.href : getDocumentPath(saved.id)}
               title={<DraftDocumentTitle />}
-              editedLabel={NEW_DOCUMENT.recentLabel}
+              editedLabel={
+                saved === null
+                  ? NEW_DOCUMENT.recentLabel
+                  : NEW_DOCUMENT.createdRecentLabel
+              }
             />
           </li>
         )}
