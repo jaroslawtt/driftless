@@ -1,5 +1,5 @@
 import { type Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
 import {
   DocumentSaveProvider,
@@ -29,21 +29,32 @@ type Properties = {
 };
 
 // The sidebar's "Recent" list: the user's most recently edited documents,
-// with labels from the moment the page is drawn.
+// with labels from the moment the page is drawn. The list is secondary to
+// the page: if it fails (backend error, an answer off the schema), the list
+// is empty and the sidebar shows only the open document or draft, instead of
+// the whole editor going to `app/error.tsx` — and a real 404 of the
+// document still reaching notFound(). Next's own control-flow errors
+// (the /session-expired redirect on a 401) go through unstable_rethrow.
 const getRecentDocuments = async (
   now: Date,
 ): Promise<EditorRecentDocument[]> => {
-  const { items } = await getDocuments({
-    page: 1,
-    pageSize: RECENT_DOCUMENTS_LIMIT,
-  });
+  try {
+    const { items } = await getDocuments({
+      page: 1,
+      pageSize: RECENT_DOCUMENTS_LIMIT,
+    });
 
-  return items.map((document) => ({
-    id: document.id,
-    href: getDocumentPath(document.id),
-    title: document.title,
-    editedLabel: getDocumentLabels(document, now).recentLabel,
-  }));
+    return items.map((document) => ({
+      id: document.id,
+      href: getDocumentPath(document.id),
+      title: document.title,
+      editedLabel: getDocumentLabels(document, now).recentLabel,
+    }));
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return [];
+  }
 };
 
 // One document in the editor, loaded from GET /documents/:id. The page
@@ -53,8 +64,9 @@ const getRecentDocuments = async (
 // by DocumentSaveProvider, which also feeds the save state in the top bar
 // and the version in the status bar. The signed-in user is the one avatar
 // in the top bar: only the owner can open a document (ADR-0007, decision
-// 6). The sidebar lists the user's recent documents (GET /documents). Like the Documents screen it awaits the signed-in user before
-// rendering, so a rejected session redirects before the first byte. An id
+// 6). The sidebar lists the user's recent documents (GET /documents). Like
+// the Documents screen it awaits the signed-in user before rendering, so a
+// rejected session redirects before the first byte. An id
 // the backend does not know — malformed, missing or someone else's — is a
 // 404.
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {

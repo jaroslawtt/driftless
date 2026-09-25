@@ -44,6 +44,13 @@ vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
+  // Как настоящий: пропускает дальше ошибки redirect и notFound, остальные
+  // оставляет вызывающему.
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_")) {
+      throw error;
+    }
+  }),
 }));
 
 // Действие выхода ходит в backend и удаляет cookie — здесь проверяется только,
@@ -102,6 +109,13 @@ const getBackendDocument = (): Record<string, unknown> => ({
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+// Сколько мс прошло с начала UTC-суток `days` дней назад. Дни в подписях
+// считаются по календарю UTC, и такой срок даёт ровно «Yesterday» или
+// «3 days ago» в любое время суток.
+const sinceUtcDayStart = (days: number): number => {
+  return Date.now() - (Math.floor(Date.now() / DAY) - days) * DAY;
+};
+
 // Строка списка GET /documents: правили `ago` мс назад. Время считается,
 // когда backend отвечает, то есть чуть позже, чем страница берёт «сейчас»,
 // поэтому у каждого срока запас от границы подписи.
@@ -131,8 +145,8 @@ const getRecentList = (
 ): Record<string, unknown> => {
   const others = [
     getSummary(OTHER_IDS[0], "Trip checklist", 2 * HOUR + 10 * MINUTE),
-    getSummary(OTHER_IDS[1], "Interview questions", DAY + 2 * HOUR),
-    getSummary(OTHER_IDS[2], "Reading list", 3 * DAY + 2 * HOUR),
+    getSummary(OTHER_IDS[1], "Interview questions", sinceUtcDayStart(1)),
+    getSummary(OTHER_IDS[2], "Reading list", sinceUtcDayStart(3)),
   ];
   const items = withCurrent
     ? [getSummary(DOCUMENT_ID, "Weekly plan", 2 * MINUTE + 5000), ...others]
@@ -338,6 +352,54 @@ describe("DocumentEditorPage", () => {
     ]);
     expect(links[0]).not.toHaveAttribute("aria-current");
     expect(links[1]).toHaveAttribute("aria-current", "page");
+  });
+
+  it.each([
+    ["500", () => Response.json({ message: "Boom" }, { status: 500 })],
+    ["ответ не по схеме", () => Response.json({ items: "none" })],
+  ])(
+    "список Recent недоступен (%s) — документ открыт, в Recent только он",
+    async (_, listResponse) => {
+      stubFetch((url) => {
+        if (url.endsWith("/auth/me")) {
+          return Response.json({ user: USER });
+        }
+
+        return url.includes("/documents?")
+          ? listResponse()
+          : Response.json(getBackendDocument());
+      });
+
+      render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+      expect(await screen.findByRole("textbox")).toBeInTheDocument();
+
+      const links = within(
+        screen.getByRole("navigation", { name: "Recent" }),
+      ).getAllByRole("link");
+
+      expect(links.map((link) => link.textContent)).toEqual([
+        "Weekly plan2 minutes ago",
+      ]);
+      expect(links[0]).toHaveAttribute("aria-current", "page");
+    },
+  );
+
+  it("неизвестный id при недоступном списке — всё равно notFound", async () => {
+    stubFetch((url) => {
+      if (url.endsWith("/auth/me")) {
+        return Response.json({ user: USER });
+      }
+
+      return url.includes("/documents?")
+        ? Response.json({ message: "Boom" }, { status: 500 })
+        : Response.json({ message: "Document not found" }, { status: 404 });
+    });
+
+    await expect(
+      DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(notFound).toHaveBeenCalledOnce();
   });
 
   it("404 от backend — notFound", async () => {

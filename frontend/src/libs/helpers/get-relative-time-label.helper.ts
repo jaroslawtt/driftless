@@ -4,7 +4,7 @@
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const WEEK = 7 * DAY;
+const DAYS_IN_WEEK = 7;
 
 const RELATIVE_TIME = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -25,10 +25,18 @@ const getDateLabel = (date: Date, now: Date): string => {
     : `${dayMonth} ${date.getUTCFullYear()}`;
 };
 
-// How long ago a moment was, for "Edited …" and the sidebar's Recent list:
-// "just now" under a minute, then minutes, hours and days ("5 minutes ago",
-// "yesterday"), and from a week on the date itself ("14 Sep"). A moment in
-// the future (a clock ahead of the server's) reads as "just now".
+// Whole UTC calendar days between two moments: 23:00 and 01:00 the next
+// day are one day apart.
+const getCalendarDayDifference = (from: Date, to: Date): number => {
+  return Math.floor(to.getTime() / DAY) - Math.floor(from.getTime() / DAY);
+};
+
+// How long ago a moment was, for "Edited …" and the document lists: "just
+// now" under a minute, then minutes and hours up to a day. From a day on it
+// counts UTC calendar days, not 24-hour spans, so "yesterday" is the
+// previous date and 47 hours ago reads "2 days ago"; from the seventh
+// calendar day back it is the date itself ("14 Sep"). A moment in the
+// future (a clock ahead of the server's) reads as "just now".
 const getRelativeTimeLabel = (isoDate: string, now: Date): string => {
   const date = new Date(isoDate);
   const elapsed = now.getTime() - date.getTime();
@@ -45,8 +53,10 @@ const getRelativeTimeLabel = (isoDate: string, now: Date): string => {
     return RELATIVE_TIME.format(-Math.floor(elapsed / HOUR), "hour");
   }
 
-  if (elapsed < WEEK) {
-    return RELATIVE_TIME.format(-Math.floor(elapsed / DAY), "day");
+  const days = getCalendarDayDifference(date, now);
+
+  if (days < DAYS_IN_WEEK) {
+    return RELATIVE_TIME.format(-days, "day");
   }
 
   return getDateLabel(date, now);
