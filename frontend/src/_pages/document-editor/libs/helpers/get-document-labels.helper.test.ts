@@ -21,7 +21,14 @@ describe("getDocumentLabels", () => {
     [ago(2 * MINUTE + 5000), "Edited 2 minutes ago", "2 minutes ago"],
     [ago(3 * HOUR), "Edited 3 hours ago", "3 hours ago"],
     [ago(DAY), "Edited yesterday", "Yesterday"],
+    // Дни — по календарю UTC, а не по 24 часа: 24 Sep 00:00 — вчера,
+    // 23 Sep 23:00 (37 ч назад) и 23 Sep 13:00 (47 ч) — уже позавчера.
+    [ago(36 * HOUR), "Edited yesterday", "Yesterday"],
+    [ago(37 * HOUR), "Edited 2 days ago", "2 days ago"],
+    [ago(47 * HOUR), "Edited 2 days ago", "2 days ago"],
     [ago(6 * DAY), "Edited 6 days ago", "6 days ago"],
+    // 18 Sep 23:00 — седьмой календарный день назад: уже дата.
+    [ago(6 * DAY + 13 * HOUR), "Edited 18 Sep", "18 Sep"],
     ["2026-09-14T08:00:00.000Z", "Edited 14 Sep", "14 Sep"],
     ["2025-12-31T23:00:00.000Z", "Edited 31 Dec 2025", "31 Dec 2025"],
   ])("правка %s — %s", (updatedAt, editedLabel, recentLabel) => {

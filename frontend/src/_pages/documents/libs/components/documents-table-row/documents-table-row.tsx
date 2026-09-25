@@ -1,13 +1,7 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { type TableDocument } from "../../types/types";
-import { DocumentStatusLabel } from "../document-status-label/document-status-label";
-import { SpaceLabel } from "../space-label/space-label";
-import {
-  CollaboratorAvatars,
-  DisabledLink,
-  Icon,
-} from "~/libs/components/components";
+import { type DocumentListItem } from "../../types/types";
+import { Icon } from "~/libs/components/components";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
@@ -15,22 +9,19 @@ const CELL_CLASS = "py-0 pr-0 pl-3.5";
 const TEXT_CELL_CLASS = cn(CELL_CLASS, "text-[12.5px] text-foreground-600");
 
 type Properties = {
-  document: TableDocument;
+  document: DocumentListItem;
   isSelected: boolean;
-  onSelectedChange: (id: TableDocument["id"], isSelected: boolean) => void;
+  onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
 
-const getSharedWithLabel = (count: number): string => {
-  return `Shared with ${count} ${count === 1 ? "person" : "people"}`;
-};
-
+// Versions is the document's own version number: every save raises it by
+// one. The owner is the only person who can edit a document for now, so
+// "Last edited" names them as "You".
 const DocumentsTableRow: FC<Properties> = ({
   document,
   isSelected,
   onSelectedChange,
 }) => {
-  const sharedWithCount =
-    document.collaborators.length + document.overflowCount;
   const titleClass = cn("truncate text-[13.5px]", isSelected && "font-medium");
 
   return (
@@ -55,46 +46,22 @@ const DocumentsTableRow: FC<Properties> = ({
             strokeWidth={1.8}
             className="size-4 shrink-0 text-foreground-400"
           />
-          {/* Only a document with a page opens; the rest stay unavailable. */}
-          {document.href === null ? (
-            <DisabledLink className={titleClass}>{document.title}</DisabledLink>
-          ) : (
-            <Link
-              href={document.href}
-              className={cn(
-                titleClass,
-                "rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
-              )}
-            >
-              {document.title}
-            </Link>
-          )}
-          {document.status && <DocumentStatusLabel status={document.status} />}
-          {document.commentCount !== null && (
-            <span className="inline-flex shrink-0 items-center gap-[5px] text-[11.5px] text-muted-foreground">
-              <Icon name="comment" className="size-3" />
-              <span aria-hidden="true">{document.commentCount}</span>
-              <span className="sr-only">{`${document.commentCount} comments`}</span>
-            </span>
-          )}
+          <Link
+            href={document.href}
+            className={cn(
+              titleClass,
+              "rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+            )}
+          >
+            {document.title}
+          </Link>
         </div>
       </TableCell>
-      <TableCell className={CELL_CLASS}>
-        <SpaceLabel space={document.space} />
-      </TableCell>
-      <TableCell className={CELL_CLASS}>
-        <CollaboratorAvatars
-          collaborators={document.collaborators}
-          overflowCount={document.overflowCount}
-          isOnSelectedRow={isSelected}
-        />
-        <span className="sr-only">{getSharedWithLabel(sharedWithCount)}</span>
-      </TableCell>
       <TableCell className={cn(TEXT_CELL_CLASS, "text-right")}>
-        {document.versions}
+        {document.version}
       </TableCell>
       <TableCell className={TEXT_CELL_CLASS}>
-        {`${document.editedLabel} · ${document.editedBy}`}
+        {`${document.editedLabel} · You`}
       </TableCell>
       <TableCell className="py-0 pr-3.5 pl-3.5">
         {/* The design shows it only on selected rows. Here it also shows

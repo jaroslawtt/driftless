@@ -1,5 +1,5 @@
 import { type Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
 import {
   DocumentSaveProvider,
@@ -10,7 +10,9 @@ import {
   RecentDocumentsNav,
   StoredDocumentWorkspace,
 } from "./libs/components/components";
+import { RECENT_DOCUMENTS_LIMIT } from "./libs/constants/constants";
 import { getDocumentLabels } from "./libs/helpers/helpers";
+import { type EditorRecentDocument } from "./libs/types/types";
 import { AppSidebar } from "~/libs/components/components";
 import { AppRoute, AvatarTone } from "~/libs/enums/enums";
 import {
@@ -18,12 +20,41 @@ import {
   getNameParts,
   getNewDocumentPath,
 } from "~/libs/helpers/helpers";
-import { getDocument } from "~/packages/documents/api/api";
+import { getDocument, getDocuments } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   params: Promise<{ id: string }>;
+};
+
+// The sidebar's "Recent" list: the user's most recently edited documents,
+// with labels from the moment the page is drawn. The list is secondary to
+// the page: if it fails (backend error, an answer off the schema), the list
+// is empty and the sidebar shows only the open document or draft, instead of
+// the whole editor going to `app/error.tsx` — and a real 404 of the
+// document still reaching notFound(). Next's own control-flow errors
+// (the /session-expired redirect on a 401) go through unstable_rethrow.
+const getRecentDocuments = async (
+  now: Date,
+): Promise<EditorRecentDocument[]> => {
+  try {
+    const { items } = await getDocuments({
+      page: 1,
+      pageSize: RECENT_DOCUMENTS_LIMIT,
+    });
+
+    return items.map((document) => ({
+      id: document.id,
+      href: getDocumentPath(document.id),
+      title: document.title,
+      editedLabel: getDocumentLabels(document, now).recentLabel,
+    }));
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return [];
+  }
 };
 
 // One document in the editor, loaded from GET /documents/:id. The page
@@ -33,15 +64,18 @@ type Properties = {
 // by DocumentSaveProvider, which also feeds the save state in the top bar
 // and the version in the status bar. The signed-in user is the one avatar
 // in the top bar: only the owner can open a document (ADR-0007, decision
-// 6). Like the Documents screen it awaits the signed-in user before
-// rendering, so a rejected session redirects before the first byte. An id
+// 6). The sidebar lists the user's recent documents (GET /documents). Like
+// the Documents screen it awaits the signed-in user before rendering, so a
+// rejected session redirects before the first byte. An id
 // the backend does not know — malformed, missing or someone else's — is a
 // 404.
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { id } = await params;
-  const [{ fullName, email }, document] = await Promise.all([
+  const now = new Date();
+  const [{ fullName, email }, document, recentDocuments] = await Promise.all([
     getCurrentUser(),
     getDocument(id),
+    getRecentDocuments(now),
   ]);
 
   if (document === null) {
@@ -51,7 +85,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { initials, shortName } = getNameParts(fullName);
   const { editedLabel, createdLabel, recentLabel } = getDocumentLabels(
     document,
-    new Date(),
+    now,
   );
 
   return (
@@ -68,10 +102,12 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
           <RecentDocumentsNav
             current={{
               kind: "document",
+              id: document.id,
               href: getDocumentPath(document.id),
               title: document.title,
               editedLabel: recentLabel,
             }}
+            documents={recentDocuments}
           />
         </AppSidebar>
         <main className="flex min-w-0 flex-1 flex-col">
@@ -114,9 +150,10 @@ type NewDocumentProperties = {
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
-  const [{ fullName, email }, { draft }] = await Promise.all([
+  const [{ fullName, email }, { draft }, recentDocuments] = await Promise.all([
     getCurrentUser(),
     searchParams,
+    getRecentDocuments(new Date()),
   ]);
   const { initials, shortName } = getNameParts(fullName);
   const draftId = typeof draft === "string" ? draft : "";
@@ -132,7 +169,10 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
             email={email}
             signOutAction={userSignOutAction}
           >
-            <RecentDocumentsNav current={{ kind: "draft", href: draftPath }} />
+            <RecentDocumentsNav
+              current={{ kind: "draft", href: draftPath }}
+              documents={recentDocuments}
+            />
           </AppSidebar>
           <main className="flex min-w-0 flex-1 flex-col">
             <EditorTopBar

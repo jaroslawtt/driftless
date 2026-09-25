@@ -1,5 +1,4 @@
 import { type FC } from "react";
-import { DOCUMENTS_SUMMARY } from "../../constants/constants";
 import { type DocumentsView } from "../../types/types";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
@@ -11,11 +10,13 @@ const TOOL_BUTTON_CLASS =
 
 type Properties = {
   view: DocumentsView;
+  // How many documents the user has in all, from GET /documents.
+  documentCount: number;
 };
 
 // The card view offers sorting, the table view Filter and Columns; none of
 // them does anything yet. The table's controls are marked unavailable.
-const DocumentsHeader: FC<Properties> = ({ view }) => {
+const DocumentsHeader: FC<Properties> = ({ view, documentCount }) => {
   return (
     <header
       className={cn(
@@ -28,8 +29,7 @@ const DocumentsHeader: FC<Properties> = ({ view }) => {
           All documents
         </h1>
         <p className="mt-[5px] text-[13px] text-muted-foreground">
-          {DOCUMENTS_SUMMARY.total} documents &middot;{" "}
-          {DOCUMENTS_SUMMARY.editingNow} people editing right now
+          {`${documentCount} ${documentCount === 1 ? "document" : "documents"}`}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">

@@ -8,6 +8,8 @@ import { userSignOutAction } from "~/packages/users/users";
 type Properties = {
   fullName: string;
   email: string;
+  // How many documents the user has in all, next to "All documents".
+  documentCount: number;
 };
 
 const NAV_ITEM_CLASS =
@@ -15,7 +17,11 @@ const NAV_ITEM_CLASS =
 
 // The shared sidebar with the Documents navigation: only "All documents" has
 // a page. The design's "Spaces" section is left out.
-const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
+const DocumentsSidebar: FC<Properties> = ({
+  fullName,
+  email,
+  documentCount,
+}) => {
   return (
     <AppSidebar
       fullName={fullName}
@@ -33,7 +39,7 @@ const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
                   className="size-[15px] shrink-0"
                 />
                 {item.label}
-                {item.count !== null && (
+                {item.showsDocumentCount && (
                   <span
                     className={cn(
                       "ml-auto text-xs",
@@ -42,7 +48,7 @@ const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
                         : "text-muted-foreground",
                     )}
                   >
-                    {item.count}
+                    {documentCount}
                   </span>
                 )}
               </>
@@ -60,6 +66,15 @@ const DocumentsSidebar: FC<Properties> = ({ fullName, email }) => {
                   <Link
                     href={item.href}
                     aria-current={item.isActive ? "page" : undefined}
+                    // The label and the number are adjacent text, which a
+                    // screen reader reads as one word ("All documents12").
+                    // A hidden separator does not help: the accessible name
+                    // trims each piece of text, so the name says it itself.
+                    aria-label={
+                      item.showsDocumentCount
+                        ? `${item.label}, ${documentCount}`
+                        : undefined
+                    }
                     className={cn(
                       NAV_ITEM_CLASS,
                       "outline-none focus-visible:ring-3 focus-visible:ring-ring/50",

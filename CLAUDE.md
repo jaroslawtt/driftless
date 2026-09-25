@@ -15,15 +15,22 @@ controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user) and the `documents` controller (`POST /documents`,
 `GET /documents/:id`, `PATCH /documents/:id`, which the editor calls, and
-`GET /documents`, the caller's list, which nothing calls yet), the
+`GET /documents`, the caller's list, which the Documents screen and the
+editor sidebar call), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
-behind sign-in, static data apart from the signed-in user in its sidebar
-footer; cards by default, a table with row selection at `/?view=table`; and
+behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
+`frontend/src/packages/documents/api/`) — "Recently edited" rows (the
+first eight) by default, a table with row selection at `/?view=table`, paged
+by
+`&page=N` (links; a page past the last one redirects to the last), an empty
+state with "New document" when there are none; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
-autosaves every edit; the sidebar's other entries and the Documents screen's
-lists are still static; and `/documents/new` — a blank document the
+autosaves every edit; its sidebar's "Recent" lists the user's 5 most
+recently edited documents, the open one marked (if that list fails, only
+the open document or draft — the editor still opens); and `/documents/new` — a
+blank document the
 sidebar's "New document" opens, the same editor with templates, created by
 its first edit) and
 `shared`
@@ -261,7 +268,7 @@ block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
 light theme only, `foreground-700`, `foreground-600` (text) and
 `foreground-400` (icons only: 2.6:1 on white is too faint for text) and
-`foreground-300` (a fill for the Documents table's space markers), named by
+`foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
 it).
@@ -293,9 +300,12 @@ the extension list is
 Tiptap JSON from `GET /documents/:id` (`getDocument`,
 `frontend/src/packages/documents/api/`, `cache()`d, `null` on 404 →
 `notFound()`), and "Edited … ago", "Created …" and the sidebar's date come
-from its dates (`getDocumentLabels`). Those labels are computed in **UTC**,
-not the reader's time zone: the server draws them without knowing it, and
-the browser must draw the same text. A document edited at 00:30 in Kyiv
+from its dates (`getDocumentLabels`, on `getRelativeTimeLabel` in
+`frontend/src/libs/helpers/`, which the Documents lists use too). Those
+labels are computed in **UTC**, not the reader's time zone: the server draws
+them without knowing it, and the browser must draw the same text. Past a
+day they count UTC calendar days ("yesterday" is the previous date, 47 hours
+ago is "2 days ago"). A document edited at 00:30 in Kyiv
 (21:30 UTC the day before) reads as the day before. Weekly plan's JSON
 (`weekly-plan-content.constant.ts`) survives only as a template. Content
 styles are

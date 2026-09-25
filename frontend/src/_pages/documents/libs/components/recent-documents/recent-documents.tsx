@@ -1,11 +1,21 @@
 import { type FC } from "react";
-import { RECENT_DOCUMENTS } from "../../constants/constants";
+import { type DocumentListItem } from "../../types/types";
 import { RecentDocumentRow } from "../recent-document-row/recent-document-row";
 import { DisabledLink, SectionHeading } from "~/libs/components/components";
+import { type Collaborator } from "~/libs/types/types";
 
 const HEADING_ID = "recent-heading";
 
-const RecentDocuments: FC = () => {
+type Properties = {
+  documents: readonly DocumentListItem[];
+  // The signed-in user, the one person who can open these documents.
+  owner: Collaborator;
+};
+
+// The card view: the user's most recently edited documents, newest first.
+// The design's "Pinned" section above it is left out until documents can be
+// pinned.
+const RecentDocuments: FC<Properties> = ({ documents, owner }) => {
   return (
     <section aria-labelledby={HEADING_ID}>
       <div className="flex items-baseline justify-between pb-2.5">
@@ -16,8 +26,12 @@ const RecentDocuments: FC = () => {
         </DisabledLink>
       </div>
       <ul className="overflow-hidden rounded-lg border">
-        {RECENT_DOCUMENTS.map((document) => (
-          <RecentDocumentRow key={document.id} document={document} />
+        {documents.map((document) => (
+          <RecentDocumentRow
+            key={document.id}
+            document={document}
+            owner={owner}
+          />
         ))}
       </ul>
     </section>

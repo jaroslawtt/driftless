@@ -1,20 +1,17 @@
+import Link from "next/link";
 import { type FC } from "react";
-import { DOCUMENTS_SUMMARY, TABLE_DOCUMENTS } from "../../constants/constants";
+import { getTablePagePath } from "../../helpers/helpers";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
-const PAGE_SIZE = TABLE_DOCUMENTS.length;
-const PAGE_COUNT = Math.ceil(DOCUMENTS_SUMMARY.total / PAGE_SIZE);
-
-// The table always shows its first page, so First and Previous are truly
-// disabled. Next and Last do nothing yet: they look enabled, as in the
-// design, but are marked unavailable like the page's other inert controls.
-const PAGE_BUTTONS = [
-  { label: "First page", icon: "firstPage", isDisabled: true },
-  { label: "Previous page", icon: "previousPage", isDisabled: true },
-  { label: "Next page", icon: "nextPage", isDisabled: false },
-  { label: "Last page", icon: "lastPage", isDisabled: false },
-] as const;
+type Properties = {
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  // Rows on this page, and documents in all.
+  itemCount: number;
+  total: number;
+};
 
 // A disabled button keeps full opacity and takes the design's fill and
 // faint icon instead of the shadcn fade; the faint grey is an icon on a
@@ -22,33 +19,65 @@ const PAGE_BUTTONS = [
 const PAGE_BUTTON_CLASS =
   "size-[30px] rounded-md text-foreground-700 disabled:bg-row-selected disabled:text-foreground-300 disabled:opacity-100";
 
-const DocumentsTablePagination: FC = () => {
+// Pages are links to `/?view=table&page=N`, so a page survives a reload and
+// can be shared. A step that would go nowhere (First and Previous on the
+// first page, Next and Last on the last) is a disabled button instead.
+const DocumentsTablePagination: FC<Properties> = ({
+  page,
+  pageCount,
+  pageSize,
+  itemCount,
+  total,
+}) => {
+  const first = (page - 1) * pageSize + 1;
+  const last = first + itemCount - 1;
+  const steps = [
+    { label: "First page", icon: "firstPage", target: 1 },
+    { label: "Previous page", icon: "previousPage", target: page - 1 },
+    { label: "Next page", icon: "nextPage", target: page + 1 },
+    { label: "Last page", icon: "lastPage", target: pageCount },
+  ] as const;
+
   return (
     <div className="flex items-center justify-between pt-3.5">
       <p className="text-[12.5px] text-muted-foreground">
-        Showing 1&ndash;{PAGE_SIZE} of {DOCUMENTS_SUMMARY.total} documents
+        Showing {first}&ndash;{last} of {total} documents
       </p>
       <div className="flex items-center gap-3">
         <p className="text-[12.5px] text-foreground-700">
-          Page <strong className="font-medium">1</strong> of {PAGE_COUNT}
+          Page <strong className="font-medium">{page}</strong> of {pageCount}
         </p>
-        <div className="flex gap-1">
-          {PAGE_BUTTONS.map(({ label, icon, isDisabled }) => (
-            <Button
-              key={label}
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label={label}
-              {...(isDisabled
-                ? { disabled: true }
-                : { "aria-disabled": "true" as const })}
-              className={PAGE_BUTTON_CLASS}
-            >
-              <Icon name={icon} className="size-3.5" />
-            </Button>
-          ))}
-        </div>
+        <nav aria-label="Pagination" className="flex gap-1">
+          {steps.map(({ label, icon, target }) => {
+            const content = <Icon name={icon} className="size-3.5" />;
+
+            return target < 1 || target > pageCount || target === page ? (
+              <Button
+                key={label}
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={label}
+                disabled
+                className={PAGE_BUTTON_CLASS}
+              >
+                {content}
+              </Button>
+            ) : (
+              <Button
+                key={label}
+                asChild
+                variant="outline"
+                size="icon"
+                className={PAGE_BUTTON_CLASS}
+              >
+                <Link href={getTablePagePath(target)} aria-label={label}>
+                  {content}
+                </Link>
+              </Button>
+            );
+          })}
+        </nav>
       </div>
     </div>
   );

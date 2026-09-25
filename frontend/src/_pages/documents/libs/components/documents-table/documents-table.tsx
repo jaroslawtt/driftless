@@ -1,8 +1,7 @@
 "use client";
 
-import { type FC, useCallback, useState } from "react";
-import { TABLE_DOCUMENTS } from "../../constants/constants";
-import { type TableDocument } from "../../types/types";
+import { type FC, useCallback, useMemo, useState } from "react";
+import { type DocumentListItem } from "../../types/types";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
 import { Icon } from "~/libs/components/components";
@@ -16,36 +15,44 @@ import {
 } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
-type DocumentId = TableDocument["id"];
-
-const ALL_IDS: readonly DocumentId[] = TABLE_DOCUMENTS.map(({ id }) => id);
+type DocumentId = DocumentListItem["id"];
 
 const HEAD_CLASS =
   "h-[38px] py-0 pr-0 pl-3.5 text-[11.5px] font-medium text-muted-foreground";
 
 const getSelectAllState = (
   selectedCount: number,
+  rowCount: number,
 ): boolean | "indeterminate" => {
   if (selectedCount === 0) {
     return false;
   }
 
-  return selectedCount === ALL_IDS.length ? true : "indeterminate";
+  return selectedCount === rowCount ? true : "indeterminate";
 };
 
-// The one client component on the page: row selection is its only state.
-// "Select all" clears the selection once every row is selected, and shows
-// the mixed state while only some are.
-const DocumentsTable: FC = () => {
+type Properties = {
+  // One page of the user's documents, the most recently edited first.
+  documents: readonly DocumentListItem[];
+};
+
+// The one client component on the page: row selection is its only state,
+// and it covers the rows of this page. The page keys the table by its page
+// number, so another page starts with nothing selected. "Select all" clears
+// the selection once every row is selected, and shows the mixed state while
+// only some are. The design's "Space" and "Shared with" columns are left
+// out: documents have no spaces and no one to share them with yet.
+const DocumentsTable: FC<Properties> = ({ documents }) => {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
+  const allIds = useMemo(() => documents.map(({ id }) => id), [documents]);
 
   const handleSelectAllChange = useCallback((): void => {
     setSelectedIds((current) => {
-      return current.size === ALL_IDS.length ? new Set() : new Set(ALL_IDS);
+      return current.size === allIds.length ? new Set() : new Set(allIds);
     });
-  }, []);
+  }, [allIds]);
 
   const handleRowSelectedChange = useCallback(
     (id: DocumentId, isSelected: boolean): void => {
@@ -84,19 +91,13 @@ const DocumentsTable: FC = () => {
               <TableHead scope="col" className={cn(HEAD_CLASS, "w-[29px]")}>
                 <Checkbox
                   aria-label="Select all documents"
-                  checked={getSelectAllState(selectedIds.size)}
+                  checked={getSelectAllState(selectedIds.size, allIds.length)}
                   onCheckedChange={handleSelectAllChange}
                   className="size-[15px]"
                 />
               </TableHead>
               <TableHead scope="col" className={HEAD_CLASS}>
                 Name
-              </TableHead>
-              <TableHead scope="col" className={cn(HEAD_CLASS, "w-[110px]")}>
-                Space
-              </TableHead>
-              <TableHead scope="col" className={cn(HEAD_CLASS, "w-[118px]")}>
-                Shared with
               </TableHead>
               <TableHead
                 scope="col"
@@ -124,7 +125,7 @@ const DocumentsTable: FC = () => {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {TABLE_DOCUMENTS.map((document) => (
+            {documents.map((document) => (
               <DocumentsTableRow
                 key={document.id}
                 document={document}
