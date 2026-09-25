@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { documentListResponseValidationSchema } from "@shared/index";
 import { eq, inArray, sql } from "drizzle-orm";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -317,6 +318,180 @@ describe("POST /documents", () => {
   });
 });
 
+describe("GET /documents", () => {
+  type ListBody = {
+    items: Record<string, unknown>[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+
+  const list = async (author: Author, query = ""): Promise<Response> => {
+    return await request({
+      method: "GET",
+      path: `/documents${query}`,
+      token: author.token,
+    });
+  };
+
+  const listBody = async (author: Author, query = ""): Promise<ListBody> => {
+    const response = await list(author, query);
+    expect(response.status).toBe(200);
+
+    return (await response.json()) as ListBody;
+  };
+
+  const ids = (body: ListBody): unknown[] => {
+    return body.items.map((item) => item["id"]);
+  };
+
+  // Rows written one after another may share a timestamp; the order under
+  // test is set explicitly instead.
+  const setUpdatedAt = async (id: string, updatedAt: Date): Promise<void> => {
+    await database.client
+      .update(documentModel)
+      .set({ updatedAt })
+      .where(eq(documentModel.id, id));
+  };
+
+  const createDocuments = async (
+    author: Author,
+    count: number,
+  ): Promise<DocumentBody[]> => {
+    const documents: DocumentBody[] = [];
+
+    for (let index = 0; index < count; index += 1) {
+      documents.push(await createDocument(author));
+    }
+
+    return documents;
+  };
+
+  test("200: only the caller's documents, newest update first, without content", async () => {
+    const author = await signUp();
+    const stranger = await signUp();
+    const oldest = await createDocument(author, {
+      title: "",
+      content: doc(heading("Oldest"), paragraph("First  line"), paragraph("x")),
+    });
+    const newest = await createDocument(author);
+    const middle = await createDocument(author);
+    await createDocument(stranger);
+    const now = Date.now();
+    await setUpdatedAt(oldest.id, new Date(now - 3 * 60_000));
+    await setUpdatedAt(middle.id, new Date(now - 2 * 60_000));
+    await setUpdatedAt(newest.id, new Date(now - 60_000));
+
+    const body = await listBody(author);
+
+    expect(body).toMatchObject({ total: 3, page: 1, pageSize: 8 });
+    expect(ids(body)).toEqual([newest.id, middle.id, oldest.id]);
+    expect(body.items[2]).toEqual({
+      id: oldest.id,
+      title: "Oldest",
+      excerpt: "First line x",
+      version: 1,
+      createdAt: oldest.createdAt,
+      updatedAt: new Date(now - 3 * 60_000).toISOString(),
+    });
+    expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
+      true,
+    );
+  });
+
+  test("200: documents updated at the same moment are ordered by id", async () => {
+    const author = await signUp();
+    const documents = await createDocuments(author, 3);
+    const moment = new Date();
+
+    for (const document of documents) {
+      await setUpdatedAt(document.id, moment);
+    }
+
+    const body = await listBody(author);
+
+    expect(ids(body)).toEqual(
+      documents.map((document) => document.id).sort().reverse(),
+    );
+  });
+
+  test("200: pages split the list and each carries the total", async () => {
+    const author = await signUp();
+    const documents = await createDocuments(author, 5);
+    const now = Date.now();
+
+    // documents[0] is the newest.
+    for (const [index, document] of documents.entries()) {
+      await setUpdatedAt(document.id, new Date(now - index * 60_000));
+    }
+
+    const expected = documents.map((document) => document.id);
+    const pages = await Promise.all(
+      [1, 2, 3, 4].map((page) =>
+        listBody(author, `?page=${String(page)}&pageSize=2`),
+      ),
+    );
+
+    expect(pages.map(ids)).toEqual([
+      expected.slice(0, 2),
+      expected.slice(2, 4),
+      expected.slice(4),
+      [],
+    ]);
+
+    for (const [index, body] of pages.entries()) {
+      expect(body).toMatchObject({ total: 5, page: index + 1, pageSize: 2 });
+    }
+  });
+
+  test("200: page 1 and 8 per page by default; 50 per page is allowed", async () => {
+    const author = await signUp();
+    await createDocuments(author, 9);
+
+    const byDefault = await listBody(author);
+    const largest = await listBody(author, "?pageSize=50");
+
+    expect(byDefault).toMatchObject({ total: 9, page: 1, pageSize: 8 });
+    expect(byDefault.items).toHaveLength(8);
+    expect(largest).toMatchObject({ total: 9, page: 1, pageSize: 50 });
+    expect(largest.items).toHaveLength(9);
+  });
+
+  test("200: no documents is an empty page", async () => {
+    const author = await signUp();
+
+    expect(await listBody(author)).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  test.each([
+    "?page=0",
+    "?page=-1",
+    "?page=abc",
+    "?page=1.5",
+    "?page=",
+    "?page=1e1",
+    "?page=99999999999999999999",
+    "?pageSize=0",
+    "?pageSize=51",
+    "?pageSize=",
+    "?pageSize=8x",
+  ])("422: %s", async (query) => {
+    const author = await signUp();
+
+    const response = await list(author, query);
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      message: "Invalid page or page size",
+    });
+  });
+});
+
 describe("GET /documents/:id", () => {
   test("200: the author reads the document", async () => {
     const author = await signUp();
@@ -519,9 +694,11 @@ describe("PATCH /documents/:id", () => {
 });
 
 describe("without a session", () => {
-  test("401 on create, read and update", async () => {
+  test("401 on create, list, read and update", async () => {
     const id = crypto.randomUUID();
     const responses = await Promise.all([
+      request({ method: "GET", path: "/documents" }),
+      request({ method: "GET", path: "/documents?page=0" }),
       request({
         method: "POST",
         path: "/documents",
