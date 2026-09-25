@@ -67,19 +67,26 @@ never reaches the browser.
 
 The third table is `documents` (`backend/src/packages/documents/`: model,
 entity, repository, service, controller; ADR-0007): `owner_id` (cascades on
-user delete), `title`, `content` (Tiptap JSON in `jsonb`), `version` (from 1),
+user delete), `title`, `excerpt` (text, default `''`), `content` (Tiptap
+JSON in `jsonb`), `version` (from 1),
 timestamps, index `(owner_id, updated_at desc)`. All four routes sit behind
 `sessionPlugin`, the writing ones also behind a 2 MiB body limit (413).
 `GET /documents?page=&pageSize=` (page from 1, default 1; pageSize 1–50,
-default 8; anything else, `1e1` and `""` included, is 422
-`{ message: "Invalid page or page size" }`) answers
+default 8; anything else, `1e1`, `""` and a repeated `page` or `pageSize`
+included, is 422 `{ message: "Invalid page or page size" }`) answers
 `{ items, total, page, pageSize }` (`documentListResponseValidationSchema`):
 the caller's documents by `updated_at desc, id desc` — the index serves the
 order, `id` adds only an Incremental Sort within equal timestamps — each item
-`{ id, title, excerpt, version, createdAt, updatedAt }` without `content`.
-`excerpt` is computed on read by `getDocumentExcerpt` (shared): the plain
-text after the first heading (the title), on one line, cut at 160 code
-points with "…". `POST` answers 201 with the
+`{ id, title, excerpt, version, createdAt, updatedAt }`. The list query
+selects only those columns, never `content`, and the page and `total` are
+read in one read-only REPEATABLE READ transaction
+(`database.transaction(callback, config)`). `excerpt` is written with the
+content on POST and PATCH by `getDocumentExcerpt` (shared): the plain text
+after the first heading (the title), on one line, cut at 160 code points on
+a grapheme boundary with "…". Documents saved before migration 0004 have
+`''` until `pnpm --filter @driftless/backend db:backfill-excerpts` (a
+one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
+`updated_at`) fills them. `POST` answers 201 with the
 document at version 1; `GET /documents/:id` 200; `PATCH { title, content, version }` is one
 conditional `UPDATE … WHERE id AND owner_id AND version` that raises the
 version, so two saves from one version get one 200 and one 409
@@ -155,22 +162,23 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 
 ## Commands (run from repo root)
 
-| Command                                        | What it does                                |
-| ---------------------------------------------- | ------------------------------------------- |
-| `pnpm install`                                 | Install all workspace deps                  |
-| `pnpm lint`                                    | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
-| `pnpm prettify`                                | Prettier `--write` across the repo          |
-| `pnpm --filter @driftless/backend dev`         | Bun with hot reload → http://localhost:3001 |
-| `pnpm --filter @driftless/frontend dev`        | Next dev server → http://localhost:3000     |
-| `pnpm --filter @driftless/frontend build`      | Production Next build                       |
-| `pnpm --filter @driftless/frontend lint`       | Frontend-only `eslint-config-next` rules    |
-| `pnpm --filter @driftless/shared build`        | `tsc && tsc-alias` → `shared/build`         |
-| `pnpm test`                                    | vitest, then `bun test` for backend         |
-| `pnpm typecheck`                               | `tsc --noEmit` in every package             |
-| `docker compose up -d`                         | Start PostgreSQL (both databases)           |
-| `pnpm --filter @driftless/backend test`        | `bun test` against `driftless_test`         |
-| `pnpm --filter @driftless/backend db:generate` | Generate a migration from `*.model.ts`      |
-| `pnpm --filter @driftless/backend db:migrate`  | Apply migrations to `DATABASE_URL`          |
+| Command                                                 | What it does                                |
+| ------------------------------------------------------- | ------------------------------------------- |
+| `pnpm install`                                          | Install all workspace deps                  |
+| `pnpm lint`                                             | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
+| `pnpm prettify`                                         | Prettier `--write` across the repo          |
+| `pnpm --filter @driftless/backend dev`                  | Bun with hot reload → http://localhost:3001 |
+| `pnpm --filter @driftless/frontend dev`                 | Next dev server → http://localhost:3000     |
+| `pnpm --filter @driftless/frontend build`               | Production Next build                       |
+| `pnpm --filter @driftless/frontend lint`                | Frontend-only `eslint-config-next` rules    |
+| `pnpm --filter @driftless/shared build`                 | `tsc && tsc-alias` → `shared/build`         |
+| `pnpm test`                                             | vitest, then `bun test` for backend         |
+| `pnpm typecheck`                                        | `tsc --noEmit` in every package             |
+| `docker compose up -d`                                  | Start PostgreSQL (both databases)           |
+| `pnpm --filter @driftless/backend test`                 | `bun test` against `driftless_test`         |
+| `pnpm --filter @driftless/backend db:generate`          | Generate a migration from `*.model.ts`      |
+| `pnpm --filter @driftless/backend db:migrate`           | Apply migrations to `DATABASE_URL`          |
+| `pnpm --filter @driftless/backend db:backfill-excerpts` | Fill `documents.excerpt` left `''` by 0004  |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
