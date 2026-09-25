@@ -1,6 +1,6 @@
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { Extension } from "@tiptap/react";
+import { type Editor, Extension } from "@tiptap/react";
 
 type EditedLabelOptions = {
   label: string;
@@ -19,6 +19,10 @@ const createLabelElement = (label: string): HTMLElement => {
   return element;
 };
 
+// The label the widget draws, in the plugin's state: setEditedLabel changes
+// it after the page was drawn ("Edited just now" once this tab saved).
+const editedLabelKey = new PluginKey<string>("editedLabel");
+
 // "Edited 2 minutes ago" sits between the title and the first paragraph in
 // the design, but it is not part of the document: it must not be typed into,
 // selected as text, counted as words or saved. A widget decoration draws it
@@ -32,14 +36,23 @@ const EditedLabel = Extension.create<EditedLabelOptions>({
   },
 
   addProseMirrorPlugins() {
-    const { label } = this.options;
+    const { label: initialLabel } = this.options;
 
     return [
-      new Plugin({
-        key: new PluginKey(this.name),
+      new Plugin<string>({
+        key: editedLabelKey,
+        state: {
+          init: () => initialLabel,
+          apply: (transaction, label) => {
+            const next: unknown = transaction.getMeta(editedLabelKey);
+
+            return typeof next === "string" ? next : label;
+          },
+        },
         props: {
           decorations: (state): DecorationSet => {
             const firstBlock = state.doc.firstChild;
+            const label = editedLabelKey.getState(state) ?? "";
 
             if (firstBlock === null || label === "") {
               return DecorationSet.empty;
@@ -49,7 +62,13 @@ const EditedLabel = Extension.create<EditedLabelOptions>({
               Decoration.widget(
                 firstBlock.nodeSize,
                 () => createLabelElement(label),
-                { key: this.name, side: -1, ignoreSelection: true },
+                // The key names the label, so a new label draws a new
+                // element instead of keeping the old one.
+                {
+                  key: `${this.name}:${label}`,
+                  side: -1,
+                  ignoreSelection: true,
+                },
               ),
             ]);
           },
@@ -59,4 +78,18 @@ const EditedLabel = Extension.create<EditedLabelOptions>({
   },
 });
 
-export { EditedLabel };
+// Changes the label without touching the document: the transaction changes
+// no content, so it is neither an edit to save nor a step to undo.
+const setEditedLabel = (editor: Editor, label: string): void => {
+  if (editedLabelKey.getState(editor.state) === label) {
+    return;
+  }
+
+  editor.view.dispatch(
+    editor.state.tr
+      .setMeta(editedLabelKey, label)
+      .setMeta("addToHistory", false),
+  );
+};
+
+export { EditedLabel, setEditedLabel };

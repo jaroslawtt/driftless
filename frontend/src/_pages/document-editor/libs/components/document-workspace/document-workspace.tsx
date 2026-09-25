@@ -8,8 +8,11 @@ import {
   useEditor,
   useEditorState,
 } from "@tiptap/react";
-import { type FC, type ReactNode, useState } from "react";
-import { getDocumentExtensions } from "../../extensions/extensions";
+import { type FC, type ReactNode, useEffect, useState } from "react";
+import {
+  getDocumentExtensions,
+  setEditedLabel,
+} from "../../extensions/extensions";
 import { countWords, isDocumentBlank } from "../../helpers/helpers";
 import { DocumentBody } from "../document-body/document-body";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
@@ -113,6 +116,13 @@ const DocumentWorkspace: FC<Properties> = ({
       onEdit?.(updated);
     },
   });
+  // The label is drawn inside the editor, which took the first one when it
+  // was created; a later one (a save in this tab) is handed to it.
+  useEffect(() => {
+    if (editor !== null) {
+      setEditedLabel(editor, editedLabel);
+    }
+  }, [editor, editedLabel]);
   // Reads the `editor` variable rather than the snapshot's, for the reason
   // given in FormattingToolbar: the snapshot lags one transaction behind a
   // newly created editor.

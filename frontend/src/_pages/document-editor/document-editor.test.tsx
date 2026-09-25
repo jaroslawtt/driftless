@@ -850,7 +850,7 @@ describe("автосохранение", () => {
   });
 
   it("правка: через паузу PATCH с текстом и версией, Saving… → Saved, версия из ответа", async () => {
-    const { editor } = await renderStoredDocument();
+    const { editor, textbox } = await renderStoredDocument();
 
     useAutosaveTimers();
     type(editor, "Draft: ");
@@ -871,6 +871,12 @@ describe("автосохранение", () => {
     expect(getSaveAnnouncement()).toBeEmptyDOMElement();
     expect(getSaveAlert()).toBeEmptyDOMElement();
     expect(screen.getByText("Created 14 Jan · version 5")).toBeVisible();
+    // «Edited 2 minutes ago» со страницы сменилось: документ правили сейчас.
+    expect(within(textbox).getByText("Edited just now")).toBeVisible();
+    expect(within(textbox).queryByText("Edited 2 minutes ago")).toBeNull();
+    expect(
+      screen.getByRole("article", { name: /Weekly plan$/ }),
+    ).toHaveAccessibleDescription("Edited just now");
 
     // Следующая правка — с версией из ответа.
     type(editor, "x");
