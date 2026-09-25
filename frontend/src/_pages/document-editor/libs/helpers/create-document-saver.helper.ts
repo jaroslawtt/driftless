@@ -108,7 +108,7 @@ const createDocumentSaver = ({
       autosave.schedule();
     },
     flush: autosave.flush,
-    focusEditor: () => {
+    focusEditor: (): void => {
       editor?.commands.focus();
     },
     setMounted: (next) => {

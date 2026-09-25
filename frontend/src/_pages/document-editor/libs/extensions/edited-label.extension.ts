@@ -42,8 +42,8 @@ const EditedLabel = Extension.create<EditedLabelOptions>({
       new Plugin<string>({
         key: editedLabelKey,
         state: {
-          init: () => initialLabel,
-          apply: (transaction, label) => {
+          init: (): string => initialLabel,
+          apply: (transaction, label): string => {
             const next: unknown = transaction.getMeta(editedLabelKey);
 
             return typeof next === "string" ? next : label;
