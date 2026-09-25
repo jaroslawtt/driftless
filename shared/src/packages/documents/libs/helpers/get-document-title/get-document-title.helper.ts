@@ -7,6 +7,7 @@ import {
 } from "../../types/types";
 import { getInlineText } from "../get-inline-text/get-inline-text.helper";
 import { normalizeLine } from "../normalize-line/normalize-line.helper";
+import { truncateText } from "../truncate-text/truncate-text.helper";
 
 type Properties = {
   content: DocumentContent;
@@ -15,13 +16,12 @@ type Properties = {
 };
 
 const normalizeTitle = (value: string): string => {
-  const line = normalizeLine(value);
-
-  // Cut by code points, so a surrogate pair is never split in half.
-  return Array.from(line)
-    .slice(0, DocumentValidationRule.TITLE_MAX_LENGTH)
-    .join("")
-    .trim();
+  // Cut on a grapheme boundary, so neither a surrogate pair nor an emoji
+  // sequence is split.
+  return truncateText({
+    value: normalizeLine(value),
+    maxLength: DocumentValidationRule.TITLE_MAX_LENGTH,
+  }).trim();
 };
 
 // The first heading in document order, blocks inside quotes and lists

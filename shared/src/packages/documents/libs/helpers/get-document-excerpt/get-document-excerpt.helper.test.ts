@@ -107,4 +107,20 @@ describe("getDocumentExcerpt", () => {
     expect(excerpt).toBe(`${"e".repeat(159)}😀…`);
     expect(Array.from(excerpt)).toHaveLength(161);
   });
+
+  it.each([
+    ["семья", "👨‍👩‍👧‍👦"],
+    ["флаг", "🇺🇦"],
+    ["оттенок кожи", "👍🏽"],
+  ])("эмодзи (%s) на границе уходит целиком, а не половиной", (_, emoji) => {
+    const excerpt = getDocumentExcerpt(
+      doc(paragraph(`${"f".repeat(159)}${emoji}g`)),
+    );
+
+    expect(excerpt).toBe(`${"f".repeat(159)}…`);
+  });
+
+  it("эмодзи-семья внутри лимита сохраняет ZWJ", () => {
+    expect(getDocumentExcerpt(doc(paragraph("Trip 👨‍👩‍👧‍👦")))).toBe("Trip 👨‍👩‍👧‍👦");
+  });
 });

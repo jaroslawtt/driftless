@@ -5,6 +5,7 @@ import {
 } from "../../types/types";
 import { getInlineText } from "../get-inline-text/get-inline-text.helper";
 import { normalizeLine } from "../normalize-line/normalize-line.helper";
+import { truncateText } from "../truncate-text/truncate-text.helper";
 
 const ELLIPSIS = "…";
 
@@ -71,15 +72,13 @@ const getDocumentExcerpt = (content: DocumentContent): string => {
     stack.push(...[...getChildren(block)].reverse());
   }
 
-  const characters = Array.from(lines.join(" "));
+  const text = lines.join(" ");
+  const cut = truncateText({
+    value: text,
+    maxLength: DOCUMENT_EXCERPT_MAX_LENGTH,
+  });
 
-  if (characters.length <= DOCUMENT_EXCERPT_MAX_LENGTH) {
-    return characters.join("");
-  }
-
-  const cut = characters.slice(0, DOCUMENT_EXCERPT_MAX_LENGTH).join("");
-
-  return `${cut.trimEnd()}${ELLIPSIS}`;
+  return cut === text ? text : `${cut.trimEnd()}${ELLIPSIS}`;
 };
 
 export { getDocumentExcerpt };
