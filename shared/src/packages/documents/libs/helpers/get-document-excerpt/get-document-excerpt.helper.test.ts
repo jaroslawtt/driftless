@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { type DocumentBlockNode } from "../../types/types";
+import {
+  type DocumentBlockNode,
+  type DocumentContent,
+  type DocumentParagraphNode,
+} from "../../types/types";
 import { getDocumentExcerpt } from "./get-document-excerpt.helper";
 
-const doc = (...content: DocumentBlockNode[]) => {
-  return { type: "doc" as const, content };
+const doc = (...content: DocumentBlockNode[]): DocumentContent => {
+  return { type: "doc", content };
 };
 
-const paragraph = (text: string): DocumentBlockNode => {
+const paragraph = (text: string): DocumentParagraphNode => {
   return { type: "paragraph", content: [{ type: "text", text }] };
 };
 

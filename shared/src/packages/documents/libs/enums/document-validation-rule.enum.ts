@@ -5,6 +5,9 @@ const DocumentValidationRule = {
   // levels (the node and its `content` array) and a mark with attributes
   // three, so this allows lists nested about twenty deep.
   CONTENT_MAX_DEPTH: 100,
+  // GET /documents: `pageSize` when the query has none, and its largest value.
+  PAGE_SIZE_DEFAULT: 8,
+  PAGE_SIZE_MAX: 50,
   // A longer title is cut to this many characters when stored.
   TITLE_MAX_LENGTH: 200,
 } as const;

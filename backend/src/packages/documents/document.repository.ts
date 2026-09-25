@@ -1,5 +1,5 @@
 import { type DocumentContent } from "@shared/index";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql } from "drizzle-orm";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
 import { type IRepository } from "~/libs/interfaces/interfaces";
@@ -53,6 +53,41 @@ class DocumentRepository implements Pick<
       .limit(1);
 
     return row ? DocumentEntity.initialize(row) : null;
+  }
+
+  // One page of an owner's documents, the most recently updated first. The
+  // order follows the index (owner_id, updated_at DESC NULLS FIRST), so the
+  // rows are read in index order with no full sort. `id` breaks ties between
+  // equal timestamps, so pages never swap rows between requests; PostgreSQL
+  // does that as an Incremental Sort inside each group of equal
+  // `updated_at` (Presorted Key: updated_at).
+  public async findOwnedPage({
+    limit,
+    offset,
+    ownerId,
+  }: {
+    limit: number;
+    offset: number;
+    ownerId: string;
+  }): Promise<DocumentEntity[]> {
+    const rows = await this.client
+      .select()
+      .from(documentModel)
+      .where(eq(documentModel.ownerId, ownerId))
+      .orderBy(desc(documentModel.updatedAt), desc(documentModel.id))
+      .limit(limit)
+      .offset(offset);
+
+    return rows.map((row) => DocumentEntity.initialize(row));
+  }
+
+  public async countOwned(ownerId: string): Promise<number> {
+    const [row] = await this.client
+      .select({ total: count() })
+      .from(documentModel)
+      .where(eq(documentModel.ownerId, ownerId));
+
+    return row?.total ?? 0;
   }
 
   // The stored version, or null when the caller owns no such document.

@@ -1,7 +1,11 @@
 import {
   type DocumentCreateRequestDto,
+  type DocumentListQueryDto,
+  type DocumentListResponseDto,
   type DocumentResponseDto,
+  type DocumentSummaryDto,
   type DocumentUpdateRequestDto,
+  getDocumentExcerpt,
   getDocumentTitle,
   sanitizeDocumentContent,
 } from "@shared/index";
@@ -15,7 +19,12 @@ import {
 type Constructor = {
   documentRepository: Pick<
     DocumentRepository,
-    "create" | "findOwned" | "findOwnedVersion" | "updateIfVersion"
+    | "countOwned"
+    | "create"
+    | "findOwned"
+    | "findOwnedPage"
+    | "findOwnedVersion"
+    | "updateIfVersion"
   >;
 };
 
@@ -32,6 +41,22 @@ const toDocumentResponse = (document: DocumentEntity): DocumentResponseDto => {
     id,
     title,
     content,
+    version,
+    createdAt: createdAt.toISOString(),
+    updatedAt: updatedAt.toISOString(),
+  };
+};
+
+// A list row: the content itself stays on the server, its first lines go
+// out as `excerpt`, computed on read from the stored content.
+const toDocumentSummary = (document: DocumentEntity): DocumentSummaryDto => {
+  const { content, createdAt, id, title, updatedAt, version } =
+    document.toObject();
+
+  return {
+    id,
+    title,
+    excerpt: getDocumentExcerpt(content),
     version,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
@@ -72,6 +97,30 @@ class DocumentService {
     );
 
     return toDocumentResponse(document);
+  }
+
+  public async findAll({
+    ownerId,
+    page,
+    pageSize,
+  }: DocumentListQueryDto & {
+    ownerId: string;
+  }): Promise<DocumentListResponseDto> {
+    const [documents, total] = await Promise.all([
+      this.documentRepository.findOwnedPage({
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
+        ownerId,
+      }),
+      this.documentRepository.countOwned(ownerId),
+    ]);
+
+    return {
+      items: documents.map((document) => toDocumentSummary(document)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   public async find(owned: OwnedDocument): Promise<DocumentResponseDto> {

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
 import { documentListResponseValidationSchema } from "@shared/index";
+import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -411,7 +411,10 @@ describe("GET /documents", () => {
     const body = await listBody(author);
 
     expect(ids(body)).toEqual(
-      documents.map((document) => document.id).sort().reverse(),
+      documents
+        .map((document) => document.id)
+        .sort()
+        .reverse(),
     );
   });
 

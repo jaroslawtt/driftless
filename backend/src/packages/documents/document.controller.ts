@@ -1,7 +1,9 @@
 import {
   DocumentErrorMessage,
+  type DocumentListResponseDto,
   type DocumentResponseDto,
   documentCreateValidationSchema,
+  documentListQueryValidationSchema,
   documentUpdateValidationSchema,
   DocumentValidationRule,
   type DocumentVersionConflictResponseDto,
@@ -19,7 +21,10 @@ import { HttpError } from "~/libs/exceptions/exceptions";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
 
 type Constructor = {
-  documentService: Pick<DocumentService, "create" | "find" | "update">;
+  documentService: Pick<
+    DocumentService,
+    "create" | "find" | "findAll" | "update"
+  >;
   sessionPlugin: SessionPlugin;
 };
 
@@ -98,6 +103,26 @@ class DocumentController {
         );
       },
     );
+
+    this.routes.get(DocumentsApiPath.ROOT, sessionPlugin, async (context) => {
+      const result = documentListQueryValidationSchema.safeParse(
+        context.req.query(),
+      );
+
+      if (!result.success) {
+        return context.json(
+          { message: DocumentErrorMessage.INVALID_QUERY },
+          HttpCode.UNPROCESSABLE_ENTITY,
+        );
+      }
+
+      const list = await documentService.findAll({
+        ...result.data,
+        ownerId: context.get("user").id,
+      });
+
+      return context.json(list satisfies DocumentListResponseDto);
+    });
 
     this.routes.get(DocumentsApiPath.$ID, sessionPlugin, async (context) => {
       const document = await documentService
