@@ -4,6 +4,8 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentModel } from "~/packages/documents/document.model";
+import { DocumentRepository } from "~/packages/documents/document.repository";
+import { backfillDocumentExcerpts } from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -174,6 +176,8 @@ describe("POST /documents", () => {
     expect(row?.ownerId).toBe(author.id);
     expect(row?.version).toBe(1);
     expect(row?.content).toEqual(content);
+    // The text after the title heading, stored for lists.
+    expect(row?.excerpt).toBe("Monday");
 
     // Stored as a JSON object, not a JSON string holding one.
     const [kind] = await database.client.execute<{ kind: string }>(
@@ -401,21 +405,31 @@ describe("GET /documents", () => {
 
   test("200: documents updated at the same moment are ordered by id", async () => {
     const author = await signUp();
-    const documents = await createDocuments(author, 3);
+    // Eight ids that differ only in the last digit, so their order is known;
+    // the random rest keeps parallel runs on driftless_test apart. They are
+    // inserted in ascending order, the reverse of the expected one: without
+    // the id tie-break the rows come back as inserted and the test fails.
+    const base = crypto.randomUUID().slice(0, -1);
+    const ascending = Array.from(
+      { length: 8 },
+      (_, index) => `${base}${String(index)}`,
+    );
     const moment = new Date();
 
-    for (const document of documents) {
-      await setUpdatedAt(document.id, moment);
+    for (const id of ascending) {
+      await database.client.insert(documentModel).values({
+        id,
+        ownerId: author.id,
+        title: "Same moment",
+        content: { type: "doc", content: [] },
+        updatedAt: moment,
+        createdAt: moment,
+      });
     }
 
     const body = await listBody(author);
 
-    expect(ids(body)).toEqual(
-      documents
-        .map((document) => document.id)
-        .sort()
-        .reverse(),
-    );
+    expect(ids(body)).toEqual([...ascending].reverse());
   });
 
   test("200: pages split the list and each carries the total", async () => {
@@ -483,6 +497,11 @@ describe("GET /documents", () => {
     "?pageSize=51",
     "?pageSize=",
     "?pageSize=8x",
+    // A repeated key has no single meaning, in either order of its values.
+    "?page=1&page=2",
+    "?page=2&page=1",
+    "?pageSize=8&pageSize=9",
+    "?pageSize=9&pageSize=8",
   ])("422: %s", async (query) => {
     const author = await signUp();
 
@@ -492,6 +511,88 @@ describe("GET /documents", () => {
     expect(await response.json()).toEqual({
       message: "Invalid page or page size",
     });
+  });
+
+  test("200: other query keys are ignored, repeated or not", async () => {
+    const author = await signUp();
+
+    expect(await listBody(author, "?view=table&view=cards&page=1")).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  test("200: the excerpt comes from its column, not from the content", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    await database.client
+      .update(documentModel)
+      .set({ excerpt: "Stored excerpt" })
+      .where(eq(documentModel.id, created.id));
+
+    const body = await listBody(author);
+
+    expect(body.items[0]?.["excerpt"]).toBe("Stored excerpt");
+  });
+
+  test("the list query reads the list columns only, never content", async () => {
+    const author = await signUp();
+    await createDocument(author);
+
+    const rows = await new DocumentRepository(database.client).findOwnedPage({
+      limit: 8,
+      offset: 0,
+      ownerId: author.id,
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
+      ["createdAt", "excerpt", "id", "title", "updatedAt", "version"].sort(),
+    );
+  });
+});
+
+describe("backfillDocumentExcerpts", () => {
+  test("fills empty excerpts in batches, leaves updated_at, and a second run changes nothing", async () => {
+    const author = await signUp();
+    const first = await createDocument(author, {
+      title: "",
+      content: doc(heading("One"), paragraph("First text")),
+    });
+    const second = await createDocument(author, {
+      title: "",
+      content: doc(heading("Two"), paragraph("Second text")),
+    });
+    const titleOnly = await createDocument(author, {
+      title: "",
+      content: doc(heading("Three")),
+    });
+    // As rows saved before migration 0004 look.
+    await database.client
+      .update(documentModel)
+      .set({ excerpt: "" })
+      .where(eq(documentModel.ownerId, author.id));
+    const before = await storedRow(first.id);
+
+    const run = await backfillDocumentExcerpts({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+    const rerun = await backfillDocumentExcerpts({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+
+    expect(run).toEqual({ updated: 2 });
+    expect(rerun).toEqual({ updated: 0 });
+    expect((await storedRow(first.id))?.excerpt).toBe("First text");
+    expect((await storedRow(second.id))?.excerpt).toBe("Second text");
+    expect((await storedRow(titleOnly.id))?.excerpt).toBe("");
+    expect((await storedRow(first.id))?.updatedAt).toEqual(before?.updatedAt);
   });
 });
 
@@ -561,6 +662,8 @@ describe("PATCH /documents/:id", () => {
     const row = await storedRow(created.id);
     expect(row?.version).toBe(2);
     expect(row?.content).toEqual(content);
+    // The excerpt is rewritten with the content: "x" was the created one.
+    expect(row?.excerpt).toBe("Tuesday");
     // The UPDATE sets updated_at itself; created_at stays.
     expect(row?.updatedAt.getTime()).toBeGreaterThan(
       row?.createdAt.getTime() ?? Infinity,

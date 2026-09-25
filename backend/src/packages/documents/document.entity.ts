@@ -20,14 +20,23 @@ type Constructor = DocumentNewObject & {
 class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
   private readonly content: DocumentContent;
 
+  private readonly excerpt: string;
+
   private readonly ownerId: string;
 
   private readonly saved: null | Saved;
 
   private readonly title: string;
 
-  private constructor({ content, ownerId, saved, title }: Constructor) {
+  private constructor({
+    content,
+    excerpt,
+    ownerId,
+    saved,
+    title,
+  }: Constructor) {
     this.content = content;
+    this.excerpt = excerpt;
     this.ownerId = ownerId;
     this.saved = saved;
     this.title = title;
@@ -37,6 +46,7 @@ class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
   public static initialize({
     content,
     createdAt,
+    excerpt,
     id,
     ownerId,
     title,
@@ -45,6 +55,7 @@ class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
   }: DocumentObject): DocumentEntity {
     return new DocumentEntity({
       content,
+      excerpt,
       ownerId,
       saved: { createdAt, id, updatedAt, version },
       title,
@@ -53,14 +64,26 @@ class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
 
   public static initializeNew({
     content,
+    excerpt,
     ownerId,
     title,
   }: DocumentNewObject): DocumentEntity {
-    return new DocumentEntity({ content, ownerId, saved: null, title });
+    return new DocumentEntity({
+      content,
+      excerpt,
+      ownerId,
+      saved: null,
+      title,
+    });
   }
 
   public toNewObject(): DocumentNewObject {
-    return { content: this.content, ownerId: this.ownerId, title: this.title };
+    return {
+      content: this.content,
+      excerpt: this.excerpt,
+      ownerId: this.ownerId,
+      title: this.title,
+    };
   }
 
   public toObject(): DocumentObject {

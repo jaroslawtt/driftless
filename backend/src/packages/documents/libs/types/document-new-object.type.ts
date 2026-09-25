@@ -4,6 +4,7 @@ import { type DocumentContent } from "@shared/index";
 // id, version 1 and the timestamps.
 type DocumentNewObject = {
   content: DocumentContent;
+  excerpt: string;
   ownerId: string;
   title: string;
 };

@@ -36,6 +36,8 @@ const BODY_MAX_BYTES = DocumentValidationRule.CONTENT_MAX_BYTES * 2;
 // one instead of a database error.
 const documentIdSchema = z.guid();
 
+const LIST_QUERY_KEYS = documentListQueryValidationSchema.keyof().options;
+
 const notFound = (cause?: unknown): HttpError => {
   return new HttpError({
     cause,
@@ -105,11 +107,20 @@ class DocumentController {
     );
 
     this.routes.get(DocumentsApiPath.ROOT, sessionPlugin, async (context) => {
+      // Every value of every key: `?page=1&page=2` has no single meaning, so
+      // a repeated page or pageSize is a 422 rather than whichever value
+      // comes first. Other keys are ignored, repeated or not.
+      const query = context.req.queries();
+      const isRepeated = LIST_QUERY_KEYS.some(
+        (key) => (query[key]?.length ?? 0) > 1,
+      );
       const result = documentListQueryValidationSchema.safeParse(
-        context.req.query(),
+        Object.fromEntries(
+          Object.entries(query).map(([key, values]) => [key, values[0]]),
+        ),
       );
 
-      if (!result.success) {
+      if (isRepeated || !result.success) {
         return context.json(
           { message: DocumentErrorMessage.INVALID_QUERY },
           HttpCode.UNPROCESSABLE_ENTITY,

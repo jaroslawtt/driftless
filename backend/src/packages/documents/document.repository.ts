@@ -2,6 +2,7 @@ import { type DocumentContent } from "@shared/index";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
+import { type DocumentSummaryObject } from "./libs/types/types";
 import { type IRepository } from "~/libs/interfaces/interfaces";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
@@ -14,6 +15,7 @@ type OwnedDocument = {
 
 type UpdateParameters = OwnedDocument & {
   content: DocumentContent;
+  excerpt: string;
   title: string;
   // The version the caller's copy started from.
   version: number;
@@ -61,28 +63,42 @@ class DocumentRepository implements Pick<
   // equal timestamps, so pages never swap rows between requests; PostgreSQL
   // does that as an Incremental Sort inside each group of equal
   // `updated_at` (Presorted Key: updated_at).
-  public async findOwnedPage({
-    limit,
-    offset,
-    ownerId,
-  }: {
-    limit: number;
-    offset: number;
-    ownerId: string;
-  }): Promise<DocumentEntity[]> {
-    const rows = await this.client
-      .select()
+  // Only the list columns: `content` (up to 1 MiB of JSON per row) is never
+  // read for a list. `executor` lets the page and countOwned share one
+  // snapshot inside the caller's transaction.
+  public async findOwnedPage(
+    {
+      limit,
+      offset,
+      ownerId,
+    }: {
+      limit: number;
+      offset: number;
+      ownerId: string;
+    },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<DocumentSummaryObject[]> {
+    return await executor
+      .select({
+        id: documentModel.id,
+        title: documentModel.title,
+        excerpt: documentModel.excerpt,
+        version: documentModel.version,
+        createdAt: documentModel.createdAt,
+        updatedAt: documentModel.updatedAt,
+      })
       .from(documentModel)
       .where(eq(documentModel.ownerId, ownerId))
       .orderBy(desc(documentModel.updatedAt), desc(documentModel.id))
       .limit(limit)
       .offset(offset);
-
-    return rows.map((row) => DocumentEntity.initialize(row));
   }
 
-  public async countOwned(ownerId: string): Promise<number> {
-    const [row] = await this.client
+  public async countOwned(
+    ownerId: string,
+    executor: DatabaseExecutor = this.client,
+  ): Promise<number> {
+    const [row] = await executor
       .select({ total: count() })
       .from(documentModel)
       .where(eq(documentModel.ownerId, ownerId));
@@ -111,6 +127,7 @@ class DocumentRepository implements Pick<
   // stale version; the caller tells them apart.
   public async updateIfVersion({
     content,
+    excerpt,
     id,
     ownerId,
     title,
@@ -120,6 +137,7 @@ class DocumentRepository implements Pick<
       .update(documentModel)
       .set({
         content,
+        excerpt,
         title,
         version: sql`${documentModel.version} + 1`,
         updatedAt: sql`now()`,
