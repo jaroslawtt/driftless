@@ -1,3 +1,11 @@
+import {
+  documentMemberResponseValidationSchema,
+  documentResponseValidationSchema,
+  documentSharedListResponseValidationSchema,
+  documentSharingResponseValidationSchema,
+  shareLinkJoinResponseValidationSchema,
+  shareLinkResponseValidationSchema,
+} from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
@@ -18,6 +26,20 @@ const SHARE_LINK_NOT_FOUND_BODY = { message: "Share link not found" };
 const MEMBER_NOT_FOUND_BODY = { message: "Member not found" };
 const UNAUTHORIZED_BODY = { message: "Authentication required" };
 const CONFLICT_MESSAGE = "The document was changed elsewhere";
+const INVALID_PAYLOAD_BODY = { message: "Invalid document payload" };
+
+// Every new answer must pass the shared schema the frontend will read it with.
+const expectSchema = (
+  schema: { safeParse: (data: unknown) => { success: boolean } },
+  body: unknown,
+): void => {
+  expect(schema.safeParse(body).success).toBe(true);
+};
+
+// A token of the shape token.generate() gives that no link has.
+const unknownToken = (): string => {
+  return "A".repeat(11) + crypto.randomUUID().replaceAll("-", "");
+};
 
 // driftless_test is shared by every worktree: each test signs up random
 // users, and afterEach deletes only those users by id. Their documents,
@@ -92,7 +114,9 @@ const request = async ({
   return await serverApp.app.request(path, {
     method,
     headers,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined
+      ? {}
+      : { body: typeof body === "string" ? body : JSON.stringify(body) }),
   });
 };
 
@@ -137,8 +161,10 @@ const putShareLink = async (
     body: { role },
   });
   expect(response.status).toBe(200);
+  const body: unknown = await response.json();
+  expectSchema(shareLinkResponseValidationSchema, body);
 
-  return (await response.json()) as ShareLinkBody;
+  return body as ShareLinkBody;
 };
 
 const join = async (user: User, token: string): Promise<Response> => {
@@ -254,6 +280,26 @@ describe("migration 0005: cascades", () => {
       constraint: "document_share_links_role_valid",
     });
   });
+
+  test("a member role other than viewer and editor is refused by the database", async () => {
+    const owner = await signUp();
+    const user = await signUp();
+    const document = await createDocument(owner);
+
+    const error: unknown = await database.client
+      .execute(
+        sql`insert into document_members (document_id, user_id, role) values (${document.id}, ${user.id}, 'owner')`,
+      )
+      .then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+
+    expect(toSafeLogEntry(error)).toMatchObject({
+      constraint: "document_members_role_valid",
+    });
+    expect(await memberRows(document.id)).toHaveLength(0);
+  });
 });
 
 describe("GET /documents/:id with sharing", () => {
@@ -347,6 +393,35 @@ describe("PATCH /documents/:id with sharing", () => {
     expect(row?.title).toBe("Plan");
   });
 
+  test("an editor with a stale version gets 409 with the stored version, not 403", async () => {
+    const { document, editor, owner } = await sharedDocument();
+    expect((await save(owner, document.id, 1, "By owner")).status).toBe(200);
+
+    const response = await save(editor, document.id, 1, "By editor");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: CONFLICT_MESSAGE,
+      version: 2,
+    });
+    const [row] = await database.client
+      .select()
+      .from(documentModel)
+      .where(eq(documentModel.id, document.id));
+    expect(row?.title).toBe("By owner");
+  });
+
+  test("the owner's save answers access owner", async () => {
+    const { document, owner } = await sharedDocument();
+
+    const response = await save(owner, document.id, 1);
+    const body: unknown = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ version: 2, access: "owner" });
+    expectSchema(documentResponseValidationSchema, body);
+  });
+
   test("a stranger gets 404", async () => {
     const { document, stranger } = await sharedDocument();
 
@@ -400,6 +475,7 @@ describe("GET /documents?scope=", () => {
     const body = (await response.json()) as ListBody;
 
     expect(response.status).toBe(200);
+    expectSchema(documentSharedListResponseValidationSchema, body);
     expect(body).toEqual({
       items: [
         {
@@ -501,13 +577,38 @@ describe("POST /share-links/:token/join", () => {
     const link = await putShareLink(owner, document.id, "viewer");
 
     const response = await join(user, link.token);
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
+    expect(body).toEqual({ documentId: document.id, access: "viewer" });
+    expectSchema(shareLinkJoinResponseValidationSchema, body);
+    expect(await memberRole(document.id, user.id)).toBe("viewer");
+  });
+
+  test("a viewer joining a viewer link again stays a viewer", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "viewer");
+
+    const response = await join(viewer, link.token);
+
     expect(await response.json()).toEqual({
       documentId: document.id,
       access: "viewer",
     });
-    expect(await memberRole(document.id, user.id)).toBe("viewer");
+    expect(await memberRole(document.id, viewer.id)).toBe("viewer");
+  });
+
+  test("an editor joining an editor link stays an editor", async () => {
+    const { document, editor, owner } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "editor");
+
+    const response = await join(editor, link.token);
+
+    expect(await response.json()).toEqual({
+      documentId: document.id,
+      access: "editor",
+    });
+    expect(await memberRole(document.id, editor.id)).toBe("editor");
   });
 
   test("a viewer joining an editor link becomes an editor", async () => {
@@ -551,13 +652,33 @@ describe("POST /share-links/:token/join", () => {
     expect(await memberRows(document.id)).toHaveLength(0);
   });
 
-  test("404: an unknown token", async () => {
+  test("404: an unknown token of the right shape", async () => {
     const user = await signUp();
 
-    const response = await join(user, "unknown-token");
+    const response = await join(user, unknownToken());
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+  });
+
+  test("404, not 500: a token of another shape never reaches the database", async () => {
+    const user = await signUp();
+    const valid = unknownToken();
+
+    for (const token of [
+      // A NUL byte: PostgreSQL refuses it in text (SQLSTATE 22021).
+      `${valid.slice(0, 42)}%00`,
+      "%00",
+      valid.slice(0, 42),
+      `${valid}A`,
+      `${valid.slice(0, 42)}.`,
+      "unknown-token",
+    ]) {
+      const response = await join(user, token);
+
+      expect([token, response.status]).toEqual([token, 404]);
+      expect(await response.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+    }
   });
 
   test("after the link is deleted the old token is a 404, and members keep access", async () => {
@@ -640,6 +761,7 @@ describe("owner-only sharing routes", () => {
     };
 
     expect(response.status).toBe(200);
+    expectSchema(documentSharingResponseValidationSchema, body);
     expect(body.link).toEqual({ token: expect.any(String), role: "viewer" });
     expect(body.members).toEqual([
       {
@@ -693,6 +815,78 @@ describe("owner-only sharing routes", () => {
     });
 
     expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(INVALID_PAYLOAD_BODY);
+  });
+
+  test("PUT share-link and PATCH member: a body over 1 KiB is a 413, and nothing changes", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const oversized = JSON.stringify({ role: "editor", pad: "x".repeat(1100) });
+
+    for (const path of [
+      `/documents/${document.id}/share-link`,
+      `/documents/${document.id}/members/${viewer.id}`,
+    ]) {
+      const response = await request({
+        method: path.endsWith("share-link") ? "PUT" : "PATCH",
+        path,
+        token: owner.token,
+        body: oversized,
+      });
+
+      expect([path, response.status]).toEqual([path, 413]);
+      expect(await response.json()).toEqual(INVALID_PAYLOAD_BODY);
+    }
+
+    expect(await memberRole(document.id, viewer.id)).toBe("viewer");
+    const [link] = await database.client
+      .select()
+      .from(documentShareLinkModel)
+      .where(eq(documentShareLinkModel.documentId, document.id));
+    expect(link?.role).toBe("viewer");
+  });
+
+  test("PATCH member: an unknown role is a 422", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${document.id}/members/${viewer.id}`,
+      token: owner.token,
+      body: { role: "owner" },
+    });
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(INVALID_PAYLOAD_BODY);
+    expect(await memberRole(document.id, viewer.id)).toBe("viewer");
+  });
+
+  test("DELETE member: a user who is not a member, or a malformed id, is a 204 that changes nothing", async () => {
+    const { document, owner, stranger } = await sharedDocument();
+
+    for (const userId of [stranger.id, "not-a-uuid"]) {
+      const response = await request({
+        method: "DELETE",
+        path: `/documents/${document.id}/members/${userId}`,
+        token: owner.token,
+      });
+
+      expect([userId, response.status]).toEqual([userId, 204]);
+    }
+
+    expect(await memberRows(document.id)).toHaveLength(2);
+  });
+
+  test("DELETE share-link with no link is a 204", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    const response = await request({
+      method: "DELETE",
+      path: `/documents/${document.id}/share-link`,
+      token: owner.token,
+    });
+
+    expect(response.status).toBe(204);
   });
 
   test("regenerate: a new token with the same role; with no link, 404", async () => {
@@ -731,13 +925,16 @@ describe("owner-only sharing routes", () => {
       body: { role: "editor" },
     });
 
+    const member: unknown = await response.json();
+
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(member).toEqual({
       userId: viewer.id,
       email: viewer.email,
       role: "editor",
       joinedAt: expect.any(String),
     });
+    expectSchema(documentMemberResponseValidationSchema, member);
     expect(await memberRole(document.id, viewer.id)).toBe("editor");
 
     for (const userId of [stranger.id, "not-a-uuid"]) {

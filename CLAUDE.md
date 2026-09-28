@@ -143,11 +143,14 @@ new token, same role (no link: 404 `{ message: "Share link not found" }`);
 `DELETE /documents/:id/share-link` → 204; `PATCH
 /documents/:id/members/:userId { role }` → the member (not a member: 404
 `{ message: "Member not found" }`); `DELETE /documents/:id/members/:userId`
-→ 204, also when the user was not a member. `POST /share-links/:token/join`
-→ `{ documentId, access }`: one `INSERT … SELECT … ON CONFLICT DO UPDATE`
-adds the caller with the link's role or raises a member's role to the
-higher of the two (a link never lowers a role); the owner writes nothing
-and gets `access: "owner"`; an unknown, deleted or replaced token is 404.
+→ 204, also when the user was not a member. The two `{ role }` bodies are
+limited to 1 KiB (413 before the body is read). `POST
+/share-links/:token/join` → `{ documentId, access }`: one `INSERT … SELECT
+… ON CONFLICT DO UPDATE` adds the caller with the link's role or raises a
+member's role to the higher of the two (a link never lowers a role); the
+owner writes nothing and gets `access: "owner"`; an unknown, deleted or
+replaced token is 404, and so is one not shaped like `generate()`'s output
+(43 base64url characters), which never reaches the database.
 Deleting or regenerating a link stops new joins only: members keep access
 until the owner removes them. `HttpCode.FORBIDDEN` (403) exists for these
 answers.

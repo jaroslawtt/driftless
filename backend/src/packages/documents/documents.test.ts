@@ -656,6 +656,7 @@ describe("PATCH /documents/:id", () => {
       content,
       version: 2,
       createdAt: created.createdAt,
+      access: "owner",
     });
     expect(Date.parse(body.updatedAt)).toBeGreaterThanOrEqual(
       Date.parse(created.updatedAt),

@@ -6,6 +6,7 @@ import {
   type ShareLinkResponseDto,
 } from "@shared/index";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type DocumentSharingService } from "./document-sharing.service";
 import { toHttpError } from "./libs/helpers/helpers";
@@ -25,6 +26,20 @@ type Constructor = {
   >;
   sessionPlugin: SessionPlugin;
 };
+
+// `{ "role": "viewer" }` takes 17 bytes; a larger body is refused before it
+// is read, so no caller makes the server buffer more.
+const ROLE_BODY_MAX_BYTES = 1024;
+
+const limitBody = bodyLimit({
+  maxSize: ROLE_BODY_MAX_BYTES,
+  onError: () => {
+    throw new HttpError({
+      message: DocumentErrorMessage.INVALID_PAYLOAD,
+      status: HttpCode.CONTENT_TOO_LARGE,
+    });
+  },
+});
 
 // A malformed id cannot name a document; it gets the same 404 as a missing
 // one instead of a database error.
@@ -87,6 +102,7 @@ class DocumentSharingController {
     this.routes.put(
       DocumentsApiPath.$ID_SHARE_LINK,
       sessionPlugin,
+      limitBody,
       async (context) => {
         const documentId = readDocumentId(context.req.param("id"));
         const role = await readRole(context);
@@ -131,6 +147,7 @@ class DocumentSharingController {
     this.routes.patch(
       DocumentsApiPath.$ID_MEMBERS_$USER_ID,
       sessionPlugin,
+      limitBody,
       async (context) => {
         const documentId = readDocumentId(context.req.param("id"));
         const role = await readRole(context);
