@@ -2,6 +2,7 @@ import {
   DocumentErrorMessage,
   type DocumentListResponseDto,
   type DocumentResponseDto,
+  type DocumentSharedListResponseDto,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,
   documentUpdateValidationSchema,
@@ -13,6 +14,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type DocumentService } from "./document.service";
 import {
+  DocumentForbiddenError,
   DocumentNotFoundError,
   DocumentVersionConflictError,
 } from "./libs/exceptions/exceptions";
@@ -56,11 +58,24 @@ const readId = (id: string): string => {
   return result.data;
 };
 
-// Both domain errors of the service become the answers ADR-0007 fixes: a
-// missing or foreign document is one 404, a stale version a 409 that
-// carries the stored version.
+// The service's domain errors become the answers ADR-0007 and ADR-0008 fix:
+// a missing document or one the caller has no access to is one 404, a
+// viewer's save a 403. The stale version's 409 carries more than
+// `{ message }` and is answered by the route itself.
 const toHttpError = (error: unknown): unknown => {
-  return error instanceof DocumentNotFoundError ? notFound(error) : error;
+  if (error instanceof DocumentNotFoundError) {
+    return notFound(error);
+  }
+
+  if (error instanceof DocumentForbiddenError) {
+    return new HttpError({
+      cause: error,
+      message: DocumentErrorMessage.FORBIDDEN,
+      status: HttpCode.FORBIDDEN,
+    });
+  }
+
+  return error;
 };
 
 class DocumentController {
@@ -108,8 +123,8 @@ class DocumentController {
 
     this.routes.get(DocumentsApiPath.ROOT, sessionPlugin, async (context) => {
       // Every value of every key: `?page=1&page=2` has no single meaning, so
-      // a repeated page or pageSize is a 422 rather than whichever value
-      // comes first. Other keys are ignored, repeated or not.
+      // a repeated page, pageSize or scope is a 422 rather than whichever
+      // value comes first. Other keys are ignored, repeated or not.
       const query = context.req.queries();
       const isRepeated = LIST_QUERY_KEYS.some(
         (key) => (query[key]?.length ?? 0) > 1,
@@ -129,17 +144,19 @@ class DocumentController {
 
       const list = await documentService.findAll({
         ...result.data,
-        ownerId: context.get("user").id,
+        userId: context.get("user").id,
       });
 
-      return context.json(list satisfies DocumentListResponseDto);
+      return context.json(
+        list satisfies DocumentListResponseDto | DocumentSharedListResponseDto,
+      );
     });
 
     this.routes.get(DocumentsApiPath.$ID, sessionPlugin, async (context) => {
       const document = await documentService
         .find({
           id: readId(context.req.param("id")),
-          ownerId: context.get("user").id,
+          userId: context.get("user").id,
         })
         .catch((error: unknown) => {
           throw toHttpError(error);
@@ -167,7 +184,7 @@ class DocumentController {
         try {
           const document = await documentService.update({
             id,
-            ownerId: context.get("user").id,
+            userId: context.get("user").id,
             payload: result.data,
           });
 

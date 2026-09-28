@@ -104,6 +104,7 @@ const getBackendDocument = (): Record<string, unknown> => ({
   version: 4,
   createdAt: `${new Date().getUTCFullYear()}-01-14T10:00:00.000Z`,
   updatedAt: new Date(Date.now() - 2 * MINUTE - 5000).toISOString(),
+  access: "owner",
 });
 
 const HOUR = 60 * MINUTE;

@@ -22,6 +22,7 @@ const createdUserIds: string[] = [];
 type Author = { id: string; token: string };
 
 type DocumentBody = {
+  access: string;
   content: unknown;
   createdAt: string;
   id: string;
@@ -169,6 +170,7 @@ describe("POST /documents", () => {
       version: 1,
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
+      access: "owner",
     });
     expect(Object.keys(body)).not.toContain("ownerId");
 
@@ -654,6 +656,7 @@ describe("PATCH /documents/:id", () => {
       content,
       version: 2,
       createdAt: created.createdAt,
+      access: "owner",
     });
     expect(Date.parse(body.updatedAt)).toBeGreaterThanOrEqual(
       Date.parse(created.updatedAt),

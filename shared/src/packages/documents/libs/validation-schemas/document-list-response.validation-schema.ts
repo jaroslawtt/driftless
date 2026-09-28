@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DocumentValidationRule } from "../enums/enums";
+import { DocumentRole, DocumentValidationRule } from "../enums/enums";
 
 // One row of a document list: no content, its first lines as `excerpt`
 // (getDocumentExcerpt) instead.
@@ -13,13 +13,36 @@ const documentSummary = z.object({
   updatedAt: z.iso.datetime(),
 });
 
+const listPage = {
+  total: z.int().min(0),
+  page: z.int().min(1),
+  pageSize: z.int().min(1).max(DocumentValidationRule.PAGE_SIZE_MAX),
+};
+
 // GET /documents: one page of the caller's documents, the most recently
 // updated first, and how many they have in all.
 const documentListResponse = z.object({
   items: z.array(documentSummary),
-  total: z.int().min(0),
-  page: z.int().min(1),
-  pageSize: z.int().min(1).max(DocumentValidationRule.PAGE_SIZE_MAX),
+  ...listPage,
 });
 
-export { documentListResponse, documentSummary };
+// A row of GET /documents?scope=shared: a document someone shared with the
+// caller, with its owner and the caller's role in it (ADR-0008).
+const documentSharedSummary = documentSummary.extend({
+  owner: z.object({ email: z.string() }),
+  access: z.enum(DocumentRole),
+});
+
+// GET /documents?scope=shared: the same page as documentListResponse, of
+// the documents the caller is a member of.
+const documentSharedListResponse = z.object({
+  items: z.array(documentSharedSummary),
+  ...listPage,
+});
+
+export {
+  documentListResponse,
+  documentSharedListResponse,
+  documentSharedSummary,
+  documentSummary,
+};

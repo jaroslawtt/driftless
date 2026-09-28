@@ -1,8 +1,13 @@
 import {
+  DocumentAccess,
+  type DocumentAccessValue,
   type DocumentCreateRequestDto,
   type DocumentListQueryDto,
   type DocumentListResponseDto,
+  DocumentListScope,
   type DocumentResponseDto,
+  type DocumentSharedListResponseDto,
+  type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
   type DocumentUpdateRequestDto,
   getDocumentExcerpt,
@@ -12,31 +17,44 @@ import {
 import { DocumentEntity } from "./document.entity";
 import { type DocumentRepository } from "./document.repository";
 import {
+  DocumentForbiddenError,
   DocumentNotFoundError,
   DocumentVersionConflictError,
 } from "./libs/exceptions/exceptions";
-import { type DocumentSummaryObject } from "./libs/types/types";
-import { type Database } from "~/libs/packages/database/database";
+import {
+  type DocumentSharedSummaryObject,
+  type DocumentSummaryObject,
+} from "./libs/types/types";
+import {
+  type Database,
+  type DatabaseExecutor,
+} from "~/libs/packages/database/database";
 
 type Constructor = {
   database: Pick<Database, "transaction">;
   documentRepository: Pick<
     DocumentRepository,
     | "countOwned"
+    | "countShared"
     | "create"
-    | "findOwned"
+    | "findAccessible"
+    | "findAccessibleVersion"
     | "findOwnedPage"
-    | "findOwnedVersion"
+    | "findSharedPage"
     | "updateIfVersion"
   >;
 };
 
-type OwnedDocument = {
+// A document as one user asks for it: by id, as its owner or a member.
+type AccessedDocument = {
   id: string;
-  ownerId: string;
+  userId: string;
 };
 
-const toDocumentResponse = (document: DocumentEntity): DocumentResponseDto => {
+const toDocumentResponse = (
+  document: DocumentEntity,
+  access: DocumentAccessValue,
+): DocumentResponseDto => {
   const { content, createdAt, id, title, updatedAt, version } =
     document.toObject();
 
@@ -47,6 +65,7 @@ const toDocumentResponse = (document: DocumentEntity): DocumentResponseDto => {
     version,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
+    access,
   };
 };
 
@@ -60,6 +79,19 @@ const toDocumentSummary = ({
     ...summary,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
+  };
+};
+
+// A row of the shared list: the summary, its owner and the caller's role.
+const toDocumentSharedSummary = ({
+  access,
+  ownerEmail,
+  ...summary
+}: DocumentSharedSummaryObject): DocumentSharedSummaryDto => {
+  return {
+    ...toDocumentSummary(summary),
+    owner: { email: ownerEmail },
+    access,
   };
 };
 
@@ -77,9 +109,10 @@ const toStored = ({ content, title }: DocumentCreateRequestDto) => {
   };
 };
 
-// Documents of one owner (ADR-0007). Knows nothing about HTTP: a document
-// the caller does not own rejects with DocumentNotFoundError, a stale
-// version with DocumentVersionConflictError.
+// Documents and who may use them (ADR-0007, ADR-0008). Knows nothing about
+// HTTP: a document the caller neither owns nor is a member of rejects with
+// DocumentNotFoundError, a viewer's save with DocumentForbiddenError, a
+// stale version with DocumentVersionConflictError.
 class DocumentService {
   private readonly database: Constructor["database"];
 
@@ -101,34 +134,49 @@ class DocumentService {
       DocumentEntity.initializeNew({ ...toStored(payload), ownerId }),
     );
 
-    return toDocumentResponse(document);
+    return toDocumentResponse(document, DocumentAccess.OWNER);
   }
 
+  // `owned` (the default) lists the user's own documents, `shared` those the
+  // user is a member of, with each owner and the user's role.
   public async findAll({
-    ownerId,
     page,
     pageSize,
+    scope = DocumentListScope.OWNED,
+    userId,
   }: DocumentListQueryDto & {
-    ownerId: string;
-  }): Promise<DocumentListResponseDto> {
-    // One read-only REPEATABLE READ transaction: the page and the total come
-    // from one snapshot, so a save or create between the two queries cannot
-    // make them disagree. A single query with count(*) over () would lose
-    // the total on a page past the end, where no row comes back.
-    const [documents, total] = await this.database.transaction(
-      async (executor) => {
-        const rows = await this.documentRepository.findOwnedPage(
-          { limit: pageSize, offset: (page - 1) * pageSize, ownerId },
-          executor,
-        );
+    userId: string;
+  }): Promise<DocumentListResponseDto | DocumentSharedListResponseDto> {
+    const window = { limit: pageSize, offset: (page - 1) * pageSize };
 
+    if (scope === DocumentListScope.SHARED) {
+      const [documents, total] = await this.readPage(async (executor) => {
         return [
-          rows,
-          await this.documentRepository.countOwned(ownerId, executor),
+          await this.documentRepository.findSharedPage(
+            { ...window, userId },
+            executor,
+          ),
+          await this.documentRepository.countShared(userId, executor),
         ] as const;
-      },
-      { accessMode: "read only", isolationLevel: "repeatable read" },
-    );
+      });
+
+      return {
+        items: documents.map((document) => toDocumentSharedSummary(document)),
+        total,
+        page,
+        pageSize,
+      };
+    }
+
+    const [documents, total] = await this.readPage(async (executor) => {
+      return [
+        await this.documentRepository.findOwnedPage(
+          { ...window, ownerId: userId },
+          executor,
+        ),
+        await this.documentRepository.countOwned(userId, executor),
+      ] as const;
+    });
 
     return {
       items: documents.map((document) => toDocumentSummary(document)),
@@ -138,42 +186,68 @@ class DocumentService {
     };
   }
 
-  public async find(owned: OwnedDocument): Promise<DocumentResponseDto> {
-    const document = await this.documentRepository.findOwned(owned);
+  public async find(accessed: AccessedDocument): Promise<DocumentResponseDto> {
+    const found = await this.documentRepository.findAccessible(accessed);
 
-    if (document === null) {
+    if (found === null) {
       throw new DocumentNotFoundError();
     }
 
-    return toDocumentResponse(document);
+    return toDocumentResponse(found.document, found.access);
   }
 
   public async update({
     payload,
-    ...owned
-  }: OwnedDocument & {
+    ...accessed
+  }: AccessedDocument & {
     payload: DocumentUpdateRequestDto;
   }): Promise<DocumentResponseDto> {
     const updated = await this.documentRepository.updateIfVersion({
-      ...owned,
+      ...accessed,
       ...toStored(payload),
       version: payload.version,
     });
 
     if (updated !== null) {
-      return toDocumentResponse(updated);
+      // Only the owner and editors match the UPDATE.
+      return toDocumentResponse(
+        updated,
+        updated.toObject().ownerId === accessed.userId
+          ? DocumentAccess.OWNER
+          : DocumentAccess.EDITOR,
+      );
     }
 
-    // Nothing matched. The second query is scoped by owner too, so a foreign
-    // id reads as missing and never as a conflict.
-    const currentVersion =
-      await this.documentRepository.findOwnedVersion(owned);
+    // Nothing matched. The second query is scoped by access too, so an id
+    // the caller cannot reach reads as missing and never as a conflict; a
+    // viewer is refused whatever version they sent.
+    const current =
+      await this.documentRepository.findAccessibleVersion(accessed);
 
-    if (currentVersion === null) {
+    if (current === null) {
       throw new DocumentNotFoundError();
     }
 
-    throw new DocumentVersionConflictError({ currentVersion });
+    if (current.access === DocumentAccess.VIEWER) {
+      throw new DocumentForbiddenError();
+    }
+
+    throw new DocumentVersionConflictError({
+      currentVersion: current.version,
+    });
+  }
+
+  // One read-only REPEATABLE READ transaction: the page and the total come
+  // from one snapshot, so a save or create between the two queries cannot
+  // make them disagree. A single query with count(*) over () would lose
+  // the total on a page past the end, where no row comes back.
+  private async readPage<T>(
+    callback: (executor: DatabaseExecutor) => Promise<T>,
+  ): Promise<T> {
+    return await this.database.transaction(callback, {
+      accessMode: "read only",
+      isolationLevel: "repeatable read",
+    });
   }
 }
 

@@ -9,7 +9,12 @@ type Controller = {
 };
 
 type Constructor = {
-  controllers: Record<(typeof ApiPath)[keyof typeof ApiPath], Controller>;
+  // One controller per path, or several that share it: their route tables
+  // are mounted one after another under the same prefix.
+  controllers: Record<
+    (typeof ApiPath)[keyof typeof ApiPath],
+    Controller | readonly Controller[]
+  >;
   port: number;
 };
 
@@ -21,8 +26,10 @@ class ServerApplication {
   public constructor({ controllers, port }: Constructor) {
     this.port = port;
 
-    for (const [path, controller] of Object.entries(controllers)) {
-      this.app.route(path, controller.routes);
+    for (const [path, mounted] of Object.entries(controllers)) {
+      for (const controller of [mounted].flat()) {
+        this.app.route(path, controller.routes);
+      }
     }
 
     // Controllers set no handler of their own, so errors from every mounted
