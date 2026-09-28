@@ -10,4 +10,5 @@ export {
   getRelativeTimeLabel,
 } from "./get-relative-time-label.helper";
 export { getSafeNextPath } from "./get-safe-next-path.helper";
+export { getSharePath } from "./get-share-path.helper";
 export { isActionError } from "./is-action-error.helper";

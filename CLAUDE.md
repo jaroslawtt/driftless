@@ -174,7 +174,7 @@ cookie once the backend confirms the rejection and sends the user to
 by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
 from `/sign-in` and `/sign-up` (to `/`), signed-out users away from `/`,
 `/documents/:id`, `/documents/new` and `/share/:token` to
-`/sign-in?next=<path and query>` (no `next` for `/`; a key there may hold
+`/sign-in?next=<path and query>` (no `next` for bare `/`; a key there may hold
 `:name` segments, each matching one path segment).
 
 The return path `next` (ADR-0008, decision 2) is read in three places — the
@@ -189,11 +189,19 @@ navigate; the forms do. `requestApiWithSession(path, options, next)` puts
 the calling page's path into both redirects (`/sign-in?next=`,
 `/session-expired?next=`) so an expired cookie does not lose it; a live
 session at `/session-expired` still goes to `/`. `/share/[token]`
-(`frontend/src/_pages/share/`) is a server component: it calls
+(`frontend/src/_pages/share/`) is a server component that joins only when
+the request's `Sec-Fetch-Site` is `same-origin` (the router's navigation,
+e.g. back from sign-in) or `none` (a typed URL, a bookmark): it calls
 `joinShareLink` (`frontend/src/packages/documents/api/`, not `cache()`d,
-since the join writes) and redirects to `/documents/<documentId>`; a 404
-renders "This link no longer works" with a link to `/`, other failures go
-to `app/error.tsx`.
+since the join writes) and redirects to `/documents/<documentId>`. For
+`cross-site`, `same-site` or no header it renders an invitation ("You've
+been invited to a document", "Open document"), whose form posts to the
+server action `shareLinkJoinAction` (token bound with `.bind`, shape
+checked in the action; Next's Origin check guards it): the session cookie
+is `SameSite=Lax`, so joining on a cross-site GET would let any site make
+a visitor a member of its document (refines ADR-0008 decision 3; the
+ticket's «Решения»). A 404 renders "This link no longer works" with
+status 200 and a link to `/`, other failures go to `app/error.tsx`.
 `requestApi` (`frontend/src/libs/packages/api/`) returns unchecked JSON with the
 HTTP status and never parses an empty body (204); callers validate the data
 with the shared Zod schema. Details: `.claude/architecture.md` §5, "Route

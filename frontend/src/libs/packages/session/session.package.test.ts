@@ -136,7 +136,7 @@ describe("requestApiWithSession", () => {
 
     await expect(
       requestApiWithSession("/auth/me", { method: "GET" }),
-    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -148,7 +148,7 @@ describe("requestApiWithSession", () => {
 
     await expect(
       requestApiWithSession("/auth/me", { method: "GET" }),
-    ).rejects.toThrow("NEXT_REDIRECT /session-expired");
+    ).rejects.toThrow(/^NEXT_REDIRECT \/session-expired$/);
   });
 
   // Страница передаёт свой путь, чтобы вход вернул на неё (ADR-0008):
@@ -246,7 +246,7 @@ describe("closeRejectedSession", () => {
 
     await expect(
       closeRejectedSession(getSessionExpiredRequest()),
-    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
 
     const { url, init } = getRequest(fetchMock);
 
@@ -354,7 +354,7 @@ describe("closeRejectedSession", () => {
 
     await expect(
       closeRejectedSession(getSessionExpiredRequest()),
-    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

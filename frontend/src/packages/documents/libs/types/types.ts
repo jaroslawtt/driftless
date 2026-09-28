@@ -2,3 +2,4 @@ export { type DocumentCreateActionResult } from "./document-create-action-result
 export { type DocumentSaveFailure } from "./document-save-failure.type";
 export { type DocumentSaveResponse } from "./document-save-response.type";
 export { type DocumentUpdateActionResult } from "./document-update-action-result.type";
+export { type ShareLinkJoinActionState } from "./share-link-join-action-state.type";

@@ -35,8 +35,8 @@ const getRouteAccess = (
 
 // Where the proxy sends a request for `url`, or null to let it through. A
 // signed-out visitor goes to sign-in with the URL they asked for in `?next=`,
-// so that sign-in brings them back (ADR-0008, decision 2); the root is left
-// out, sign-in leads there anyway. The check is optimistic: it only knows
+// so that sign-in brings them back (ADR-0008, decision 2); the bare root is
+// left out, sign-in leads there anyway. The check is optimistic: it only knows
 // whether a session cookie is present, not whether the backend still accepts
 // it. A rejected cookie is caught by the page that calls the backend
 // (requestApiWithSession in the session package).

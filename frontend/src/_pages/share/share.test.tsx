@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SharePage } from "./share";
@@ -9,7 +9,7 @@ import { userSignInAction } from "~/packages/users/users";
 
 const replace = vi.fn();
 
-vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 vi.mock("next/navigation", () => ({
   // The real redirect() throws to stop rendering; the stub throws too.
   redirect: vi.fn((url: string) => {
@@ -20,7 +20,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("~/packages/users/users", () => ({ userSignInAction: vi.fn() }));
 
 const SESSION_TOKEN = "raw-session-token";
-const LINK_TOKEN = "share-link-token";
+// The shape generate() gives (43 base64url characters), deliberately plain.
+const LINK_TOKEN = "share-link-token-".padEnd(43, "x");
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 
 const cookieStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
@@ -33,6 +34,16 @@ const stubFetch = (status: number, body: unknown): ReturnType<typeof vi.fn> => {
   vi.stubGlobal("fetch", fetchMock);
 
   return fetchMock;
+};
+
+// The Sec-Fetch-Site header the browser sent with the page request; null
+// leaves it out, as older browsers and non-browser clients do.
+const useFetchSite = (site: null | string): void => {
+  vi.mocked(headers).mockResolvedValue(
+    new Headers(
+      site === null ? {} : { "sec-fetch-site": site },
+    ) as unknown as Awaited<ReturnType<typeof headers>>,
+  );
 };
 
 const renderSharePage = async (token = LINK_TOKEN): Promise<void> => {
@@ -58,6 +69,8 @@ beforeEach(() => {
   cookieStore.get.mockImplementation((name: string) => {
     return name === "session" ? { name, value: SESSION_TOKEN } : undefined;
   });
+  // By default the router's own navigation, as after sign-in.
+  useFetchSite("same-origin");
 });
 
 afterEach(() => {
@@ -117,6 +130,72 @@ describe("SharePage", () => {
     await expect(
       SharePage({ params: Promise.resolve({ token: LINK_TOKEN }) }),
     ).rejects.toThrow("Boom");
+  });
+
+  // Присоединение на GET — только для запроса не с чужого сайта: cookie
+  // SameSite=Lax едет и на переход с чужого сайта, и тот сделал бы
+  // вошедшего участником своего документа.
+  it.each(["same-origin", "none"])(
+    "Sec-Fetch-Site: %s — присоединяет сразу",
+    async (site) => {
+      useFetchSite(site);
+      const fetchMock = stubFetch(200, {
+        documentId: DOCUMENT_ID,
+        access: "viewer",
+      });
+
+      expect(
+        await getRedirectTarget(
+          SharePage({ params: Promise.resolve({ token: LINK_TOKEN }) }),
+        ),
+      ).toBe(`/documents/${DOCUMENT_ID}`);
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["cross-site", "same-site", null])(
+    "Sec-Fetch-Site: %s — приглашение, backend не зовёт",
+    async (site) => {
+      useFetchSite(site);
+      const fetchMock = stubFetch(200, {
+        documentId: DOCUMENT_ID,
+        access: "viewer",
+      });
+
+      await renderSharePage();
+
+      expect(
+        screen.getByRole("heading", {
+          level: 1,
+          name: "You've been invited to a document",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Open document" }),
+      ).toBeEnabled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(redirect).not.toHaveBeenCalled();
+    },
+  );
+
+  it("приглашение: «Open document» на мёртвой ссылке — «This link no longer works»", async () => {
+    useFetchSite("cross-site");
+    const fetchMock = stubFetch(404, { message: "Share link not found" });
+
+    await renderSharePage();
+    fireEvent.click(screen.getByRole("button", { name: "Open document" }));
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "This link no longer works",
+      }),
+    ).toBeInTheDocument();
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(url).toBe(`http://localhost:3001/share-links/${LINK_TOKEN}/join`);
+    expect(init.method).toBe("POST");
   });
 
   // Весь путь протухшей cookie: страница ссылки → /session-expired, который

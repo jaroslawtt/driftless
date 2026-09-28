@@ -4,9 +4,11 @@
 export {
   documentCreateAction,
   documentUpdateAction,
+  shareLinkJoinAction,
 } from "./libs/actions/actions";
 export {
   type DocumentCreateActionResult,
   type DocumentSaveResponse,
   type DocumentUpdateActionResult,
+  type ShareLinkJoinActionState,
 } from "./libs/types/types";

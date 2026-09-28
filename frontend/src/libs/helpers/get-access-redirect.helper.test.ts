@@ -56,6 +56,14 @@ describe("getAccessRedirect", () => {
     ).toBe("/sign-in?next=%2Fdocuments%2Fnew%3Fdraft%3D0b8f2c1e");
   });
 
+  // Только голый корень идёт без next: у корня со строкой запроса (вид
+  // таблицей, страница, вкладка) есть куда вернуться.
+  it("корень со строкой запроса сохраняет next", () => {
+    expect(
+      getAccessRedirect({ pathname: "/", search: "?view=table&page=2" }, false),
+    ).toBe("/sign-in?next=%2F%3Fview%3Dtable%26page%3D2");
+  });
+
   it("вошедший на /sign-in?next=… идёт на /, а не по next", () => {
     expect(
       getAccessRedirect(
