@@ -3,9 +3,11 @@ export { getAccessRedirect } from "./get-access-redirect.helper";
 export { getDocumentPath } from "./get-document-path.helper";
 export { getNameParts } from "./get-name-parts.helper";
 export { getNewDocumentPath } from "./get-new-document-path.helper";
+export { getPathWithNext } from "./get-path-with-next.helper";
 export {
   capitalize,
   getDateLabel,
   getRelativeTimeLabel,
 } from "./get-relative-time-label.helper";
+export { getSafeNextPath } from "./get-safe-next-path.helper";
 export { isActionError } from "./is-action-error.helper";

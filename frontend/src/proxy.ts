@@ -9,7 +9,7 @@ import { hasSessionCookie } from "~/libs/packages/session/session";
 // checked by the page itself (getCurrentUser → requestApiWithSession).
 export const proxy = (request: NextRequest): NextResponse => {
   const target = getAccessRedirect(
-    request.nextUrl.pathname,
+    request.nextUrl,
     hasSessionCookie(request.cookies),
   );
 

@@ -18,7 +18,7 @@ session's user) and the `documents` controller (`POST /documents`,
 `GET /documents`, the caller's list, which the Documents screen and the
 editor sidebar call), the owner's sharing routes under
 `/documents/:id/…` and the `share-links` controller
-(`POST /share-links/:token/join`; ADR-0008, no frontend yet), the
+(`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
@@ -172,9 +172,28 @@ there redirects to the `/session-expired` route handler, which deletes the
 cookie once the backend confirms the rejection and sends the user to
 `/sign-in`. `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
 by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
-from `/sign-in` and `/sign-up`, signed-out users away from `/`,
-`/documents/:id` and `/documents/new` (a key there may hold `:name` segments, each matching one
-path segment).
+from `/sign-in` and `/sign-up` (to `/`), signed-out users away from `/`,
+`/documents/:id`, `/documents/new` and `/share/:token` to
+`/sign-in?next=<path and query>` (no `next` for `/`; a key there may hold
+`:name` segments, each matching one path segment).
+
+The return path `next` (ADR-0008, decision 2) is read in three places — the
+`/sign-in` and `/sign-up` pages (from `searchParams`, passed to the form and
+to the link between the two screens), the forms (which navigate there after
+success, else to `/`) and `/session-expired` (which passes it on to
+`/sign-in`) — and each goes through `getSafeNextPath`
+(`frontend/src/libs/helpers/`): a string that starts with `/`, not `//` or
+`/\`, with no control characters, else `null`. `getPathWithNext` builds the
+`?next=` URLs with the same check. The sign-in and sign-up actions do not
+navigate; the forms do. `requestApiWithSession(path, options, next)` puts
+the calling page's path into both redirects (`/sign-in?next=`,
+`/session-expired?next=`) so an expired cookie does not lose it; a live
+session at `/session-expired` still goes to `/`. `/share/[token]`
+(`frontend/src/_pages/share/`) is a server component: it calls
+`joinShareLink` (`frontend/src/packages/documents/api/`, not `cache()`d,
+since the join writes) and redirects to `/documents/<documentId>`; a 404
+renders "This link no longer works" with a link to `/`, other failures go
+to `app/error.tsx`.
 `requestApi` (`frontend/src/libs/packages/api/`) returns unchecked JSON with the
 HTTP status and never parses an empty body (204); callers validate the data
 with the shared Zod schema. Details: `.claude/architecture.md` §5, "Route

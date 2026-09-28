@@ -1,3 +1,4 @@
+import { getPathWithNext } from "./get-path-with-next.helper";
 import { APP_ROUTE_ACCESS, AppRoute, RouteAccess } from "~/libs/enums/enums";
 import { type ValueOf } from "~/libs/types/types";
 
@@ -32,18 +33,21 @@ const getRouteAccess = (
   return match ? match[1] : null;
 };
 
-// Where the proxy sends a request for `pathname`, or null to let it through.
-// The check is optimistic: it only knows whether a session cookie is present,
-// not whether the backend still accepts it. A rejected cookie is caught by the
-// page that calls the backend (requestApiWithSession in the session package).
+// Where the proxy sends a request for `url`, or null to let it through. A
+// signed-out visitor goes to sign-in with the URL they asked for in `?next=`,
+// so that sign-in brings them back (ADR-0008, decision 2); the root is left
+// out, sign-in leads there anyway. The check is optimistic: it only knows
+// whether a session cookie is present, not whether the backend still accepts
+// it. A rejected cookie is caught by the page that calls the backend
+// (requestApiWithSession in the session package).
 const getAccessRedirect = (
-  pathname: string,
+  url: { pathname: string; search: string },
   hasSession: boolean,
-): null | ValueOf<typeof AppRoute> => {
-  const access = getRouteAccess(pathname);
+): null | string => {
+  const access = getRouteAccess(url.pathname);
 
   if (access === RouteAccess.SIGNED_IN && !hasSession) {
-    return AppRoute.SIGN_IN;
+    return getPathWithNext(AppRoute.SIGN_IN, `${url.pathname}${url.search}`);
   }
 
   if (access === RouteAccess.SIGNED_OUT && hasSession) {

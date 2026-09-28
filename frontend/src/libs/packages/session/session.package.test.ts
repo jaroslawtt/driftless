@@ -54,6 +54,11 @@ const getRequest = (
   return { url, init };
 };
 
+// The GET request the /session-expired route handler receives.
+const getSessionExpiredRequest = (search = ""): Request => {
+  return new Request(`http://localhost:3000/session-expired${search}`);
+};
+
 const DELETED_COOKIE = {
   name: "session",
   path: "/",
@@ -146,6 +151,39 @@ describe("requestApiWithSession", () => {
     ).rejects.toThrow("NEXT_REDIRECT /session-expired");
   });
 
+  // Страница передаёт свой путь, чтобы вход вернул на неё (ADR-0008):
+  // ссылка /share/<token> с протухшей cookie иначе потерялась бы.
+  it("без cookie уводит на sign-in с next — путём страницы", async () => {
+    await expect(
+      requestApiWithSession("/auth/me", { method: "GET" }, "/share/abc"),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fshare%2Fabc$/);
+  });
+
+  it("на 401 передаёт next в /session-expired", async () => {
+    useCookie(TOKEN);
+    stubFetch(() =>
+      Response.json({ message: "Authentication required" }, { status: 401 }),
+    );
+
+    await expect(
+      requestApiWithSession("/auth/me", { method: "GET" }, "/share/abc"),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/session-expired\?next=%2Fshare%2Fabc$/);
+  });
+
+  it.each(["//evil.com", "/\\evil.com", "https://evil.com"])(
+    "опасный next (%j) отбрасывает",
+    async (next) => {
+      useCookie(TOKEN);
+      stubFetch(() =>
+        Response.json({ message: "Authentication required" }, { status: 401 }),
+      );
+
+      await expect(
+        requestApiWithSession("/auth/me", { method: "GET" }, next),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/session-expired$/);
+    },
+  );
+
   it("другие ошибки отдаёт вызывающему как есть", async () => {
     useCookie(TOKEN);
     stubFetch(() => Response.json({ message: "Boom" }, { status: 500 }));
@@ -206,9 +244,9 @@ describe("closeRejectedSession", () => {
       Response.json({ message: "Authentication required" }, { status: 401 }),
     );
 
-    await expect(closeRejectedSession()).rejects.toThrow(
-      "NEXT_REDIRECT /sign-in",
-    );
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest()),
+    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
 
     const { url, init } = getRequest(fetchMock);
 
@@ -227,7 +265,9 @@ describe("closeRejectedSession", () => {
       }),
     );
 
-    await expect(closeRejectedSession()).rejects.toThrow(/^NEXT_REDIRECT \/$/);
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest()),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/$/);
     expect(cookieStore.delete).not.toHaveBeenCalled();
   });
 
@@ -250,19 +290,71 @@ describe("closeRejectedSession", () => {
       useCookie(TOKEN);
       vi.stubGlobal("fetch", vi.fn(response));
 
-      await expect(closeRejectedSession()).rejects.toThrow(
-        /^NEXT_REDIRECT \/$/,
-      );
+      await expect(
+        closeRejectedSession(getSessionExpiredRequest()),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/$/);
       expect(cookieStore.delete).not.toHaveBeenCalled();
     },
   );
 
+  it("отвергнутая cookie: на sign-in с тем же next", async () => {
+    useCookie(TOKEN);
+    stubFetch(() =>
+      Response.json({ message: "Authentication required" }, { status: 401 }),
+    );
+
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest("?next=%2Fshare%2Fabc")),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fshare%2Fabc$/);
+    expect(cookieStore.delete).toHaveBeenCalledOnce();
+  });
+
+  // Ссылку на /session-expired может собрать кто угодно: next проверяется
+  // здесь так же, как на страницах входа.
+  it.each([
+    "?next=%2F%2Fevil.com",
+    "?next=%2F%5Cevil.com",
+    "?next=https%3A%2F%2Fevil.com",
+    "?next=%2F%09%2Fevil.com",
+    "?next=javascript%3Aalert(1)",
+  ])("опасный next (%s) отбрасывает", async (search) => {
+    useCookie(TOKEN);
+    stubFetch(() =>
+      Response.json({ message: "Authentication required" }, { status: 401 }),
+    );
+
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest(search)),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
+  });
+
+  it("без cookie уводит на sign-in с next", async () => {
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest("?next=%2Fshare%2Fabc")),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fshare%2Fabc$/);
+  });
+
+  // Сессия жива, а страница получила 401 — повторный заход по next снова
+  // дал бы 401 и круг; главная покажет ошибку с повтором и выходом.
+  it("действующая cookie: на главную, next не используется", async () => {
+    useCookie(TOKEN);
+    stubFetch(() =>
+      Response.json({
+        user: { id: "1", email: "ada@example.com", fullName: "Ada" },
+      }),
+    );
+
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest("?next=%2Fshare%2Fabc")),
+    ).rejects.toThrow(/^NEXT_REDIRECT \/$/);
+  });
+
   it("без cookie сразу уводит на sign-in", async () => {
     const fetchMock = stubFetch(() => Response.json({}));
 
-    await expect(closeRejectedSession()).rejects.toThrow(
-      "NEXT_REDIRECT /sign-in",
-    );
+    await expect(
+      closeRejectedSession(getSessionExpiredRequest()),
+    ).rejects.toThrow("NEXT_REDIRECT /sign-in");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
