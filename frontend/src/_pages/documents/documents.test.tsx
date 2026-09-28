@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocumentsPage } from "./documents";
+import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -53,6 +53,27 @@ const makeDocuments = (count: number): SummaryDocument[] => {
   }));
 };
 
+type SharedDocument = SummaryDocument & {
+  owner: { email: string };
+  access: "editor" | "viewer";
+};
+
+// Документы, которыми поделились с пользователем: чётные — с правом правки,
+// нечётные — только чтение; у каждого свой владелец.
+const makeSharedDocuments = (count: number): SharedDocument[] => {
+  return makeDocuments(count).map((document, index) => ({
+    ...document,
+    id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
+    title: `Shared document ${index + 1}`,
+    owner: { email: `owner${index + 1}@example.com` },
+    access: index % 2 === 0 ? "editor" : "viewer",
+  }));
+};
+
+const getRoleLabel = (index: number): string => {
+  return index % 2 === 0 ? "Can edit" : "Can view";
+};
+
 const getEditedLabel = (index: number): string => {
   if (index === 0) {
     return "5 minutes ago";
@@ -79,8 +100,12 @@ const stubFetch = (response: (url: string) => Response): FetchMock => {
 
 // Backend страницы: пользователь на /auth/me и страница списка на
 // /documents?page=&pageSize= — как её режет backend: за последней
-// страницей пустой список и настоящий total.
-const stubBackend = (documents: readonly SummaryDocument[]): FetchMock => {
+// страницей пустой список и настоящий total. С `scope=shared` — список
+// документов, которыми поделились.
+const stubBackend = (
+  documents: readonly SummaryDocument[],
+  sharedDocuments: readonly SharedDocument[] = [],
+): FetchMock => {
   return stubFetch((url) => {
     if (url.endsWith("/auth/me")) {
       return Response.json({ user: USER });
@@ -89,10 +114,11 @@ const stubBackend = (documents: readonly SummaryDocument[]): FetchMock => {
     const query = new URL(url).searchParams;
     const page = Number(query.get("page"));
     const pageSize = Number(query.get("pageSize"));
+    const list = query.get("scope") === "shared" ? sharedDocuments : documents;
 
     return Response.json({
-      items: documents.slice((page - 1) * pageSize, page * pageSize),
-      total: documents.length,
+      items: list.slice((page - 1) * pageSize, page * pageSize),
+      total: list.length,
       page,
       pageSize,
     });
@@ -110,8 +136,9 @@ const pageProperties = (
 const renderSignedIn = async (
   searchParameters: SearchParameters = {},
   documents: readonly SummaryDocument[] = makeDocuments(12),
+  sharedDocuments: readonly SharedDocument[] = makeSharedDocuments(10),
 ): Promise<FetchMock> => {
-  const fetchMock = stubBackend(documents);
+  const fetchMock = stubBackend(documents, sharedDocuments);
 
   render(await DocumentsPage(pageProperties(searchParameters)));
 
@@ -190,7 +217,7 @@ describe("DocumentsPage", () => {
     expect(screen.getByText("1 document")).toBeVisible();
   });
 
-  it("сайдбар: All documents со счётчиком, прочие неактивны и без чисел", async () => {
+  it("сайдбар: All documents активен со счётчиком, Shared with me — ссылка без числа, прочие неактивны", async () => {
     await renderSignedIn();
 
     const nav = screen.getByRole("navigation", { name: "Documents" });
@@ -213,8 +240,14 @@ describe("DocumentsPage", () => {
       within(nav).getByRole("link", { name: "All documents, 12" }),
     ).toBeInTheDocument();
 
+    const shared = within(nav).getByRole("link", { name: "Shared with me" });
+
+    expect(shared).toHaveAttribute("href", "/?tab=shared");
+    expect(shared).not.toHaveAttribute("aria-current");
+    expect(shared).not.toHaveAttribute("aria-disabled");
+
     // Разделы без экранов: ссылки без href, вне порядка табуляции.
-    for (const name of ["Shared with me", "Recent", "Archive"]) {
+    for (const name of ["Recent", "Archive"]) {
       const link = within(nav).getByRole("link", { name });
 
       expect(link).toHaveAttribute("aria-disabled", "true");
@@ -539,6 +572,279 @@ describe("DocumentsPage", () => {
       ).toBeNull();
     },
   );
+
+  describe("?tab=shared — Shared with me", () => {
+    it("карточный вид: документы из GET /documents?scope=shared с владельцем и ролью", async () => {
+      const sharedDocuments = makeSharedDocuments(10);
+      const fetchMock = await renderSignedIn(
+        { tab: "shared" },
+        makeDocuments(12),
+        sharedDocuments,
+      );
+
+      // Один запрос списка — того, что на экране.
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8&scope=shared",
+      ]);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Shared with me" }),
+      ).toBeVisible();
+      expect(screen.getByText("10 documents")).toBeVisible();
+
+      const recent = screen.getByRole("region", { name: "Recently edited" });
+      const rows = within(recent).getAllByRole("listitem");
+
+      expect(rows).toHaveLength(PAGE_SIZE);
+      sharedDocuments.slice(0, PAGE_SIZE).forEach((document, index) => {
+        const row = rows[index];
+
+        expect(row).toBeDefined();
+        if (!row) {
+          return;
+        }
+
+        expect(
+          within(row).getByRole("link", { name: document.title }),
+        ).toHaveAttribute("href", `/documents/${document.id}`);
+        // Бейджа «Shared» нет: в этом разделе он ничего не отличает.
+        expect(within(row).queryByText("Shared")).toBeNull();
+        expect(within(row).getByText(document.owner.email)).toBeVisible();
+        expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
+        expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
+        // Аватар вошедшего пользователя: владелец этих документов — другой.
+        expect(within(row).queryByText("GH")).toBeNull();
+      });
+
+      const cardView = screen.getByRole("link", { name: "Card view" });
+      const tableView = screen.getByRole("link", { name: "Table view" });
+
+      expect(cardView).toHaveAttribute("href", "/?tab=shared&view=cards");
+      expect(tableView).toHaveAttribute("href", "/?tab=shared&view=table");
+    });
+
+    it("сайдбар: Shared with me активен со счётчиком, All documents — ссылка без числа", async () => {
+      await renderSignedIn({ tab: "shared" });
+
+      const nav = screen.getByRole("navigation", { name: "Documents" });
+
+      expect(
+        within(nav)
+          .getAllByRole("link")
+          .map((link) => link.textContent),
+      ).toEqual(["All documents", "Shared with me10", "Recent", "Archive"]);
+
+      const shared = within(nav).getByRole("link", { current: "page" });
+
+      expect(shared).toHaveAccessibleName("Shared with me, 10");
+      expect(shared).toHaveAttribute("href", "/?tab=shared");
+
+      const all = within(nav).getByRole("link", { name: "All documents" });
+
+      expect(all).toHaveAttribute("href", "/");
+      expect(all).not.toHaveAttribute("aria-current");
+    });
+
+    it.each([
+      ["с неизвестным tab", { tab: "archive" }],
+      ["с повтором tab", { tab: ["shared", "shared"] }],
+      ["с tab=owned", { tab: "owned" }],
+    ])("%s — свои документы", async (_, searchParameters) => {
+      const fetchMock = await renderSignedIn(searchParameters);
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8",
+      ]);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "All documents" }),
+      ).toBeVisible();
+      expect(
+        within(screen.getByRole("navigation", { name: "Documents" })).getByRole(
+          "link",
+          { current: "page" },
+        ),
+      ).toHaveAccessibleName("All documents, 12");
+    });
+
+    it("таблица: колонка Shared by с владельцем и ролью, пагинация с tab", async () => {
+      const sharedDocuments = makeSharedDocuments(10);
+      const fetchMock = await renderSignedIn(
+        { tab: "shared", view: "table" },
+        makeDocuments(12),
+        sharedDocuments,
+      );
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8&scope=shared",
+      ]);
+
+      const table = screen.getByRole("table", { name: "Shared with me" });
+      const [head, body] = within(table).getAllByRole("rowgroup");
+
+      expect(head).toBeDefined();
+      expect(body).toBeDefined();
+      if (!head || !body) {
+        return;
+      }
+
+      expect(
+        within(head)
+          .getAllByRole("columnheader")
+          .map((header) => header.textContent),
+      ).toEqual([
+        "",
+        "Name",
+        "Shared by",
+        "Versions",
+        "Last edited",
+        "Actions",
+      ]);
+
+      const rows = within(body).getAllByRole("row");
+
+      expect(rows).toHaveLength(PAGE_SIZE);
+      sharedDocuments.slice(0, PAGE_SIZE).forEach((document, index) => {
+        const row = rows[index];
+
+        expect(row).toBeDefined();
+        if (!row) {
+          return;
+        }
+
+        expect(
+          within(row).getByRole("link", { name: document.title }),
+        ).toHaveAttribute("href", `/documents/${document.id}`);
+        // Бейджа «Shared» нет: в этом разделе он ничего не отличает.
+        expect(within(row).queryByText("Shared")).toBeNull();
+        expect(within(row).getByText(document.owner.email)).toBeVisible();
+        expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
+        // Точка между email и ролью скрыта от screen reader: имя ячейки
+        // разделяет их запятой, а не сливает в «…example.comCan edit».
+        expect(
+          within(row).getByRole("cell", {
+            name: `${document.owner.email}, ${getRoleLabel(index)}`,
+          }),
+        ).toBeInTheDocument();
+        // Кто правил последним, неизвестно: не «You».
+        expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
+        expect(within(row).queryByText(/· You$/)).toBeNull();
+      });
+
+      expect(screen.getByText("Showing 1–8 of 10 documents")).toBeVisible();
+
+      const pagination = screen.getByRole("navigation", {
+        name: "Pagination",
+      });
+
+      for (const name of ["Next page", "Last page"]) {
+        expect(within(pagination).getByRole("link", { name })).toHaveAttribute(
+          "href",
+          "/?tab=shared&view=table&page=2",
+        );
+      }
+    });
+
+    it("вторая страница таблицы: запрос page=2 со scope, ссылки назад с tab", async () => {
+      const fetchMock = await renderSignedIn({
+        tab: "shared",
+        view: "table",
+        page: "2",
+      });
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=2&pageSize=8&scope=shared",
+      ]);
+
+      const pagination = screen.getByRole("navigation", {
+        name: "Pagination",
+      });
+
+      for (const name of ["First page", "Previous page"]) {
+        expect(within(pagination).getByRole("link", { name })).toHaveAttribute(
+          "href",
+          "/?tab=shared&view=table",
+        );
+      }
+    });
+
+    it("страница за последней уводит на последнюю, не теряя tab", async () => {
+      stubBackend(makeDocuments(12), makeSharedDocuments(10));
+
+      await expect(
+        DocumentsPage(
+          pageProperties({ tab: "shared", view: "table", page: "7" }),
+        ),
+      ).rejects.toThrow("NEXT_REDIRECT /?tab=shared&view=table&page=2");
+    });
+
+    it("без документов страница 3 уводит на первую, где empty state, не теряя tab", async () => {
+      stubBackend(makeDocuments(12), []);
+
+      await expect(
+        DocumentsPage(
+          pageProperties({ tab: "shared", view: "table", page: "3" }),
+        ),
+      ).rejects.toThrow("NEXT_REDIRECT /?tab=shared&view=table");
+    });
+
+    it("ответ scope=shared без владельца — ошибка, а не пустая страница", async () => {
+      // Строки своих документов: без owner и access.
+      stubFetch((url) =>
+        url.endsWith("/auth/me")
+          ? Response.json({ user: USER })
+          : Response.json({
+              items: makeDocuments(3),
+              total: 3,
+              page: 1,
+              pageSize: 8,
+            }),
+      );
+
+      await expect(
+        DocumentsPage(pageProperties({ tab: "shared" })),
+      ).rejects.toThrow("Something went wrong. Please try again.");
+    });
+
+    it.each([
+      ["без tab", {}, "Syncpad"],
+      ["tab=shared", { tab: "shared" }, "Shared with me · Syncpad"],
+      ["неизвестный tab", { tab: "archive" }, "Syncpad"],
+      ["повтор tab", { tab: ["shared", "shared"] }, "Syncpad"],
+    ])("заголовок вкладки: %s", async (_, searchParameters, title) => {
+      await expect(
+        generateDocumentsMetadata(pageProperties(searchParameters)),
+      ).resolves.toEqual({ title });
+    });
+
+    it.each([
+      ["карточный вид", { tab: "shared" }],
+      ["таблица", { tab: "shared", view: "table" }],
+    ])(
+      "пусто — Nothing shared with you yet без New document (%s)",
+      async (_, searchParameters) => {
+        await renderSignedIn(searchParameters, makeDocuments(12), []);
+
+        expect(screen.getByText("0 documents")).toBeVisible();
+
+        const empty = screen.getByRole("region", {
+          name: "Nothing shared with you yet",
+        });
+
+        expect(within(empty).queryByRole("link")).toBeNull();
+        expect(within(empty).queryByRole("button")).toBeNull();
+        expect(
+          screen.queryByRole("region", { name: "No documents yet" }),
+        ).toBeNull();
+        // «New document» остаётся только в сайдбаре.
+        expect(
+          screen.getAllByRole("link", { name: "New document" }),
+        ).toHaveLength(1);
+        expect(screen.queryByRole("table")).toBeNull();
+        expect(
+          screen.queryByRole("navigation", { name: "Pagination" }),
+        ).toBeNull();
+      },
+    );
+  });
 
   it("выбор строк: счётчик, панель действий, Select all", async () => {
     const documents = makeDocuments(12);

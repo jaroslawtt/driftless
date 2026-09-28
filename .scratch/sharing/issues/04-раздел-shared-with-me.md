@@ -1,7 +1,7 @@
 # 04 — Раздел «Shared with me» на экране Documents
 
 Type: task
-Status: open
+Status: claimed — 2026-09-28
 Blocked by: 01
 Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 
@@ -37,6 +37,25 @@ Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 7. Сайдбар «Recent» в редакторе остаётся только своими документами — follow-up, не в
    этом тикете.
 8. `CLAUDE.md`: `?tab=shared` — в том же изменении.
+
+## Решения (PR #22)
+
+- **Счётчик в сайдбаре — только у активного пункта**, из `total` списка на экране.
+  Число у обоих пунктов потребовало бы второй `GET /documents` (другого `scope`) при
+  каждой отрисовке экрана. Цена: на `/?tab=shared` у «All documents» числа нет.
+- **Колонка «Shared by», а не «Shared with» из макета.** В макете «Shared with» — участники
+  своего документа; для `tab=shared` в колонке владелец (email) и роль пользователя, и
+  «Shared by» называет это точнее. Колонка участников своих документов — follow-up ниже.
+- **Без аватара в строках карточного вида для `tab=shared`.** В ответе `scope=shared` у
+  владельца только email, имени для инициалов нет; на месте аватара — email и роль.
+- **Бейдж «Shared» на `tab=shared` убран.** В макете он отличает чужой документ среди
+  своих; в разделе «Shared with me» чужие все строки, и бейдж ничего не отличает.
+  Вернуть его стоит там, где свои и чужие документы окажутся в одном списке.
+- **Две функции вместо `getDocuments` со `scope`**: `getDocuments` (свои) и
+  `getSharedDocuments` (`scope=shared`, shared-схема). Перегрузки функции отклоняет
+  правило `no-redeclare` корневого ESLint, а одна сигнатура с union-ответом потребовала
+  бы `as` или проверок `"owner" in item`.
+- **Заголовок вкладки**: «Shared with me · Syncpad» при `tab=shared`, иначе «Syncpad».
 
 ## Тесты (vitest)
 

@@ -8,11 +8,12 @@ const HEADING_ID = "recent-heading";
 
 type Properties = {
   documents: readonly DocumentListItem[];
-  // The signed-in user, the one person who can open these documents.
+  // The signed-in user, the owner of those of these documents that are the
+  // user's own.
   owner: Collaborator;
 };
 
-// The card view: the user's most recently edited documents, newest first.
+// The card view: the tab's most recently edited documents, newest first.
 // The design's "Pinned" section above it is left out until documents can be
 // pinned.
 const RecentDocuments: FC<Properties> = ({ documents, owner }) => {

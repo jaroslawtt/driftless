@@ -1,2 +1,2 @@
 export { getDocument } from "./get-document";
-export { getDocuments } from "./get-documents";
+export { getDocuments, getSharedDocuments } from "./get-documents";

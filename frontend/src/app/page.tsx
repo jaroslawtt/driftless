@@ -1,9 +1,9 @@
-import { type Metadata } from "next";
-import { DocumentsPage } from "~/_pages/documents/documents";
+import {
+  DocumentsPage,
+  generateDocumentsMetadata,
+} from "~/_pages/documents/documents";
 
-const metadata = {
-  title: "Syncpad",
-} satisfies Metadata;
+const generateMetadata = generateDocumentsMetadata;
 
-export { metadata };
+export { generateMetadata };
 export default DocumentsPage;

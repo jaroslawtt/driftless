@@ -1,7 +1,9 @@
 "use client";
 
+import { DocumentListScope } from "@shared/index";
 import { type FC, useCallback, useMemo, useState } from "react";
-import { type DocumentListItem } from "../../types/types";
+import { DOCUMENTS_TAB_TITLES } from "../../constants/constants";
+import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
 import { Icon } from "~/libs/components/components";
@@ -32,7 +34,8 @@ const getSelectAllState = (
 };
 
 type Properties = {
-  // One page of the user's documents, the most recently edited first.
+  tab: DocumentsTab;
+  // One page of the tab's documents, the most recently edited first.
   documents: readonly DocumentListItem[];
 };
 
@@ -40,9 +43,12 @@ type Properties = {
 // and it covers the rows of this page. The page keys the table by its page
 // number, so another page starts with nothing selected. "Select all" clears
 // the selection once every row is selected, and shows the mixed state while
-// only some are. The design's "Space" and "Shared with" columns are left
-// out: documents have no spaces and no one to share them with yet.
-const DocumentsTable: FC<Properties> = ({ documents }) => {
+// only some are. The design's "Space" column is left out: documents have no
+// spaces. Its "Shared with" column (the members of the user's own document)
+// is left out too: GET /documents does not list members. On "Shared with
+// me" a "Shared by" column names the owner and the user's role instead.
+const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
+  const hasSharedByColumn = tab === DocumentListScope.SHARED;
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
@@ -85,7 +91,7 @@ const DocumentsTable: FC<Properties> = ({ documents }) => {
         <DocumentsSelectionBar selectedCount={selectedIds.size} />
       )}
       <div className="overflow-hidden rounded-lg border">
-        <Table aria-label="All documents" className="table-fixed">
+        <Table aria-label={DOCUMENTS_TAB_TITLES[tab]} className="table-fixed">
           <TableHeader>
             <TableRow className="bg-muted/50 hover:bg-muted/50">
               <TableHead scope="col" className={cn(HEAD_CLASS, "w-[29px]")}>
@@ -99,6 +105,11 @@ const DocumentsTable: FC<Properties> = ({ documents }) => {
               <TableHead scope="col" className={HEAD_CLASS}>
                 Name
               </TableHead>
+              {hasSharedByColumn && (
+                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[240px]")}>
+                  Shared by
+                </TableHead>
+              )}
               <TableHead
                 scope="col"
                 className={cn(HEAD_CLASS, "w-[90px] text-right")}
@@ -129,6 +140,7 @@ const DocumentsTable: FC<Properties> = ({ documents }) => {
               <DocumentsTableRow
                 key={document.id}
                 document={document}
+                hasSharedByColumn={hasSharedByColumn}
                 isSelected={selectedIds.has(document.id)}
                 onSelectedChange={handleRowSelectedChange}
               />

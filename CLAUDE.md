@@ -26,7 +26,15 @@ behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
 first eight) by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
-state with "New document" when there are none; and
+state with "New document" when there are none; at `/?tab=shared` (the
+sidebar's "Shared with me"; any other `tab` is the user's own) the
+documents shared with the user from `GET /documents?scope=shared`
+(`getSharedDocuments`, the shared-list schema), in the
+same views and pages, each with its owner's email and the user's role
+("Can view" / "Can edit"; the table's "Shared by" column), an empty state
+without "New document" and the page title "Shared with me · Syncpad"; the
+sidebar shows the count only on the current tab's item, from that list's
+`total`, so the screen makes one list request; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
 autosaves every edit; its sidebar's "Recent" lists the user's 5 most
