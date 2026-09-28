@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DocumentsPage } from "./documents";
+import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import { userSignOutAction } from "~/packages/users/users";
 
@@ -574,7 +574,7 @@ describe("DocumentsPage", () => {
   );
 
   describe("?tab=shared — Shared with me", () => {
-    it("карточный вид: документы из GET /documents?scope=shared с владельцем, ролью и бейджем Shared", async () => {
+    it("карточный вид: документы из GET /documents?scope=shared с владельцем и ролью", async () => {
       const sharedDocuments = makeSharedDocuments(10);
       const fetchMock = await renderSignedIn(
         { tab: "shared" },
@@ -606,7 +606,8 @@ describe("DocumentsPage", () => {
         expect(
           within(row).getByRole("link", { name: document.title }),
         ).toHaveAttribute("href", `/documents/${document.id}`);
-        expect(within(row).getByText("Shared")).toBeVisible();
+        // Бейджа «Shared» нет: в этом разделе он ничего не отличает.
+        expect(within(row).queryByText("Shared")).toBeNull();
         expect(within(row).getByText(document.owner.email)).toBeVisible();
         expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
         expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
@@ -664,7 +665,7 @@ describe("DocumentsPage", () => {
       ).toHaveAccessibleName("All documents, 12");
     });
 
-    it("таблица: колонка Shared by с владельцем и ролью, бейдж Shared, пагинация с tab", async () => {
+    it("таблица: колонка Shared by с владельцем и ролью, пагинация с tab", async () => {
       const sharedDocuments = makeSharedDocuments(10);
       const fetchMock = await renderSignedIn(
         { tab: "shared", view: "table" },
@@ -712,9 +713,17 @@ describe("DocumentsPage", () => {
         expect(
           within(row).getByRole("link", { name: document.title }),
         ).toHaveAttribute("href", `/documents/${document.id}`);
-        expect(within(row).getByText("Shared")).toBeVisible();
+        // Бейджа «Shared» нет: в этом разделе он ничего не отличает.
+        expect(within(row).queryByText("Shared")).toBeNull();
         expect(within(row).getByText(document.owner.email)).toBeVisible();
         expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
+        // Точка между email и ролью скрыта от screen reader: имя ячейки
+        // разделяет их запятой, а не сливает в «…example.comCan edit».
+        expect(
+          within(row).getByRole("cell", {
+            name: `${document.owner.email}, ${getRoleLabel(index)}`,
+          }),
+        ).toBeInTheDocument();
         // Кто правил последним, неизвестно: не «You».
         expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
         expect(within(row).queryByText(/· You$/)).toBeNull();
@@ -765,6 +774,45 @@ describe("DocumentsPage", () => {
           pageProperties({ tab: "shared", view: "table", page: "7" }),
         ),
       ).rejects.toThrow("NEXT_REDIRECT /?tab=shared&view=table&page=2");
+    });
+
+    it("без документов страница 3 уводит на первую, где empty state, не теряя tab", async () => {
+      stubBackend(makeDocuments(12), []);
+
+      await expect(
+        DocumentsPage(
+          pageProperties({ tab: "shared", view: "table", page: "3" }),
+        ),
+      ).rejects.toThrow("NEXT_REDIRECT /?tab=shared&view=table");
+    });
+
+    it("ответ scope=shared без владельца — ошибка, а не пустая страница", async () => {
+      // Строки своих документов: без owner и access.
+      stubFetch((url) =>
+        url.endsWith("/auth/me")
+          ? Response.json({ user: USER })
+          : Response.json({
+              items: makeDocuments(3),
+              total: 3,
+              page: 1,
+              pageSize: 8,
+            }),
+      );
+
+      await expect(
+        DocumentsPage(pageProperties({ tab: "shared" })),
+      ).rejects.toThrow("Something went wrong. Please try again.");
+    });
+
+    it.each([
+      ["без tab", {}, "Syncpad"],
+      ["tab=shared", { tab: "shared" }, "Shared with me · Syncpad"],
+      ["неизвестный tab", { tab: "archive" }, "Syncpad"],
+      ["повтор tab", { tab: ["shared", "shared"] }, "Syncpad"],
+    ])("заголовок вкладки: %s", async (_, searchParameters, title) => {
+      await expect(
+        generateDocumentsMetadata(pageProperties(searchParameters)),
+      ).resolves.toEqual({ title });
     });
 
     it.each([

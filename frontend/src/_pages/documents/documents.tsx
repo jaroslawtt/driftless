@@ -1,4 +1,5 @@
 import { DocumentListScope } from "@shared/index";
+import { type Metadata } from "next";
 import { redirect } from "next/navigation";
 import { type FC, type ReactNode } from "react";
 import {
@@ -9,7 +10,10 @@ import {
   DocumentsTablePagination,
   RecentDocuments,
 } from "./libs/components/components";
-import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
+import {
+  DOCUMENTS_PAGE_SIZE,
+  DOCUMENTS_TAB_TITLES,
+} from "./libs/constants/constants";
 import {
   getDocumentListItems,
   getDocumentsPath,
@@ -136,4 +140,19 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   );
 };
 
-export { DocumentsPage };
+// The tab's title: "Syncpad" for the user's own documents, as before,
+// "Shared with me · Syncpad" for those shared with them.
+const generateDocumentsMetadata = async ({
+  searchParams,
+}: Properties): Promise<Metadata> => {
+  const { tab } = await searchParams;
+
+  return {
+    title:
+      getDocumentsTab(tab) === DocumentListScope.SHARED
+        ? `${DOCUMENTS_TAB_TITLES[DocumentListScope.SHARED]} · Syncpad`
+        : "Syncpad",
+  };
+};
+
+export { DocumentsPage, generateDocumentsMetadata };

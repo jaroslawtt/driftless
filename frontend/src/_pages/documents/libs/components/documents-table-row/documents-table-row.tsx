@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { type DocumentListItem } from "../../types/types";
-import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { Icon } from "~/libs/components/components";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
@@ -21,8 +20,8 @@ type Properties = {
 // Versions is the document's own version number: every save raises it by
 // one. On the user's own document "Last edited" names the editor as "You":
 // the list does not say who saved last, and before sharing only the owner
-// could. A document shared with the user carries the "Shared" badge and
-// only the time: its last editor may be anyone with access.
+// could. A document shared with the user shows only the time: its last
+// editor may be anyone with access.
 const DocumentsTableRow: FC<Properties> = ({
   document,
   hasSharedByColumn,
@@ -62,7 +61,6 @@ const DocumentsTableRow: FC<Properties> = ({
           >
             {document.title}
           </Link>
-          {document.sharing !== null && <SharedBadge />}
         </div>
       </TableCell>
       {hasSharedByColumn && (
