@@ -1,0 +1,838 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import { database } from "~/libs/packages/database/database";
+import { serverApp } from "~/libs/packages/server-application/server-application";
+import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
+import { documentShareLinkModel } from "~/packages/document-sharing/document-share-link.model";
+import { documentModel } from "~/packages/documents/document.model";
+import { userModel } from "~/packages/users/user.model";
+
+// Response texts are a contract with the frontend: literals, so a silent
+// change of DocumentErrorMessage fails here.
+const NOT_FOUND_BODY = { message: "Document not found" };
+const FORBIDDEN_BODY = {
+  message: "You do not have permission to do this with the document",
+};
+const SHARE_LINK_NOT_FOUND_BODY = { message: "Share link not found" };
+const MEMBER_NOT_FOUND_BODY = { message: "Member not found" };
+const UNAUTHORIZED_BODY = { message: "Authentication required" };
+const CONFLICT_MESSAGE = "The document was changed elsewhere";
+
+// driftless_test is shared by every worktree: each test signs up random
+// users, and afterEach deletes only those users by id. Their documents,
+// share links and memberships go with them through ON DELETE CASCADE.
+const createdUserIds: string[] = [];
+
+type User = { email: string; id: string; token: string };
+
+type Method = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
+
+type DocumentBody = {
+  access: string;
+  content: unknown;
+  createdAt: string;
+  id: string;
+  title: string;
+  updatedAt: string;
+  version: number;
+};
+
+type ShareLinkBody = { role: string; token: string };
+
+afterEach(async () => {
+  const ids = createdUserIds.splice(0);
+
+  if (ids.length > 0) {
+    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+  }
+});
+
+const signUp = async (): Promise<User> => {
+  const email = `sharing-${crypto.randomUUID()}@example.com`;
+  const response = await serverApp.app.request("/auth/sign-up", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Ada Lovelace",
+      email,
+      password: "lovelace1",
+      hasAcceptedTerms: true,
+    }),
+  });
+  const body = (await response.json()) as {
+    session: { token: string };
+    user: { id: string };
+  };
+  createdUserIds.push(body.user.id);
+  expect(response.status).toBe(200);
+
+  return { email, id: body.user.id, token: body.session.token };
+};
+
+const request = async ({
+  body,
+  method,
+  path,
+  token,
+}: {
+  body?: unknown;
+  method: Method;
+  path: string;
+  token?: string;
+}): Promise<Response> => {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+  };
+
+  if (token !== undefined) {
+    headers["authorization"] = `Bearer ${token}`;
+  }
+
+  return await serverApp.app.request(path, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+};
+
+const content = (title: string, text = "x"): unknown => {
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 1 },
+        content: [{ type: "text", text: title }],
+      },
+      { type: "paragraph", content: [{ type: "text", text }] },
+    ],
+  };
+};
+
+const createDocument = async (
+  owner: User,
+  title = "Plan",
+): Promise<DocumentBody> => {
+  const response = await request({
+    method: "POST",
+    path: "/documents",
+    token: owner.token,
+    body: { title: "", content: content(title) },
+  });
+  expect(response.status).toBe(201);
+
+  return (await response.json()) as DocumentBody;
+};
+
+const putShareLink = async (
+  owner: User,
+  documentId: string,
+  role: string,
+): Promise<ShareLinkBody> => {
+  const response = await request({
+    method: "PUT",
+    path: `/documents/${documentId}/share-link`,
+    token: owner.token,
+    body: { role },
+  });
+  expect(response.status).toBe(200);
+
+  return (await response.json()) as ShareLinkBody;
+};
+
+const join = async (user: User, token: string): Promise<Response> => {
+  return await request({
+    method: "POST",
+    path: `/share-links/${token}/join`,
+    token: user.token,
+  });
+};
+
+// A document shared by `owner` with one editor and one viewer.
+const sharedDocument = async (): Promise<{
+  document: DocumentBody;
+  editor: User;
+  owner: User;
+  stranger: User;
+  viewer: User;
+}> => {
+  const [owner, editor, viewer, stranger] = await Promise.all([
+    signUp(),
+    signUp(),
+    signUp(),
+    signUp(),
+  ]);
+  const document = await createDocument(owner);
+
+  const editorLink = await putShareLink(owner, document.id, "editor");
+  expect((await join(editor, editorLink.token)).status).toBe(200);
+  const viewerLink = await putShareLink(owner, document.id, "viewer");
+  expect((await join(viewer, viewerLink.token)).status).toBe(200);
+
+  return { document, editor, owner, stranger, viewer };
+};
+
+const getDocument = async (user: User, id: string): Promise<Response> => {
+  return await request({
+    method: "GET",
+    path: `/documents/${id}`,
+    token: user.token,
+  });
+};
+
+const memberRows = async (documentId: string) => {
+  return await database.client
+    .select()
+    .from(documentMemberModel)
+    .where(eq(documentMemberModel.documentId, documentId));
+};
+
+const memberRole = async (
+  documentId: string,
+  userId: string,
+): Promise<string | undefined> => {
+  const [row] = await database.client
+    .select({ role: documentMemberModel.role })
+    .from(documentMemberModel)
+    .where(
+      and(
+        eq(documentMemberModel.documentId, documentId),
+        eq(documentMemberModel.userId, userId),
+      ),
+    );
+
+  return row?.role;
+};
+
+describe("migration 0005: cascades", () => {
+  test("deleting a document deletes its share link and members", async () => {
+    const { document } = await sharedDocument();
+    expect(await memberRows(document.id)).toHaveLength(2);
+
+    await database.client
+      .delete(documentModel)
+      .where(eq(documentModel.id, document.id));
+
+    expect(await memberRows(document.id)).toHaveLength(0);
+    const links = await database.client
+      .select()
+      .from(documentShareLinkModel)
+      .where(eq(documentShareLinkModel.documentId, document.id));
+    expect(links).toHaveLength(0);
+  });
+
+  test("deleting a user deletes their membership only", async () => {
+    const { document, editor, viewer } = await sharedDocument();
+
+    await database.client.delete(userModel).where(eq(userModel.id, editor.id));
+
+    const rows = await memberRows(document.id);
+    expect(rows.map((row) => row.userId)).toEqual([viewer.id]);
+    const links = await database.client
+      .select()
+      .from(documentShareLinkModel)
+      .where(eq(documentShareLinkModel.documentId, document.id));
+    expect(links).toHaveLength(1);
+  });
+
+  test("a role other than viewer and editor is refused by the database", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    // Raw SQL: the column's TypeScript type already refuses the value.
+    const error: unknown = await database.client
+      .execute(
+        sql`insert into document_share_links (document_id, token, role) values (${document.id}, ${crypto.randomUUID()}, 'owner')`,
+      )
+      .then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+
+    expect(toSafeLogEntry(error)).toMatchObject({
+      constraint: "document_share_links_role_valid",
+    });
+  });
+});
+
+describe("GET /documents/:id with sharing", () => {
+  test("each caller gets their own access; a stranger gets the missing id's 404", async () => {
+    const { document, editor, owner, stranger, viewer } =
+      await sharedDocument();
+
+    for (const [user, access] of [
+      [owner, "owner"],
+      [editor, "editor"],
+      [viewer, "viewer"],
+    ] as const) {
+      const response = await getDocument(user, document.id);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...document, access });
+    }
+
+    const foreign = await getDocument(stranger, document.id);
+    const missing = await getDocument(stranger, crypto.randomUUID());
+    expect(foreign.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(await foreign.json()).toEqual(await missing.json());
+  });
+
+  test("a removed member gets 404", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+
+    const removed = await request({
+      method: "DELETE",
+      path: `/documents/${document.id}/members/${viewer.id}`,
+      token: owner.token,
+    });
+    expect(removed.status).toBe(204);
+
+    const response = await getDocument(viewer, document.id);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(NOT_FOUND_BODY);
+  });
+});
+
+describe("PATCH /documents/:id with sharing", () => {
+  const save = async (
+    user: User,
+    id: string,
+    version: number,
+    title = "Renamed",
+  ): Promise<Response> => {
+    return await request({
+      method: "PATCH",
+      path: `/documents/${id}`,
+      token: user.token,
+      body: { title: "", content: content(title), version },
+    });
+  };
+
+  test("an editor saves: 200 and the version rises", async () => {
+    const { document, editor } = await sharedDocument();
+
+    const response = await save(editor, document.id, 1);
+    const body = (await response.json()) as DocumentBody;
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({
+      id: document.id,
+      title: "Renamed",
+      version: 2,
+      access: "editor",
+    });
+    const [row] = await database.client
+      .select()
+      .from(documentModel)
+      .where(eq(documentModel.id, document.id));
+    expect(row?.version).toBe(2);
+    expect(row?.title).toBe("Renamed");
+  });
+
+  test("a viewer gets 403 and nothing is written, with a current or stale version", async () => {
+    const { document, viewer } = await sharedDocument();
+
+    for (const version of [1, 7]) {
+      const response = await save(viewer, document.id, version);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(FORBIDDEN_BODY);
+    }
+
+    const [row] = await database.client
+      .select()
+      .from(documentModel)
+      .where(eq(documentModel.id, document.id));
+    expect(row?.version).toBe(1);
+    expect(row?.title).toBe("Plan");
+  });
+
+  test("a stranger gets 404", async () => {
+    const { document, stranger } = await sharedDocument();
+
+    const response = await save(stranger, document.id, 1);
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(NOT_FOUND_BODY);
+  });
+
+  test("the owner and an editor from one version: exactly one 200 and one 409", async () => {
+    const { document, editor, owner } = await sharedDocument();
+
+    const responses = await Promise.all([
+      save(owner, document.id, 1, "By owner"),
+      save(editor, document.id, 1, "By editor"),
+    ]);
+    const statuses = responses.map((response) => response.status).sort();
+
+    expect(statuses).toEqual([200, 409]);
+    const conflict = responses.find((response) => response.status === 409);
+    expect(await conflict?.json()).toEqual({
+      message: CONFLICT_MESSAGE,
+      version: 2,
+    });
+  });
+});
+
+describe("GET /documents?scope=", () => {
+  type ListBody = {
+    items: Record<string, unknown>[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+
+  const list = async (user: User, query: string): Promise<Response> => {
+    return await request({
+      method: "GET",
+      path: `/documents${query}`,
+      token: user.token,
+    });
+  };
+
+  test("shared: only the documents the caller is a member of, with owner and access", async () => {
+    const { document, editor, owner, viewer } = await sharedDocument();
+    const ownOfEditor = await createDocument(editor, "Mine");
+    // A document of the owner's the editor is not a member of.
+    await createDocument(owner, "Private");
+
+    const response = await list(editor, "?scope=shared");
+    const body = (await response.json()) as ListBody;
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      items: [
+        {
+          id: document.id,
+          title: "Plan",
+          excerpt: "x",
+          version: 1,
+          createdAt: document.createdAt,
+          updatedAt: document.updatedAt,
+          owner: { email: owner.email },
+          access: "editor",
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 8,
+    });
+    expect(body.items.map((item) => item["id"])).not.toContain(ownOfEditor.id);
+
+    const viewerBody = (await (
+      await list(viewer, "?scope=shared")
+    ).json()) as ListBody;
+    expect(viewerBody.items[0]?.["access"]).toBe("viewer");
+
+    // The owner's shared list holds none of their own documents.
+    const ownerBody = (await (
+      await list(owner, "?scope=shared")
+    ).json()) as ListBody;
+    expect(ownerBody).toEqual({ items: [], total: 0, page: 1, pageSize: 8 });
+  });
+
+  test("shared: pages and the total, newest update first", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const documents = [
+      await createDocument(owner, "A"),
+      await createDocument(owner, "B"),
+      await createDocument(owner, "C"),
+    ];
+
+    for (const [index, document] of documents.entries()) {
+      const link = await putShareLink(owner, document.id, "viewer");
+      expect((await join(member, link.token)).status).toBe(200);
+      await database.client
+        .update(documentModel)
+        .set({ updatedAt: new Date(Date.UTC(2026, 0, index + 1)) })
+        .where(eq(documentModel.id, document.id));
+    }
+
+    const first = (await (
+      await list(member, "?scope=shared&page=1&pageSize=2")
+    ).json()) as ListBody;
+    const second = (await (
+      await list(member, "?scope=shared&page=2&pageSize=2")
+    ).json()) as ListBody;
+
+    expect(first.items.map((item) => item["title"])).toEqual(["C", "B"]);
+    expect(second.items.map((item) => item["title"])).toEqual(["A"]);
+    expect(first.total).toBe(3);
+    expect(second.total).toBe(3);
+  });
+
+  test("owned and no scope: the caller's own documents, as before", async () => {
+    const { document, editor } = await sharedDocument();
+    const own = await createDocument(editor, "Mine");
+
+    for (const query of ["", "?scope=owned"]) {
+      const body = (await (await list(editor, query)).json()) as ListBody;
+
+      expect(body.items.map((item) => item["id"])).toEqual([own.id]);
+      expect(body.items.map((item) => item["id"])).not.toContain(document.id);
+      expect(Object.keys(body.items[0] ?? {})).not.toContain("access");
+    }
+  });
+
+  test("422: another scope or a repeated one", async () => {
+    const user = await signUp();
+
+    for (const query of [
+      "?scope=other",
+      "?scope=",
+      "?scope=owned&scope=shared",
+    ]) {
+      const response = await list(user, query);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        message: "Invalid page or page size",
+      });
+    }
+  });
+});
+
+describe("POST /share-links/:token/join", () => {
+  test("a new member gets the link's role", async () => {
+    const owner = await signUp();
+    const user = await signUp();
+    const document = await createDocument(owner);
+    const link = await putShareLink(owner, document.id, "viewer");
+
+    const response = await join(user, link.token);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      documentId: document.id,
+      access: "viewer",
+    });
+    expect(await memberRole(document.id, user.id)).toBe("viewer");
+  });
+
+  test("a viewer joining an editor link becomes an editor", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "editor");
+
+    const response = await join(viewer, link.token);
+
+    expect(await response.json()).toEqual({
+      documentId: document.id,
+      access: "editor",
+    });
+    expect(await memberRole(document.id, viewer.id)).toBe("editor");
+  });
+
+  test("an editor joining a viewer link stays an editor", async () => {
+    const { document, editor, owner } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "viewer");
+
+    const response = await join(editor, link.token);
+
+    expect(await response.json()).toEqual({
+      documentId: document.id,
+      access: "editor",
+    });
+    expect(await memberRole(document.id, editor.id)).toBe("editor");
+  });
+
+  test("the owner joining their own link writes nothing", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    const link = await putShareLink(owner, document.id, "editor");
+
+    const response = await join(owner, link.token);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      documentId: document.id,
+      access: "owner",
+    });
+    expect(await memberRows(document.id)).toHaveLength(0);
+  });
+
+  test("404: an unknown token", async () => {
+    const user = await signUp();
+
+    const response = await join(user, "unknown-token");
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+  });
+
+  test("after the link is deleted the old token is a 404, and members keep access", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "viewer");
+    const newcomer = await signUp();
+
+    const deleted = await request({
+      method: "DELETE",
+      path: `/documents/${document.id}/share-link`,
+      token: owner.token,
+    });
+    expect(deleted.status).toBe(204);
+
+    const response = await join(newcomer, link.token);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+    expect((await getDocument(viewer, document.id)).status).toBe(200);
+  });
+
+  test("after regenerate the old token is a 404, the new one joins, members keep access", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "viewer");
+    const newcomer = await signUp();
+
+    const regenerated = await request({
+      method: "POST",
+      path: `/documents/${document.id}/share-link/regenerate`,
+      token: owner.token,
+    });
+    const next = (await regenerated.json()) as ShareLinkBody;
+    expect(regenerated.status).toBe(200);
+
+    expect((await join(newcomer, link.token)).status).toBe(404);
+    expect((await join(newcomer, next.token)).status).toBe(200);
+    expect((await getDocument(viewer, document.id)).status).toBe(200);
+  });
+});
+
+describe("owner-only sharing routes", () => {
+  const ownerOnlyRequests = (
+    documentId: string,
+    memberId: string,
+  ): { body?: unknown; method: Method; path: string }[] => {
+    return [
+      { method: "GET", path: `/documents/${documentId}/sharing` },
+      {
+        method: "PUT",
+        path: `/documents/${documentId}/share-link`,
+        body: { role: "editor" },
+      },
+      {
+        method: "POST",
+        path: `/documents/${documentId}/share-link/regenerate`,
+      },
+      { method: "DELETE", path: `/documents/${documentId}/share-link` },
+      {
+        method: "PATCH",
+        path: `/documents/${documentId}/members/${memberId}`,
+        body: { role: "editor" },
+      },
+      {
+        method: "DELETE",
+        path: `/documents/${documentId}/members/${memberId}`,
+      },
+    ];
+  };
+
+  test("GET sharing: the owner gets the link and the members in join order", async () => {
+    const { document, editor, owner, viewer } = await sharedDocument();
+
+    const response = await request({
+      method: "GET",
+      path: `/documents/${document.id}/sharing`,
+      token: owner.token,
+    });
+    const body = (await response.json()) as {
+      link: ShareLinkBody;
+      members: Record<string, unknown>[];
+    };
+
+    expect(response.status).toBe(200);
+    expect(body.link).toEqual({ token: expect.any(String), role: "viewer" });
+    expect(body.members).toEqual([
+      {
+        userId: editor.id,
+        email: editor.email,
+        role: "editor",
+        joinedAt: expect.any(String),
+      },
+      {
+        userId: viewer.id,
+        email: viewer.email,
+        role: "viewer",
+        joinedAt: expect.any(String),
+      },
+    ]);
+  });
+
+  test("GET sharing: no link is null", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    const response = await request({
+      method: "GET",
+      path: `/documents/${document.id}/sharing`,
+      token: owner.token,
+    });
+
+    expect(await response.json()).toEqual({ link: null, members: [] });
+  });
+
+  test("PUT share-link twice with another role keeps the token", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    const first = await putShareLink(owner, document.id, "viewer");
+    const second = await putShareLink(owner, document.id, "editor");
+
+    expect(first.role).toBe("viewer");
+    expect(second).toEqual({ token: first.token, role: "editor" });
+  });
+
+  test("PUT share-link: an unknown role is a 422", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    const response = await request({
+      method: "PUT",
+      path: `/documents/${document.id}/share-link`,
+      token: owner.token,
+      body: { role: "owner" },
+    });
+
+    expect(response.status).toBe(422);
+  });
+
+  test("regenerate: a new token with the same role; with no link, 404", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    const missing = await request({
+      method: "POST",
+      path: `/documents/${document.id}/share-link/regenerate`,
+      token: owner.token,
+    });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+
+    const link = await putShareLink(owner, document.id, "editor");
+    const response = await request({
+      method: "POST",
+      path: `/documents/${document.id}/share-link/regenerate`,
+      token: owner.token,
+    });
+    const next = (await response.json()) as ShareLinkBody;
+
+    expect(response.status).toBe(200);
+    expect(next.role).toBe("editor");
+    expect(next.token).not.toBe(link.token);
+    expect(next.token).toMatch(/^[\w-]{43}$/);
+  });
+
+  test("PATCH member: changes the role; a user who is not a member is a 404", async () => {
+    const { document, owner, stranger, viewer } = await sharedDocument();
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${document.id}/members/${viewer.id}`,
+      token: owner.token,
+      body: { role: "editor" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      userId: viewer.id,
+      email: viewer.email,
+      role: "editor",
+      joinedAt: expect.any(String),
+    });
+    expect(await memberRole(document.id, viewer.id)).toBe("editor");
+
+    for (const userId of [stranger.id, "not-a-uuid"]) {
+      const notMember = await request({
+        method: "PATCH",
+        path: `/documents/${document.id}/members/${userId}`,
+        token: owner.token,
+        body: { role: "editor" },
+      });
+      expect(notMember.status).toBe(404);
+      expect(await notMember.json()).toEqual(MEMBER_NOT_FOUND_BODY);
+    }
+  });
+
+  test("members get 403, a stranger 404 on every owner-only route, and nothing changes", async () => {
+    const { document, editor, owner, stranger, viewer } =
+      await sharedDocument();
+    const before = await request({
+      method: "GET",
+      path: `/documents/${document.id}/sharing`,
+      token: owner.token,
+    });
+    const sharingBefore: unknown = await before.json();
+
+    for (const { body, method, path } of ownerOnlyRequests(
+      document.id,
+      viewer.id,
+    )) {
+      for (const member of [editor, viewer]) {
+        const response = await request({
+          body,
+          method,
+          path,
+          token: member.token,
+        });
+        expect([method, path, response.status]).toEqual([method, path, 403]);
+        expect(await response.json()).toEqual(FORBIDDEN_BODY);
+      }
+
+      const response = await request({
+        body,
+        method,
+        path,
+        token: stranger.token,
+      });
+      expect([method, path, response.status]).toEqual([method, path, 404]);
+      expect(await response.json()).toEqual(NOT_FOUND_BODY);
+    }
+
+    const after = await request({
+      method: "GET",
+      path: `/documents/${document.id}/sharing`,
+      token: owner.token,
+    });
+    expect(await after.json()).toEqual(sharingBefore);
+  });
+
+  test("a malformed or missing document id is the same 404", async () => {
+    const owner = await signUp();
+
+    for (const id of ["not-a-uuid", crypto.randomUUID()]) {
+      const response = await request({
+        method: "GET",
+        path: `/documents/${id}/sharing`,
+        token: owner.token,
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(NOT_FOUND_BODY);
+    }
+  });
+});
+
+describe("without a session", () => {
+  test("401 on every sharing route", async () => {
+    const id = crypto.randomUUID();
+    const routes: { method: Method; path: string }[] = [
+      { method: "GET", path: `/documents/${id}/sharing` },
+      { method: "PUT", path: `/documents/${id}/share-link` },
+      { method: "POST", path: `/documents/${id}/share-link/regenerate` },
+      { method: "DELETE", path: `/documents/${id}/share-link` },
+      { method: "PATCH", path: `/documents/${id}/members/${id}` },
+      { method: "DELETE", path: `/documents/${id}/members/${id}` },
+      { method: "POST", path: "/share-links/some-token/join" },
+      { method: "GET", path: "/documents?scope=shared" },
+    ];
+
+    for (const { method, path } of routes) {
+      const response = await request({
+        method,
+        path,
+        ...(method === "GET" ? {} : { body: { role: "editor" } }),
+      });
+
+      expect([method, path, response.status]).toEqual([method, path, 401]);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+    }
+  });
+});

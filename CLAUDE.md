@@ -16,7 +16,9 @@ the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user) and the `documents` controller (`POST /documents`,
 `GET /documents/:id`, `PATCH /documents/:id`, which the editor calls, and
 `GET /documents`, the caller's list, which the Documents screen and the
-editor sidebar call), the
+editor sidebar call), the owner's sharing routes under
+`/documents/:id/…` and the `share-links` controller
+(`POST /share-links/:token/join`; ADR-0008, no frontend yet), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
@@ -37,8 +39,9 @@ its first edit) and
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
 `AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas;
-`packages/documents` — API paths, DTOs, the Tiptap content schema and the
-pure helpers `getLinkHref`, `sanitizeDocumentContent`, `getDocumentTitle`,
+`packages/documents` — API paths, DTOs, the sharing contracts
+(`DocumentRole`, `DocumentAccess`, `DocumentListScope`, `ShareLinksApiPath`),
+the Tiptap content schema and the pure helpers `getLinkHref`, `sanitizeDocumentContent`, `getDocumentTitle`,
 `getDocumentExcerpt`). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
@@ -78,13 +81,17 @@ user delete), `title`, `excerpt` (text, default `''`), `content` (Tiptap
 JSON in `jsonb`), `version` (from 1),
 timestamps, index `(owner_id, updated_at desc)`. All four routes sit behind
 `sessionPlugin`, the writing ones also behind a 2 MiB body limit (413).
-`GET /documents?page=&pageSize=` (page from 1, default 1; pageSize 1–50,
-default 8; anything else, `1e1`, `""` and a repeated `page` or `pageSize`
-included, is 422 `{ message: "Invalid page or page size" }`) answers
+`GET /documents?page=&pageSize=&scope=` (page from 1, default 1; pageSize
+1–50, default 8; scope `owned` or `shared`, absent means `owned`; anything
+else, `1e1`, `""` and a repeated `page`, `pageSize` or `scope` included, is
+422 `{ message: "Invalid page or page size" }`) answers
 `{ items, total, page, pageSize }` (`documentListResponseValidationSchema`):
 the caller's documents by `updated_at desc, id desc` — the index serves the
 order, `id` adds only an Incremental Sort within equal timestamps — each item
-`{ id, title, excerpt, version, createdAt, updatedAt }`. The list query
+`{ id, title, excerpt, version, createdAt, updatedAt }`; with
+`scope=shared` the documents the caller is a member of, in the same order
+and page, each item adding `owner: { email }` and `access` (the member's
+role; `documentSharedListResponseValidationSchema`). The list query
 selects only those columns, never `content`, and the page and `total` are
 read in one read-only REPEATABLE READ transaction
 (`database.transaction(callback, config)`). `excerpt` is written with the
@@ -94,13 +101,18 @@ a grapheme boundary with "…". Documents saved before migration 0004 have
 `''` until `pnpm --filter @driftless/backend db:backfill-excerpts` (a
 one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
 `updated_at`) fills them. `POST` answers 201 with the
-document at version 1; `GET /documents/:id` 200; `PATCH { title, content, version }` is one
-conditional `UPDATE … WHERE id AND owner_id AND version` that raises the
-version, so two saves from one version get one 200 and one 409
-`{ message, version }` with the stored version. Every query is scoped by
-`owner_id`: someone else's id, a missing one and a malformed one all get the
+document at version 1; `GET /documents/:id` 200; each document answer
+carries the caller's `access`: `"owner" | "editor" | "viewer"`.
+`PATCH { title, content, version }` is one conditional
+`UPDATE … WHERE id AND (owner_id OR an editor's membership) AND version`
+that raises the version, so two saves from one version — the owner's and
+an editor's too — get one 200 and one 409 `{ message, version }` with the
+stored version; a viewer's save is 403 `{ message }` whatever the version.
+Every query is scoped by access, owner or member (ADR-0008): a document
+the caller has no access to, a missing id and a malformed one all get the
 same 404 `{ message: "Document not found" }` (the service's
-`DocumentNotFoundError`; `DocumentVersionConflictError` is the 409). Before
+`DocumentNotFoundError`; `DocumentForbiddenError` is the 403,
+`DocumentVersionConflictError` the 409). Before
 a write, `documentContentValidationSchema` (shared) checks the content —
 only the nodes and marks `getDocumentExtensions` enables, their attributes,
 ProseMirror's parent/child rules, nesting depth and 1 MiB serialized — or the
@@ -109,6 +121,36 @@ mark whose href `getLinkHref` refuses and every link attribute but `href`,
 and `getDocumentTitle` takes the title from the first heading, else the
 request's `title`, else "Untitled". A new editor extension needs a matching
 change to that schema, or saves that use it get 422.
+
+Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
+repository, service, `DocumentSharingController` mounted under
+`/documents` next to the documents controller, `ShareLinkController` under
+`/share-links`; migration 0005). Two tables: `document_share_links`
+(`document_id` primary key, one link per document; `token` stored as is,
+not hashed, unique index, from `generate()` of the token package, so the
+owner can copy the link again; `role`) and `document_members`
+(`(document_id, user_id)` primary key, index `(user_id)` for
+`scope=shared`; `role`). A role is `viewer` or `editor` (`DocumentRole`,
+shared), in the database `text` with a check constraint, not a pg enum.
+Both tables cascade on document delete, members also on user delete. The
+owner is never a member row. Owner-only routes, all behind
+`sessionPlugin`, 404 without access and 403 `{ message }` for a member:
+`GET /documents/:id/sharing` → `{ link: { token, role } | null, members:
+[{ userId, email, role, joinedAt }] }` in join order;
+`PUT /documents/:id/share-link { role }` creates the link or changes its
+role and keeps the token; `POST /documents/:id/share-link/regenerate` → a
+new token, same role (no link: 404 `{ message: "Share link not found" }`);
+`DELETE /documents/:id/share-link` → 204; `PATCH
+/documents/:id/members/:userId { role }` → the member (not a member: 404
+`{ message: "Member not found" }`); `DELETE /documents/:id/members/:userId`
+→ 204, also when the user was not a member. `POST /share-links/:token/join`
+→ `{ documentId, access }`: one `INSERT … SELECT … ON CONFLICT DO UPDATE`
+adds the caller with the link's role or raises a member's role to the
+higher of the two (a link never lowers a role); the owner writes nothing
+and gets `access: "owner"`; an unknown, deleted or replaced token is 404.
+Deleting or regenerating a link stops new joins only: members keep access
+until the owner removes them. `HttpCode.FORBIDDEN` (403) exists for these
+answers.
 
 On the frontend the token lives in one httpOnly cookie, `session` (`Secure`
 outside development, `SameSite=Lax`, `expires` from the backend's

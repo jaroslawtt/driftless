@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DocumentAccess } from "../enums/enums";
 import { sanitizeDocumentContent } from "../helpers/sanitize-document-content/sanitize-document-content.helper";
 import { documentContent } from "./document-content.validation-schema";
 
@@ -13,6 +14,9 @@ const documentResponse = z.object({
   // ISO 8601: JSON has no Date.
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  // The caller's access (ADR-0008): the editor shows the toolbar, Share and
+  // the autosave by it.
+  access: z.enum(DocumentAccess),
 });
 
 export { documentResponse };

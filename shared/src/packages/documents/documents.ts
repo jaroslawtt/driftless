@@ -1,10 +1,14 @@
 export { DEFAULT_DOCUMENT_TITLE } from "./libs/constants/constants";
 export {
+  DocumentAccess,
   DocumentErrorMessage,
+  DocumentListScope,
   DocumentMarkType,
   DocumentNodeType,
+  DocumentRole,
   DocumentsApiPath,
   DocumentValidationRule,
+  ShareLinksApiPath,
 } from "./libs/enums/enums";
 export {
   getDocumentExcerpt,
@@ -13,6 +17,7 @@ export {
   sanitizeDocumentContent,
 } from "./libs/helpers/helpers";
 export {
+  type DocumentAccessValue,
   type DocumentBlockNode,
   type DocumentContent,
   type DocumentContentPayload,
@@ -21,17 +26,31 @@ export {
   type DocumentListQueryDto,
   type DocumentListResponseDto,
   type DocumentMark,
+  type DocumentMemberResponseDto,
   type DocumentResponseDto,
+  type DocumentRoleUpdateRequestDto,
+  type DocumentRoleValue,
+  type DocumentSharedListResponseDto,
+  type DocumentSharedSummaryDto,
+  type DocumentSharingResponseDto,
   type DocumentSummaryDto,
   type DocumentUpdateRequestDto,
   type DocumentVersionConflictResponseDto,
+  type ShareLinkJoinResponseDto,
+  type ShareLinkResponseDto,
 } from "./libs/types/types";
 export {
   documentContentValidationSchema,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,
   documentListResponseValidationSchema,
+  documentMemberResponseValidationSchema,
   documentResponseValidationSchema,
+  documentRoleUpdateValidationSchema,
+  documentSharedListResponseValidationSchema,
+  documentSharingResponseValidationSchema,
   documentUpdateValidationSchema,
   documentVersionConflictResponseValidationSchema,
+  shareLinkJoinResponseValidationSchema,
+  shareLinkResponseValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";

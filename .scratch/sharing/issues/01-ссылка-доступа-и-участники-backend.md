@@ -1,7 +1,7 @@
 # 01 — Ссылка доступа и участники документа (backend)
 
 Type: task
-Status: open
+Status: claimed — 2026-09-28
 Blocked by: none
 Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 
