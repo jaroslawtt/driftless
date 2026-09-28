@@ -6,6 +6,9 @@ const AppRoute = {
   // A document not yet saved, so without an id. Its own static route, which
   // App Router matches before /documents/:id.
   NEW_DOCUMENT: "/documents/new",
+  // A document's share link (ADR-0008): opening it makes the signed-in user
+  // a member and leads to the document. A pattern, like DOCUMENT.
+  SHARE: "/share/:token",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
   // A route handler, not a page: deletes a session cookie the backend has
@@ -33,6 +36,7 @@ const APP_ROUTE_ACCESS = {
   // Also covered by the pattern above; listed so it stays guarded if the
   // document pattern ever changes shape.
   [AppRoute.NEW_DOCUMENT]: RouteAccess.SIGNED_IN,
+  [AppRoute.SHARE]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
 } as const;

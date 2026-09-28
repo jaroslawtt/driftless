@@ -24,7 +24,7 @@ import {
   Spinner,
 } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
-import { isActionError } from "~/libs/helpers/helpers";
+import { getSafeNextPath, isActionError } from "~/libs/helpers/helpers";
 import { userSignUpAction } from "~/packages/users/users";
 
 const DEFAULT_VALUES: UserSignUpRequestDto = {
@@ -34,9 +34,14 @@ const DEFAULT_VALUES: UserSignUpRequestDto = {
   hasAcceptedTerms: false,
 };
 
-const SignUpForm: FC = () => {
+type Properties = {
+  // Where to go once signed up; null goes to the root.
+  next: null | string;
+};
+
+const SignUpForm: FC<Properties> = ({ next }) => {
   const router = useRouter();
-  // The action resolves before the navigation to the root finishes. Without
+  // The action resolves before the navigation that follows finishes. Without
   // the transition the button would be enabled again for that moment, and a
   // second click would hit 409 for the account just created.
   const [isNavigating, startNavigation] = useTransition();
@@ -64,9 +69,12 @@ const SignUpForm: FC = () => {
     }
 
     toast.success(result.data.message, { description: result.data.email });
-    // The action has set the session cookie; the root is the signed-in home.
+    // The action has set the session cookie. Back to the page that sent the
+    // user to sign in, or to the root, the signed-in home. The path is
+    // checked again here, where it is used: a prop is only as safe as its
+    // caller, and a bad one would be an open redirect.
     startNavigation(() => {
-      router.replace(AppRoute.ROOT);
+      router.replace(getSafeNextPath(next) ?? AppRoute.ROOT);
     });
   };
 

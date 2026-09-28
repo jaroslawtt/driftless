@@ -6,6 +6,7 @@ import {
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppRoute } from "~/libs/enums/enums";
+import { getPathWithNext } from "~/libs/helpers/helpers";
 import {
   type ApiResponse,
   requestApi,
@@ -96,21 +97,27 @@ const hasSessionCookie = (requestCookies: {
  * deletes the cookie: a page cannot delete cookies while it renders, and a
  * straight redirect to sign-in would be bounced back to `/` by the proxy for
  * as long as the stale cookie is there. Other errors go back to the caller.
+ *
+ * `next` is the path of the page making the call, for pages that cannot be
+ * reached again from the root (a share link, ADR-0008): both redirects carry
+ * it in `?next=`, so sign-in brings the user back. It is checked like any
+ * return path (getPathWithNext); a page that passes none returns to the root.
  */
 const requestApiWithSession = async (
   path: string,
   options: RequestApiOptions,
+  next?: string,
 ): Promise<ApiResponse> => {
   const token = await getSessionToken();
 
   if (token === undefined) {
-    redirect(AppRoute.SIGN_IN);
+    redirect(getPathWithNext(AppRoute.SIGN_IN, next));
   }
 
   const result = await requestApi(path, withBearer(options, token));
 
   if (result.status === "error" && result.statusCode === HTTP_UNAUTHORIZED) {
-    redirect(AppRoute.SESSION_EXPIRED);
+    redirect(getPathWithNext(AppRoute.SESSION_EXPIRED, next));
   }
 
   return result;
@@ -142,12 +149,21 @@ const endSession = async (): Promise<void> => {
  * or when the backend fails (5xx, unreachable) and says nothing about the
  * session, the cookie stays and the user goes back to the root, where the
  * error page offers a retry and sign-out. With no cookie, to sign-in.
+ *
+ * The request's `?next=` goes on to sign-in, checked again: anyone can build
+ * a link to this URL. A live session ignores it — the page that sent the user
+ * here got a 401 for it, and going back would only loop. Next always passes
+ * the request; a call without one has no `next`.
  */
-const closeRejectedSession = async (): Promise<never> => {
+const closeRejectedSession = async (request?: Request): Promise<never> => {
+  const next =
+    request === undefined
+      ? null
+      : new URL(request.url).searchParams.get("next");
   const token = await getSessionToken();
 
   if (token === undefined) {
-    redirect(AppRoute.SIGN_IN);
+    redirect(getPathWithNext(AppRoute.SIGN_IN, next));
   }
 
   const result = await requestApi(
@@ -157,7 +173,7 @@ const closeRejectedSession = async (): Promise<never> => {
 
   if (result.status === "error" && result.statusCode === HTTP_UNAUTHORIZED) {
     await deleteSessionCookie();
-    redirect(AppRoute.SIGN_IN);
+    redirect(getPathWithNext(AppRoute.SIGN_IN, next));
   }
 
   redirect(AppRoute.ROOT);
