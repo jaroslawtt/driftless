@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { getTablePagePath } from "../../helpers/helpers";
+import { getDocumentsPath } from "../../helpers/helpers";
+import { type DocumentsTab } from "../../types/types";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
 type Properties = {
+  tab: DocumentsTab;
   page: number;
   pageCount: number;
   pageSize: number;
@@ -19,10 +21,12 @@ type Properties = {
 const PAGE_BUTTON_CLASS =
   "size-[30px] rounded-md text-foreground-700 disabled:bg-row-selected disabled:text-foreground-300 disabled:opacity-100";
 
-// Pages are links to `/?view=table&page=N`, so a page survives a reload and
-// can be shared. A step that would go nowhere (First and Previous on the
-// first page, Next and Last on the last) is a disabled button instead.
+// Pages are links to `/?view=table&page=N` (`/?tab=shared&view=table&page=N`
+// on "Shared with me"), so a page survives a reload and can be shared. A
+// step that would go nowhere (First and Previous on the first page, Next
+// and Last on the last) is a disabled button instead.
 const DocumentsTablePagination: FC<Properties> = ({
+  tab,
   page,
   pageCount,
   pageSize,
@@ -71,7 +75,10 @@ const DocumentsTablePagination: FC<Properties> = ({
                 size="icon"
                 className={PAGE_BUTTON_CLASS}
               >
-                <Link href={getTablePagePath(target)} aria-label={label}>
+                <Link
+                  href={getDocumentsPath({ tab, view: "table", page: target })}
+                  aria-label={label}
+                >
                   {content}
                 </Link>
               </Button>

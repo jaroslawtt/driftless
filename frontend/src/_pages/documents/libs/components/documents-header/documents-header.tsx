@@ -1,5 +1,6 @@
 import { type FC } from "react";
-import { type DocumentsView } from "../../types/types";
+import { DOCUMENTS_TAB_TITLES } from "../../constants/constants";
+import { type DocumentsTab, type DocumentsView } from "../../types/types";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
@@ -9,14 +10,15 @@ const TOOL_BUTTON_CLASS =
   "h-[34px] gap-[7px] px-3 text-[13px] font-normal text-foreground-700";
 
 type Properties = {
+  tab: DocumentsTab;
   view: DocumentsView;
-  // How many documents the user has in all, from GET /documents.
+  // How many documents the tab lists in all, from GET /documents.
   documentCount: number;
 };
 
 // The card view offers sorting, the table view Filter and Columns; none of
 // them does anything yet. The table's controls are marked unavailable.
-const DocumentsHeader: FC<Properties> = ({ view, documentCount }) => {
+const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
   return (
     <header
       className={cn(
@@ -26,7 +28,7 @@ const DocumentsHeader: FC<Properties> = ({ view, documentCount }) => {
     >
       <div>
         <h1 className="text-2xl font-semibold tracking-[-0.02em]">
-          All documents
+          {DOCUMENTS_TAB_TITLES[tab]}
         </h1>
         <p className="mt-[5px] text-[13px] text-muted-foreground">
           {`${documentCount} ${documentCount === 1 ? "document" : "documents"}`}
@@ -60,7 +62,7 @@ const DocumentsHeader: FC<Properties> = ({ view, documentCount }) => {
             <Icon name="chevronDown" className="size-[13px]" />
           </Button>
         )}
-        <DocumentsViewSwitch activeView={view} />
+        <DocumentsViewSwitch tab={tab} activeView={view} />
       </div>
     </header>
   );

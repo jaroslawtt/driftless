@@ -1,7 +1,7 @@
 # 04 — Раздел «Shared with me» на экране Documents
 
 Type: task
-Status: open
+Status: claimed — 2026-09-28
 Blocked by: 01
 Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 

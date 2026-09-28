@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { type DocumentListItem } from "../../types/types";
+import { SharedBadge } from "../shared-badge/shared-badge";
+import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { Icon } from "~/libs/components/components";
 import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -10,15 +12,20 @@ const TEXT_CELL_CLASS = cn(CELL_CLASS, "text-[12.5px] text-foreground-600");
 
 type Properties = {
   document: DocumentListItem;
+  // The table's "Shared by" column, on "Shared with me".
+  hasSharedByColumn: boolean;
   isSelected: boolean;
   onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
 
 // Versions is the document's own version number: every save raises it by
-// one. The owner is the only person who can edit a document for now, so
-// "Last edited" names them as "You".
+// one. On the user's own document "Last edited" names the editor as "You":
+// the list does not say who saved last, and before sharing only the owner
+// could. A document shared with the user carries the "Shared" badge and
+// only the time: its last editor may be anyone with access.
 const DocumentsTableRow: FC<Properties> = ({
   document,
+  hasSharedByColumn,
   isSelected,
   onSelectedChange,
 }) => {
@@ -55,13 +62,23 @@ const DocumentsTableRow: FC<Properties> = ({
           >
             {document.title}
           </Link>
+          {document.sharing !== null && <SharedBadge />}
         </div>
       </TableCell>
+      {hasSharedByColumn && (
+        <TableCell className={TEXT_CELL_CLASS}>
+          {document.sharing !== null && (
+            <SharedByLabel sharing={document.sharing} />
+          )}
+        </TableCell>
+      )}
       <TableCell className={cn(TEXT_CELL_CLASS, "text-right")}>
         {document.version}
       </TableCell>
       <TableCell className={TEXT_CELL_CLASS}>
-        {`${document.editedLabel} · You`}
+        {document.sharing === null
+          ? `${document.editedLabel} · You`
+          : document.editedLabel}
       </TableCell>
       <TableCell className="py-0 pr-3.5 pl-3.5">
         {/* The design shows it only on selected rows. Here it also shows

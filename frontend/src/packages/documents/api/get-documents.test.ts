@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDocuments } from "./get-documents";
+import { getDocuments, getSharedDocuments } from "./get-documents";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -82,6 +82,57 @@ describe("getDocuments", () => {
     stubFetch(401, { message: "Authentication required" });
 
     await expect(getDocuments({ page: 1, pageSize: 8 })).rejects.toThrow(
+      "NEXT_REDIRECT /session-expired",
+    );
+  });
+});
+
+describe("getSharedDocuments", () => {
+  const SHARED_LIST = {
+    ...LIST,
+    items: LIST.items.map((item) => ({
+      ...item,
+      owner: { email: "ada@example.com" },
+      access: "editor",
+    })),
+  };
+
+  it("GET /documents?…&scope=shared с токеном сессии, ответ по shared-схеме", async () => {
+    const fetchMock = stubFetch(200, SHARED_LIST);
+
+    expect(await getSharedDocuments({ page: 2, pageSize: 8 })).toEqual(
+      SHARED_LIST,
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(url).toBe(
+      "http://localhost:3001/documents?page=2&pageSize=8&scope=shared",
+    );
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+  });
+
+  it("строки без владельца или с неизвестной ролью — исключение", async () => {
+    stubFetch(200, LIST);
+
+    await expect(
+      getSharedDocuments({ page: 1, pageSize: 8 }),
+    ).rejects.toThrow();
+
+    stubFetch(200, {
+      ...SHARED_LIST,
+      items: SHARED_LIST.items.map((item) => ({ ...item, access: "owner" })),
+    });
+
+    await expect(
+      getSharedDocuments({ page: 1, pageSize: 8 }),
+    ).rejects.toThrow();
+  });
+
+  it("401 уводит на /session-expired", async () => {
+    stubFetch(401, { message: "Authentication required" });
+
+    await expect(getSharedDocuments({ page: 1, pageSize: 8 })).rejects.toThrow(
       "NEXT_REDIRECT /session-expired",
     );
   });
