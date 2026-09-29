@@ -1857,4 +1857,23 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(documentUpdateAction).toHaveBeenCalledOnce();
     expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
   });
+
+  // documentCreateAction отдаёт 403/404 на POST как обычную ошибку: у
+  // создания нет документа, доступ к которому можно потерять.
+  it("новый документ: ошибка создания (в том числе 404) — Couldn't save и Retry, не Reload", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "Document not found",
+    });
+
+    const { editor } = await renderNewDocument();
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
 });

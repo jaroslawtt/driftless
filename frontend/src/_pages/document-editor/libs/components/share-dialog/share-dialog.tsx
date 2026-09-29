@@ -270,7 +270,13 @@ const SharingPanel: FC<PanelProperties> = ({
     });
   };
 
+  // Inert while a change is in flight too: during Reset or turning the link
+  // off, the link on screen is about to stop working.
   const onCopy = async (): Promise<void> => {
+    if (isSaving) {
+      return;
+    }
+
     try {
       await navigator.clipboard.writeText(shareUrl);
       announce("Copied");
@@ -418,6 +424,7 @@ const SharingPanel: FC<PanelProperties> = ({
                 <Button
                   type="button"
                   variant="outline"
+                  aria-disabled={isSaving}
                   className={SMALL_BUTTON_CLASS}
                   onClick={() => {
                     void onCopy();
@@ -620,7 +627,13 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
     setIsSaving(true);
     showNotice(SAVING_NOTICE, true);
 
+    let task: null | Promise<void> = null;
     const settle = async (): Promise<void> => {
+      // Yield first, so `inFlight` holds this change before it can settle:
+      // a request that throws at once would otherwise run `finally` before
+      // the assignment below and leave the dialog inert for good.
+      await Promise.resolve();
+
       try {
         const result = await request();
 
@@ -638,12 +651,16 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         setError(toMessage(GENERIC_ERROR_MESSAGE));
         showNotice("");
       } finally {
-        inFlight.current = null;
+        if (inFlight.current === task) {
+          inFlight.current = null;
+        }
+
         setIsSaving(false);
       }
     };
 
-    inFlight.current = settle();
+    task = settle();
+    inFlight.current = task;
   };
 
   const load = (): void => {
@@ -739,7 +756,10 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
             isSaving={isSaving}
             run={run}
             announce={(text) => {
-              showNotice(text);
+              // "Saving…" stays until the change in flight is back.
+              if (inFlight.current === null) {
+                showNotice(text);
+              }
             }}
             focusOnMount={focusOnMount}
           />

@@ -291,8 +291,9 @@ describe("ShareDialog", () => {
       within(dialog).getByRole("button", { name: "Remove ada@example.com" }),
     ).toHaveAttribute("aria-disabled", "true");
 
-    // Повторное нажатие ничего не шлёт.
+    // Повторное нажатие ничего не шлёт (запрос уходит микрозадачей позже).
     fireEvent.click(getSwitch(dialog));
+    await flush();
     expect(shareLinkUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
       role: "viewer",
     });
@@ -674,5 +675,73 @@ describe("ShareDialog", () => {
 
     expect(getSwitch(dialog)).not.toBeChecked();
     expect(within(dialog).getByText("Only you have access")).toBeVisible();
+  });
+
+  it("Copy link во время Reset неактивна: в буфер ничего, «Saving…» остаётся", async () => {
+    const regenerate =
+      createDeferred<Awaited<ReturnType<typeof shareLinkRegenerateAction>>>();
+
+    vi.mocked(shareLinkRegenerateAction).mockReturnValueOnce(
+      regenerate.promise,
+    );
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset link" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Reset link",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    const copy = within(dialog).getByRole("button", { name: "Copy link" });
+
+    expect(copy).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(copy);
+    await flush();
+
+    expect(writeText).not.toHaveBeenCalled();
+    expect(getNotice(dialog)).toHaveTextContent("Saving…");
+
+    regenerate.resolve({
+      status: "success",
+      data: { token: NEW_TOKEN, role: "viewer" },
+    });
+    await flush();
+
+    expect(copy).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("запрос, бросивший ошибку сразу, не оставляет диалог неактивным", async () => {
+    vi.mocked(shareLinkUpdateAction)
+      .mockImplementationOnce(() => {
+        throw new Error("boom");
+      })
+      .mockResolvedValueOnce({
+        status: "success",
+        data: { token: TOKEN, role: "editor" },
+      });
+
+    const dialog = await renderOpen();
+    const trigger = getLinkRole(dialog);
+
+    await chooseRole(trigger, "Can edit");
+    await flush();
+
+    expect(getAlert(dialog)).toHaveTextContent(
+      "Something went wrong. Please try again.",
+    );
+    expect(trigger).toHaveAttribute("aria-disabled", "false");
+    expect(getNotice(dialog)).not.toHaveTextContent("Saving…");
+
+    await chooseRole(trigger, "Can edit");
+    await flush();
+
+    expect(shareLinkUpdateAction).toHaveBeenCalledTimes(2);
+    expect(trigger).toHaveTextContent("Can edit");
   });
 });
