@@ -18,7 +18,8 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // before it is passed on. A 401 redirects to /session-expired inside
 // requestApiWithSession; a 413 or a 422, and a payload the schema refuses,
 // come back as their own results (toDocumentSaveFailure), every other
-// failure as an error.
+// failure — a 403 or a 404 included: a create has no document whose access
+// could be lost — as an error the editor offers to retry.
 const documentCreateAction = async (
   payload: z.input<typeof documentCreateValidationSchema>,
 ): Promise<DocumentCreateActionResult> => {

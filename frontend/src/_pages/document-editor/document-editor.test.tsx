@@ -11,6 +11,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { type Editor } from "@tiptap/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { type ReactNode } from "react";
 import {
   afterEach,
   beforeAll,
@@ -31,6 +32,7 @@ import NewDocumentRoute from "~/app/documents/new/page";
 import {
   documentCreateAction,
   type DocumentSaveResponse,
+  documentSharingGetAction,
   documentUpdateAction,
   type DocumentUpdateActionResult,
 } from "~/packages/documents/documents";
@@ -64,6 +66,16 @@ vi.mock("~/packages/users/users", () => ({
 vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(),
   documentUpdateAction: vi.fn(),
+  // Диалог Share проверяется в share-dialog.test.tsx; здесь — что он
+  // открывается у владельца и грузит состояние.
+  documentSharingGetAction: vi.fn(() =>
+    Promise.resolve({ status: "success", data: { link: null, members: [] } }),
+  ),
+  shareLinkUpdateAction: vi.fn(),
+  shareLinkDeleteAction: vi.fn(),
+  shareLinkRegenerateAction: vi.fn(),
+  documentMemberUpdateAction: vi.fn(),
+  documentMemberDeleteAction: vi.fn(),
 }));
 
 // jsdom не перезагружает страницу, а location.reload не подменить шпионом.
@@ -432,12 +444,15 @@ describe("DocumentEditorPage", () => {
     expect(screen.getAllByText("GH")).toHaveLength(2);
     expect(screen.queryByText(/^Shared with/)).toBeNull();
 
-    for (const name of ["Share", "More options"]) {
-      expect(screen.getByRole("button", { name })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
-    }
+    // Share у владельца рабочая и открывает диалог (share-dialog.test.tsx);
+    // More options пока ничего не делает.
+    expect(screen.getByRole("button", { name: "Share" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(
+      screen.getByRole("button", { name: "More options" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("View only")).toBeNull();
 
     // Панель форматирования рабочая, как только редактор создан.
     await screen.findByRole("textbox", { name: "Document text" });
@@ -741,12 +756,11 @@ describe("NewDocumentEditorPage", () => {
     expect(screen.getAllByText("GH")).toHaveLength(2);
     expect(screen.queryByText(/^Shared with/)).toBeNull();
 
-    for (const name of ["Share", "More options"]) {
-      expect(screen.getByRole("button", { name })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
-    }
+    // Делиться нечем, пока документа нет: Share появится после создания.
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "More options" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 
   it("сайдбар: черновик сверху активен, под ним последние документы, New document — ссылка", async () => {
@@ -1136,7 +1150,7 @@ describe("автосохранение", () => {
     await advance(AUTOSAVE_DELAY);
 
     expect(getSaveAlert()).toHaveTextContent(
-      "This document was changed in another tab. Your edits here aren't saved.",
+      "Someone else changed this document. Your edits here aren't saved.",
     );
     expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
@@ -1151,7 +1165,7 @@ describe("автосохранение", () => {
     expect(documentUpdateAction).toHaveBeenCalledOnce();
     expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
     expect(getSaveStatus()).toHaveTextContent(
-      "This document was changed in another tab. Your edits here aren't saved.",
+      "Someone else changed this document. Your edits here aren't saved.",
     );
   });
 
@@ -1450,7 +1464,8 @@ describe("автосохранение", () => {
 
   // Back/Forward достаёт страницу из кэша роутера в памяти — с текстом и
   // версией первого рендера. PATCH оттуда ушёл бы со старой версией, и
-  // собственное сохранение вкладки вернулось бы 409 «changed in another tab».
+  // собственное сохранение вкладки вернулось бы 409 «Someone else changed
+  // this document».
   it("Back/Forward: страница со старой версией перезагружается, PATCH со старой версией не уходит", async () => {
     const { editor } = await renderStoredDocument();
 
@@ -1570,7 +1585,7 @@ describe("автосохранение", () => {
     await advance(AUTOSAVE_DELAY);
 
     expect(getSaveStatus()).toHaveTextContent(
-      "This document was changed in another tab. Your edits here aren't saved.",
+      "Someone else changed this document. Your edits here aren't saved.",
     );
     expect(isLeavingStopped()).toBe(true);
   });
@@ -1592,5 +1607,273 @@ describe("автосохранение", () => {
     expect(created).toHaveAttribute("aria-current", "page");
     expect(created).toHaveTextContent("Just now");
     expect(created).not.toHaveTextContent("draft");
+  });
+});
+
+// Документ с пустым заголовком и пустой строкой под ним: у редактируемого на
+// них подсказки «Untitled» и «Start writing».
+const EMPTY_TITLE_CONTENT = {
+  type: "doc",
+  content: [
+    { type: "heading", attrs: { level: 1 } },
+    { type: "paragraph" },
+    { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+  ],
+};
+
+const renderWithAccess = async (
+  access: "editor" | "owner" | "viewer",
+  content: unknown = WEEKLY_PLAN_CONTENT,
+): Promise<{ editor: Editor; textbox: HTMLElement }> => {
+  // Чужой документ не среди собственных последних документов пользователя.
+  stubBackend(
+    { ...getBackendDocument(), content, access },
+    getRecentList({ withCurrent: false }),
+  );
+  render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+  return findEditor();
+};
+
+describe("роль в редакторе (ADR-0008)", () => {
+  it("viewer: только чтение, без панели и Share, View only вместо статуса", async () => {
+    const { editor, textbox } = await renderWithAccess("viewer");
+
+    expect(editor.isEditable).toBe(false);
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(textbox).toHaveAttribute("aria-readonly", "true");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+
+    const banner = screen.getByRole("banner");
+
+    expect(within(banner).getByText("View only")).toBeVisible();
+    // Статуса сохранения нет: страница ничего не сохраняет.
+    expect(within(banner).queryByRole("alert")).toBeNull();
+    expect(within(banner).queryByText("Saved")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.getByText("Created 14 Jan · version 4")).toBeVisible();
+
+    // Сайдбар: открытого документа нет среди своих — он сверху и отмечен.
+    const links = getRecentLinks();
+
+    expect(links[0]).toHaveTextContent("Weekly plan2 minutes ago");
+    expect(links[0]).toHaveAttribute("aria-current", "page");
+    expect(links.slice(1).map((link) => link.textContent)).toEqual(
+      RECENT_OTHERS,
+    );
+  });
+
+  it("viewer: правка командой редактора, уход и размонтирование не шлют ничего", async () => {
+    const { editor } = await renderWithAccess("viewer");
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    // Команды Tiptap работают и в режиме чтения: правка дошла до onUpdate,
+    // и только автосохранение её не отправляет.
+    expect(editor.getText()).toMatch(/^Mine: Weekly plan/);
+
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    cleanup();
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("viewer: без подсказок Untitled / Start writing, у editor они есть", async () => {
+    const { textbox } = await renderWithAccess("viewer", EMPTY_TITLE_CONTENT);
+
+    expect(textbox.querySelector("[data-placeholder]")).toBeNull();
+
+    cleanup();
+
+    const { textbox: editable } = await renderWithAccess(
+      "editor",
+      EMPTY_TITLE_CONTENT,
+    );
+
+    expect(
+      [...editable.querySelectorAll("[data-placeholder]")].map((element) =>
+        element.getAttribute("data-placeholder"),
+      ),
+    ).toEqual(["Untitled", "Start writing"]);
+  });
+
+  it("editor: панель и автосохранение как у владельца, Share нет", async () => {
+    const { editor, textbox } = await renderWithAccess("editor");
+
+    expect(textbox).toHaveAttribute("contenteditable", "true");
+    expect(textbox).not.toHaveAttribute("aria-readonly");
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.queryByText("View only")).toBeNull();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+
+    useAutosaveTimers();
+    type(editor, "Theirs: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
+      title: "Untitled",
+      content: editor.getJSON(),
+      version: 4,
+    });
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("owner: Share открывает диалог, который грузит состояние доступа", async () => {
+    await renderWithAccess("owner");
+
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    expect(
+      await within(dialog).findByText("Only you have access"),
+    ).toBeVisible();
+    expect(documentSharingGetAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+  });
+
+  it("новый документ: Share появляется, когда первая правка его создала", async () => {
+    const { editor } = await renderNewDocument();
+
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await advance(0);
+
+    expect(documentSharingGetAction).toHaveBeenCalledExactlyOnceWith(
+      CREATED_ID,
+    );
+  });
+
+  // Мягкая навигация (router.refresh, переход по ссылке) приносит тот же
+  // документ с другой ролью: страница перерисовывается, а не монтируется
+  // заново, и без ключа по роли остались бы прежние saver и редактор.
+  const rerenderWithAccess = async (
+    rerender: (element: ReactNode) => void,
+    access: "editor" | "viewer",
+  ): Promise<{ editor: Editor; textbox: HTMLElement }> => {
+    stubBackend(
+      { ...getBackendDocument(), access },
+      getRecentList({ withCurrent: false }),
+    );
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    return findEditor();
+  };
+
+  it("смена роли viewer → editor на той же странице: панель есть, правка сохраняется", async () => {
+    stubBackend(
+      { ...getBackendDocument(), access: "viewer" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+
+    const { editor, textbox } = await rerenderWithAccess(rerender, "editor");
+
+    expect(textbox).toHaveAttribute("contenteditable", "true");
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    expect(screen.queryByText("View only")).toBeNull();
+
+    useAutosaveTimers();
+    type(editor, "Now mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+  });
+
+  it("смена роли editor → viewer на той же странице: только чтение, правка не уходит", async () => {
+    stubBackend(
+      { ...getBackendDocument(), access: "editor" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+
+    const { editor, textbox } = await rerenderWithAccess(rerender, "viewer");
+
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    expect(screen.getByText("View only")).toBeVisible();
+
+    useAutosaveTimers();
+    type(editor, "Not saved: ");
+    await advance(5 * AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+  });
+
+  it("права на правку отняли во время работы: своё сообщение и Reload, без Retry, сохранение остановлено", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "forbidden",
+    });
+
+    const { editor } = await renderWithAccess("editor");
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent(
+      "You no longer have access to edit this document. Your edits here aren't saved.",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    type(editor, "more ");
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
+  });
+
+  // documentCreateAction отдаёт 403/404 на POST как обычную ошибку: у
+  // создания нет документа, доступ к которому можно потерять.
+  it("новый документ: ошибка создания (в том числе 404) — Couldn't save и Retry, не Reload", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "Document not found",
+    });
+
+    const { editor } = await renderNewDocument();
+
+    useAutosaveTimers();
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
   });
 });

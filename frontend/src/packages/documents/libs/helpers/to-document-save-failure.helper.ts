@@ -4,11 +4,13 @@ import { type DocumentSaveFailure } from "../types/types";
 const HTTP_CONTENT_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE_ENTITY = 422;
 
-// A failed save as the editor tells it apart. The backend refuses a body
-// over its limit with a 413 and a document it cannot store with a 422:
-// sending the same document again fails the same way, so the editor names
-// the reason instead of offering Retry. Anything else — the backend down, a
-// 5xx, an answer that makes no sense — may pass on the next try.
+// A failed save as the editor tells it apart, for create and update alike.
+// The backend refuses a body over its limit with a 413 and a document it
+// cannot store with a 422: sending the same document again fails the same
+// way, so the editor names the reason instead of offering Retry. Anything
+// else — the backend down, a 5xx, an answer that makes no sense — may pass
+// on the next try. The lost right to edit (403, 404) is the update's own
+// result (documentUpdateAction): a create has no such case.
 const toDocumentSaveFailure = (
   statusCode: null | number,
   message: string,

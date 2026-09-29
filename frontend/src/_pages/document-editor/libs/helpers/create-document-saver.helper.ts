@@ -18,8 +18,9 @@ const AUTOSAVE_DELAY = 1000;
 // The version each document's last save in this tab left, by id. It outlives
 // the page: Back and Forward bring a page back from the router's in-memory
 // cache with the content and version it was first rendered with, and a save
-// from there would send an old version and be refused as another tab's
-// change. DocumentSaveProvider compares it with the version it was given.
+// from there would send an old version and be refused as a change saved
+// elsewhere (409). DocumentSaveProvider compares it with the version it was
+// given.
 // A full load starts it empty, and the page it loads is fresh.
 const savedVersions = new Map<string, number>();
 

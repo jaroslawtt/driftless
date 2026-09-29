@@ -14,6 +14,9 @@ type Properties = {
   editedLabel: string;
   content: JSONContent;
   extensions: Extensions;
+  // Whether empty lines show their hints before the editor mounts: not for
+  // a viewer, whose editor shows none either.
+  hasPlaceholders: boolean;
 };
 
 // The page's column of text. Until the editor exists (it is created after
@@ -30,6 +33,7 @@ const DocumentBody: FC<Properties> = ({
   editedLabel,
   content,
   extensions,
+  hasPlaceholders,
 }) => {
   const descriptionId = useId();
   // A new document has no "Edited …" line, so nothing to describe it with.
@@ -51,6 +55,7 @@ const DocumentBody: FC<Properties> = ({
           content={content}
           extensions={extensions}
           editedLabel={editedLabel}
+          hasPlaceholders={hasPlaceholders}
         />
       ) : (
         <EditorContent editor={editor} />

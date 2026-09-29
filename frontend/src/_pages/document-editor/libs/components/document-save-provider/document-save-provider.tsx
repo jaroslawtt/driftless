@@ -1,4 +1,5 @@
 "use client";
+import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
 import { type Editor } from "@tiptap/react";
 import {
   createContext,
@@ -21,6 +22,9 @@ type DocumentSave = {
   status: AutosaveStatus;
   // null while the new document has not been created yet.
   document: null | StoredDocument;
+  // What the signed-in user may do with the document (ADR-0008): a viewer
+  // reads, an editor saves, the owner also shares.
+  access: DocumentAccessValue;
   // Told about every edit, with the editor to read the document from.
   onEdit: (editor: Editor) => void;
   // Sends the failed save again ("Couldn't save" → Retry) and puts focus
@@ -31,6 +35,9 @@ type DocumentSave = {
 type Properties = PropsWithChildren<{
   // null on /documents/new: the first edit creates the document.
   document: null | StoredDocument;
+  // The caller's access from GET /documents/:id; the owner's on a draft,
+  // which only its author can open.
+  access: DocumentAccessValue;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -48,26 +55,34 @@ const ignoreEdit = (): void => undefined;
 // waiting for the pause. A closing tab may not let the request finish:
 // that attempt is best effort. While something is not saved yet — an edit
 // waits for the pause, a save is in flight, or the last one failed or hit
-// another tab's change — closing or reloading the tab asks first
+// a change saved elsewhere — closing or reloading the tab asks first
 // (beforeunload).
+//
+// A viewer's page saves nothing (ADR-0008): no saver is created, edits are
+// ignored, and leaving the page sends nothing. The editor is read-only for
+// a viewer anyway; this keeps a stray transaction from becoming a request
+// the backend would refuse with a 403.
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
+  access,
   children,
 }) => {
   const [status, setStatus] = useState<AutosaveStatus>("idle");
   const [document, setDocument] = useState(initialDocument);
   const [saver] = useState(() => {
-    return createDocumentSaver({
-      document: initialDocument,
-      onStatusChange: setStatus,
-      onSaved: setDocument,
-    });
+    return access === DocumentAccess.VIEWER
+      ? null
+      : createDocumentSaver({
+          document: initialDocument,
+          onStatusChange: setStatus,
+          onSaved: setDocument,
+        });
   });
   const isDraft = initialDocument === null;
   // Back and Forward bring the page back from the router's in-memory cache
   // as it was first rendered: this tab has saved the document since, so
   // its content and version are old, and the next save would be refused as
-  // another tab's change. Such a page does not save; loading it again gets
+  // a change saved elsewhere. Such a page does not save; loading it again gets
   // the document as it is now. A reload, not router.refresh(): the refresh
   // would bring new props, but the editor takes its content only when it is
   // created and the saver its version, so both would stay old.
@@ -112,6 +127,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [status]);
 
   useEffect(() => {
+    if (saver === null) {
+      return;
+    }
+
     const onVisibilityChange = (): void => {
       if (window.document.visibilityState === "hidden") {
         saver.flush();
@@ -138,13 +157,14 @@ const DocumentSaveProvider: FC<Properties> = ({
     (): DocumentSave => ({
       status,
       document,
-      onEdit: isStale ? ignoreEdit : saver.onEdit,
+      access,
+      onEdit: saver === null || isStale ? ignoreEdit : saver.onEdit,
       retry: (): void => {
-        saver.flush();
-        saver.focusEditor();
+        saver?.flush();
+        saver?.focusEditor();
       },
     }),
-    [status, document, saver, isStale],
+    [status, document, access, saver, isStale],
   );
 
   return <DocumentSaveContext value={value}>{children}</DocumentSaveContext>;

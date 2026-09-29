@@ -1,4 +1,15 @@
 export {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "./alert-dialog";
+export {
   Avatar,
   AvatarBadge,
   AvatarFallback,
@@ -15,6 +26,16 @@ export {
   buttonGroupVariants,
 } from "./button-group";
 export { Checkbox } from "./checkbox";
+export {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "./dialog";
 export {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,8 +63,16 @@ export {
 export { Input } from "./input";
 export { Label } from "./label";
 export { Popover, PopoverContent, PopoverTrigger } from "./popover";
+export {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./select";
 export { Separator } from "./separator";
 export { Spinner } from "./spinner";
+export { Switch } from "./switch";
 export { Toaster } from "./sonner";
 export {
   Table,

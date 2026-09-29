@@ -1,5 +1,12 @@
 import { type AutosaveOutcome, type AutosaveStatus } from "../types/types";
 
+// A save that ended saving for good: another save came first (409), or the
+// user may no longer save the document (403, 404; ADR-0008). The next save
+// would overwrite someone else's text or be refused again.
+const isFinal = (status: AutosaveStatus): boolean => {
+  return status === "conflict" || status === "forbidden";
+};
+
 // A save that failed; what was sent goes out again with the next save.
 const isFailure = (status: AutosaveStatus): boolean => {
   return status === "error" || status === "invalid" || status === "too-large";
@@ -23,8 +30,9 @@ type Autosave = {
 
 // The save queue behind the editor's autosave (ADR-0007): edits are saved
 // after a pause, never more than one request is in flight, edits made while
-// one is in flight go out in the next, and a version conflict stops saving
-// for good — the next save would overwrite the other tab's text. A failed
+// one is in flight go out in the next, and a version conflict or a lost
+// right to edit stops saving for good — the next save would overwrite
+// someone else's text or be refused again. A failed
 // save is not retried by itself: the next edit or Retry sends it again.
 // Plain timers and flags, no React, so the rules can be tested alone.
 const createAutosave = ({ delay, save, onStatusChange }: Options): Autosave => {
@@ -56,10 +64,10 @@ const createAutosave = ({ delay, save, onStatusChange }: Options): Autosave => {
     isSaving = false;
     isFlushRequested = false;
 
-    if (outcome === "conflict") {
+    if (isFinal(outcome)) {
       clearTimer();
       hasUnsavedEdits = false;
-      setStatus("conflict");
+      setStatus(outcome);
 
       return;
     }
@@ -90,7 +98,7 @@ const createAutosave = ({ delay, save, onStatusChange }: Options): Autosave => {
       return;
     }
 
-    if (status === "conflict" || !hasUnsavedEdits) {
+    if (isFinal(status) || !hasUnsavedEdits) {
       return;
     }
 
@@ -105,7 +113,7 @@ const createAutosave = ({ delay, save, onStatusChange }: Options): Autosave => {
   }
 
   const schedule = (): void => {
-    if (status === "conflict") {
+    if (isFinal(status)) {
       return;
     }
 

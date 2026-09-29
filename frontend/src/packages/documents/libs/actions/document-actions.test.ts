@@ -136,6 +136,10 @@ describe("documentCreateAction", () => {
     [413, { status: "too-large" }],
     [422, { status: "invalid" }],
     [500, { status: "error", message: "Internal server error" }],
+    // У создания нет документа, доступ к которому можно потерять: 403 и 404
+    // — обычная ошибка с Retry, не forbidden.
+    [403, { status: "error", message: "Internal server error" }],
+    [404, { status: "error", message: "Internal server error" }],
   ])("ответ %i — %o", async (statusCode, expected) => {
     stubFetch(statusCode, { message: "Internal server error" });
 
@@ -204,6 +208,10 @@ describe("documentUpdateAction", () => {
   });
 
   it.each([
+    // Права на правку больше нет (ADR-0008): 403 — владелец сделал
+    // viewer'ом, 404 — удалил из участников или удалил документ.
+    [403, { status: "forbidden" }],
+    [404, { status: "forbidden" }],
     [413, { status: "too-large" }],
     [422, { status: "invalid" }],
   ])("ответ %i — %o, а не общая ошибка", async (statusCode, expected) => {
