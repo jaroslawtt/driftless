@@ -1662,9 +1662,9 @@ describe("автосохранение", () => {
     expect(isLeavingStopped()).toBe(false);
   });
 
-  // После 409 или потери права на правку сохранение остановлено навсегда:
-  // правки этой страницы уже не сохранить, и вопрос браузера «Leave site?»
-  // только мешал бы Reload — единственному выходу.
+  // После 409 или потери права на правку текст в редакторе — единственная
+  // копия правок: случайное закрытие вкладки спрашивает. Reload в статусе —
+  // выбор пользователя их бросить, он перезагружает без вопроса.
   it.each([
     ["409", "conflict", "Someone else changed this document."],
     [
@@ -1673,7 +1673,7 @@ describe("автосохранение", () => {
       "You no longer have access to edit this document.",
     ],
   ] as const)(
-    "%s: сохранение остановлено — beforeunload больше не предупреждает, и после новых правок тоже",
+    "%s: beforeunload предупреждает; Reload снимает вопрос и перезагружает",
     async (_code, status, message) => {
       vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
 
@@ -1681,17 +1681,20 @@ describe("автосохранение", () => {
 
       useAutosaveTimers();
       type(editor, "Mine: ");
-      expect(isLeavingStopped()).toBe(true);
-
       await advance(AUTOSAVE_DELAY);
 
       expect(getSaveStatus()).toHaveTextContent(message);
-      expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
-      expect(isLeavingStopped()).toBe(false);
+      expect(isLeavingStopped()).toBe(true);
 
       type(editor, "more ");
       await advance(AUTOSAVE_DELAY);
 
+      expect(isLeavingStopped()).toBe(true);
+      expect(reloadPage).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+      expect(reloadPage).toHaveBeenCalledOnce();
       expect(isLeavingStopped()).toBe(false);
     },
   );

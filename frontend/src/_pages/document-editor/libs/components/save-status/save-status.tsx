@@ -91,13 +91,15 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 // the button goes away as the save starts, and focus would fall to the
 // page. Reload loads the page again, the other save's text with it; until
 // then this tab's text stays in the editor, unsaved, so it can still be
-// copied. Saving has stopped for good by then, so neither Reload nor
-// closing the tab asks first (no beforeunload, DocumentSaveProvider).
+// copied, and closing or reloading the tab asks first (beforeunload,
+// DocumentSaveProvider). Reload itself does not ask: pressing it is the
+// choice to drop those edits (reloadWithoutPrompt).
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
 // instead.
 const SaveStatus: FC = () => {
-  const { status, document, access, retry } = useDocumentSave();
+  const { status, document, access, retry, reloadWithoutPrompt } =
+    useDocumentSave();
   const announcement = useRecoveryAnnouncement(status);
   const hasProblem = isProblem(status);
   const progress =
@@ -134,9 +136,7 @@ const SaveStatus: FC = () => {
           type="button"
           variant="outline"
           className={ACTION_CLASS}
-          onClick={() => {
-            window.location.reload();
-          }}
+          onClick={reloadWithoutPrompt}
         >
           Reload
         </Button>

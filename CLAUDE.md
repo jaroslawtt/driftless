@@ -448,10 +448,12 @@ access to edit this document" + Reload, no Retry (a 403 or 404 on an
 update, `forbidden` from `documentUpdateAction` only: the owner lowered the
 role or removed the member mid-session; saving stops for good, like a
 conflict; a create answered 403/404 stays "Couldn't save" + Retry).
-While an edit is unsaved and still can be saved (pending, saving, "Couldn't
-save", 413, 422) closing or reloading the tab asks first (`beforeunload`);
-after a conflict or `forbidden` it does not, so Reload goes through without
-the browser's "Leave site?".
+While an edit is unsaved (pending, saving, "Couldn't save", 413, 422,
+conflict, `forbidden`) closing or reloading the tab asks first
+(`beforeunload`): after a conflict the editor holds the only copy of those
+edits. The status's Reload goes through without the browser's "Leave
+site?": it calls the provider's `reloadWithoutPrompt`, which sets a flag the
+`beforeunload` handler checks, then reloads.
 `DraftBadge`
 shows "Draft" until the document exists; the status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB
