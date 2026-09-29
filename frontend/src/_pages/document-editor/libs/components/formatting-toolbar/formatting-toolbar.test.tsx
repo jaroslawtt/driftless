@@ -57,6 +57,15 @@ const CONTENT: JSONContent = {
             },
           ],
         },
+        {
+          type: "listItem",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Second item" }],
+            },
+          ],
+        },
       ],
     },
   ],
@@ -108,7 +117,7 @@ const selectText = (editor: Editor, text: string): void => {
   });
 };
 
-const getTool = (name: string): HTMLElement => {
+const getTool = (name: string | RegExp): HTMLElement => {
   return within(screen.getByRole("toolbar", { name: "Formatting" })).getByRole(
     "button",
     { name },
@@ -116,7 +125,7 @@ const getTool = (name: string): HTMLElement => {
 };
 
 const openHighlightMenu = async (): Promise<HTMLElement> => {
-  const trigger = getTool("Highlight");
+  const trigger = getTool(/^Highlight/);
 
   // Фокус сначала на кнопку: иначе jsdom шлёт окну blur, когда меню
   // забирает фокус, и Radix закрывает меню.
@@ -133,7 +142,7 @@ describe("FormattingToolbar: выделение цветом", () => {
     const { editor, textbox } = await renderWorkspace();
 
     selectText(editor, "line");
-    expect(getTool("Highlight")).toHaveAttribute("aria-pressed", "false");
+    expect(getTool(/^Highlight/)).toHaveAttribute("aria-pressed", "false");
 
     let menu = await openHighlightMenu();
 
@@ -155,8 +164,10 @@ describe("FormattingToolbar: выделение цветом", () => {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Green" }));
 
     await waitFor(() => {
-      expect(getTool("Highlight")).toHaveAttribute("aria-pressed", "true");
+      expect(getTool(/^Highlight/)).toHaveAttribute("aria-pressed", "true");
     });
+    // Имя кнопки называет цвет, как «Block type: Heading 1» — тип блока.
+    expect(getTool(/^Highlight/)).toHaveAccessibleName("Highlight: Green");
     expect(
       Array.from(textbox.querySelectorAll("mark"), (mark) => [
         mark.textContent,
@@ -187,7 +198,7 @@ describe("FormattingToolbar: выделение цветом", () => {
     );
 
     await waitFor(() => {
-      expect(getTool("Highlight")).toHaveAttribute("aria-pressed", "false");
+      expect(getTool(/^Highlight/)).toHaveAttribute("aria-pressed", "false");
     });
     expect(textbox.querySelector("mark")).toBeNull();
   });
@@ -244,5 +255,104 @@ describe("FormattingToolbar: выравнивание", () => {
     expect(within(textbox).getByText("Item text").style.textAlign).toBe(
       "right",
     );
+  });
+});
+
+const getPressedAlignments = (): string[] => {
+  return ["Align left", "Align center", "Align right"].filter(
+    (name) => getTool(name).getAttribute("aria-pressed") === "true",
+  );
+};
+
+// Выделение от начала одного текста до конца другого.
+const selectBetween = (editor: Editor, first: string, last: string): void => {
+  const from = findTextPosition(editor, first);
+  const to = findTextPosition(editor, last) + last.length;
+
+  act(() => {
+    editor.commands.setTextSelection({ from, to });
+  });
+};
+
+describe("FormattingToolbar: выравнивание выделения через несколько блоков", () => {
+  // editor.isActive({ textAlign }) считал и пункты списка вокруг текста, у
+  // которых нет textAlign, и через два выровненных пункта не видел ничего.
+  it("два пункта списка по центру — нажата Align center", async () => {
+    const { editor } = await renderWorkspace();
+
+    selectBetween(editor, "Item text", "Second item");
+    fireEvent.click(getTool("Align center"));
+
+    await waitFor(() => {
+      expect(getPressedAlignments()).toEqual(["Align center"]);
+    });
+
+    // Каретка в одном из них — тоже центр.
+    act(() => {
+      editor.commands.setTextSelection(findTextPosition(editor, "Second"));
+    });
+
+    await waitFor(() => {
+      expect(getPressedAlignments()).toEqual(["Align center"]);
+    });
+  });
+
+  it("разное выравнивание в выделении — не нажата ни одна кнопка", async () => {
+    const { editor } = await renderWorkspace();
+
+    act(() => {
+      editor.commands.setTextSelection(findTextPosition(editor, "Second"));
+    });
+    fireEvent.click(getTool("Align right"));
+
+    await waitFor(() => {
+      expect(getPressedAlignments()).toEqual(["Align right"]);
+    });
+
+    selectBetween(editor, "Item text", "Second item");
+
+    await waitFor(() => {
+      expect(getPressedAlignments()).toEqual([]);
+    });
+
+    // Абзац без выравнивания и пункт списка без него — оба по левому краю.
+    selectBetween(editor, "First line of text", "Item text");
+
+    await waitFor(() => {
+      expect(getPressedAlignments()).toEqual(["Align left"]);
+    });
+  });
+});
+
+describe("FormattingToolbar: снятие частичного выделения цветом", () => {
+  it("Remove highlight доступна и снимает цвет, если выделена лишь часть текста", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    act(() => {
+      const from = findTextPosition(editor, "line");
+
+      editor
+        .chain()
+        .setTextSelection({ from, to: from + "line".length })
+        .setHighlight({ color: "red" })
+        .run();
+    });
+
+    // «First line of» — цветом выделена только «line».
+    selectBetween(editor, "First ", " of");
+    expect(getTool(/^Highlight/)).toHaveAttribute("aria-pressed", "false");
+
+    const menu = await openHighlightMenu();
+    const remove = within(menu).getByRole("menuitem", {
+      name: "Remove highlight",
+    });
+
+    expect(remove).not.toHaveAttribute("aria-disabled");
+
+    fireEvent.click(remove);
+
+    await waitFor(() => {
+      expect(textbox.querySelector("mark")).toBeNull();
+    });
   });
 });

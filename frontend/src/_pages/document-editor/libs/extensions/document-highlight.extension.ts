@@ -37,6 +37,37 @@ const DocumentHighlight = Highlight.extend({
       },
     };
   },
+
+  // The commands take any string as a colour; the documents API takes only
+  // a palette key. setHighlight({ color: "#ff0" }) would put "#ff0" in the
+  // document and every later save would be a 422, so the colour is brought
+  // to a palette key here, whoever calls them.
+  addCommands() {
+    const getColor = (
+      attributes: { color: string } | undefined,
+    ): { color: HighlightColor } => {
+      const color = attributes?.color;
+
+      return {
+        color: isHighlightColor(color) ? color : DEFAULT_HIGHLIGHT_COLOR,
+      };
+    };
+
+    return {
+      setHighlight:
+        (attributes) =>
+        ({ commands }): boolean =>
+          commands.setMark(this.name, getColor(attributes)),
+      toggleHighlight:
+        (attributes) =>
+        ({ commands }): boolean =>
+          commands.toggleMark(this.name, getColor(attributes)),
+      unsetHighlight:
+        () =>
+        ({ commands }): boolean =>
+          commands.unsetMark(this.name),
+    };
+  },
 }).configure({ multicolor: true });
 
 export { DocumentHighlight };

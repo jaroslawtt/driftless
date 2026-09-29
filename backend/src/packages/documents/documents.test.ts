@@ -273,6 +273,36 @@ describe("POST /documents", () => {
     expect(JSON.stringify(stored)).not.toMatch(/class|target|rel|fixed/);
   });
 
+  // ADR-0009: a new document keeps a highlight's palette key and a
+  // paragraph's center alignment; GET reads back what POST answered.
+  test("201: a highlight and a centered paragraph are stored and read back", async () => {
+    const author = await signUp();
+    const content = doc(heading("Plan"), {
+      type: "paragraph",
+      attrs: { textAlign: "center" },
+      content: [
+        {
+          type: "text",
+          text: "marked",
+          marks: [{ type: "highlight", attrs: { color: "green" } }],
+        },
+      ],
+    });
+
+    const created = await createDocument(author, { title: "", content });
+
+    expect(created.content).toEqual(content);
+
+    const read = await request({
+      method: "GET",
+      path: `/documents/${created.id}`,
+      token: author.token,
+    });
+
+    expect(read.status).toBe(200);
+    expect(((await read.json()) as DocumentBody).content).toEqual(content);
+  });
+
   test.each([
     [
       "an unknown node type",

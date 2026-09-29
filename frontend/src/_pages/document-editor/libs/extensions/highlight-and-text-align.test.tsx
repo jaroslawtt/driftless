@@ -92,6 +92,56 @@ describe("TextAlign: вставленный HTML", () => {
     expect(current.commands.setTextAlign("justify")).toBe(false);
     expect(current.getJSON().content?.[0]?.attrs?.["textAlign"]).toBeNull();
   });
+
+  // Выравнивание по левому краю — значение по умолчанию: редактор держит
+  // null, а не "left", откуда бы оно ни пришло.
+  it("text-align: left из HTML, Mod-Shift-L и setTextAlign('left') не пишут left", () => {
+    expect(
+      getAlignments(`<p ${attribute("style", "text-align: left")}>a</p>`),
+    ).toEqual([null]);
+
+    const current = createEditor(
+      `<p ${attribute("style", "text-align: center")}>a</p>`,
+    );
+
+    expect(current.commands.setTextAlign("left")).toBe(false);
+    expect(current.getJSON().content?.[0]?.attrs?.["textAlign"]).toBe("center");
+
+    current.commands.setTextSelection(1);
+    // В jsdom navigator.platform пуст, и ProseMirror читает Mod как Ctrl.
+    current.view.dom.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "l",
+        code: "KeyL",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+
+    expect(current.getJSON().content?.[0]?.attrs?.["textAlign"]).toBeNull();
+  });
+});
+
+describe("DocumentHighlight: команды", () => {
+  it.each([
+    ["#ff0", "yellow"],
+    ["red; x: y", "yellow"],
+    ["", "yellow"],
+    ["blue", "blue"],
+  ])("setHighlight и toggleHighlight с цветом %j пишут %s", (color, stored) => {
+    const current = createEditor("<p>one two</p>");
+
+    current.chain().setTextSelection({ from: 1, to: 4 }).run();
+    current.commands.setHighlight({ color });
+    current.chain().setTextSelection({ from: 5, to: 8 }).run();
+    current.commands.toggleHighlight({ color });
+
+    const json = current.getJSON();
+
+    expect(getHighlightColors(json)).toEqual([stored, stored]);
+    expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
+  });
 });
 
 // Элементы в порядке обхода: тег, выравнивание, цвет и inline style у mark.

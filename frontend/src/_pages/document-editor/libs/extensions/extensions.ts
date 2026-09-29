@@ -3,6 +3,7 @@ export { ChecklistItem } from "./checklist-item.extension";
 export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";
+export { DocumentTextAlign } from "./document-text-align.extension";
 export { EditedLabel, setEditedLabel } from "./edited-label.extension";
 export { getDocumentExtensions } from "./get-document-extensions";
 export {

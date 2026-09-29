@@ -21,16 +21,26 @@ type Properties = {
   editor: Editor | null;
   // The highlight colour under the caret, or null for none.
   color: HighlightColor | null;
+  // Some of the selected text is highlighted, if not all of it: "Remove
+  // highlight" applies then too.
+  canRemove: boolean;
   className: string;
 };
 
 // The toolbar's "Highlight" button and its palette (ADR-0009, decision 4):
 // the five colours by name, the current one checked, and "Remove highlight".
-// The button is pressed while the text under the caret is highlighted. As in
-// BlockTypeMenu, the caret goes back into the text after a choice, Escape
-// returns focus to the button, and without an editor the menu stays shut
-// while the button stays focusable, marked aria-disabled.
-const HighlightMenu: FC<Properties> = ({ editor, color, className }) => {
+// The button is pressed while the text under the caret is highlighted, and
+// its name carries the colour ("Highlight: Yellow"), as the block-type
+// button's carries the type. As in BlockTypeMenu, the caret goes back into
+// the text after a choice, Escape returns focus to the button, and without
+// an editor the menu stays shut while the button stays focusable, marked
+// aria-disabled.
+const HighlightMenu: FC<Properties> = ({
+  editor,
+  color,
+  canRemove,
+  className,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const hasChosenReference = useRef(false);
   const isDisabled = editor === null;
@@ -50,7 +60,11 @@ const HighlightMenu: FC<Properties> = ({ editor, color, className }) => {
           <Button
             type="button"
             variant="ghost"
-            aria-label="Highlight"
+            aria-label={
+              color === null
+                ? "Highlight"
+                : `Highlight: ${HIGHLIGHT_OPTIONS[color].label}`
+            }
             aria-pressed={color !== null}
             className={className}
           >
@@ -100,7 +114,7 @@ const HighlightMenu: FC<Properties> = ({ editor, color, className }) => {
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          disabled={color === null}
+          disabled={!canRemove}
           onSelect={() => {
             if (editor !== null) {
               hasChosenReference.current = true;

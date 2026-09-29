@@ -1,6 +1,4 @@
-import { TEXT_ALIGNMENTS } from "@shared/index";
 import { TaskList } from "@tiptap/extension-list";
-import { TextAlign } from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extensions";
 import { type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -10,6 +8,7 @@ import { ChecklistItem } from "./checklist-item.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
+import { DocumentTextAlign } from "./document-text-align.extension";
 import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
 
@@ -49,13 +48,7 @@ const getDocumentExtensions = (
     }),
     DocumentLink,
     DocumentHighlight,
-    // Paragraphs and headings, wherever they are (lists, quotes too). No
-    // "justify": neither the toolbar nor the documents API offers it, and a
-    // pasted one is no alignment (ADR-0009, decision 3).
-    TextAlign.configure({
-      types: ["heading", "paragraph"],
-      alignments: [...TEXT_ALIGNMENTS],
-    }),
+    DocumentTextAlign,
     DocumentOrderedList,
     TaskList,
     ChecklistItem,
