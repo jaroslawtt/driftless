@@ -452,8 +452,9 @@ While an edit is unsaved (pending, saving, "Couldn't save", 413, 422,
 conflict, `forbidden`) closing or reloading the tab asks first
 (`beforeunload`): after a conflict the editor holds the only copy of those
 edits. The status's Reload goes through without the browser's "Leave
-site?": it calls the provider's `reloadWithoutPrompt`, which sets a flag the
-`beforeunload` handler checks, then reloads.
+site?": it calls the provider's `reloadWithoutPrompt`, which sets a flag that lets
+one `beforeunload` through (then clears it, so a reload stopped midway
+still asks on the next close), then reloads.
 `DraftBadge`
 shows "Draft" until the document exists; the status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB

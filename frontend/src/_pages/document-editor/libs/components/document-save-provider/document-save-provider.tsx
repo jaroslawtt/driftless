@@ -154,9 +154,15 @@ const DocumentSaveProvider: FC<Properties> = ({
     }
 
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (!isReloadRequested.current) {
-        event.preventDefault();
+      // The Reload button lets one unload through. If that reload is
+      // stopped, the page stays and the next close asks again.
+      if (isReloadRequested.current) {
+        isReloadRequested.current = false;
+
+        return;
       }
+
+      event.preventDefault();
     };
 
     window.addEventListener("beforeunload", onBeforeUnload);

@@ -1696,6 +1696,9 @@ describe("автосохранение", () => {
 
       expect(reloadPage).toHaveBeenCalledOnce();
       expect(isLeavingStopped()).toBe(false);
+      // Перезагрузку остановили (Stop): страница осталась, и следующее
+      // закрытие снова спрашивает.
+      expect(isLeavingStopped()).toBe(true);
     },
   );
 
