@@ -1,5 +1,6 @@
 export { BlankDocumentTitle } from "./blank-document-title.extension";
 export { ChecklistItem } from "./checklist-item.extension";
+export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";
 export { EditedLabel, setEditedLabel } from "./edited-label.extension";

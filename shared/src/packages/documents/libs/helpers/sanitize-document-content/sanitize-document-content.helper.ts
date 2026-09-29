@@ -1,3 +1,4 @@
+import { type TextAlignment } from "../../constants/constants";
 import {
   type DocumentBlockNode,
   type DocumentContent,
@@ -28,6 +29,10 @@ type ListItemPayload = Extract<
 // attribute (target, rel, class, title) is dropped: the editor sets target
 // and rel itself.
 const sanitizeMark = (mark: MarkPayload): DocumentMark | null => {
+  if (mark.type === "highlight") {
+    return { type: "highlight", attrs: { color: mark.attrs.color } };
+  }
+
   if (mark.type !== "link") {
     return { type: mark.type };
   }
@@ -68,8 +73,27 @@ const sanitizeInlineContent = (
     : {};
 };
 
+// Center and right are kept; the default ("left", or null as the editor
+// writes it on every paragraph and heading) is left out, so a document
+// nobody aligned is stored exactly as it was before alignment existed.
+const sanitizeTextAlign = (
+  attrs: { textAlign?: null | TextAlignment | undefined } | undefined,
+): { textAlign?: Exclude<TextAlignment, "left"> } => {
+  const value = attrs?.textAlign;
+
+  return value === "center" || value === "right" ? { textAlign: value } : {};
+};
+
+// Every paragraph goes through here, those in list items, checklist items
+// and quotes too, so none of them loses its alignment.
 const sanitizeParagraph = (node: ParagraphPayload): DocumentParagraphNode => {
-  return { type: "paragraph", ...sanitizeInlineContent(node.content) };
+  const { textAlign } = sanitizeTextAlign(node.attrs);
+
+  return {
+    type: "paragraph",
+    ...(textAlign === undefined ? {} : { attrs: { textAlign } }),
+    ...sanitizeInlineContent(node.content),
+  };
 };
 
 const sanitizeListItem = (node: ListItemPayload): DocumentListItemNode => {
@@ -91,7 +115,10 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
     case "heading": {
       return {
         type: "heading",
-        attrs: { level: node.attrs?.level ?? 1 },
+        attrs: {
+          level: node.attrs?.level ?? 1,
+          ...sanitizeTextAlign(node.attrs),
+        },
         ...sanitizeInlineContent(node.content),
       };
     }
@@ -140,8 +167,9 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
 
 // The content to store, built afresh from content documentContent accepted
 // (ADR-0007, decision 4): links are rechecked and stripped as sanitizeMark
-// says, attributes Tiptap leaves at their defaults are written out, and
-// nothing outside the known shape can pass through. A pure function: the
+// says, attributes Tiptap leaves at their defaults are written out (the
+// default alignment excepted, see sanitizeTextAlign), and nothing outside
+// the known shape can pass through. A pure function: the
 // backend runs it before every write.
 const sanitizeDocumentContent = (
   content: DocumentContentPayload,

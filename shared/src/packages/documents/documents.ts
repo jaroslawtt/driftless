@@ -1,4 +1,10 @@
-export { DEFAULT_DOCUMENT_TITLE } from "./libs/constants/constants";
+export {
+  DEFAULT_DOCUMENT_TITLE,
+  HIGHLIGHT_COLORS,
+  type HighlightColor,
+  TEXT_ALIGNMENTS,
+  type TextAlignment,
+} from "./libs/constants/constants";
 export {
   DocumentAccess,
   DocumentErrorMessage,

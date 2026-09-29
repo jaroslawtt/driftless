@@ -1,10 +1,16 @@
+import {
+  type HighlightColor,
+  TEXT_ALIGNMENTS,
+  type TextAlignment,
+} from "@shared/index";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, type ReactNode } from "react";
 import { BLOCK_TYPES, TOOLBAR_TOOL_CLASS } from "../../constants/constants";
-import { isInDocumentTitle } from "../../helpers/helpers";
+import { isHighlightColor, isInDocumentTitle } from "../../helpers/helpers";
 import { type BlockType } from "../../types/types";
 import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
+import { HighlightMenu } from "../highlight-menu/highlight-menu";
 import { InsertMenu } from "../insert-menu/insert-menu";
 import { LinkPopover } from "../link-popover/link-popover";
 import { Icon } from "~/libs/components/components";
@@ -32,6 +38,9 @@ type ToolbarState = {
   linkHref: string | null;
   // The caret is in the document's title, where no block is inserted.
   isInTitle: boolean;
+  highlightColor: HighlightColor | null;
+  // The alignment of the blocks under the selection; null when they differ.
+  textAlign: TextAlignment | null;
 };
 
 const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
@@ -94,11 +103,56 @@ const BLOCK_TOOLS = [
   },
 ] as const;
 
+// Left is the default alignment: it removes textAlign rather than writing
+// "left", so the editor holds what the documents API stores (ADR-0009).
+const ALIGN_TOOLS = [
+  {
+    label: "Align left",
+    value: "left",
+    icon: "alignLeft",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().unsetTextAlign().run(),
+  },
+  {
+    label: "Align center",
+    value: "center",
+    icon: "alignCenter",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().setTextAlign("center").run(),
+  },
+  {
+    label: "Align right",
+    value: "right",
+    icon: "alignRight",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().setTextAlign("right").run(),
+  },
+] as const satisfies readonly {
+  label: string;
+  value: TextAlignment;
+  icon: string;
+  apply: (editor: Editor) => boolean;
+}[];
+
 const TOGGLE_NAMES = [
   ...MARK_TOOLS.map(({ name }) => name),
   ...BLOCK_TOOLS.map(({ name }) => name),
   "link",
+  "highlight",
 ];
+
+// A block with no textAlign (null, as TextAlign writes the default) is
+// aligned left, like one that says "left".
+const getTextAlign = (editor: Editor): TextAlignment | null => {
+  const current = TEXT_ALIGNMENTS.find((value) => {
+    return value === "left"
+      ? editor.isActive({ textAlign: "left" }) ||
+          editor.isActive({ textAlign: null })
+      : editor.isActive({ textAlign: value });
+  });
+
+  return current ?? null;
+};
 
 const getBlockType = (editor: Editor): BlockType => {
   const current = BLOCK_TYPES.find(({ level }) => {
@@ -112,12 +166,17 @@ const getBlockType = (editor: Editor): BlockType => {
 
 const getToolbarState = (editor: Editor): ToolbarState => {
   const href: unknown = editor.getAttributes("link")["href"];
+  const active = TOGGLE_NAMES.filter((name) => editor.isActive(name));
+  const color: unknown = editor.getAttributes("highlight")["color"];
 
   return {
     blockType: getBlockType(editor),
-    active: TOGGLE_NAMES.filter((name) => editor.isActive(name)),
+    active,
     linkHref: typeof href === "string" ? href : null,
     isInTitle: isInDocumentTitle(editor.state.doc, editor.state.selection.from),
+    highlightColor:
+      active.includes("highlight") && isHighlightColor(color) ? color : null,
+    textAlign: getTextAlign(editor),
   };
 };
 
@@ -213,6 +272,11 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
           {letter}
         </ToolbarToggle>
       ))}
+      <HighlightMenu
+        editor={editor}
+        color={state?.highlightColor ?? null}
+        className={ICON_TOOL_CLASS}
+      />
       <ToolbarDivider />
       {BLOCK_TOOLS.map(({ label, name, icon, hint, toggle }) => (
         <ToolbarToggle
@@ -237,6 +301,24 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         isActive={isActive("link")}
         className={ICON_TOOL_CLASS}
       />
+      <ToolbarDivider />
+      {ALIGN_TOOLS.map(({ label, value, icon, apply }) => (
+        <ToolbarToggle
+          key={value}
+          label={label}
+          hint={null}
+          isPressed={state?.textAlign === value}
+          isDisabled={isDisabled}
+          className={ICON_TOOL_CLASS}
+          onPress={() => {
+            if (editor !== null) {
+              apply(editor);
+            }
+          }}
+        >
+          <Icon name={icon} className="size-[15px]" />
+        </ToolbarToggle>
+      ))}
       <ToolbarDivider />
       <InsertMenu editor={editor} isInTitle={state?.isInTitle ?? false} />
     </Toolbar.Root>

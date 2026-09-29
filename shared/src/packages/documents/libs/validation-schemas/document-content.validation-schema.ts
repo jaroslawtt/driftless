@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HIGHLIGHT_COLORS, TEXT_ALIGNMENTS } from "../constants/constants";
 import {
   DocumentMarkType,
   DocumentNodeType,
@@ -40,7 +41,14 @@ const plainMark = z.strictObject({
   ]),
 });
 
-const mark = z.discriminatedUnion("type", [linkMark, plainMark]);
+// A palette key, never a CSS colour (ADR-0009, decision 4): the editor's
+// DocumentHighlight turns any other pasted colour into "yellow".
+const highlightMark = z.strictObject({
+  type: z.literal(DocumentMarkType.HIGHLIGHT),
+  attrs: z.strictObject({ color: z.enum(HIGHLIGHT_COLORS) }),
+});
+
+const mark = z.discriminatedUnion("type", [linkMark, plainMark, highlightMark]);
 
 const marks = z.array(mark).optional();
 
@@ -58,14 +66,19 @@ const hardBreakNode = z.strictObject({
 
 const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode]);
 
+// TextAlign writes textAlign on every paragraph and heading, null for the
+// default; documents saved before it have no attrs on a paragraph at all.
+const textAlign = z.enum(TEXT_ALIGNMENTS).nullable().optional();
+
 const paragraphNode = z.strictObject({
   type: z.literal(DocumentNodeType.PARAGRAPH),
+  attrs: z.strictObject({ textAlign }).optional(),
   content: z.array(inlineNode).optional(),
 });
 
 const headingNode = z.strictObject({
   type: z.literal(DocumentNodeType.HEADING),
-  attrs: z.strictObject({ level: z.literal([1, 2, 3]) }).optional(),
+  attrs: z.strictObject({ level: z.literal([1, 2, 3]), textAlign }).optional(),
   content: z.array(inlineNode).optional(),
 });
 

@@ -12,8 +12,10 @@
   "dependencies": {
     "@driftless/shared": "workspace:*",
     "@hookform/resolvers": "^5.9.1",
+    "@tiptap/extension-highlight": "3.31.3",
     "@tiptap/extension-link": "3.31.3",
     "@tiptap/extension-list": "3.31.3",
+    "@tiptap/extension-text-align": "3.31.3",
     "@tiptap/extensions": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "@tiptap/react": "3.31.3",

@@ -694,6 +694,82 @@ describe("PATCH /documents/:id", () => {
     expect((await storedRow(created.id))?.content).toEqual(expected);
   });
 
+  // ADR-0009: a palette key and an alignment go through as sent; the
+  // default alignment (null, as the editor writes it) is not stored.
+  test("200: a highlight and alignments are stored and read back", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const aligned = (attrs?: { textAlign: null | string }): unknown => ({
+      type: "paragraph",
+      ...(attrs === undefined ? {} : { attrs }),
+      content: [
+        { type: "text", text: "plain " },
+        {
+          type: "text",
+          text: "marked",
+          marks: [{ type: "highlight", attrs: { color: "purple" } }],
+        },
+      ],
+    });
+    const centeredHeading = {
+      type: "heading",
+      attrs: { level: 1, textAlign: "center" },
+      content: [{ type: "text", text: "Plan" }],
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc(
+          centeredHeading,
+          aligned({ textAlign: "right" }),
+          aligned({ textAlign: null }),
+        ),
+        version: 1,
+      },
+    });
+    const expected = doc(
+      centeredHeading,
+      aligned({ textAlign: "right" }),
+      aligned(),
+    );
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
+
+    const read = await request({
+      method: "GET",
+      path: `/documents/${created.id}`,
+      token: author.token,
+    });
+
+    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
+  });
+
+  test.each([
+    ["a hex highlight colour", { type: "highlight", attrs: { color: "#ff0" } }],
+    [
+      "a CSS highlight colour",
+      { type: "highlight", attrs: { color: "red; x: y" } },
+    ],
+  ])("422: %s", async (_name, mark) => {
+    const author = await signUp();
+    const created = await createDocument(author);
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: { title: "", content: doc(paragraph("x", [mark])), version: 1 },
+    });
+
+    expect(response.status).toBe(422);
+    expect((await storedRow(created.id))?.version).toBe(1);
+  });
+
   test("409: a stale version gets the stored version and writes nothing", async () => {
     const author = await signUp();
     const created = await createDocument(author);

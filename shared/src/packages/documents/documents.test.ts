@@ -114,10 +114,7 @@ describe("documentContentValidationSchema", () => {
     ["неизвестный узел", doc({ type: "codeBlock", content: [text("x")] })],
     ["неизвестная метка", doc(paragraph(text("x", [{ type: "code" }])))],
     ["заголовок 4 уровня", doc({ type: "heading", attrs: { level: 4 } })],
-    [
-      "лишний атрибут узла",
-      doc({ type: "paragraph", attrs: { textAlign: "left" } }),
-    ],
+    ["лишний атрибут узла", doc({ type: "paragraph", attrs: { indent: 1 } })],
     [
       "лишний атрибут ссылки",
       doc(

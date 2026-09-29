@@ -1,6 +1,13 @@
+import { type TextAlignment } from "../constants/constants";
 import { type DocumentInlineNode } from "./document-inline-node.type";
 
+// An alignment other than the default. The default ("left", or null as the
+// editor writes it) is stored as no textAlign at all, so a document nobody
+// aligned is stored exactly as before alignment existed (ADR-0009).
+type DocumentTextAlign = { textAlign?: Exclude<TextAlignment, "left"> };
+
 type DocumentParagraphNode = {
+  attrs?: Required<DocumentTextAlign>;
   content?: DocumentInlineNode[];
   type: "paragraph";
 };
@@ -23,7 +30,7 @@ type DocumentTaskItemNode = {
 type DocumentBlockNode =
   | DocumentParagraphNode
   | {
-      attrs: { level: 1 | 2 | 3 };
+      attrs: DocumentTextAlign & { level: 1 | 2 | 3 };
       content?: DocumentInlineNode[];
       type: "heading";
     }

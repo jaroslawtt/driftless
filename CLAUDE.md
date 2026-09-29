@@ -352,7 +352,8 @@ light theme only, `foreground-700`, `foreground-600` (text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
-it).
+it), and the highlight palette `highlight-yellow`, `-green`, `-blue`,
+`-red`, `-purple` (ADR-0009).
 Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
@@ -455,6 +456,33 @@ while the "/" is scrolled out of the column (`hideWhenDetached`).
 `DocumentOrderedList` replaces StarterKit's numbered list so a pasted
 `<ol start="x">` or `<ol type="disc">` becomes start 1 / no type instead of
 `NaN` / `"disc"`, which the backend would refuse.
+
+Highlight and alignment (ADR-0009, decisions 3 and 4; ticket rich-text/03,
+its «Решения»). `@tiptap/extension-highlight` (extended as
+`DocumentHighlight`) and `@tiptap/extension-text-align` (on `paragraph` and
+`heading`, alignments `left`, `center`, `right`) are pinned with the other
+Tiptap packages. **A colour is stored only as a palette key**:
+`highlight.attrs.color` is one of `HIGHLIGHT_COLORS` (shared: `yellow`,
+`green`, `blue`, `red`, `purple`), never hex or CSS. `DocumentHighlight`
+renders `<mark data-color="<key>">` with no inline style and reads a
+colour from HTML only as a key in `data-color` (any other colour, a
+`style` background included, becomes `yellow`, as do `==text==` and
+Mod-Shift-H); `globals.css` paints `mark[data-color]` in `.document-content`
+from the tokens `--highlight-<key>` (each ≥ 13:1 for the body text, the
+figures are in the comment). `textAlign` is one of `TEXT_ALIGNMENTS`
+(shared) or `null`; a pasted `justify` or other value is no alignment. The
+default is not stored: `sanitizeDocumentContent` keeps `center` and
+`right` and drops `left` and `null`, so a paragraph without alignment is
+stored with no `attrs` (as before), a heading with `{ level }` only, and a
+document nobody aligned is byte-identical to its old form. Every paragraph
+goes through `sanitizeParagraph`, in lists, checklists and quotes too. The
+toolbar has "Highlight" (`HighlightMenu`, a `DropdownMenu`: five colours by
+name, the current one checked, "Remove highlight"; `aria-pressed` while
+the text under the caret is highlighted) and "Align left / center / right"
+(`aria-pressed` by `editor.isActive({ textAlign })`, left also for `null`;
+"Align left" unsets the attribute rather than writing `left`).
+`StaticDocumentContent` puts `style="text-align: …"` on aligned
+paragraphs and headings, as TextAlign does; a viewer sees both, read-only.
 
 Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
 pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s
