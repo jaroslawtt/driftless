@@ -8,6 +8,7 @@ import {
   use,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -30,6 +31,10 @@ type DocumentSave = {
   // Sends the failed save again ("Couldn't save" → Retry) and puts focus
   // back in the text: the Retry button goes away as the save starts.
   retry: () => void;
+  // Loads the page again without the browser's "Leave site?" (the status's
+  // Reload after a conflict or a lost right to edit): pressing it is the
+  // user's choice to drop the edits that cannot be saved.
+  reloadWithoutPrompt: () => void;
 };
 
 type Properties = PropsWithChildren<{
@@ -44,6 +49,34 @@ const DocumentSaveContext = createContext<DocumentSave | null>(null);
 
 const ignoreEdit = (): void => undefined;
 
+// Whether closing or reloading the tab should ask first (beforeunload): an
+// edit is not saved yet — it waits for the pause, is being sent, failed, or
+// can no longer be saved from this page (conflict, forbidden), where the
+// text in the editor is the only copy left and the user may want to copy it
+// out before leaving.
+const isLeaveGuarded = (status: AutosaveStatus): boolean => {
+  switch (status) {
+    case "pending":
+    case "saving":
+    case "error":
+    case "invalid":
+    case "too-large":
+    case "conflict":
+    case "forbidden": {
+      return true;
+    }
+    case "idle":
+    case "saved": {
+      return false;
+    }
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+};
+
 // The page's autosave (ADR-0007; how and when it saves: createDocumentSaver
 // and createAutosave), in a context around the whole editor page: the
 // workspace reports edits, the top bar shows where saving stands and the
@@ -54,9 +87,11 @@ const ignoreEdit = (): void => undefined;
 // another page of the app — sends whatever is not saved yet, without
 // waiting for the pause. A closing tab may not let the request finish:
 // that attempt is best effort. While something is not saved yet — an edit
-// waits for the pause, a save is in flight, or the last one failed or hit
-// a change saved elsewhere — closing or reloading the tab asks first
-// (beforeunload).
+// waits for the pause, a save is in flight, the last one failed, or it hit
+// a change saved elsewhere or a lost right to edit — closing or reloading
+// the tab asks first (beforeunload). The status's own Reload button, the
+// way out of a conflict, does not: the user chose to drop those edits
+// (reloadWithoutPrompt).
 //
 // A viewer's page saves nothing (ADR-0008): no saver is created, edits are
 // ignored, and leaving the page sends nothing. The editor is read-only for
@@ -78,6 +113,9 @@ const DocumentSaveProvider: FC<Properties> = ({
           onSaved: setDocument,
         });
   });
+  // Set right before reloadWithoutPrompt reloads: the beforeunload that
+  // reload fires lets the page go.
+  const isReloadRequested = useRef(false);
   const isDraft = initialDocument === null;
   // Back and Forward bring the page back from the router's in-memory cache
   // as it was first rendered: this tab has saved the document since, so
@@ -111,11 +149,19 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [isDraft, isStale]);
 
   useEffect(() => {
-    if (status === "idle" || status === "saved") {
+    if (!isLeaveGuarded(status)) {
       return;
     }
 
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+      // The Reload button lets one unload through. If that reload is
+      // stopped, the page stays and the next close asks again.
+      if (isReloadRequested.current) {
+        isReloadRequested.current = false;
+
+        return;
+      }
+
       event.preventDefault();
     };
 
@@ -162,6 +208,10 @@ const DocumentSaveProvider: FC<Properties> = ({
       retry: (): void => {
         saver?.flush();
         saver?.focusEditor();
+      },
+      reloadWithoutPrompt: (): void => {
+        isReloadRequested.current = true;
+        reloadPage();
       },
     }),
     [status, document, access, saver, isStale],

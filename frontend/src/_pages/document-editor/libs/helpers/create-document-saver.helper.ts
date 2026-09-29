@@ -6,6 +6,7 @@ import {
   type StoredDocument,
 } from "../types/types";
 import { createAutosave } from "./create-autosave.helper";
+import { toPlainDocumentContent } from "./to-plain-document-content.helper";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 import {
   documentCreateAction,
@@ -68,10 +69,12 @@ const createDocumentSaver = ({
     }
 
     // The backend names the document after its first heading; this is only
-    // the fallback when there is none.
+    // the fallback when there is none. The content goes as plain data: the
+    // editor's JSON carries objects without a prototype, which a server
+    // action cannot take (toPlainDocumentContent).
     const payload = {
       title: DEFAULT_DOCUMENT_TITLE,
-      content: editor.getJSON(),
+      content: toPlainDocumentContent(editor.getJSON()),
     };
     const sent = current;
     const result =
