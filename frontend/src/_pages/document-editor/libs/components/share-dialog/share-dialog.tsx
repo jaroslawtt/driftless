@@ -338,7 +338,7 @@ const SharingPanel: FC<PanelProperties> = ({
   };
 
   return (
-    <div className="flex flex-col gap-5 text-[13px]">
+    <div className="flex min-w-0 flex-col gap-5 text-[13px]">
       <section className="flex flex-col gap-3" aria-label="Link">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
@@ -410,7 +410,7 @@ const SharingPanel: FC<PanelProperties> = ({
               <Label htmlFor={ids.linkField} className="text-[12.5px]">
                 Share link
               </Label>
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Input
                   id={ids.linkField}
                   readOnly
@@ -496,7 +496,7 @@ const SharingPanel: FC<PanelProperties> = ({
             {members.map((member) => (
               <li
                 key={member.userId}
-                className="flex items-center justify-between gap-2"
+                className="flex min-w-0 items-center justify-between gap-2"
               >
                 <span className="min-w-0 truncate" title={member.email}>
                   {member.email}
@@ -728,7 +728,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
       </DialogTrigger>
       <DialogContent
         ref={content}
-        className="max-h-[calc(100svh-2rem)] gap-5 overflow-y-auto overscroll-contain sm:max-w-[440px]"
+        className="max-h-[calc(100svh-2rem)] grid-cols-[minmax(0,1fr)] gap-5 overflow-x-hidden overflow-y-auto overscroll-contain sm:max-w-[440px]"
         onOpenAutoFocus={(event) => {
           // Nothing to focus until the sharing state is in: the dialog
           // itself takes focus, and the switch once the panel is up.
@@ -744,7 +744,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         </DialogHeader>
         <div
           role="alert"
-          className="text-[12.5px] text-destructive empty:hidden"
+          className="text-[12.5px] wrap-break-word text-destructive empty:hidden"
         >
           {error !== null && <span key={error.id}>{error.text}</span>}
         </div>
@@ -768,7 +768,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         )}
         <p
           aria-live="polite"
-          className="min-h-[1lh] text-[12.5px] text-foreground-600"
+          className="min-h-[1lh] text-[12.5px] wrap-break-word text-foreground-600"
         >
           {notice !== null && <span key={notice.id}>{notice.text}</span>}
         </p>
@@ -787,6 +787,13 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
 // since it is meant to be sent to someone. Radix Dialog keeps focus inside
 // while it is open and returns it to Share when it closes; Reset and
 // turning the link off ask first in an AlertDialog.
+//
+// The dialog's single grid column is as wide as the dialog
+// (minmax(0, 1fr)): a grid item's minimum width is its content's, so a long
+// member email would otherwise widen the column past the dialog and push
+// the controls out on the right. The email truncates, with the whole
+// address in its title. The role list and the AlertDialogs share the
+// dialog's z-index and portal into body after it, so they sit above it.
 const ShareDialog: FC = () => {
   const { access, document } = useDocumentSave();
 

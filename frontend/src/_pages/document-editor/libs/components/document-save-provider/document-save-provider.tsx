@@ -44,6 +44,32 @@ const DocumentSaveContext = createContext<DocumentSave | null>(null);
 
 const ignoreEdit = (): void => undefined;
 
+// Whether closing or reloading the tab should ask first (beforeunload): an
+// edit is not saved yet and still can be — it waits for the pause, is being
+// sent, or failed in a way the next try or the next edit may get past.
+const isLeaveGuarded = (status: AutosaveStatus): boolean => {
+  switch (status) {
+    case "pending":
+    case "saving":
+    case "error":
+    case "invalid":
+    case "too-large": {
+      return true;
+    }
+    case "idle":
+    case "saved":
+    case "conflict":
+    case "forbidden": {
+      return false;
+    }
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+};
+
 // The page's autosave (ADR-0007; how and when it saves: createDocumentSaver
 // and createAutosave), in a context around the whole editor page: the
 // workspace reports edits, the top bar shows where saving stands and the
@@ -53,10 +79,12 @@ const ignoreEdit = (): void => undefined;
 // Leaving the page — closing the tab, switching away from it, or moving to
 // another page of the app — sends whatever is not saved yet, without
 // waiting for the pause. A closing tab may not let the request finish:
-// that attempt is best effort. While something is not saved yet — an edit
-// waits for the pause, a save is in flight, or the last one failed or hit
-// a change saved elsewhere — closing or reloading the tab asks first
-// (beforeunload).
+// that attempt is best effort. While something is not saved yet and still
+// can be — an edit waits for the pause, a save is in flight, or the last one
+// failed — closing or reloading the tab asks first (beforeunload). Once
+// saving has stopped for good (a change saved elsewhere, or the right to
+// edit is gone) it does not ask: those edits cannot be saved from this page,
+// and Reload, the way out, must not be held up by the browser's prompt.
 //
 // A viewer's page saves nothing (ADR-0008): no saver is created, edits are
 // ignored, and leaving the page sends nothing. The editor is read-only for
@@ -111,7 +139,11 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [isDraft, isStale]);
 
   useEffect(() => {
-    if (status === "idle" || status === "saved") {
+    // Nothing waits to be saved, or nothing can be saved any more: after a
+    // conflict or a lost right to edit, saving has stopped for good, and
+    // asking before Reload would only get between the user and the page
+    // that can save again.
+    if (!isLeaveGuarded(status)) {
       return;
     }
 

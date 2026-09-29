@@ -226,6 +226,77 @@ describe("ShareDialog", () => {
     expect(getShareButton()).toHaveFocus();
   });
 
+  // Раскладку jsdom не считает: проверяются классы, которые её задают.
+  // DialogContent из shadcn — grid, а у элемента grid min-width: auto, и
+  // длинный email растягивал колонку шире диалога: переключатель, роли,
+  // Copy link и Remove уходили за правый край, а открытый Select прокручивал
+  // диалог вбок.
+  it("длинный email не расширяет диалог: колонка по ширине диалога, email обрезан, полный — в title", async () => {
+    const email = "e2e-member-1790675999-with-a-very-long-name@example.test";
+
+    vi.mocked(documentSharingGetAction).mockResolvedValue({
+      status: "success",
+      data: { ...SHARED, members: [{ ...ADA, email }] },
+    });
+
+    const dialog = await renderOpen();
+
+    expect(dialog).toHaveClass(
+      "grid-cols-[minmax(0,1fr)]",
+      "overflow-x-hidden",
+      "overflow-y-auto",
+    );
+
+    const row = within(dialog).getByRole("listitem");
+    const name = within(row).getByText(email);
+
+    expect(name).toHaveAttribute("title", email);
+    expect(name).toHaveClass("min-w-0", "truncate");
+    expect(row).toHaveClass("min-w-0");
+    expect(
+      within(dialog)
+        .getByRole("textbox", { name: "Share link" })
+        .closest("div.flex"),
+    ).toHaveClass("min-w-0");
+    // «Removed <email>» и ошибки переносятся, а не уходят за край.
+    expect(getNotice(dialog)).toHaveClass("wrap-break-word");
+    expect(getAlert(dialog)).toHaveClass("wrap-break-word");
+  });
+
+  // Select, вложенный AlertDialog и сам Dialog — все z-50 в своих порталах,
+  // и при равном z-index выше тот, что позже в body. Список ролей и диалог
+  // подтверждения открываются после Share и должны лежать в DOM после него.
+  it("список ролей и подтверждение лежат в body после диалога — поверх него", async () => {
+    const dialog = await renderOpen();
+
+    fireEvent.keyDown(getLinkRole(dialog), { key: "Enter" });
+
+    const listbox = await screen.findByRole("listbox");
+
+    expect(
+      dialog.compareDocumentPosition(listbox) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(dialog.contains(listbox)).toBe(false);
+
+    fireEvent.keyDown(listbox, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset link" }));
+
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Reset the share link?",
+    });
+
+    expect(
+      dialog.compareDocumentPosition(confirm) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(dialog.contains(confirm)).toBe(false);
+  });
+
   it("без ссылки и участников: выключатель выключен, «Only you have access»", async () => {
     vi.mocked(documentSharingGetAction).mockResolvedValue({
       status: "success",

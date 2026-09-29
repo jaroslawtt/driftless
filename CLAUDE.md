@@ -430,7 +430,12 @@ through `requestApiWithSession` (401 → `/session-expired`); the browser gets
 only `{ id, version, createdAt, updatedAt }`, or `{ status: "conflict" }` for
 a 409. Each save sends `editor.getJSON()` whole with the fallback title
 "Untitled" (the backend takes the first heading) and the version of the last
-answer. On `/documents/new` the first edit, a template included, is a POST,
+answer, copied to plain objects first (`toPlainDocumentContent`, a
+`structuredClone`): ProseMirror's node and mark `attrs` have a null
+prototype, React sends such an object to a server action as a temporary
+reference, and the server would get a function where the schema wants
+`attrs` (422 for any heading, list, task or link; jsdom tests of
+paragraph-only text did not see it). On `/documents/new` the first edit, a template included, is a POST,
 then `history.replaceState` moves the URL to `/documents/<id>`: the App
 Router syncs the URL without a navigation, so the page, the editor and the
 caret stay (`router.replace` would render the `[id]` page and start the
@@ -442,7 +447,11 @@ from another tab or another person with edit access), "You no longer have
 access to edit this document" + Reload, no Retry (a 403 or 404 on an
 update, `forbidden` from `documentUpdateAction` only: the owner lowered the
 role or removed the member mid-session; saving stops for good, like a
-conflict; a create answered 403/404 stays "Couldn't save" + Retry);
+conflict; a create answered 403/404 stays "Couldn't save" + Retry).
+While an edit is unsaved and still can be saved (pending, saving, "Couldn't
+save", 413, 422) closing or reloading the tab asks first (`beforeunload`);
+after a conflict or `forbidden` it does not, so Reload goes through without
+the browser's "Leave site?".
 `DraftBadge`
 shows "Draft" until the document exists; the status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB
@@ -472,7 +481,10 @@ with the link" (`Switch`: `PUT` with "Can view"; turning it off asks in an
 link (`window.location.origin` + `getSharePath`) with "Copy link",
 "Reset link" behind an `AlertDialog`, and the members with a role `Select`
 and "Remove" (no confirmation; "Only you have access" when there are
-none). One change at a time: while a request is in flight every control
+none). The dialog's grid column is `minmax(0,1fr)` and it hides horizontal
+overflow, so a long email truncates (whole address in `title`) instead of
+pushing the controls out; the role list and the `AlertDialog`s share its
+`z-50` and sit above it by portal order in `body`. One change at a time: while a request is in flight every control
 that changes the sharing, and "Copy link" (the link may be about to stop
 working), is `aria-disabled` and ignored, the notice line says "Saving…"
 (no other notice replaces it until the request is back), and the dialog

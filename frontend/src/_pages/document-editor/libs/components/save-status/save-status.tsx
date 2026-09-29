@@ -91,8 +91,8 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 // the button goes away as the save starts, and focus would fall to the
 // page. Reload loads the page again, the other save's text with it; until
 // then this tab's text stays in the editor, unsaved, so it can still be
-// copied, and closing or reloading the tab asks first (beforeunload,
-// DocumentSaveProvider).
+// copied. Saving has stopped for good by then, so neither Reload nor
+// closing the tab asks first (no beforeunload, DocumentSaveProvider).
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
 // instead.

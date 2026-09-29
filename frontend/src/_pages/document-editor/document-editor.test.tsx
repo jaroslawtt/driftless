@@ -1027,6 +1027,35 @@ const createDeferred = <T,>(): Deferred<T> => {
   return { promise, resolve };
 };
 
+// Пути объектов и массивов, чей прототип не Object.prototype и не
+// Array.prototype: такие React не кодирует в аргументе server action как
+// простые данные.
+const findNonPlainObjects = (value: unknown, path = "payload"): string[] => {
+  if (Array.isArray(value)) {
+    const own = Object.getPrototypeOf(value) === Array.prototype ? [] : [path];
+
+    return [
+      ...own,
+      ...value.flatMap((item, index) => {
+        return findNonPlainObjects(item, `${path}.${String(index)}`);
+      }),
+    ];
+  }
+
+  if (typeof value === "object" && value !== null) {
+    const own = Object.getPrototypeOf(value) === Object.prototype ? [] : [path];
+
+    return [
+      ...own,
+      ...Object.entries(value).flatMap(([key, item]) => {
+        return findNonPlainObjects(item, `${path}.${key}`);
+      }),
+    ];
+  }
+
+  return [];
+};
+
 describe("автосохранение", () => {
   it("без правок ничего не отправляется", async () => {
     await renderStoredDocument();
@@ -1419,6 +1448,66 @@ describe("автосохранение", () => {
     });
   });
 
+  // ProseMirror создаёт attrs узлов и меток через Object.create(null), и
+  // getJSON() отдаёт их как есть. Кодирование аргументов server action в
+  // React не считает такой объект простым и шлёт его временной ссылкой: на
+  // сервере attrs приходят функцией, и схема отвечает 422 — «This document
+  // can't be saved» у любого документа с заголовком, списком или ссылкой.
+  it("payload сохранения — простой JSON: у каждого объекта прототип Object.prototype", async () => {
+    const { editor } = await renderNewDocument();
+
+    useAutosaveTimers();
+    // Заголовок документа — heading с attrs { level }.
+    type(editor, "Q4 planning");
+    await advance(AUTOSAVE_DELAY);
+
+    const created = vi.mocked(documentCreateAction).mock.calls[0]?.[0];
+
+    expect(created?.content).toEqual(editor.getJSON());
+    expect(findNonPlainObjects(created)).toEqual([]);
+
+    // Шаблон (setContent), нумерованный список, отметка задачи и ссылка.
+    act(() => {
+      editor.commands.setContent(WEEKLY_PLAN_CONTENT);
+      editor.commands.insertContent([
+        {
+          type: "orderedList",
+          attrs: { start: 3 },
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Third" }],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "site",
+              marks: [{ type: "link", attrs: { href: "https://example.com" } }],
+            },
+          ],
+        },
+      ]);
+    });
+    await advance(AUTOSAVE_DELAY);
+
+    const updated = vi.mocked(documentUpdateAction).mock.calls[0]?.[1];
+
+    expect(updated?.content).toEqual(editor.getJSON());
+    expect(JSON.stringify(updated)).toMatch(/"start":3/);
+    expect(JSON.stringify(updated)).toMatch(/"checked":/);
+    expect(JSON.stringify(updated)).toMatch(/"href":"https:\/\/example.com"/);
+    expect(findNonPlainObjects(updated)).toEqual([]);
+  });
+
   it("новый документ: шаблон тоже правка — создаёт документ", async () => {
     const { editor } = await renderNewDocument();
 
@@ -1573,22 +1662,58 @@ describe("автосохранение", () => {
     expect(isLeavingStopped()).toBe(false);
   });
 
-  it("beforeunload предупреждает при конфликте версий", async () => {
-    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
-      status: "conflict",
-    });
+  // После 409 или потери права на правку сохранение остановлено навсегда:
+  // правки этой страницы уже не сохранить, и вопрос браузера «Leave site?»
+  // только мешал бы Reload — единственному выходу.
+  it.each([
+    ["409", "conflict", "Someone else changed this document."],
+    [
+      "403/404",
+      "forbidden",
+      "You no longer have access to edit this document.",
+    ],
+  ] as const)(
+    "%s: сохранение остановлено — beforeunload больше не предупреждает, и после новых правок тоже",
+    async (_code, status, message) => {
+      vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
 
-    const { editor } = await renderStoredDocument();
+      const { editor } = await renderStoredDocument();
 
-    useAutosaveTimers();
-    type(editor, "Mine: ");
-    await advance(AUTOSAVE_DELAY);
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+      expect(isLeavingStopped()).toBe(true);
 
-    expect(getSaveStatus()).toHaveTextContent(
-      "Someone else changed this document. Your edits here aren't saved.",
-    );
-    expect(isLeavingStopped()).toBe(true);
-  });
+      await advance(AUTOSAVE_DELAY);
+
+      expect(getSaveStatus()).toHaveTextContent(message);
+      expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+      expect(isLeavingStopped()).toBe(false);
+
+      type(editor, "more ");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(isLeavingStopped()).toBe(false);
+    },
+  );
+
+  it.each([
+    ["413", "too-large"],
+    ["422", "invalid"],
+  ] as const)(
+    "%s: следующая правка ещё может сохраниться — beforeunload предупреждает",
+    async (_code, status) => {
+      vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
+
+      const { editor } = await renderStoredDocument();
+
+      useAutosaveTimers();
+      type(editor, "Mine: ");
+      await advance(AUTOSAVE_DELAY);
+
+      expect(documentUpdateAction).toHaveBeenCalledOnce();
+      expect(isLeavingStopped()).toBe(true);
+    },
+  );
 
   it("новый документ: после создания пункт Recent ведёт на /documents/<id> и больше не черновик", async () => {
     const { editor } = await renderNewDocument();
