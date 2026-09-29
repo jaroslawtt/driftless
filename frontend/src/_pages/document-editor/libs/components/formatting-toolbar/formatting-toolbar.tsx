@@ -4,6 +4,7 @@ import { type FC, type ReactNode } from "react";
 import { BLOCK_TYPES, TOOLBAR_TOOL_CLASS } from "../../constants/constants";
 import { type BlockType } from "../../types/types";
 import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
+import { InsertMenu } from "../insert-menu/insert-menu";
 import { LinkPopover } from "../link-popover/link-popover";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
@@ -232,6 +233,8 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         isActive={isActive("link")}
         className={ICON_TOOL_CLASS}
       />
+      <ToolbarDivider />
+      <InsertMenu editor={editor} />
     </Toolbar.Root>
   );
 };

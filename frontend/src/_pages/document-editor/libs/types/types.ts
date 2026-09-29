@@ -1,5 +1,6 @@
 import {
   type BLOCK_TYPES,
+  type DOCUMENT_INSERT_ITEMS,
   type DOCUMENT_TEMPLATES,
 } from "../constants/constants";
 
@@ -14,6 +15,8 @@ type EditorRecentDocument = {
 // Read off the static data, so the data stays the one place to edit.
 type BlockType = (typeof BLOCK_TYPES)[number]["value"];
 type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
+// One entry of the "/" and Insert menus.
+type DocumentInsertItem = (typeof DOCUMENT_INSERT_ITEMS)[number];
 
 // Where the autosave stands. idle: nothing edited since the page opened;
 // pending: edits wait for the pause; saving: a request is in flight; saved;
@@ -53,6 +56,7 @@ export {
   type AutosaveOutcome,
   type AutosaveStatus,
   type BlockType,
+  type DocumentInsertItem,
   type DocumentTemplate,
   type EditorRecentDocument,
   type StoredDocument,

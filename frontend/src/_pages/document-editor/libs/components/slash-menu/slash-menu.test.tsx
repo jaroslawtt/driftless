@@ -1,0 +1,562 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { type Editor, type JSONContent } from "@tiptap/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { DocumentSaveProvider } from "../document-save-provider/document-save-provider";
+import { DocumentWorkspace } from "../document-workspace/document-workspace";
+import { DraftDocumentProvider } from "../draft-document-provider/draft-document-provider";
+import { NewDocumentWorkspace } from "../new-document-workspace/new-document-workspace";
+
+// jsdom не считает геометрию: у Range нет getClientRects, у document нет
+// elementFromPoint, а ProseMirror зовёт их, когда прокручивает к курсору после
+// команды с focus(). Нули вместо размеров ничего в проверках не меняют.
+beforeAll(() => {
+  const emptyRect = (): DOMRect => new DOMRect(0, 0, 0, 0);
+  const emptyRects = (): DOMRectList =>
+    Object.assign([], { item: () => null }) as unknown as DOMRectList;
+
+  Range.prototype.getBoundingClientRect = emptyRect;
+  Range.prototype.getClientRects = emptyRects;
+  document.elementFromPoint = (): Element | null => null;
+});
+
+// Сохранение здесь не проверяется: действия, которые ходят в backend,
+// подменены (их импортирует DocumentSaveProvider нового документа).
+vi.mock("~/packages/documents/documents", () => ({
+  documentCreateAction: vi.fn(),
+  documentUpdateAction: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+// Заголовок-название, абзац с текстом, пустая строка и пункт чек-листа.
+const CONTENT = {
+  type: "doc",
+  content: [
+    {
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text: "Plan" }],
+    },
+    { type: "paragraph", content: [{ type: "text", text: "Intro" }] },
+    { type: "paragraph" },
+    {
+      type: "taskList",
+      content: [
+        {
+          type: "taskItem",
+          attrs: { checked: false },
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Task" }] },
+          ],
+        },
+      ],
+    },
+  ],
+} satisfies JSONContent;
+
+const ALL_ITEMS = [
+  "Text",
+  "Heading 1",
+  "Heading 2",
+  "Heading 3",
+  "Bulleted list",
+  "Numbered list",
+  "Checklist",
+  "Quote",
+];
+
+type EditorElement = HTMLElement & { editor: Editor };
+
+const renderWorkspace = async (
+  isEditable = true,
+): Promise<{ editor: Editor; textbox: HTMLElement }> => {
+  render(
+    <DocumentWorkspace
+      title="Plan"
+      editedLabel="Edited 2 minutes ago"
+      createdLabel="Created 14 Sep"
+      content={CONTENT}
+      isEditable={isEditable}
+    />,
+  );
+
+  // Редактор создаётся после маунта (immediatelyRender: false). Tiptap
+  // кладёт экземпляр на корень поля.
+  const textbox = await screen.findByRole("textbox", {
+    name: "Document text",
+  });
+
+  return { editor: (textbox as EditorElement).editor, textbox };
+};
+
+// Позиция внутри блока верхнего уровня с номером index: начало его текста,
+// или конец — если atEnd.
+const getBlockPosition = (
+  editor: Editor,
+  index: number,
+  atEnd = false,
+): number => {
+  let position = 0;
+
+  for (let current = 0; current < index; current += 1) {
+    position += editor.state.doc.child(current).nodeSize;
+  }
+
+  const block = editor.state.doc.child(index);
+  // Внутрь блока; у списка — ещё на два уровня глубже (пункт и его абзац).
+  const depth = block.isTextblock ? 1 : 3;
+
+  return atEnd ? position + depth + block.textContent.length : position + depth;
+};
+
+// jsdom не вводит текст в contenteditable: курсор ставится и текст
+// вставляется командами редактора, как это делает ввод с клавиатуры.
+const typeAt = (editor: Editor, position: number, text: string): void => {
+  act(() => {
+    editor.chain().setTextSelection(position).insertContent(text).run();
+  });
+};
+
+const type = (editor: Editor, text: string): void => {
+  act(() => {
+    editor.commands.insertContent(text);
+  });
+};
+
+const EMPTY_LINE = 2;
+const TASK_LIST = 3;
+
+const openMenu = async (editor: Editor, query = ""): Promise<HTMLElement> => {
+  typeAt(editor, getBlockPosition(editor, EMPTY_LINE), `/${query}`);
+
+  return screen.findByRole("listbox", { name: "Insert block" });
+};
+
+const getOptionLabels = (listbox: HTMLElement): (string | null)[] => {
+  return within(listbox)
+    .queryAllByRole("option")
+    .map((option) => option.textContent);
+};
+
+// Меню не открывается асинхронно: items() Suggestion ждёт микрозадачу.
+const flush = async (): Promise<void> => {
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
+const getSelectedLabel = (listbox: HTMLElement): string | null => {
+  const selected = within(listbox)
+    .getAllByRole("option")
+    .filter((option) => option.getAttribute("aria-selected") === "true");
+
+  expect(selected).toHaveLength(1);
+
+  return selected[0]?.textContent ?? null;
+};
+
+const expectNoComboboxAttributes = (textbox: HTMLElement): void => {
+  expect(textbox).not.toHaveAttribute("aria-controls");
+  expect(textbox).not.toHaveAttribute("aria-activedescendant");
+  expect(textbox).not.toHaveAttribute("aria-autocomplete");
+  expect(textbox).toHaveAttribute("role", "textbox");
+};
+
+describe("Меню «/»", () => {
+  it("«/» в пустой строке открывает меню со всеми пунктами; поле остаётся textbox", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    expectNoComboboxAttributes(textbox);
+
+    const listbox = await openMenu(editor);
+
+    expect(getOptionLabels(listbox)).toEqual(ALL_ITEMS);
+    expect(getSelectedLabel(listbox)).toBe("Text");
+    expect(textbox).toHaveAttribute("role", "textbox");
+    expect(textbox).toHaveAttribute("aria-controls", listbox.id);
+    expect(textbox).toHaveAttribute("aria-autocomplete", "list");
+    expect(textbox).toHaveAttribute(
+      "aria-activedescendant",
+      within(listbox).getByRole("option", { name: "Text" }).id,
+    );
+    // Фокус не уходит из текста.
+    expect(listbox).not.toContainElement(
+      document.activeElement as HTMLElement | null,
+    );
+    expect(screen.getByText("8 results")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+  });
+
+  it("ввод фильтрует: /hea — три заголовка, /h2 — синоним, /zzz — No results", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "hea");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([
+        "Heading 1",
+        "Heading 2",
+        "Heading 3",
+      ]);
+    });
+    expect(screen.getByText("3 results")).toBeInTheDocument();
+
+    act(() => {
+      editor.commands.deleteRange({
+        from: editor.state.selection.from - 3,
+        to: editor.state.selection.from,
+      });
+    });
+    type(editor, "h2");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual(["Heading 2"]);
+    });
+    expect(screen.getByText("1 result")).toBeInTheDocument();
+
+    type(editor, "zzz");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([]);
+    });
+    expect(
+      within(listbox.parentElement as HTMLElement).getByText("No results"),
+    );
+    expect(textbox).not.toHaveAttribute("aria-activedescendant");
+    expect(textbox).toHaveAttribute("aria-controls", listbox.id);
+  });
+
+  it("стрелки двигают выбор по кругу, Enter превращает строку в Heading 2 и удаляет /запрос", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor);
+
+    fireEvent.keyDown(textbox, { key: "ArrowUp" });
+
+    await waitFor(() => {
+      expect(getSelectedLabel(listbox)).toBe("Quote");
+    });
+
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+
+    await waitFor(() => {
+      expect(getSelectedLabel(listbox)).toBe("Text");
+    });
+
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+
+    await waitFor(() => {
+      expect(getSelectedLabel(listbox)).toBe("Heading 2");
+    });
+    expect(textbox).toHaveAttribute(
+      "aria-activedescendant",
+      within(listbox).getByRole("option", { name: "Heading 2" }).id,
+    );
+
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("heading");
+    expect(editor.state.doc.child(EMPTY_LINE).attrs["level"]).toBe(2);
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("");
+    expect(editor.getText()).not.toContain("/");
+    expectNoComboboxAttributes(textbox);
+  });
+
+  it.each([
+    ["bul", "bulletList"],
+    ["num", "orderedList"],
+    ["todo", "taskList"],
+    ["quo", "blockquote"],
+  ])("/%s и Enter: строка становится %s", async (query, nodeName) => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, query);
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toHaveLength(1);
+    });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe(nodeName);
+    });
+    expect(editor.getText()).not.toContain(`/${query}`);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("клик мышью по пункту выбирает его", async () => {
+    const { editor } = await renderWorkspace();
+    const listbox = await openMenu(editor);
+    const option = within(listbox).getByRole("option", { name: "Quote" });
+
+    fireEvent.mouseDown(option);
+    fireEvent.click(option);
+
+    await waitFor(() => {
+      expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("blockquote");
+    });
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("Escape закрывает меню, /запрос остаётся текстом, атрибуты сняты", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    await openMenu(editor, "hea");
+    fireEvent.keyDown(textbox, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("paragraph");
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("/hea");
+    expectNoComboboxAttributes(textbox);
+
+    // Дальнейший ввод в том же /запросе меню снова не открывает.
+    type(editor, "d");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("фокус, вернувшийся в текст, меню не закрывает; фокус на toolbar закрывает", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    await openMenu(editor, "hea");
+    fireEvent.focusIn(textbox);
+    await flush();
+
+    expect(
+      screen.getByRole("listbox", { name: "Insert block" }),
+    ).toBeInTheDocument();
+
+    fireEvent.focusIn(
+      within(screen.getByRole("toolbar", { name: "Formatting" })).getByRole(
+        "button",
+        { name: "Bold" },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("/hea");
+    expectNoComboboxAttributes(textbox);
+  });
+
+  it("«/» в середине слова и в строке-названии меню не открывает", async () => {
+    const { editor } = await renderWorkspace();
+
+    typeAt(editor, getBlockPosition(editor, EMPTY_LINE), "a/b");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    typeAt(editor, getBlockPosition(editor, 0, true), " /");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    typeAt(editor, getBlockPosition(editor, 0), "/");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(editor.state.doc.child(0).textContent).toBe("/Plan /");
+  });
+
+  it("после пробела в тексте меню открывается", async () => {
+    const { editor } = await renderWorkspace();
+
+    typeAt(editor, getBlockPosition(editor, 1, true), " /");
+
+    expect(
+      await screen.findByRole("listbox", { name: "Insert block" }),
+    ).toBeInTheDocument();
+  });
+
+  it("пункты, которые нельзя применить здесь, не показываются (заголовок в пункте чек-листа)", async () => {
+    const { editor } = await renderWorkspace();
+
+    typeAt(editor, getBlockPosition(editor, TASK_LIST), "/");
+
+    const listbox = await screen.findByRole("listbox", {
+      name: "Insert block",
+    });
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).not.toContain("Heading 1");
+    });
+    expect(getOptionLabels(listbox)).toContain("Text");
+  });
+
+  // Enter пункта чек-листа (разбить пункт) не должен опередить меню.
+  it("Enter в пункте чек-листа выбирает пункт меню, а не разбивает пункт", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    typeAt(editor, getBlockPosition(editor, TASK_LIST), "/");
+
+    const listbox = await screen.findByRole("listbox", {
+      name: "Insert block",
+    });
+
+    expect(getSelectedLabel(listbox)).toBe("Text");
+
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(TASK_LIST).type.name).toBe("paragraph");
+    expect(editor.state.doc.child(TASK_LIST).textContent).toBe("Task");
+    // Пункт не разбит: второго пункта (и самого списка) нет.
+    expect(editor.getHTML()).not.toContain("<li");
+  });
+
+  it("Enter при «No results» разбивает строку как обычно и закрывает меню", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "zzz");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([]);
+    });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("/zzz");
+    expect(editor.state.doc.child(EMPTY_LINE + 1).type.name).toBe("paragraph");
+    expect(editor.state.doc.child(EMPTY_LINE + 1).textContent).toBe("");
+  });
+
+  it("новый документ: «/» под названием прячет шаблоны, пустой Heading 2 возвращает их", async () => {
+    render(
+      <DraftDocumentProvider>
+        <DocumentSaveProvider document={null} access="owner">
+          <NewDocumentWorkspace />
+        </DocumentSaveProvider>
+      </DraftDocumentProvider>,
+    );
+
+    const textbox = await screen.findByRole("textbox", {
+      name: "Document text",
+    });
+    const { editor } = textbox as EditorElement;
+
+    expect(screen.getByRole("button", { name: "Weekly plan" })).toBeVisible();
+
+    typeAt(editor, getBlockPosition(editor, 1), "/hea");
+
+    await screen.findByRole("listbox", { name: "Insert block" });
+    expect(screen.queryByRole("button", { name: "Weekly plan" })).toBeNull();
+
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox")).toBeNull();
+    });
+    expect(editor.state.doc.child(1).type.name).toBe("heading");
+    expect(editor.state.doc.child(1).attrs["level"]).toBe(2);
+    expect(screen.getByRole("button", { name: "Weekly plan" })).toBeVisible();
+  });
+
+  it("viewer: расширения меню нет, «/» ничего не открывает", async () => {
+    const { editor } = await renderWorkspace(false);
+
+    expect(
+      editor.extensionManager.extensions.map(({ name }) => name),
+    ).not.toContain("slashMenu");
+
+    typeAt(editor, getBlockPosition(editor, EMPTY_LINE), "/");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+});
+
+describe("Меню «Insert»", () => {
+  const getInsertButton = (): HTMLElement => {
+    return within(
+      screen.getByRole("toolbar", { name: "Formatting" }),
+    ).getByRole("button", { name: "Insert" });
+  };
+
+  it("пункт вставляет блок под курсором, курсор возвращается в текст", async () => {
+    const { editor, textbox } = await renderWorkspace();
+
+    act(() => {
+      editor.commands.setTextSelection(getBlockPosition(editor, EMPTY_LINE));
+    });
+
+    const trigger = getInsertButton();
+
+    expect(trigger).not.toHaveAttribute("aria-disabled");
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    const menu = await screen.findByRole("menu");
+
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(ALL_ITEMS);
+
+    // Отложенный на кадр focus() команды отключён: курсор в текст должен
+    // вернуть обработчик закрытия меню, как у BlockTypeMenu.
+    const frames = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation(() => 0);
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Heading 2" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("heading");
+    expect(editor.state.doc.child(EMPTY_LINE).attrs["level"]).toBe(2);
+    await waitFor(() => {
+      expect(textbox).toHaveFocus();
+    });
+    frames.mockRestore();
+  });
+
+  it("у пустого нового документа кнопка неактивна и меню не открывает", async () => {
+    render(
+      <DraftDocumentProvider>
+        <DocumentSaveProvider document={null} access="owner">
+          <NewDocumentWorkspace />
+        </DocumentSaveProvider>
+      </DraftDocumentProvider>,
+    );
+
+    await screen.findByRole("textbox", { name: "Document text" });
+
+    const trigger = getInsertButton();
+
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    await flush();
+
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});

@@ -17,6 +17,7 @@ import { countWords, isDocumentBlank } from "../../helpers/helpers";
 import { DocumentBody } from "../document-body/document-body";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
 import { FormattingToolbar } from "../formatting-toolbar/formatting-toolbar";
+import { SlashMenu } from "../slash-menu/slash-menu";
 import { cn } from "~/libs/helpers/helpers";
 
 type DocumentSummary = {
@@ -95,7 +96,11 @@ const DocumentWorkspace: FC<Properties> = ({
   renderEmptyState,
   className,
 }) => {
-  const [extensions] = useState(() => getDocumentExtensions(editedLabel));
+  // Access is read once, like the rest of the editor's setup: a change of
+  // role reaches the page as a new key, so a new workspace (DocumentEditor).
+  const [extensions] = useState(() => {
+    return getDocumentExtensions(editedLabel, { isEditable });
+  });
   // Read off the JSON with the same schema, so the server render and the
   // first frame show what the editor will show once it exists.
   const [initialSummary] = useState((): DocumentSummary => {
@@ -176,6 +181,7 @@ const DocumentWorkspace: FC<Properties> = ({
             extensions={extensions}
             hasPlaceholders={isEditable}
           />
+          {isEditable && editor !== null && <SlashMenu editor={editor} />}
           {hasEmptyState && renderEmptyState(editor)}
         </div>
       </div>

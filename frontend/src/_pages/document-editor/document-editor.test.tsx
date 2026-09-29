@@ -471,6 +471,7 @@ describe("DocumentEditorPage", () => {
       "Checklist",
       "Quote",
       "Link",
+      "Insert",
     ]);
     for (const tool of tools) {
       expect(tool).not.toHaveAttribute("aria-disabled");

@@ -6,5 +6,7 @@ export {
 } from "./create-document-saver.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
+export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";
 export { reloadPage } from "./reload-page.helper";
+export { runInsertItem } from "./run-insert-item.helper";

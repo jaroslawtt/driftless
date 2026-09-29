@@ -1,5 +1,6 @@
 export { BLOCK_PLACEHOLDERS } from "./block-placeholders.constant";
 export { BLOCK_TYPES } from "./block-types.constant";
+export { DOCUMENT_INSERT_ITEMS } from "./document-insert-items.constant";
 export { DOCUMENT_TEMPLATES } from "./document-templates.constant";
 export { NEW_DOCUMENT } from "./new-document.constant";
 export { RECENT_DOCUMENTS_LIMIT } from "./recent-documents-limit.constant";
