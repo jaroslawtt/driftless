@@ -1,7 +1,7 @@
 # 02 — Разделитель и callout
 
 Type: task
-Status: open
+Status: claimed — 2026-09-29
 Blocked by: 01
 Source: [ADR-0009](../../../docs/adr/0009-rich-text-elements.md), решения 1, 3, 4, 8, 9
 
@@ -92,3 +92,60 @@ Backend (`bun test`): `PATCH` с callout и разделителем — 200; с
   перезагрузки выглядит так же. Сохранение идёт простым JSON (`toPlainDocumentContent`), а
   jsdom кодировку server action не выполняет — attribute `variant` проверяется только здесь.
 - Руками: viewer (ADR-0008) видит оба блока, изменить их не может.
+
+## Решения
+
+1. **Callout оборачивает блоки, а не вставляет пустой.** `setCallout(chain, variant)`
+   (`libs/helpers/set-callout.helper.ts`) делает то же, что «Quote»: `wrapIn` выделенных блоков, так что
+   «/callout» в строке с текстом делает callout из этой строки. Внутри callout та же
+   команда меняет `variant` ближайшего callout. Там, где callout начаться не может
+   (заголовок — callout открывается абзацем; пункт чек-листа — только абзацы), команда не
+   применяется, и оба меню скрывают или гасят пункт. Цена: из заголовка callout не
+   сделать, сначала «Text».
+2. **Свой обработчик клавиш — только один: Enter в пустой строке не в конце callout
+   добавляет строку.** Без него Enter доходит до `liftEmptyBlock` ProseMirror и делит
+   callout на два. Два поведения из среза работ ProseMirror уже даёт сам, и своего кода
+   для них нет (mutation testing показал, что написанные сначала обработчики ничего не
+   меняли): Enter в пустой последней строке выводит её под callout (`liftEmptyBlock`;
+   если строка единственная, callout исчезает), Backspace в начале пустой единственной
+   строки убирает callout и оставляет строку (`joinBackward` поднимает её, в том числе
+   под разделителем). Оба случая держат tests в `callout.extension.test.tsx`.
+3. **Разделитель в пункте чек-листа предлагается.** `setHorizontalRule` проверяет
+   `canInsertNode` по всем уровням вверх и ставит линию туда, где блок разрешён, деля
+   список; документ проходит схему (test в `callout.extension.test.tsx`). Скрывать пункт
+   значило бы подменять правило Tiptap своим.
+4. **Название ищется и внутри callout.** ADR-0009, решение 8, говорит, что в callout
+   заголовков нет; это верно только для его прямых детей: пункт списка внутри callout
+   держит любой блок (`paragraph block*`), в том числе заголовок. `getHeadingCandidates`
+   (switch с `never`) спускается в callout, как в цитату, чтобы такой заголовок не
+   терялся молча. Чек-лист, как и раньше, не обходится: в пункте только абзацы.
+5. **Хранимый тип callout — `[DocumentParagraphNode, ...DocumentBlockNode[]]`**, как у
+   `listItem`. Какие блоки идут после первого абзаца, ограничивает схема
+   (`CALLOUT_CHILD_TYPES` и `refine` над общим `blockNode`), а не тип: узкий тип
+   потребовал бы отдельной пересборки детей в `sanitizeBlock` ради того же результата.
+6. **Фон info светлее blue-50.** На blue-50 (`oklch(0.97 0.014 254.6)`)
+   `muted-foreground` (отмеченный пункт чек-листа внутри callout) даёт 4.34:1, ниже 4.5.
+   Токен `--callout-info` — `oklch(0.985 0.01 254.6)`: 4.53:1 для `muted-foreground`,
+   17:1 для текста. Warning (`oklch(0.987 0.022 95.3)`) даёт 4.56:1 и 17.3:1.
+7. **Иконки пунктов** «Divider», «Callout», «Warning callout» добавлены в
+   `frontend/src/libs/components/icon/icon.tsx` (формы lucide, как у остальных пунктов
+   меню) — файл вне списка тикета, без него пункт меню не собрать.
+8. **Тесты shared** — в новом файле `divider-and-callout.test.ts`, а не в
+   `documents.test.ts`: тикет 03 правит тот же документ «все узлы», и два PR не должны
+   конфликтовать в одном тестовом массиве.
+9. **Документ, который кончается разделителем или callout,** в редакторе получает пустую
+   строку после них (`TrailingNode` из StarterKit, так же как после списка или цитаты
+   сегодня). Статичный рендер до маунта этой строки не рисует, поэтому низ такого
+   документа при маунте вырастает на одну строку; тест на совпадение HTML берёт документ,
+   который кончается абзацем.
+10. **Команда callout — helper, а не команда extension.** Срез работ просит «команды»;
+    сначала `setCallout` жил в `callout.extension.ts` и `DOCUMENT_INSERT_ITEMS`
+    импортировал его оттуда. Страница редактора — серверный компонент и импортирует
+    barrel констант, а `@tiptap/react` помечен `"use client"`: на сервере его значения —
+    client references, и `Node.create` падал при загрузке страницы («Node.create is not a
+    function», найдено в браузере, jsdom этого не видит). Поэтому `setCallout` — в
+    `libs/helpers/set-callout.helper.ts` с одними type-импортами Tiptap, а test
+    `document-insert-items.constant.test.ts` импортирует barrel с пустым моком
+    `@tiptap/react`. Команда через `addCommands` потребовала бы module augmentation
+    `interface Commands` (правило линтера про префикс `I`) и всё равно не решила бы
+    импорт на сервере.

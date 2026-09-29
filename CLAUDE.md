@@ -352,8 +352,10 @@ light theme only, `foreground-700`, `foreground-600` (text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
-it), and the highlight palette `highlight-yellow`, `-green`, `-blue`,
-`-red`, `-purple` (ADR-0009).
+it), the highlight palette `highlight-yellow`, `-green`, `-blue`,
+`-red`, `-purple` (ADR-0009), and the document callout's fills and frames
+`callout-info`, `callout-info-border`, `callout-warning`,
+`callout-warning-border`.
 Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
@@ -492,6 +494,37 @@ when they differ; "Align left" unsets the attribute). The toolbar scrolls
 sideways when the window is narrower than its controls (about 850px).
 `StaticDocumentContent` puts `style="text-align: …"` on aligned
 paragraphs and headings, as TextAlign does; a viewer sees both, read-only.
+
+Divider and callout (ADR-0009; ticket rich-text/02, its «Решения»). The
+divider is StarterKit's `horizontalRule` (`<hr>`, no attributes; the
+`---` input rule works). The callout is our `Callout` node
+(`libs/extensions/callout.extension.ts`): `<aside data-type="callout"
+data-variant="info|warning" role="note">`, content `paragraph (paragraph
+| bulletList | orderedList | taskList)*`, `defining`; a pasted `aside`
+with any other `data-variant` becomes `info`. `setCallout(chain,
+variant)` wraps the selected blocks in a callout, or inside one changes
+its variant; it applies nowhere a callout cannot start (a heading, a
+checklist item). `setCallout` lives in `libs/helpers/`, not in the
+extension: the editor page, a server component, imports the constants
+barrel, and `@tiptap/react` is a `"use client"` module whose values are
+client references on the server, so `DOCUMENT_INSERT_ITEMS` must not load
+the extension (a test mocks `@tiptap/react` empty and imports the
+barrel). On an empty line right inside a callout, Enter on the last line
+leaves it and Backspace on the only line removes it (both ProseMirror's
+own behaviour); Enter on a higher empty line only adds a line, our one
+key handler, instead of ProseMirror splitting the callout. Both are `DOCUMENT_INSERT_ITEMS` entries ("Divider", "Callout",
+"Warning callout"), so both menus offer them. In shared they are
+`DocumentNodeType.HORIZONTAL_RULE` / `CALLOUT` and `CALLOUT_VARIANTS`
+(`as const`, `DocumentCalloutVariant` derived from it); the content
+schema accepts `horizontalRule` with no `attrs` and `callout` with
+optional `attrs.variant` from that list, `sanitizeDocumentContent`
+writes `variant: "info"` when it is missing, the excerpt reads a
+callout's text like a quote's and skips the divider, and
+`getDocumentTitle` walks blocks through an exhaustive `switch`
+(a heading in a list inside a callout counts). The static render draws
+both through their `renderHTML`; the colours are the theme tokens
+`callout-info`, `callout-info-border`, `callout-warning`,
+`callout-warning-border`.
 
 Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
 pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s

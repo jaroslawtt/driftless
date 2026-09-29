@@ -4,6 +4,7 @@ import { type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
+import { Callout } from "./callout.extension";
 import { ChecklistItem } from "./checklist-item.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
@@ -13,9 +14,10 @@ import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
 
 // The editor's schema and behaviour for one document. StarterKit brings the
-// headings, lists, quote, bold, italic, underline and undo history; the
-// blocks the design has no style for (code, code block, rule) are off, so no
-// shortcut or pasted HTML can produce them. StarterKit's own link is off too:
+// headings, lists, quote, divider (horizontal rule), bold, italic, underline
+// and undo history; code and code block are off, so no shortcut or pasted
+// HTML can produce them until the documents API accepts them (ADR-0009).
+// Callout is our own node. StarterKit's own link is off too:
 // DocumentLink replaces it, with the href checks and the fixed target and rel
 // described there. So is its numbered list: DocumentOrderedList reads a
 // pasted list's start and style the way the documents API accepts them.
@@ -42,7 +44,6 @@ const getDocumentExtensions = (
       heading: { levels: [1, 2, 3] },
       code: false,
       codeBlock: false,
-      horizontalRule: false,
       link: false,
       orderedList: false,
     }),
@@ -52,6 +53,7 @@ const getDocumentExtensions = (
     DocumentOrderedList,
     TaskList,
     ChecklistItem,
+    Callout,
     EditedLabel.configure({ label: editedLabel }),
     Placeholder.configure({
       placeholder: ({ node }) => getBlockPlaceholder(node),

@@ -86,6 +86,9 @@ const ALL_ITEMS = [
   "Numbered list",
   "Checklist",
   "Quote",
+  "Divider",
+  "Callout",
+  "Warning callout",
 ];
 
 type EditorElement = HTMLElement & { editor: Editor };
@@ -206,7 +209,7 @@ describe("Меню «/»", () => {
     expect(listbox).not.toContainElement(
       document.activeElement as HTMLElement | null,
     );
-    expect(screen.getByText("8 results")).toHaveAttribute(
+    expect(screen.getByText("11 results")).toHaveAttribute(
       "aria-live",
       "polite",
     );
@@ -257,7 +260,7 @@ describe("Меню «/»", () => {
     fireEvent.keyDown(textbox, { key: "ArrowUp" });
 
     await waitFor(() => {
-      expect(getSelectedLabel(listbox)).toBe("Quote");
+      expect(getSelectedLabel(listbox)).toBe("Warning callout");
     });
 
     fireEvent.keyDown(textbox, { key: "ArrowDown" });
@@ -309,6 +312,49 @@ describe("Меню «/»", () => {
     expect(editor.getText()).not.toContain(`/${query}`);
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("/div и Enter: на месте строки разделитель, строка под ним остаётся", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "div");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual(["Divider"]);
+    });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe(
+        "horizontalRule",
+      );
+    });
+    expect(editor.state.doc.child(EMPTY_LINE + 1).type.name).toBe("taskList");
+    expect(editor.getText()).not.toContain("/div");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it.each([
+    ["callout", ["Callout", "Warning callout"], "info"],
+    ["warn", ["Warning callout"], "warning"],
+  ])(
+    "/%s и Enter: строка становится callout варианта %s",
+    async (query, labels, variant) => {
+      const { editor, textbox } = await renderWorkspace();
+      const listbox = await openMenu(editor, query);
+
+      await waitFor(() => {
+        expect(getOptionLabels(listbox)).toEqual(labels);
+      });
+      fireEvent.keyDown(textbox, { key: "Enter" });
+
+      await waitFor(() => {
+        expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("callout");
+      });
+      expect(editor.state.doc.child(EMPTY_LINE).attrs["variant"]).toBe(variant);
+      expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("");
+      // Курсор — в пустом абзаце внутри callout.
+      expect(editor.state.selection.$from.node(1).type.name).toBe("callout");
+    },
+  );
 
   it("клик мышью по пункту выбирает его", async () => {
     const { editor } = await renderWorkspace();
@@ -575,6 +621,11 @@ describe("Меню «/»", () => {
       expect(getOptionLabels(listbox)).not.toContain("Heading 1");
     });
     expect(getOptionLabels(listbox)).toContain("Text");
+    // В пункте чек-листа — только абзацы: callout туда не обернуть.
+    // Разделитель остаётся: setHorizontalRule ставит его уровнем выше, где
+    // блок разрешён, и делит список.
+    expect(getOptionLabels(listbox)).not.toContain("Callout");
+    expect(getOptionLabels(listbox)).not.toContain("Warning callout");
   });
 
   // Enter пункта чек-листа (разбить пункт) не должен опередить меню.

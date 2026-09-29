@@ -123,4 +123,29 @@ describe("getDocumentExcerpt", () => {
   it("эмодзи-семья внутри лимита сохраняет ZWJ", () => {
     expect(getDocumentExcerpt(doc(paragraph("Trip 👨‍👩‍👧‍👦")))).toBe("Trip 👨‍👩‍👧‍👦");
   });
+
+  it("callout отдаёт свои абзацы и списки, разделитель — ничего", () => {
+    expect(
+      getDocumentExcerpt(
+        doc(
+          heading("Plan"),
+          paragraph("before"),
+          { type: "horizontalRule" },
+          {
+            type: "callout",
+            attrs: { variant: "warning" },
+            content: [
+              paragraph("note"),
+              {
+                type: "bulletList",
+                content: [{ type: "listItem", content: [paragraph("item")] }],
+              },
+            ],
+          },
+          { type: "horizontalRule" },
+          paragraph("after"),
+        ),
+      ),
+    ).toBe("before note item after");
+  });
 });

@@ -1,4 +1,5 @@
 export { BlankDocumentTitle } from "./blank-document-title.extension";
+export { Callout } from "./callout.extension";
 export { ChecklistItem } from "./checklist-item.extension";
 export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";

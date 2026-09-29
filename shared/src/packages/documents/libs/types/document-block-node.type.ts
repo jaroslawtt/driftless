@@ -1,4 +1,5 @@
 import { type TextAlignment } from "../constants/constants";
+import { type DocumentCalloutVariant } from "./document-callout-variant.type";
 import { type DocumentInlineNode } from "./document-inline-node.type";
 
 // An alignment other than the default. The default ("left", or null as the
@@ -41,7 +42,17 @@ type DocumentBlockNode =
     }
   | { content: DocumentBlockNode[]; type: "blockquote" }
   | { content: DocumentListItemNode[]; type: "bulletList" }
-  | { content: DocumentTaskItemNode[]; type: "taskList" };
+  | { content: DocumentTaskItemNode[]; type: "taskList" }
+  | { type: "horizontalRule" }
+  | {
+      attrs: { variant: DocumentCalloutVariant };
+      // ProseMirror's "paragraph (paragraph | bulletList | orderedList |
+      // taskList)*": a callout opens with a paragraph, and the content
+      // schema lets only those blocks follow it (no heading, quote, rule or
+      // callout).
+      content: [DocumentParagraphNode, ...DocumentBlockNode[]];
+      type: "callout";
+    };
 
 export {
   type DocumentBlockNode,

@@ -7,10 +7,12 @@ export {
   authSessionResponseValidationSchema,
 } from "./packages/auth/auth";
 export {
+  CALLOUT_VARIANTS,
   DEFAULT_DOCUMENT_TITLE,
   DocumentAccess,
   type DocumentAccessValue,
   type DocumentBlockNode,
+  type DocumentCalloutVariant,
   type DocumentContent,
   type DocumentContentPayload,
   documentContentValidationSchema,

@@ -12,3 +12,4 @@ export { isHighlightColor } from "./is-highlight-color.helper";
 export { isInDocumentTitle } from "./is-in-document-title.helper";
 export { reloadPage } from "./reload-page.helper";
 export { runInsertItem } from "./run-insert-item.helper";
+export { setCallout } from "./set-callout.helper";

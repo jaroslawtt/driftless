@@ -16,6 +16,8 @@ const DocumentNodeType = {
   LIST_ITEM: "listItem",
   TASK_LIST: "taskList",
   TASK_ITEM: "taskItem",
+  HORIZONTAL_RULE: "horizontalRule",
+  CALLOUT: "callout",
 } as const;
 
 export { DocumentNodeType };

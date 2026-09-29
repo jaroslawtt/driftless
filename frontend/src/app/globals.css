@@ -31,6 +31,10 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-callout-info: var(--callout-info);
+  --color-callout-info-border: var(--callout-info-border);
+  --color-callout-warning: var(--callout-warning);
+  --color-callout-warning-border: var(--callout-warning-border);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -110,6 +114,16 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
+  /* A document's callout (ADR-0009, decision 4): a fill and a frame per
+     variant, blue for info and amber for warning (near Tailwind's 50 and
+     200 steps). On either fill the document's text, primary, is above
+     16:1 and muted-foreground (a done checklist item) above 4.5:1, which
+     is why the blue fill is lighter than blue-50 (4.3:1 there); the frame
+     only outlines the block. */
+  --callout-info: oklch(0.985 0.01 254.604);
+  --callout-info-border: oklch(0.882 0.059 254.128);
+  --callout-warning: oklch(0.987 0.022 95.277);
+  --callout-warning-border: oklch(0.924 0.12 95.746);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -296,6 +310,29 @@
       @apply mb-6 border-l-2 border-border py-0.5 pl-4 text-base leading-[1.6] text-foreground-600;
     }
 
+    /* The divider: a 1px line in the border colour, spaced as a paragraph.
+       Selected as a whole (a click, or Backspace next to it), it gets the
+       checkbox's focus outline. */
+    & hr {
+      @apply mb-5 border-t border-border;
+    }
+
+    & hr.ProseMirror-selectednode {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
+    & aside[data-type="callout"] {
+      @apply mb-5 rounded-md border px-4 py-3;
+    }
+
+    & aside[data-type="callout"][data-variant="info"] {
+      @apply border-callout-info-border bg-callout-info;
+    }
+
+    & aside[data-type="callout"][data-variant="warning"] {
+      @apply border-callout-warning-border bg-callout-warning;
+    }
+
     & ul:not([data-type="taskList"]) {
       @apply mb-5 list-disc pl-5;
     }
@@ -345,12 +382,14 @@
 
     /* Blocks inside a list item (a checklist item's text sits in a div) or
        a quote sit flush: the list or the quote carries the spacing. So do
-       the last item of a list and the last block of the document. */
+       the last item of a list, the last block of a quote or a callout and
+       the last block of the document. */
     & li > *,
     & li > div > p,
     & ul > li:last-child,
     & ol > li:last-child,
     & blockquote > :last-child,
+    & aside[data-type="callout"] > :last-child,
     & > :last-child {
       @apply mb-0;
     }

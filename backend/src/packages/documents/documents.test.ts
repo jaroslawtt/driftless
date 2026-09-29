@@ -800,6 +800,47 @@ describe("PATCH /documents/:id", () => {
     expect((await storedRow(created.id))?.version).toBe(1);
   });
 
+  test("200: a divider and callouts of both variants are stored, a missing variant as info", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const callout = (variant: string | undefined, text: string): unknown => {
+      return {
+        type: "callout",
+        ...(variant === undefined ? {} : { attrs: { variant } }),
+        content: [paragraph(text)],
+      };
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc(
+          heading("Plan"),
+          { type: "horizontalRule" },
+          callout("warning", "Careful"),
+          callout(undefined, "Note"),
+        ),
+        version: 1,
+      },
+    });
+    const expected = doc(
+      heading("Plan"),
+      { type: "horizontalRule" },
+      callout("warning", "Careful"),
+      callout("info", "Note"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
+
+    const row = await storedRow(created.id);
+    expect(row?.content).toEqual(expected);
+    expect(row?.excerpt).toBe("Careful Note");
+  });
+
   test("409: a stale version gets the stored version and writes nothing", async () => {
     const author = await signUp();
     const created = await createDocument(author);
@@ -891,6 +932,18 @@ describe("PATCH /documents/:id", () => {
     [
       "content over 1 MB",
       { title: "", content: doc(paragraph("ж".repeat(600_000))), version: 1 },
+    ],
+    [
+      "a callout variant outside the allowed ones",
+      {
+        title: "",
+        content: doc({
+          type: "callout",
+          attrs: { variant: "danger" },
+          content: [paragraph("x")],
+        }),
+        version: 1,
+      },
     ],
   ])("422: %s", async (_name, body) => {
     const author = await signUp();

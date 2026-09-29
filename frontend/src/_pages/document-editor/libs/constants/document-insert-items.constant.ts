@@ -1,5 +1,6 @@
 import { type ChainedCommands } from "@tiptap/react";
 import { type ComponentProps } from "react";
+import { setCallout } from "../helpers/set-callout.helper";
 import { type Icon } from "~/libs/components/components";
 
 type InsertItemShape = {
@@ -94,6 +95,32 @@ const DOCUMENT_INSERT_ITEMS = [
     icon: "quote",
     command: (chain: ChainedCommands): ChainedCommands =>
       chain.toggleBlockquote(),
+  },
+  {
+    id: "horizontal-rule",
+    label: "Divider",
+    keywords: ["hr", "horizontal", "rule", "line", "separator"],
+    icon: "divider",
+    // A rule goes in at the caret: on an empty line in place of it, and
+    // the caret moves to the line after it (a new one if there is none).
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.setHorizontalRule(),
+  },
+  {
+    id: "callout",
+    label: "Callout",
+    keywords: ["info", "note", "tip", "aside"],
+    icon: "callout",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      setCallout(chain, "info"),
+  },
+  {
+    id: "warning-callout",
+    label: "Warning callout",
+    keywords: ["caution", "alert", "aside"],
+    icon: "warning",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      setCallout(chain, "warning"),
   },
 ] as const satisfies readonly InsertItemShape[];
 

@@ -1,4 +1,7 @@
-import { type TextAlignment } from "../../constants/constants";
+import {
+  CALLOUT_VARIANTS,
+  type TextAlignment,
+} from "../../constants/constants";
 import {
   type DocumentBlockNode,
   type DocumentContent,
@@ -154,6 +157,21 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
           attrs: { checked: item.attrs?.checked ?? false },
           content: item.content.map(sanitizeParagraph),
         })),
+      };
+    }
+
+    case "horizontalRule": {
+      return { type: "horizontalRule" };
+    }
+
+    case "callout": {
+      const [paragraph, ...blocks] = node.content;
+
+      return {
+        type: "callout",
+        // A callout with no variant is the first one, info.
+        attrs: { variant: node.attrs?.variant ?? CALLOUT_VARIANTS[0] },
+        content: [sanitizeParagraph(paragraph), ...blocks.map(sanitizeBlock)],
       };
     }
 

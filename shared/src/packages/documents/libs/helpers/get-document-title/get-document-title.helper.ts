@@ -24,6 +24,42 @@ const normalizeTitle = (value: string): string => {
   }).trim();
 };
 
+// The blocks a heading may hide in. Exhaustive over DocumentBlockNode
+// (ADR-0009, decision 8): a new block that holds other blocks is a compile
+// error here until it says whether its children count, instead of being
+// skipped silently.
+const getHeadingCandidates = (
+  block: DocumentBlockNode,
+): DocumentBlockNode[] => {
+  switch (block.type) {
+    // A callout holds no heading itself (the content schema), but a list
+    // inside it may: its blocks are searched like a quote's.
+    case "blockquote":
+    case "callout": {
+      return block.content;
+    }
+
+    case "bulletList":
+    case "orderedList": {
+      return block.content.flatMap((item) => item.content);
+    }
+
+    // A checklist item holds only paragraphs.
+    case "heading":
+    case "horizontalRule":
+    case "paragraph":
+    case "taskList": {
+      return [];
+    }
+
+    default: {
+      const exhaustive: never = block;
+
+      return exhaustive;
+    }
+  }
+};
+
 // The first heading in document order, blocks inside quotes and lists
 // included; null when there is none.
 const findFirstHeading = (
@@ -36,14 +72,7 @@ const findFirstHeading = (
       return block.content;
     }
 
-    const children: DocumentBlockNode[] =
-      block.type === "blockquote"
-        ? block.content
-        : block.type === "bulletList" || block.type === "orderedList"
-          ? block.content.flatMap((item) => item.content)
-          : [];
-
-    stack.push(...[...children].reverse());
+    stack.push(...[...getHeadingCandidates(block)].reverse());
   }
 
   return null;

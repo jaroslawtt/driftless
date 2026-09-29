@@ -11,7 +11,8 @@ const ELLIPSIS = "…";
 
 const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
   switch (block.type) {
-    case "blockquote": {
+    case "blockquote":
+    case "callout": {
       return block.content;
     }
 
@@ -22,6 +23,7 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
     }
 
     case "heading":
+    case "horizontalRule":
     case "paragraph": {
       return [];
     }
