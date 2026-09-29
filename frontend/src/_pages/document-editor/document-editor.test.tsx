@@ -11,6 +11,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { type Editor } from "@tiptap/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { type ReactNode } from "react";
 import {
   afterEach,
   beforeAll,
@@ -1756,5 +1757,104 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(documentSharingGetAction).toHaveBeenCalledExactlyOnceWith(
       CREATED_ID,
     );
+  });
+
+  // Мягкая навигация (router.refresh, переход по ссылке) приносит тот же
+  // документ с другой ролью: страница перерисовывается, а не монтируется
+  // заново, и без ключа по роли остались бы прежние saver и редактор.
+  const rerenderWithAccess = async (
+    rerender: (element: ReactNode) => void,
+    access: "editor" | "viewer",
+  ): Promise<{ editor: Editor; textbox: HTMLElement }> => {
+    stubBackend(
+      { ...getBackendDocument(), access },
+      getRecentList({ withCurrent: false }),
+    );
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    return findEditor();
+  };
+
+  it("смена роли viewer → editor на той же странице: панель есть, правка сохраняется", async () => {
+    stubBackend(
+      { ...getBackendDocument(), access: "viewer" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+
+    const { editor, textbox } = await rerenderWithAccess(rerender, "editor");
+
+    expect(textbox).toHaveAttribute("contenteditable", "true");
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    expect(screen.queryByText("View only")).toBeNull();
+
+    useAutosaveTimers();
+    type(editor, "Now mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      expect.objectContaining({ version: 4 }),
+    );
+  });
+
+  it("смена роли editor → viewer на той же странице: только чтение, правка не уходит", async () => {
+    stubBackend(
+      { ...getBackendDocument(), access: "editor" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+
+    const { editor, textbox } = await rerenderWithAccess(rerender, "viewer");
+
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    expect(screen.getByText("View only")).toBeVisible();
+
+    useAutosaveTimers();
+    type(editor, "Not saved: ");
+    await advance(5 * AUTOSAVE_DELAY);
+
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+  });
+
+  it("права на правку отняли во время работы: своё сообщение и Reload, без Retry, сохранение остановлено", async () => {
+    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
+      status: "forbidden",
+    });
+
+    const { editor } = await renderWithAccess("editor");
+
+    useAutosaveTimers();
+    type(editor, "Mine: ");
+    await advance(AUTOSAVE_DELAY);
+
+    expect(getSaveAlert()).toHaveTextContent(
+      "You no longer have access to edit this document. Your edits here aren't saved.",
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    type(editor, "more ");
+    await advance(5 * AUTOSAVE_DELAY);
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    await advance(0);
+
+    expect(documentUpdateAction).toHaveBeenCalledOnce();
+    expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
   });
 });

@@ -23,6 +23,7 @@ import {
   documentMemberUpdateAction,
   documentSharingGetAction,
   type DocumentSharing,
+  type DocumentSharingActionResult,
   shareLinkDeleteAction,
   shareLinkRegenerateAction,
   shareLinkUpdateAction,
@@ -85,6 +86,20 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+};
+
+const createDeferred = <T,>(): Deferred<T> => {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+
+  return { promise, resolve };
+};
+
 const renderDialog = (
   access: "editor" | "owner" | "viewer" = "owner",
   document: null | { id: string; version: number } = {
@@ -99,15 +114,48 @@ const renderDialog = (
   );
 };
 
+const getShareButton = (): HTMLElement => {
+  return screen.getByRole("button", { name: "Share" });
+};
+
+// Открывает диалог и ждёт, пока загрузится состояние доступа.
 const openDialog = async (): Promise<HTMLElement> => {
-  renderDialog();
-  fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  fireEvent.click(getShareButton());
 
   const dialog = await screen.findByRole("dialog", { name: "Share document" });
 
   await within(dialog).findByRole("heading", { name: "People with access" });
 
   return dialog;
+};
+
+const renderOpen = async (): Promise<HTMLElement> => {
+  renderDialog();
+
+  return openDialog();
+};
+
+const getSwitch = (dialog: HTMLElement): HTMLElement => {
+  return within(dialog).getByRole("switch", { name: "Anyone with the link" });
+};
+
+const getLinkRole = (dialog: HTMLElement): HTMLElement => {
+  return within(dialog).getByRole("combobox", { name: "People with the link" });
+};
+
+// Строка уведомлений (aria-live) и область ошибок (alert) диалога.
+const getNotice = (dialog: HTMLElement): HTMLElement => {
+  const notice = dialog.querySelector("[aria-live='polite']");
+
+  if (!(notice instanceof HTMLElement)) {
+    throw new Error("нет строки уведомлений");
+  }
+
+  return notice;
+};
+
+const getAlert = (dialog: HTMLElement): HTMLElement => {
+  return within(dialog).getByRole("alert");
 };
 
 // Radix Select с клавиатуры: Enter открывает список, Enter на пункте выбирает.
@@ -129,39 +177,30 @@ const flush = async (): Promise<void> => {
 
 describe("ShareDialog", () => {
   it.each([
-    ["editor", { id: DOCUMENT_ID, version: 3 }],
-    ["viewer", { id: DOCUMENT_ID, version: 3 }],
-    ["owner до создания документа", null],
-  ] as const)("%s — кнопки Share нет", (_case, document) => {
-    renderDialog(
-      _case === "owner до создания документа" ? "owner" : _case,
-      document,
-    );
+    ["editor", "editor", { id: DOCUMENT_ID, version: 3 }],
+    ["viewer", "viewer", { id: DOCUMENT_ID, version: 3 }],
+    ["owner до создания документа", "owner", null],
+  ] as const)("%s — кнопки Share нет", (_case, access, document) => {
+    renderDialog(access, document);
 
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
   });
 
-  it("открывается по Share: ссылка, её роль, участники; Escape возвращает фокус на Share", async () => {
-    const dialog = await openDialog();
+  it("открывается: ссылка, роль, участники, фокус на выключателе; Escape возвращает фокус на Share", async () => {
+    const dialog = await renderOpen();
 
     expect(documentSharingGetAction).toHaveBeenCalledExactlyOnceWith(
       DOCUMENT_ID,
     );
-    expect(
-      within(dialog).getByRole("switch", { name: "Anyone with the link" }),
-    ).toBeChecked();
-    expect(
-      within(dialog).getByRole("combobox", { name: "People with the link" }),
-    ).toHaveTextContent("Can view");
+    expect(getSwitch(dialog)).toBeChecked();
+    expect(getSwitch(dialog)).toHaveFocus();
+    expect(getLinkRole(dialog)).toHaveTextContent("Can view");
     // Ссылка абсолютная: origin страницы и /share/<token>.
     expect(
       within(dialog).getByRole("textbox", { name: "Share link" }),
     ).toHaveValue(`${window.location.origin}/share/${TOKEN}`);
-
-    const list = within(dialog).getByRole("list");
-
     expect(
-      within(list)
+      within(within(dialog).getByRole("list"))
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([
@@ -176,17 +215,15 @@ describe("ShareDialog", () => {
         name: "Role of alan@example.com",
       }),
     ).toHaveTextContent("Can edit");
-    expect(
-      within(dialog).getByRole("button", { name: "Remove ada@example.com" }),
-    ).toBeVisible();
-    expect(dialog.contains(document.activeElement)).toBe(true);
+    // Много участников: содержимое прокручивается, заголовок достижим.
+    expect(dialog).toHaveClass("overflow-y-auto");
 
     fireEvent.keyDown(dialog, { key: "Escape" });
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
-    expect(screen.getByRole("button", { name: "Share" })).toHaveFocus();
+    expect(getShareButton()).toHaveFocus();
   });
 
   it("без ссылки и участников: выключатель выключен, «Only you have access»", async () => {
@@ -195,148 +232,244 @@ describe("ShareDialog", () => {
       data: { link: null, members: [] },
     });
 
-    const dialog = await openDialog();
+    const dialog = await renderOpen();
 
-    expect(
-      within(dialog).getByRole("switch", { name: "Anyone with the link" }),
-    ).not.toBeChecked();
+    expect(getSwitch(dialog)).not.toBeChecked();
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).getByText("Only you have access")).toBeVisible();
   });
 
-  it("ошибка загрузки — текстом в диалоге, Try again грузит снова", async () => {
+  it("ошибка загрузки — текстом в диалоге; Try again грузит снова и ставит фокус на выключатель", async () => {
     vi.mocked(documentSharingGetAction).mockResolvedValueOnce({
       status: "error",
       message: FORBIDDEN,
     });
     renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    fireEvent.click(getShareButton());
 
     const dialog = await screen.findByRole("dialog", {
       name: "Share document",
     });
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      `Couldn't load sharing settings. ${FORBIDDEN}`,
-    );
+    expect(
+      await within(dialog).findByText(
+        `Couldn't load sharing settings. ${FORBIDDEN}`,
+      ),
+    ).toHaveAttribute("role", "alert");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
 
-    expect(
-      await within(dialog).findByRole("switch", {
-        name: "Anyone with the link",
-      }),
-    ).toBeChecked();
+    await waitFor(() => {
+      expect(getSwitch(dialog)).toHaveFocus();
+    });
     expect(documentSharingGetAction).toHaveBeenCalledTimes(2);
   });
 
-  it("включение ссылки: PUT с ролью Can view, появляется ссылка", async () => {
+  it("включение ссылки: пока запрос в пути — «Saving…» и всё неактивно; потом ссылка", async () => {
     vi.mocked(documentSharingGetAction).mockResolvedValue({
       status: "success",
-      data: { link: null, members: [] },
-    });
-    vi.mocked(shareLinkUpdateAction).mockResolvedValue({
-      status: "success",
-      data: { token: TOKEN, role: "viewer" },
+      data: { link: null, members: [ADA] },
     });
 
-    const dialog = await openDialog();
+    const put =
+      createDeferred<Awaited<ReturnType<typeof shareLinkUpdateAction>>>();
 
-    fireEvent.click(
-      within(dialog).getByRole("switch", { name: "Anyone with the link" }),
-    );
+    vi.mocked(shareLinkUpdateAction).mockReturnValueOnce(put.promise);
 
+    const dialog = await renderOpen();
+
+    fireEvent.click(getSwitch(dialog));
+
+    expect(getNotice(dialog)).toHaveTextContent("Saving…");
+    // Состояние — только из ответа: выключатель ещё выключен.
+    expect(getSwitch(dialog)).not.toBeChecked();
+    expect(getSwitch(dialog)).toHaveAttribute("aria-disabled", "true");
     expect(
-      await within(dialog).findByRole("textbox", { name: "Share link" }),
-    ).toHaveValue(`${window.location.origin}/share/${TOKEN}`);
+      within(dialog).getByRole("combobox", { name: "Role of ada@example.com" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Remove ada@example.com" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    // Повторное нажатие ничего не шлёт.
+    fireEvent.click(getSwitch(dialog));
     expect(shareLinkUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
       role: "viewer",
     });
+
+    put.resolve({ status: "success", data: { token: TOKEN, role: "viewer" } });
+    await flush();
+
+    expect(
+      within(dialog).getByRole("textbox", { name: "Share link" }),
+    ).toHaveValue(`${window.location.origin}/share/${TOKEN}`);
+    expect(getSwitch(dialog)).toBeChecked();
+    expect(getSwitch(dialog)).toHaveAttribute("aria-disabled", "false");
+    expect(getNotice(dialog)).not.toHaveTextContent("Saving…");
   });
 
-  it("выключение ссылки: DELETE, ссылки больше нет", async () => {
+  it("выключение ссылки спрашивает; Cancel ничего не шлёт и возвращает фокус на выключатель", async () => {
     vi.mocked(shareLinkDeleteAction).mockResolvedValue({
       status: "success",
       data: null,
     });
 
-    const dialog = await openDialog();
+    const dialog = await renderOpen();
 
-    fireEvent.click(
-      within(dialog).getByRole("switch", { name: "Anyone with the link" }),
+    fireEvent.click(getSwitch(dialog));
+
+    let confirm = await screen.findByRole("alertdialog", {
+      name: "Turn off the link?",
+    });
+
+    expect(confirm).toHaveAccessibleDescription(
+      "People who haven’t opened it yet won’t be able to join. Turning it on again creates a new link. People who already joined keep access.",
     );
 
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     await waitFor(() => {
-      expect(within(dialog).queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
+    expect(shareLinkDeleteAction).not.toHaveBeenCalled();
+    expect(getSwitch(dialog)).toBeChecked();
+    expect(getSwitch(dialog)).toHaveFocus();
+
+    fireEvent.click(getSwitch(dialog));
+    confirm = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Turn off" }));
+    await flush();
+
     expect(shareLinkDeleteAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID);
-    expect(
-      within(dialog).getByRole("switch", { name: "Anyone with the link" }),
-    ).not.toBeChecked();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(getSwitch(dialog)).not.toBeChecked();
+    expect(getSwitch(dialog)).toHaveFocus();
+    expect(getNotice(dialog)).toHaveTextContent("Link turned off");
   });
 
-  it("роль ссылки: PUT с новой ролью", async () => {
-    vi.mocked(shareLinkUpdateAction).mockResolvedValue({
-      status: "success",
-      data: { token: TOKEN, role: "editor" },
+  it("роль ссылки: меняется только ответом backend", async () => {
+    const put =
+      createDeferred<Awaited<ReturnType<typeof shareLinkUpdateAction>>>();
+
+    vi.mocked(shareLinkUpdateAction).mockReturnValueOnce(put.promise);
+
+    const dialog = await renderOpen();
+    const trigger = getLinkRole(dialog);
+
+    await chooseRole(trigger, "Can edit");
+
+    expect(shareLinkUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
+      role: "editor",
+    });
+    expect(trigger).toHaveTextContent("Can view");
+
+    put.resolve({ status: "success", data: { token: TOKEN, role: "editor" } });
+    await flush();
+
+    expect(trigger).toHaveTextContent("Can edit");
+  });
+
+  it("отказ в роли участника: ошибка в диалоге, роль — как на сервере", async () => {
+    vi.mocked(documentMemberUpdateAction).mockResolvedValue({
+      status: "error",
+      message: FORBIDDEN,
     });
 
-    const dialog = await openDialog();
+    const dialog = await renderOpen();
     const trigger = within(dialog).getByRole("combobox", {
-      name: "People with the link",
+      name: "Role of ada@example.com",
     });
 
     await chooseRole(trigger, "Can edit");
     await flush();
 
-    expect(shareLinkUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
-      role: "editor",
-    });
-    expect(trigger).toHaveTextContent("Can edit");
+    expect(documentMemberUpdateAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+      ADA.userId,
+      { role: "editor" },
+    );
+    expect(trigger).toHaveTextContent("Can view");
+    expect(getAlert(dialog)).toHaveTextContent(FORBIDDEN);
+    expect(trigger).toHaveAttribute("aria-disabled", "false");
   });
 
-  it("отказ backend: роль возвращается, ошибка текстом в диалоге", async () => {
+  it("первый запрос не прошёл — диалог работает дальше, удачный запрос убирает ошибку", async () => {
+    vi.mocked(shareLinkUpdateAction)
+      .mockResolvedValueOnce({ status: "error", message: FORBIDDEN })
+      .mockResolvedValueOnce({
+        status: "success",
+        data: { token: TOKEN, role: "editor" },
+      });
+
+    const dialog = await renderOpen();
+    const trigger = getLinkRole(dialog);
+
+    await chooseRole(trigger, "Can edit");
+    await flush();
+
+    expect(getAlert(dialog)).toHaveTextContent(FORBIDDEN);
+    expect(trigger).toHaveTextContent("Can view");
+
+    await chooseRole(trigger, "Can edit");
+    await flush();
+
+    expect(shareLinkUpdateAction).toHaveBeenCalledTimes(2);
+    expect(trigger).toHaveTextContent("Can edit");
+    expect(getAlert(dialog)).toBeEmptyDOMElement();
+  });
+
+  it("тот же отказ дважды — новый узел в alert, объявляется снова", async () => {
     vi.mocked(shareLinkUpdateAction).mockResolvedValue({
       status: "error",
       message: FORBIDDEN,
     });
 
-    const dialog = await openDialog();
-    const trigger = within(dialog).getByRole("combobox", {
-      name: "People with the link",
-    });
+    const dialog = await renderOpen();
 
-    await chooseRole(trigger, "Can edit");
+    await chooseRole(getLinkRole(dialog), "Can edit");
     await flush();
 
-    expect(trigger).toHaveTextContent("Can view");
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(FORBIDDEN);
+    const first = getAlert(dialog).firstElementChild;
+
+    await chooseRole(getLinkRole(dialog), "Can edit");
+    await flush();
+
+    const second = getAlert(dialog).firstElementChild;
+
+    expect(second).toHaveTextContent(FORBIDDEN);
+    expect(second).not.toBe(first);
   });
 
-  it("Copy link: ссылка в буфере, «Copied» в aria-live", async () => {
-    const dialog = await openDialog();
+  it("Copy link: ссылка в буфере, «Copied» в aria-live; второе копирование объявляется снова", async () => {
+    const dialog = await renderOpen();
+    const copy = within(dialog).getByRole("button", { name: "Copy link" });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Copy link" }));
+    fireEvent.click(copy);
     await flush();
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
       `${window.location.origin}/share/${TOKEN}`,
     );
+    expect(getNotice(dialog)).toHaveTextContent("Copied");
 
-    const notice = within(dialog).getByText("Copied");
+    const first = getNotice(dialog).firstElementChild;
 
-    expect(notice).toHaveAttribute("aria-live", "polite");
+    fireEvent.click(copy);
+    await flush();
+
+    expect(getNotice(dialog).firstElementChild).toHaveTextContent("Copied");
+    expect(getNotice(dialog).firstElementChild).not.toBe(first);
   });
 
-  it("Reset link: только после подтверждения; Cancel ничего не шлёт", async () => {
+  it("Reset link: Cancel ничего не шлёт; подтверждение — новая ссылка; фокус оба раза на Reset link", async () => {
     vi.mocked(shareLinkRegenerateAction).mockResolvedValue({
       status: "success",
       data: { token: NEW_TOKEN, role: "viewer" },
     });
 
-    const dialog = await openDialog();
+    const dialog = await renderOpen();
+    const reset = within(dialog).getByRole("button", { name: "Reset link" });
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Reset link" }));
+    fireEvent.click(reset);
 
     let confirm = await screen.findByRole("alertdialog", {
       name: "Reset the share link?",
@@ -351,8 +484,9 @@ describe("ShareDialog", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
     expect(shareLinkRegenerateAction).not.toHaveBeenCalled();
+    expect(reset).toHaveFocus();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Reset link" }));
+    fireEvent.click(reset);
     confirm = await screen.findByRole("alertdialog");
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Reset link" }),
@@ -365,40 +499,61 @@ describe("ShareDialog", () => {
     expect(
       within(dialog).getByRole("textbox", { name: "Share link" }),
     ).toHaveValue(`${window.location.origin}/share/${NEW_TOKEN}`);
-    expect(
-      within(dialog).getByText("Link reset. The old link no longer works."),
-    ).toHaveAttribute("aria-live", "polite");
+    expect(getNotice(dialog)).toHaveTextContent(
+      "Link reset. The old link no longer works.",
+    );
+    expect(reset).toHaveFocus();
   });
 
-  it("роль участника: PATCH участника с новой ролью", async () => {
-    vi.mocked(documentMemberUpdateAction).mockResolvedValue({
+  it("Reset и смена роли не перемежаются: пока reset в пути, роль не выбрать и Reset не открыть", async () => {
+    const regenerate =
+      createDeferred<Awaited<ReturnType<typeof shareLinkRegenerateAction>>>();
+
+    vi.mocked(shareLinkRegenerateAction).mockReturnValueOnce(
+      regenerate.promise,
+    );
+
+    const dialog = await renderOpen();
+    const reset = within(dialog).getByRole("button", { name: "Reset link" });
+
+    fireEvent.click(reset);
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Reset link",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    const trigger = getLinkRole(dialog);
+
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.click(reset);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(shareLinkUpdateAction).not.toHaveBeenCalled();
+
+    regenerate.resolve({
       status: "success",
-      data: { ...ADA, role: "editor" },
+      data: { token: NEW_TOKEN, role: "viewer" },
     });
-
-    const dialog = await openDialog();
-    const trigger = within(dialog).getByRole("combobox", {
-      name: "Role of ada@example.com",
-    });
-
-    await chooseRole(trigger, "Can edit");
     await flush();
 
-    expect(documentMemberUpdateAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-      ADA.userId,
-      { role: "editor" },
-    );
-    expect(trigger).toHaveTextContent("Can edit");
+    expect(trigger).toHaveAttribute("aria-disabled", "false");
+    expect(shareLinkRegenerateAction).toHaveBeenCalledOnce();
   });
 
-  it("Remove: DELETE участника, он пропадает, фокус на заголовке списка", async () => {
+  it("Remove без подтверждения: DELETE, «Removed …» объявлено, фокус на заголовке списка", async () => {
     vi.mocked(documentMemberDeleteAction).mockResolvedValue({
       status: "success",
       data: null,
     });
 
-    const dialog = await openDialog();
+    const dialog = await renderOpen();
     const remove = within(dialog).getByRole("button", {
       name: "Remove ada@example.com",
     });
@@ -416,41 +571,108 @@ describe("ShareDialog", () => {
     expect(
       within(dialog).getByRole("heading", { name: "People with access" }),
     ).toHaveFocus();
+    expect(getNotice(dialog)).toHaveTextContent("Removed ada@example.com");
   });
 
-  it("изменения уходят по очереди, в порядке, в котором сделаны", async () => {
-    let finishFirst: () => void = () => undefined;
+  it("Remove: фокус, который пользователь увёл, остаётся на месте", async () => {
+    const deletion =
+      createDeferred<Awaited<ReturnType<typeof documentMemberDeleteAction>>>();
 
-    vi.mocked(documentMemberUpdateAction)
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishFirst = (): void => {
-              resolve({ status: "success", data: { ...ADA, role: "editor" } });
-            };
-          }),
-      )
-      .mockResolvedValueOnce({ status: "success", data: ADA });
+    vi.mocked(documentMemberDeleteAction).mockReturnValueOnce(deletion.promise);
 
-    const dialog = await openDialog();
-    const trigger = within(dialog).getByRole("combobox", {
-      name: "Role of ada@example.com",
+    const dialog = await renderOpen();
+    const remove = within(dialog).getByRole("button", {
+      name: "Remove ada@example.com",
+    });
+    const copy = within(dialog).getByRole("button", { name: "Copy link" });
+
+    remove.focus();
+    fireEvent.click(remove);
+    copy.focus();
+    deletion.resolve({ status: "success", data: null });
+    await flush();
+
+    expect(within(dialog).queryByText("ada@example.com")).toBeNull();
+    expect(copy).toHaveFocus();
+  });
+
+  it("закрыт с запросом в пути: при открытии «Saving…», загрузка после ответа, отказ показан", async () => {
+    const put =
+      createDeferred<Awaited<ReturnType<typeof shareLinkUpdateAction>>>();
+
+    vi.mocked(shareLinkUpdateAction).mockReturnValueOnce(put.promise);
+
+    let dialog = await renderOpen();
+
+    await chooseRole(getLinkRole(dialog), "Can edit");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    await chooseRole(trigger, "Can edit");
-    await chooseRole(trigger, "Can view");
+    fireEvent.click(getShareButton());
+    dialog = await screen.findByRole("dialog", { name: "Share document" });
+
+    expect(getNotice(dialog)).toHaveTextContent("Saving…");
+    expect(getLinkRole(dialog)).toHaveAttribute("aria-disabled", "true");
+    // Загрузка ждёт ответа на изменение.
+    expect(documentSharingGetAction).toHaveBeenCalledOnce();
+
+    put.resolve({ status: "error", message: FORBIDDEN });
     await flush();
 
-    // Второе изменение ждёт ответа на первое.
-    expect(documentMemberUpdateAction).toHaveBeenCalledOnce();
+    expect(documentSharingGetAction).toHaveBeenCalledTimes(2);
+    expect(getAlert(dialog)).toHaveTextContent(FORBIDDEN);
+    expect(getLinkRole(dialog)).toHaveTextContent("Can view");
+    expect(getLinkRole(dialog)).toHaveAttribute("aria-disabled", "false");
+  });
 
-    finishFirst();
+  it("отказ, пришедший при закрытом диалоге, показан при следующем открытии", async () => {
+    const put =
+      createDeferred<Awaited<ReturnType<typeof shareLinkUpdateAction>>>();
+
+    vi.mocked(shareLinkUpdateAction).mockReturnValueOnce(put.promise);
+
+    let dialog = await renderOpen();
+
+    await chooseRole(getLinkRole(dialog), "Can edit");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    put.resolve({ status: "error", message: FORBIDDEN });
     await flush();
 
-    expect(vi.mocked(documentMemberUpdateAction).mock.calls).toEqual([
-      [DOCUMENT_ID, ADA.userId, { role: "editor" }],
-      [DOCUMENT_ID, ADA.userId, { role: "viewer" }],
-    ]);
-    expect(trigger).toHaveTextContent("Can view");
+    dialog = await openDialog();
+
+    expect(getAlert(dialog)).toHaveTextContent(FORBIDDEN);
+  });
+
+  it("ответ на загрузку прежнего открытия отбрасывается", async () => {
+    const stale = createDeferred<DocumentSharingActionResult>();
+
+    vi.mocked(documentSharingGetAction)
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({
+        status: "success",
+        data: { link: null, members: [] },
+      });
+    renderDialog();
+    fireEvent.click(getShareButton());
+
+    let dialog = await screen.findByRole("dialog", { name: "Share document" });
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    dialog = await openDialog();
+    stale.resolve({ status: "success", data: SHARED });
+    await flush();
+
+    expect(getSwitch(dialog)).not.toBeChecked();
+    expect(within(dialog).getByText("Only you have access")).toBeVisible();
   });
 });

@@ -93,8 +93,12 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   );
 
   return (
+    // Keyed by the access too: the provider decides once, when it is
+    // created, whether this page saves at all. A soft navigation that brings
+    // the same document with another role (the owner changed it) starts the
+    // page's editing part over — the saver, the editor and its toolbar.
     <DocumentSaveProvider
-      key={document.id}
+      key={`${document.id}:${document.access}`}
       document={{ id: document.id, version: document.version }}
       access={document.access}
     >

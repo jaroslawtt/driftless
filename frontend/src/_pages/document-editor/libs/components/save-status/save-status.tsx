@@ -14,14 +14,21 @@ const STATUS_LABEL = {
   "too-large": "This document is too large to save",
   invalid: "This document can't be saved",
   conflict: "Someone else changed this document. Your edits here aren't saved.",
+  forbidden:
+    "You no longer have access to edit this document. Your edits here aren't saved.",
 } as const satisfies Record<AutosaveStatus, string>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
+// Saving has stopped for good: the way forward is loading the page again.
+const isFinal = (status: AutosaveStatus): boolean => {
+  return status === "conflict" || status === "forbidden";
+};
+
 // Statuses that are a problem to report, not progress to show.
 const isProblem = (status: AutosaveStatus): boolean => {
   return (
-    status === "conflict" ||
+    isFinal(status) ||
     status === "error" ||
     status === "invalid" ||
     status === "too-large"
@@ -47,8 +54,9 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
   // status it is derived from within the same render.
   if (announcement.status !== status) {
     const isRecovered = status === "saved" && announcement.hasFailed;
-    // A conflict is not a failure that a later save ends: saving stops.
-    const isFailed = isProblem(status) && status !== "conflict";
+    // A conflict or a lost right to edit is not a failure that a later save
+    // ends: saving stops.
+    const isFailed = isProblem(status) && !isFinal(status);
 
     setAnnouncement({
       status,
@@ -67,7 +75,9 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 // Where saving stands, in the top bar: "Saving…" from the first edit until
 // the save is back, "Saved", "Couldn't save" with Retry, why the backend
 // refused the document (too large, cannot be stored), and, when someone else
-// — another person or another tab — saved first, that message with Reload.
+// — another person or another tab — saved first, that message with Reload;
+// Reload too when the owner took away the right to edit while the page was
+// open (403, 404), with no Retry: the same save would be refused again.
 // A new document that has not been created yet shows nothing: the Draft
 // badge says it.
 //
@@ -119,7 +129,7 @@ const SaveStatus: FC = () => {
           Retry
         </Button>
       )}
-      {status === "conflict" && (
+      {isFinal(status) && (
         <Button
           type="button"
           variant="outline"

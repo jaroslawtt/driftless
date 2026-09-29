@@ -204,6 +204,10 @@ describe("documentUpdateAction", () => {
   });
 
   it.each([
+    // Права на правку больше нет (ADR-0008): 403 — владелец сделал
+    // viewer'ом, 404 — удалил из участников или удалил документ.
+    [403, { status: "forbidden" }],
+    [404, { status: "forbidden" }],
     [413, { status: "too-large" }],
     [422, { status: "invalid" }],
   ])("ответ %i — %o, а не общая ошибка", async (statusCode, expected) => {

@@ -438,7 +438,10 @@ editor over). `pagehide`, `visibilitychange` to hidden and unmount send
 unsaved edits at once (best effort). The top bar's `SaveStatus` is a
 `role="status"` region — "Saving…", "Saved", "Couldn't save" + Retry,
 "Someone else changed this document" + Reload (a full reload; the 409 comes
-from another tab or another person with edit access); `DraftBadge`
+from another tab or another person with edit access), "You no longer have
+access to edit this document" + Reload, no Retry (a 403 or 404 on a save,
+`forbidden`: the owner lowered the role or removed the member mid-session;
+saving stops for good, like a conflict); `DraftBadge`
 shows "Draft" until the document exists; the status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB
 (`experimental.serverActions.bodySizeLimit` in `next.config.ts`), matching
@@ -450,7 +453,9 @@ that `getJSON()` of every block and mark passes
 
 Roles in the editor (ADR-0008; ticket sharing/03, its «Решения»). The page
 passes the document's `access` to `DocumentSaveProvider`, which carries it
-in its context (`/documents/new` passes `owner`). A `viewer` gets a
+in its context (`/documents/new` passes `owner`), and keys the provider by
+`<id>:<access>`, so a soft navigation that brings another role recreates
+the saver and the editor. A `viewer` gets a
 read-only editor (`DocumentWorkspace`'s `isEditable`: Tiptap `editable:
 false`, `aria-readonly`, no formatting toolbar, no "Untitled" / "Start
 writing" hints, before mount either), "View only" (`ViewOnlyBadge`) where
@@ -460,13 +465,24 @@ request. An `editor` works as the owner does, without Share. The owner's
 Share button (`ShareDialog`, shadcn `Dialog`; on `/documents/new` it
 appears once the first edit created the document) opens the sharing
 dialog: it loads `GET /documents/:id/sharing` on every opening, "Anyone
-with the link" (`Switch`: `PUT` with "Can view" / `DELETE` of the link),
-the link's role (`Select`), the absolute link (`window.location.origin` +
-`getSharePath`) with "Copy link" and a "Copied" notice in an `aria-live`
-region, "Reset link" behind an `AlertDialog`, and the members with a role
-`Select` and "Remove" ("Only you have access" when there are none).
-Changes are sent one after another in the order made; a role shows at once
-and goes back if refused; errors show as an alert in the dialog. The
+with the link" (`Switch`: `PUT` with "Can view"; turning it off asks in an
+`AlertDialog`, then `DELETE`), the link's role (`Select`), the absolute
+link (`window.location.origin` + `getSharePath`) with "Copy link",
+"Reset link" behind an `AlertDialog`, and the members with a role `Select`
+and "Remove" (no confirmation; "Only you have access" when there are
+none). One change at a time: while a request is in flight every control
+that changes the sharing is `aria-disabled` and ignored, the notice line
+says "Saving…", and the dialog shows only what the backend answered (no
+optimistic update). The request state, the error and the notice live in
+`ShareDialogRoot`, outside the content Radix unmounts: reopening during a
+request shows "Saving…" and loads after it settles, and a refusal that
+came back while the dialog was closed shows on the next opening. The
+error (`role="alert"`) and the notice line (`aria-live`: "Saving…",
+"Copied", "Removed <email>", "Link reset…") sit outside any `aria-busy`
+and render each message in a node keyed by a counter, so a repeated
+message is read out again. Focus: the dialog takes it on open, the switch
+once loaded (and after "Try again"); after Remove the list's heading, if
+focus was on that row's button. The
 server actions (`documentSharingGetAction`, `shareLinkUpdateAction`,
 `shareLinkDeleteAction`, `shareLinkRegenerateAction`,
 `documentMemberUpdateAction`, `documentMemberDeleteAction`) go through

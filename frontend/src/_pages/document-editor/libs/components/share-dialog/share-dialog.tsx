@@ -5,7 +5,14 @@ import {
   type DocumentRoleValue,
   type ShareLinkResponseDto,
 } from "@shared/index";
-import { type FC, type ReactNode, useId, useRef, useState } from "react";
+import {
+  type FC,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { SHARE_ROLE_OPTIONS } from "../../constants/constants";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
@@ -49,17 +56,45 @@ import {
   shareLinkUpdateAction,
 } from "~/packages/documents/documents";
 
-// How long "Copied" stays after the link was copied.
-const COPIED_NOTICE_MS = 2000;
+// How long a notice ("Copied", "Removed …") stays in the notice line.
+const NOTICE_MS = 2000;
+
+const SAVING_NOTICE = "Saving…";
 
 const TOP_BAR_BUTTON_CLASS = "h-[30px] px-3 text-[12.5px] text-foreground-700";
-const SMALL_BUTTON_CLASS = "h-[30px] px-2.5 text-[12.5px] text-foreground-700";
-const ROLE_TRIGGER_CLASS = "h-[30px] w-[108px] text-[12.5px]";
+// aria-disabled rather than disabled: a disabled control drops keyboard
+// focus, and focus would fall out of the dialog.
+const INERT_CLASS = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+const SMALL_BUTTON_CLASS = `h-[30px] px-2.5 text-[12.5px] text-foreground-700 ${INERT_CLASS}`;
+const ROLE_TRIGGER_CLASS = `h-[30px] w-[108px] text-[12.5px] ${INERT_CLASS}`;
 
 type Sharing =
   | { status: "error"; message: string }
   | { status: "loading" }
   | { status: "ready"; sharing: DocumentSharing };
+
+// A line for a live region. The id changes with every message and the
+// region renders the text in an element keyed by it, so the same text
+// twice ("Copied", then "Copied" again) is a new node and is read out again.
+type Message = {
+  id: number;
+  text: string;
+};
+
+// One change to the link or the members: the request, and what the dialog
+// shows once the backend has made it.
+type Operation<T> = {
+  request: () => Promise<ActionResult<T>>;
+  onSuccess: (data: T) => void;
+  // Read out once the change is made: "Removed ada@example.com".
+  notice?: string;
+};
+
+type Run = <T>(operation: Operation<T>) => void;
+
+type UpdateSharing = (
+  update: (sharing: DocumentSharing) => DocumentSharing,
+) => void;
 
 const isDocumentRole = (value: string): value is DocumentRoleValue => {
   return SHARE_ROLE_OPTIONS.some((option) => option.value === value);
@@ -68,22 +103,38 @@ const isDocumentRole = (value: string): value is DocumentRoleValue => {
 type RoleSelectProperties = {
   value: DocumentRoleValue;
   label: string;
+  isInert: boolean;
   onChange: (role: DocumentRoleValue) => void;
 };
 
 // "Can view" / "Can edit": the link's role or a member's, named for a
-// screen reader by `label` (the visible text around it says what it is).
-const RoleSelect: FC<RoleSelectProperties> = ({ value, label, onChange }) => {
+// screen reader by `label`. While a change is in flight it does not open.
+const RoleSelect: FC<RoleSelectProperties> = ({
+  value,
+  label,
+  isInert,
+  onChange,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+
   return (
     <Select
       value={value}
+      open={isOpen}
+      onOpenChange={(next) => {
+        setIsOpen(next && !isInert);
+      }}
       onValueChange={(next) => {
-        if (isDocumentRole(next) && next !== value) {
+        if (!isInert && isDocumentRole(next) && next !== value) {
           onChange(next);
         }
       }}
     >
-      <SelectTrigger aria-label={label} className={ROLE_TRIGGER_CLASS}>
+      <SelectTrigger
+        aria-label={label}
+        aria-disabled={isInert}
+        className={ROLE_TRIGGER_CLASS}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -101,44 +152,37 @@ const RoleSelect: FC<RoleSelectProperties> = ({ value, label, onChange }) => {
   );
 };
 
-// The part of an action's answer that can go wrong, for the one place that
-// runs them all.
-type Operation<T> = {
-  request: () => Promise<ActionResult<T>>;
-  onSuccess: (data: T) => void;
-  // Puts back what the dialog showed before the change, when it showed the
-  // change before the answer came (a role picked from a list).
-  onError?: () => void;
-};
-
 type PanelProperties = {
   documentId: string;
   sharing: DocumentSharing;
-  setSharing: (update: (sharing: DocumentSharing) => DocumentSharing) => void;
+  updateSharing: UpdateSharing;
+  // A change is in flight: nothing else that changes the sharing starts.
+  isSaving: boolean;
+  run: Run;
+  announce: (text: string) => void;
+  // Set by every load: the switch takes focus once the loaded panel is up.
+  focusOnMount: RefObject<boolean>;
 };
 
 // The loaded dialog: the link and the members, and every change to them.
 //
-// Changes are sent one after another, in the order they were made, so two
-// quick changes of the same role cannot arrive out of order. A role picked
-// from a list shows at once and goes back if the backend refuses it;
-// anything else — the link turned on or off, reset, a member removed —
-// shows once the backend has done it. A refusal is shown as text in the
-// dialog (an alert), and the next change that goes through clears it.
-// Controls are never disabled while a change is in flight: a disabled
-// control drops keyboard focus.
+// One change at a time: while one is in flight, every control that changes
+// the sharing is inert (aria-disabled; its handler does nothing), and the
+// notice line says "Saving…". The dialog shows only what the backend
+// answered — nothing changes before the answer, so nothing has to be put
+// back after a refusal.
 const SharingPanel: FC<PanelProperties> = ({
   documentId,
   sharing,
-  setSharing,
+  updateSharing,
+  isSaving,
+  run,
+  announce,
+  focusOnMount,
 }) => {
-  const [error, setError] = useState<null | string>(null);
-  const [notice, setNotice] = useState("");
-  const [pendingCount, setPendingCount] = useState(0);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
+  const [isResetOpen, setIsResetOpen] = useState(false);
+  const [isTurnOffOpen, setIsTurnOffOpen] = useState(false);
+  const linkSwitch = useRef<HTMLButtonElement>(null);
   const membersHeading = useRef<HTMLHeadingElement>(null);
   const ids = {
     linkSwitch: useId(),
@@ -150,45 +194,21 @@ const SharingPanel: FC<PanelProperties> = ({
   const shareUrl =
     link === null ? "" : `${window.location.origin}${getSharePath(link.token)}`;
 
-  const run = <T,>({ request, onSuccess, onError }: Operation<T>): void => {
-    setPendingCount((count) => count + 1);
-    queue.current = queue.current
-      .then(async () => {
-        const result = await request();
-
-        if (result.status === "error") {
-          setError(result.message);
-          onError?.();
-
-          return;
-        }
-
-        setError(null);
-        onSuccess(result.data);
-      })
-      .catch(() => {
-        setError(GENERIC_ERROR_MESSAGE);
-        onError?.();
-      })
-      .finally(() => {
-        setPendingCount((count) => count - 1);
-      });
-  };
-
-  const announce = (text: string): void => {
-    clearTimeout(noticeTimer.current);
-    setNotice(text);
-    noticeTimer.current = setTimeout(() => {
-      setNotice("");
-    }, COPIED_NOTICE_MS);
-  };
+  // Once the loaded panel is up — on opening, and after Try again — focus
+  // goes to its first control.
+  useEffect(() => {
+    if (focusOnMount.current) {
+      focusOnMount.current = false;
+      linkSwitch.current?.focus();
+    }
+  }, [focusOnMount]);
 
   const setLink = (next: null | ShareLinkResponseDto): void => {
-    setSharing((current) => ({ ...current, link: next }));
+    updateSharing((current) => ({ ...current, link: next }));
   };
 
   const setMember = (next: DocumentSharingMember): void => {
-    setSharing((current) => ({
+    updateSharing((current) => ({
       ...current,
       members: current.members.map((member) =>
         member.userId === next.userId ? next : member,
@@ -197,20 +217,29 @@ const SharingPanel: FC<PanelProperties> = ({
   };
 
   const onLinkToggle = (isOn: boolean): void => {
-    if (isOn) {
-      // A new link lets people read; the owner raises it to Can edit.
-      run({
-        request: () => {
-          return shareLinkUpdateAction(documentId, {
-            role: DocumentRole.VIEWER,
-          });
-        },
-        onSuccess: setLink,
-      });
+    if (isSaving) {
+      return;
+    }
+
+    if (!isOn) {
+      // Turning the link off asks first: the link stops working.
+      setIsTurnOffOpen(true);
 
       return;
     }
 
+    // A new link lets people read; the owner raises it to Can edit.
+    run({
+      request: () => {
+        return shareLinkUpdateAction(documentId, {
+          role: DocumentRole.VIEWER,
+        });
+      },
+      onSuccess: setLink,
+    });
+  };
+
+  const onLinkTurnOff = (): void => {
     run({
       request: () => {
         return shareLinkDeleteAction(documentId);
@@ -218,31 +247,26 @@ const SharingPanel: FC<PanelProperties> = ({
       onSuccess: () => {
         setLink(null);
       },
+      notice: "Link turned off",
     });
   };
 
   const onLinkRoleChange = (role: DocumentRoleValue): void => {
-    if (link === null) {
-      return;
-    }
-
-    setLink({ ...link, role });
     run({
-      request: () => shareLinkUpdateAction(documentId, { role }),
-      onSuccess: setLink,
-      onError: () => {
-        setLink(link);
+      request: () => {
+        return shareLinkUpdateAction(documentId, { role });
       },
+      onSuccess: setLink,
     });
   };
 
   const onLinkReset = (): void => {
     run({
-      request: () => shareLinkRegenerateAction(documentId),
-      onSuccess: (next) => {
-        setLink(next);
-        announce("Link reset. The old link no longer works.");
+      request: () => {
+        return shareLinkRegenerateAction(documentId);
       },
+      onSuccess: setLink,
+      notice: "Link reset. The old link no longer works.",
     });
   };
 
@@ -259,43 +283,56 @@ const SharingPanel: FC<PanelProperties> = ({
     member: DocumentSharingMember,
     role: DocumentRoleValue,
   ): void => {
-    setMember({ ...member, role });
     run({
-      request: () =>
-        documentMemberUpdateAction(documentId, member.userId, { role }),
-      onSuccess: setMember,
-      onError: () => {
-        setMember(member);
+      request: () => {
+        return documentMemberUpdateAction(documentId, member.userId, {
+          role,
+        });
       },
+      onSuccess: setMember,
     });
   };
 
-  const onMemberRemove = (member: DocumentSharingMember): void => {
+  const onMemberRemove = (
+    member: DocumentSharingMember,
+    button: HTMLElement,
+  ): void => {
+    if (isSaving) {
+      return;
+    }
+
     run({
-      request: () => documentMemberDeleteAction(documentId, member.userId),
+      request: () => {
+        return documentMemberDeleteAction(documentId, member.userId);
+      },
       onSuccess: () => {
-        // The Remove button that has focus goes with the member; focus
-        // moves to the list's heading instead of falling out of the dialog.
-        membersHeading.current?.focus();
-        setSharing((current) => ({
+        const active = window.document.activeElement;
+
+        // The member's row goes, and with it the Remove button. If focus
+        // was on it (or already fell to the page), it moves to the list's
+        // heading instead of falling out of the dialog; focus the user
+        // moved elsewhere in the meantime stays where it is.
+        if (
+          active === null ||
+          active === button ||
+          active === window.document.body
+        ) {
+          membersHeading.current?.focus();
+        }
+
+        updateSharing((current) => ({
           ...current,
           members: current.members.filter(
             ({ userId }) => userId !== member.userId,
           ),
         }));
       },
+      notice: `Removed ${member.email}`,
     });
   };
 
   return (
-    <div
-      className="flex flex-col gap-5 text-[13px]"
-      aria-busy={pendingCount > 0}
-    >
-      <p role="alert" className="text-[12.5px] text-destructive empty:hidden">
-        {error ?? ""}
-      </p>
-
+    <div className="flex flex-col gap-5 text-[13px]">
       <section className="flex flex-col gap-3" aria-label="Link">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
@@ -312,11 +349,42 @@ const SharingPanel: FC<PanelProperties> = ({
             </p>
           </div>
           <Switch
+            ref={linkSwitch}
             id={ids.linkSwitch}
             checked={link !== null}
             aria-describedby={ids.linkDescription}
+            aria-disabled={isSaving}
+            className={INERT_CLASS}
             onCheckedChange={onLinkToggle}
           />
+          <AlertDialog open={isTurnOffOpen} onOpenChange={setIsTurnOffOpen}>
+            <AlertDialogContent
+              onCloseAutoFocus={(event) => {
+                // There is no trigger to return to: focus goes back to the
+                // switch, turned off or not.
+                event.preventDefault();
+                linkSwitch.current?.focus();
+              }}
+            >
+              <AlertDialogHeader>
+                <AlertDialogTitle>Turn off the link?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  People who haven&rsquo;t opened it yet won&rsquo;t be able to
+                  join. Turning it on again creates a new link. People who
+                  already joined keep access.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={onLinkTurnOff}
+                >
+                  Turn off
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
 
         {link !== null && (
@@ -328,6 +396,7 @@ const SharingPanel: FC<PanelProperties> = ({
               <RoleSelect
                 value={link.role}
                 label="People with the link"
+                isInert={isSaving}
                 onChange={onLinkRoleChange}
               />
             </div>
@@ -358,18 +427,18 @@ const SharingPanel: FC<PanelProperties> = ({
                 </Button>
               </div>
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <p
-                aria-live="polite"
-                className="min-h-[1lh] text-[12.5px] text-foreground-600"
+            <div className="flex justify-end">
+              <AlertDialog
+                open={isResetOpen}
+                onOpenChange={(next) => {
+                  setIsResetOpen(next && !isSaving);
+                }}
               >
-                {notice}
-              </p>
-              <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button
                     type="button"
                     variant="ghost"
+                    aria-disabled={isSaving}
                     className={SMALL_BUTTON_CLASS}
                   >
                     Reset link
@@ -385,7 +454,10 @@ const SharingPanel: FC<PanelProperties> = ({
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={onLinkReset}>
+                    <AlertDialogAction
+                      variant="destructive"
+                      onClick={onLinkReset}
+                    >
                       Reset link
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -426,6 +498,7 @@ const SharingPanel: FC<PanelProperties> = ({
                   <RoleSelect
                     value={member.role}
                     label={`Role of ${member.email}`}
+                    isInert={isSaving}
                     onChange={(role) => {
                       onMemberRoleChange(member, role);
                     }}
@@ -434,9 +507,10 @@ const SharingPanel: FC<PanelProperties> = ({
                     type="button"
                     variant="ghost"
                     aria-label={`Remove ${member.email}`}
+                    aria-disabled={isSaving}
                     className={SMALL_BUTTON_CLASS}
-                    onClick={() => {
-                      onMemberRemove(member);
+                    onClick={(event) => {
+                      onMemberRemove(member, event.currentTarget);
                     }}
                   >
                     Remove
@@ -451,17 +525,13 @@ const SharingPanel: FC<PanelProperties> = ({
   );
 };
 
-type DialogBodyProperties = {
-  sharing: Sharing;
+type LoadStateProperties = {
+  sharing: Exclude<Sharing, { status: "ready" }>;
   onRetry: () => void;
-  children: (sharing: DocumentSharing) => ReactNode;
 };
 
-const DialogBody: FC<DialogBodyProperties> = ({
-  sharing,
-  onRetry,
-  children,
-}) => {
+// The dialog before the sharing state is in: loading, or why it failed.
+const LoadState: FC<LoadStateProperties> = ({ sharing, onRetry }) => {
   if (sharing.status === "loading") {
     return (
       <p
@@ -474,61 +544,145 @@ const DialogBody: FC<DialogBodyProperties> = ({
     );
   }
 
-  if (sharing.status === "error") {
-    return (
-      <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="text-[13px] text-destructive">
-          {`Couldn't load sharing settings. ${sharing.message}`}
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          className={SMALL_BUTTON_CLASS}
-          onClick={onRetry}
-        >
-          Try again
-        </Button>
-      </div>
-    );
-  }
-
-  return children(sharing.sharing);
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p role="alert" className="text-[13px] text-destructive">
+        {`Couldn't load sharing settings. ${sharing.message}`}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        className={SMALL_BUTTON_CLASS}
+        onClick={onRetry}
+      >
+        Try again
+      </Button>
+    </div>
+  );
 };
 
 type ShareDialogRootProperties = {
   documentId: string;
 };
 
+// The dialog's state lives here, outside the content Radix unmounts on
+// close: a change still in flight when the dialog closes keeps its
+// "Saving…", its answer lands in the sharing state, and a refusal that came
+// back while the dialog was closed shows on the next opening.
 const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [sharing, setSharing] = useState<Sharing>({ status: "loading" });
-  // Each opening loads the sharing state again (members may have joined
-  // since); an answer to an earlier opening is dropped.
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<Message | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
+  const messageCount = useRef(0);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  // The change in flight, if any: a load waits for it.
+  const inFlight = useRef<null | Promise<void>>(null);
+  // Each load counts up; an answer to an earlier load is dropped (the dialog
+  // was closed and opened again while it was on its way).
   const loadCount = useRef(0);
+  const focusOnMount = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
+
+  const toMessage = (text: string): Message => {
+    messageCount.current += 1;
+
+    return { id: messageCount.current, text };
+  };
+
+  const showNotice = (text: string, isLasting = false): void => {
+    clearTimeout(noticeTimer.current);
+    setNotice(text === "" ? null : toMessage(text));
+
+    if (!isLasting && text !== "") {
+      noticeTimer.current = setTimeout(() => {
+        setNotice(null);
+      }, NOTICE_MS);
+    }
+  };
+
+  const updateSharing: UpdateSharing = (update) => {
+    setSharing((current) =>
+      current.status === "ready"
+        ? { status: "ready", sharing: update(current.sharing) }
+        : current,
+    );
+  };
+
+  const run: Run = ({ request, onSuccess, notice: doneNotice = "" }) => {
+    if (inFlight.current !== null) {
+      return;
+    }
+
+    setIsSaving(true);
+    showNotice(SAVING_NOTICE, true);
+
+    const settle = async (): Promise<void> => {
+      try {
+        const result = await request();
+
+        if (result.status === "error") {
+          setError(toMessage(result.message));
+          showNotice("");
+
+          return;
+        }
+
+        setError(null);
+        onSuccess(result.data);
+        showNotice(doneNotice);
+      } catch {
+        setError(toMessage(GENERIC_ERROR_MESSAGE));
+        showNotice("");
+      } finally {
+        inFlight.current = null;
+        setIsSaving(false);
+      }
+    };
+
+    inFlight.current = settle();
+  };
 
   const load = (): void => {
     loadCount.current += 1;
 
     const current = loadCount.current;
+    const start = async (): Promise<void> => {
+      if (current !== loadCount.current) {
+        return;
+      }
 
-    setSharing({ status: "loading" });
-    documentSharingGetAction(documentId)
-      .then((result) => {
-        if (current !== loadCount.current) {
-          return;
+      focusOnMount.current = true;
+      setSharing({ status: "loading" });
+
+      try {
+        const result = await documentSharingGetAction(documentId);
+
+        if (current === loadCount.current) {
+          setSharing(
+            result.status === "success"
+              ? { status: "ready", sharing: result.data }
+              : { status: "error", message: result.message },
+          );
         }
-
-        setSharing(
-          result.status === "success"
-            ? { status: "ready", sharing: result.data }
-            : { status: "error", message: result.message },
-        );
-      })
-      .catch(() => {
+      } catch {
         if (current === loadCount.current) {
           setSharing({ status: "error", message: GENERIC_ERROR_MESSAGE });
         }
-      });
+      }
+    };
+
+    // A change still in flight (the dialog was closed and opened again
+    // before its answer): the dialog keeps showing it with "Saving…", and
+    // loads once it is back, so the load sees the change.
+    if (inFlight.current === null) {
+      void start();
+    } else {
+      void inFlight.current.then(start);
+    }
   };
 
   return (
@@ -539,6 +693,10 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
 
         if (next) {
           load();
+        } else if (inFlight.current === null) {
+          // The user has seen the refusal; one that comes back after the
+          // dialog closed waits for the next opening.
+          setError(null);
         }
       }}
     >
@@ -551,28 +709,49 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
           Share
         </Button>
       </DialogTrigger>
-      <DialogContent className="gap-5 sm:max-w-[440px]">
+      <DialogContent
+        ref={content}
+        className="max-h-[calc(100svh-2rem)] gap-5 overflow-y-auto overscroll-contain sm:max-w-[440px]"
+        onOpenAutoFocus={(event) => {
+          // Nothing to focus until the sharing state is in: the dialog
+          // itself takes focus, and the switch once the panel is up.
+          event.preventDefault();
+          content.current?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="text-[15px]">Share document</DialogTitle>
           <DialogDescription className="text-[12.5px]">
             Share a link to this document and choose what people can do.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody sharing={sharing} onRetry={load}>
-          {(loaded) => (
-            <SharingPanel
-              documentId={documentId}
-              sharing={loaded}
-              setSharing={(update) => {
-                setSharing((current) =>
-                  current.status === "ready"
-                    ? { status: "ready", sharing: update(current.sharing) }
-                    : current,
-                );
-              }}
-            />
-          )}
-        </DialogBody>
+        <div
+          role="alert"
+          className="text-[12.5px] text-destructive empty:hidden"
+        >
+          {error !== null && <span key={error.id}>{error.text}</span>}
+        </div>
+        {sharing.status === "ready" ? (
+          <SharingPanel
+            documentId={documentId}
+            sharing={sharing.sharing}
+            updateSharing={updateSharing}
+            isSaving={isSaving}
+            run={run}
+            announce={(text) => {
+              showNotice(text);
+            }}
+            focusOnMount={focusOnMount}
+          />
+        ) : (
+          <LoadState sharing={sharing} onRetry={load} />
+        )}
+        <p
+          aria-live="polite"
+          className="min-h-[1lh] text-[12.5px] text-foreground-600"
+        >
+          {notice !== null && <span key={notice.id}>{notice.text}</span>}
+        </p>
       </DialogContent>
     </Dialog>
   );
@@ -583,11 +762,11 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
 // its first edit has created it — before that there is nothing to share.
 //
 // The dialog loads the link and the members each time it opens, and every
-// change goes to the backend through the sharing server actions. The link
-// shown is absolute, this page's origin and /share/<token>, since it is
-// meant to be sent to someone. Radix Dialog keeps focus inside while it is
-// open and returns it to Share when it closes; Reset asks first in an
-// AlertDialog, whose focus returns to Reset.
+// change goes to the backend through the sharing server actions, one at a
+// time. The link shown is absolute, this page's origin and /share/<token>,
+// since it is meant to be sent to someone. Radix Dialog keeps focus inside
+// while it is open and returns it to Share when it closes; Reset and
+// turning the link off ask first in an AlertDialog.
 const ShareDialog: FC = () => {
   const { access, document } = useDocumentSave();
 

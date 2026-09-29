@@ -21,10 +21,14 @@ type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
 // (413) and invalid (422): the backend refused the document as it is, so
 // the same save fails again until the text changes; conflict: someone else
 // — another person with edit access, or this user in another tab — saved
-// first, and saving has stopped (ADR-0007, decision 3; ADR-0008).
+// first, and saving has stopped (ADR-0007, decision 3; ADR-0008);
+// forbidden: the backend no longer lets this user save the document (403:
+// the owner made them a viewer; 404: the owner removed them or deleted the
+// document), and saving has stopped too.
 type AutosaveStatus =
   | "conflict"
   | "error"
+  | "forbidden"
   | "idle"
   | "invalid"
   | "pending"
@@ -42,7 +46,7 @@ type StoredDocument = {
 // How one save ended.
 type AutosaveOutcome = Extract<
   AutosaveStatus,
-  "conflict" | "error" | "invalid" | "saved" | "too-large"
+  "conflict" | "error" | "forbidden" | "invalid" | "saved" | "too-large"
 >;
 
 export {
