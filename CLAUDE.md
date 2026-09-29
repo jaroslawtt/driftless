@@ -445,8 +445,12 @@ isEditable })` adds `SlashMenu` only for an editable document (a viewer's
 editor has no menu; the schema is the same either way). The toolbar's
 "Insert" (`InsertMenu`, a shadcn `DropdownMenu` like the block-type menu)
 lists every entry, disables those that do not apply, puts the caret back in
-the text after a choice and is `aria-disabled` while there is no editor or
-the new document is blank.
+the text after a choice and is `aria-disabled` while there is no editor,
+while the new document is blank and while the caret is in the title (with a
+`title` saying why; `isInDocumentTitle` in `libs/helpers/` is the one title
+rule for both menus). A press anywhere in the "/" list keeps focus in the
+text; with no entries the arrows and Enter go to the editor; the list hides
+while the "/" is scrolled out of the column (`hideWhenDetached`).
 
 `DocumentOrderedList` replaces StarterKit's numbered list so a pasted
 `<ol start="x">` or `<ol type="disc">` becomes start 1 / no type instead of

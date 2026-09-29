@@ -4,6 +4,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -82,10 +83,11 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
   const activeItem = state.isOpen ? state.items[state.activeIndex] : undefined;
   const activeOptionId =
     activeItem === undefined ? null : getOptionId(activeItem.id);
-  // One anchor for the menu's life that reads where the "/" is now; the
-  // popover measures it every frame while open (updatePositionStrategy), so
-  // the list follows the "/" when a line wraps or the text scrolls.
-  const [anchorReference] = useState((): RefObject<Anchor> => {
+  // One anchor per editor that reads where the "/" is now; the popover
+  // measures it every frame while open (updatePositionStrategy), so the
+  // list follows the "/" when a line wraps or the text scrolls. A new
+  // editor gets a new anchor, bound to its store and its text.
+  const anchorReference = useMemo((): RefObject<Anchor> => {
     return {
       current: {
         getBoundingClientRect: (): DOMRect => {
@@ -98,7 +100,7 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
         contextElement: editor.view.dom,
       },
     };
-  });
+  }, [editor, store]);
 
   useEffect(() => {
     const field = editor.view.dom;
@@ -125,14 +127,21 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
     };
   }, [editor]);
 
+  // The active entry stays in view in a list taller than its box: when the
+  // arrows move it, and when a new query changes the list under it.
+  // The listbox is kept in state, not read by id: the popover's portal adds
+  // it a render after the menu opens, and the scroll must wait for it.
+  const items = state.isOpen ? state.items : null;
+  const [listbox, setListbox] = useState<HTMLElement | null>(null);
+
   useEffect(() => {
-    if (activeOptionId !== null) {
+    if (listbox !== null && activeOptionId !== null) {
       // jsdom has no scrollIntoView.
-      document
-        .getElementById(activeOptionId)
+      listbox
+        .querySelector("[aria-selected=true]")
         ?.scrollIntoView?.({ block: "nearest" });
     }
-  }, [activeOptionId]);
+  }, [listbox, activeOptionId, items]);
 
   return (
     <>
@@ -156,7 +165,18 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
             sideOffset={6}
             collisionPadding={8}
             updatePositionStrategy="always"
+            // Hidden while the "/" is scrolled out of the text's column,
+            // rather than drawn over the toolbar.
+            hideWhenDetached
             className="max-h-[min(20rem,var(--radix-popover-content-available-height))] w-56 gap-0 overflow-y-auto p-1"
+            // A press anywhere in the list — an entry, the padding, the gap
+            // between entries, "No results" — keeps focus and the selection
+            // in the text; the content is focusable (tabIndex -1) and would
+            // otherwise take focus, and keys would stop reaching the editor.
+            // A click still chooses the entry under it.
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
             }}
@@ -177,7 +197,12 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
               }
             }}
           >
-            <div role="listbox" id={listboxId} aria-label="Insert block">
+            <div
+              ref={setListbox}
+              role="listbox"
+              id={listboxId}
+              aria-label="Insert block"
+            >
               {state.items.map((item, index) => {
                 const isActive = index === state.activeIndex;
 
@@ -187,14 +212,13 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
                     id={getOptionId(item.id)}
                     role="option"
                     aria-selected={isActive}
+                    // The look of the Insert menu's DropdownMenuItem, with
+                    // aria-selected where that one has focus.
                     className={cn(
-                      "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground-700",
-                      isActive && "bg-accent text-accent-foreground",
+                      "flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none",
+                      isActive &&
+                        "bg-accent text-accent-foreground *:text-accent-foreground",
                     )}
-                    onMouseDown={(event) => {
-                      // Keeps focus and the selection in the text.
-                      event.preventDefault();
-                    }}
                     onMouseMove={() => {
                       store?.select(index);
                     }}
@@ -212,7 +236,7 @@ const SlashMenu: FC<Properties> = ({ editor }) => {
               })}
             </div>
             {state.items.length === 0 && (
-              <p className="px-2 py-1.5 text-[13px] text-foreground-600">
+              <p className="px-1.5 py-1 text-sm text-foreground-600">
                 No results
               </p>
             )}

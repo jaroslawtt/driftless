@@ -24,6 +24,20 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = emptyRect;
   Range.prototype.getClientRects = emptyRects;
   document.elementFromPoint = (): Element | null => null;
+
+  // Меню прячется, когда «/» вне видимой части колонки (hideWhenDetached).
+  // В jsdom у всего нулевые размеры, и «/» всегда вне её: здесь у каждого
+  // элемента один и тот же прямоугольник, а у окна — ненулевой размер.
+  Element.prototype.getBoundingClientRect = (): DOMRect =>
+    new DOMRect(10, 10, 100, 20);
+  Object.defineProperty(document.documentElement, "clientWidth", {
+    configurable: true,
+    value: 1024,
+  });
+  Object.defineProperty(document.documentElement, "clientHeight", {
+    configurable: true,
+    value: 768,
+  });
 });
 
 // Сохранение здесь не проверяется: действия, которые ходят в backend,
@@ -330,6 +344,169 @@ describe("Меню «/»", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("фильтр по началу слова: /ist ничего не находит", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "ist");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([]);
+    });
+    expect(
+      within(listbox.parentElement as HTMLElement).getByText("No results"),
+    ).toBeVisible();
+    expect(textbox).not.toHaveAttribute("aria-activedescendant");
+  });
+
+  it("каждый новый запрос делает активным первый пункт", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "h");
+
+    fireEvent.keyDown(textbox, { key: "ArrowDown" });
+
+    await waitFor(() => {
+      expect(getSelectedLabel(listbox)).toBe("Heading 2");
+    });
+
+    type(editor, "e");
+
+    await waitFor(() => {
+      expect(getSelectedLabel(listbox)).toBe("Heading 1");
+    });
+  });
+
+  it("стрелки при «No results» не перехватываются: курсор может уйти со строки", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "zzz");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([]);
+    });
+
+    // fireEvent возвращает false, если обработчик вызвал preventDefault:
+    // ProseMirror делает это, когда плагин забрал клавишу себе.
+    expect(fireEvent.keyDown(textbox, { key: "ArrowDown" })).toBe(true);
+    expect(fireEvent.keyDown(textbox, { key: "ArrowUp" })).toBe(true);
+
+    // С пунктами стрелки остаются за меню.
+    act(() => {
+      editor.commands.deleteRange({
+        from: editor.state.selection.from - 3,
+        to: editor.state.selection.from,
+      });
+    });
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual(ALL_ITEMS);
+    });
+    expect(fireEvent.keyDown(textbox, { key: "ArrowDown" })).toBe(false);
+  });
+
+  it("нажатие в любом месте списка не забирает фокус из текста, клик по пункту выбирает", async () => {
+    const { editor } = await renderWorkspace();
+    const listbox = await openMenu(editor);
+    const content = listbox.parentElement as HTMLElement;
+    const option = within(listbox).getByRole("option", { name: "Quote" });
+
+    // Поле списка, сам listbox и пункт: у всех mousedown отменён.
+    expect(fireEvent.mouseDown(content)).toBe(false);
+    expect(fireEvent.mouseDown(listbox)).toBe(false);
+    expect(fireEvent.mouseDown(option)).toBe(false);
+
+    fireEvent.click(option);
+
+    await waitFor(() => {
+      expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("blockquote");
+    });
+  });
+
+  it("нажатие на «No results» тоже не забирает фокус", async () => {
+    const { editor } = await renderWorkspace();
+    const listbox = await openMenu(editor, "zzz");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual([]);
+    });
+    expect(
+      fireEvent.mouseDown(
+        within(listbox.parentElement as HTMLElement).getByText("No results"),
+      ),
+    ).toBe(false);
+  });
+
+  it("активный пункт прокручивается в видимую часть: при стрелках и при смене списка", async () => {
+    const scrollIntoView = vi.fn();
+
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    try {
+      const { editor, textbox } = await renderWorkspace();
+      const listbox = await openMenu(editor);
+      const getOption = (name: string): HTMLElement =>
+        within(listbox).getByRole("option", { name });
+
+      await waitFor(() => {
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(getOption("Text"));
+      });
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
+
+      fireEvent.keyDown(textbox, { key: "ArrowDown" });
+
+      await waitFor(() => {
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(
+          getOption("Heading 1"),
+        );
+      });
+
+      fireEvent.keyDown(textbox, { key: "ArrowUp" });
+
+      await waitFor(() => {
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(getOption("Text"));
+      });
+
+      // /t: активным остаётся Text — тот же id, но список другой, и пункт
+      // снова прокручивается в видимую часть.
+      const calls = scrollIntoView.mock.calls.length;
+
+      type(editor, "t");
+
+      await waitFor(() => {
+        expect(getOptionLabels(listbox)).not.toEqual(ALL_ITEMS);
+      });
+      await waitFor(() => {
+        expect(scrollIntoView.mock.calls.length).toBeGreaterThan(calls);
+      });
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(getOption("Text"));
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
+  it("атрибуты ARIA снимаются с поля, когда меню размонтируется", async () => {
+    const properties = {
+      title: "Plan",
+      editedLabel: "Edited 2 minutes ago",
+      createdLabel: "Created 14 Sep",
+      content: CONTENT,
+    };
+    const { rerender } = render(<DocumentWorkspace {...properties} />);
+    const textbox = await screen.findByRole("textbox", {
+      name: "Document text",
+    });
+    const { editor } = textbox as EditorElement;
+
+    await openMenu(editor);
+    expect(textbox).toHaveAttribute("aria-controls");
+
+    // Без права на правку SlashMenu не рисуется, а редактор остаётся.
+    rerender(<DocumentWorkspace {...properties} isEditable={false} />);
+
+    await waitFor(() => {
+      expect(textbox).not.toHaveAttribute("aria-controls");
+    });
+    expect(textbox).not.toHaveAttribute("aria-activedescendant");
+    expect(textbox).not.toHaveAttribute("aria-autocomplete");
+  });
+
   it("фокус, вернувшийся в текст, меню не закрывает; фокус на toolbar закрывает", async () => {
     const { editor, textbox } = await renderWorkspace();
 
@@ -534,6 +711,39 @@ describe("Меню «Insert»", () => {
       expect(textbox).toHaveFocus();
     });
     frames.mockRestore();
+  });
+
+  it("в строке-названии кнопка неактивна и объясняет почему, как «/» там не открывается", async () => {
+    const { editor } = await renderWorkspace();
+
+    act(() => {
+      editor.commands.setTextSelection(getBlockPosition(editor, 0, true));
+    });
+
+    await waitFor(() => {
+      expect(getInsertButton()).toHaveAttribute("aria-disabled", "true");
+    });
+    expect(getInsertButton()).toHaveAccessibleDescription(
+      "Blocks can't be inserted into the title",
+    );
+
+    act(() => {
+      getInsertButton().focus();
+    });
+    fireEvent.keyDown(getInsertButton(), { key: "Enter" });
+    await flush();
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(editor.state.doc.child(0).type.name).toBe("heading");
+
+    act(() => {
+      editor.commands.setTextSelection(getBlockPosition(editor, EMPTY_LINE));
+    });
+
+    await waitFor(() => {
+      expect(getInsertButton()).not.toHaveAttribute("aria-disabled");
+    });
+    expect(getInsertButton()).not.toHaveAttribute("title");
   });
 
   it("у пустого нового документа кнопка неактивна и меню не открывает", async () => {

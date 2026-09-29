@@ -2,6 +2,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, type ReactNode } from "react";
 import { BLOCK_TYPES, TOOLBAR_TOOL_CLASS } from "../../constants/constants";
+import { isInDocumentTitle } from "../../helpers/helpers";
 import { type BlockType } from "../../types/types";
 import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
 import { InsertMenu } from "../insert-menu/insert-menu";
@@ -29,6 +30,8 @@ type ToolbarState = {
   // Set and would never re-render.
   active: string[];
   linkHref: string | null;
+  // The caret is in the document's title, where no block is inserted.
+  isInTitle: boolean;
 };
 
 const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
@@ -114,6 +117,7 @@ const getToolbarState = (editor: Editor): ToolbarState => {
     blockType: getBlockType(editor),
     active: TOGGLE_NAMES.filter((name) => editor.isActive(name)),
     linkHref: typeof href === "string" ? href : null,
+    isInTitle: isInDocumentTitle(editor.state.doc, editor.state.selection.from),
   };
 };
 
@@ -234,7 +238,7 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         className={ICON_TOOL_CLASS}
       />
       <ToolbarDivider />
-      <InsertMenu editor={editor} />
+      <InsertMenu editor={editor} isInTitle={state?.isInTitle ?? false} />
     </Toolbar.Root>
   );
 };

@@ -5,7 +5,11 @@ import {
   Suggestion,
   type SuggestionProps,
 } from "@tiptap/suggestion";
-import { getInsertItems, runInsertItem } from "../helpers/helpers";
+import {
+  getInsertItems,
+  isInDocumentTitle,
+  runInsertItem,
+} from "../helpers/helpers";
 import { type DocumentInsertItem } from "../types/types";
 
 // What the "/" menu shows. Open, it lists the entries for the typed query
@@ -57,9 +61,7 @@ const isSlashMenuAllowed = (state: EditorState, position: number): boolean => {
     }
   }
 
-  return !(
-    $position.index(0) === 0 && state.doc.firstChild?.type.name === "heading"
-  );
+  return !isInDocumentTitle(state.doc, position);
 };
 
 type SlashMenuController = SlashMenuStore & {
@@ -151,15 +153,16 @@ const createSlashMenuStore = (editor: Editor): SlashMenuController => {
       }
 
       switch (event.key) {
+        // With no entries the arrows move the caret, as without the menu.
         case "ArrowDown": {
           move(1);
 
-          return true;
+          return state.items.length > 0;
         }
         case "ArrowUp": {
           move(-1);
 
-          return true;
+          return state.items.length > 0;
         }
         case "Enter": {
           if (state.items.length === 0) {

@@ -18,7 +18,12 @@ import { cn } from "~/libs/helpers/helpers";
 
 type Properties = {
   editor: Editor | null;
+  // The caret is in the document's title: no block goes there, as "/" does
+  // not open there either (ADR-0009, decision 6).
+  isInTitle: boolean;
 };
+
+const TITLE_HINT = "Blocks can't be inserted into the title";
 
 // The toolbar's "Insert" menu: the same entries as the "/" menu
 // (DOCUMENT_INSERT_ITEMS), applied at the caret. An entry that does not
@@ -26,11 +31,13 @@ type Properties = {
 // choice the caret goes back into the text; Escape returns focus to the
 // button. Until the editor exists, and while a new document is blank (the
 // toolbar gets no editor then), the menu stays shut but the button stays
-// focusable, marked aria-disabled — as BlockTypeMenu does.
-const InsertMenu: FC<Properties> = ({ editor }) => {
+// focusable, marked aria-disabled — as BlockTypeMenu does. The same holds
+// while the caret is in the title, and a tooltip (the button's description)
+// says why.
+const InsertMenu: FC<Properties> = ({ editor, isInTitle }) => {
   const [isOpen, setIsOpen] = useState(false);
   const hasChosenReference = useRef(false);
-  const isDisabled = editor === null;
+  const isDisabled = editor === null || isInTitle;
 
   return (
     <DropdownMenu
@@ -47,6 +54,7 @@ const InsertMenu: FC<Properties> = ({ editor }) => {
           <Button
             type="button"
             variant="ghost"
+            title={editor !== null && isInTitle ? TITLE_HINT : undefined}
             className={cn(
               TOOLBAR_TOOL_CLASS,
               "gap-1 px-2 text-[12.5px] font-normal text-foreground-700",
