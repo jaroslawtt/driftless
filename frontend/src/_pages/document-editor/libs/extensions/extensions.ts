@@ -4,3 +4,8 @@ export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";
 export { EditedLabel, setEditedLabel } from "./edited-label.extension";
 export { getDocumentExtensions } from "./get-document-extensions";
+export {
+  getSlashMenuStore,
+  SlashMenu,
+  type SlashMenuState,
+} from "./slash-menu.extension";

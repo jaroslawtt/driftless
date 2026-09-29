@@ -367,8 +367,9 @@ The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 (ADR-0006): `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`,
 `@tiptap/extension-list` (checklist), `@tiptap/extension-link` (extended as
 `DocumentLink`), `@tiptap/extensions` (its `Placeholder`: the "Untitled" and
-"Start writing" hints) and `@tiptap/static-renderer` (the server-rendered
-text before the editor mounts), all in `frontend` only and pinned to one
+"Start writing" hints), `@tiptap/static-renderer` (the server-rendered
+text before the editor mounts) and `@tiptap/suggestion` (the "/" menu),
+all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
@@ -415,6 +416,42 @@ reading the scheme; the backend runs the same function before a save),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The
 toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar).
+Inserting blocks (ADR-0009, decision 6; ticket rich-text/01, its
+«Решения»). `DOCUMENT_INSERT_ITEMS` (`libs/constants/`, `as const`: `id`,
+`label`, `keywords`, `icon` — an `Icon` name — and `command(chain)`, which
+adds the change to a Tiptap command chain) is the one place a new block is
+added: an entry there shows both in the "/" menu and in the toolbar's
+"Insert" menu. `command` takes a chain, not the editor, so the same function
+runs the change (`runInsertItem`, which first deletes the typed "/query")
+and asks `editor.can()` whether it applies at the caret (`getInsertItems`,
+`canInsertItem`). The "/" menu is the `SlashMenu` extension
+(`libs/extensions/slash-menu.extension.ts`, on `Suggestion`) plus the
+`SlashMenu` component (`libs/components/slash-menu/`): "/" at the start of
+a line or after a space opens it, not in a code block and not in the title
+(the first line while it is a heading); the typed text filters the entries
+by the start of a word of the label or of a keyword; entries whose command
+`editor.can()` refuses are left out; the arrows move the choice around the
+ends, Enter applies it (with "No results" Enter breaks the line as usual),
+Escape, a click outside or focus leaving the text closes the menu and keeps
+"/query" as text. The extension keeps the menu's state in a small store per
+editor (`getSlashMenuStore`), which the component reads with
+`useSyncExternalStore`; the component is a shadcn `Popover` on a virtual
+anchor at the "/" that never takes focus. Accessibility: `role="listbox"` of
+`role="option"` entries; while the menu is open the text field gets
+`aria-controls`, `aria-activedescendant` and `aria-autocomplete="list"`
+and keeps `role="textbox"`; the number of entries is read from an
+`aria-live="polite"` region. `getDocumentExtensions(editedLabel, {
+isEditable })` adds `SlashMenu` only for an editable document (a viewer's
+editor has no menu; the schema is the same either way). The toolbar's
+"Insert" (`InsertMenu`, a shadcn `DropdownMenu` like the block-type menu)
+lists every entry, disables those that do not apply, puts the caret back in
+the text after a choice and is `aria-disabled` while there is no editor,
+while the new document is blank and while the caret is in the title (with a
+`title` saying why; `isInDocumentTitle` in `libs/helpers/` is the one title
+rule for both menus). A press anywhere in the "/" list keeps focus in the
+text; with no entries the arrows and Enter go to the editor; the list hides
+while the "/" is scrolled out of the column (`hideWhenDetached`).
+
 `DocumentOrderedList` replaces StarterKit's numbered list so a pasted
 `<ol start="x">` or `<ol type="disc">` becomes start 1 / no type instead of
 `NaN` / `"disc"`, which the backend would refuse.

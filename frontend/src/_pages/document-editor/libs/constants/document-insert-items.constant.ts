@@ -1,0 +1,100 @@
+import { type ChainedCommands } from "@tiptap/react";
+import { type ComponentProps } from "react";
+import { type Icon } from "~/libs/components/components";
+
+type InsertItemShape = {
+  // Unique among the items: the option's id in the "/" menu is built on it.
+  id: string;
+  label: string;
+  // Other words the "/" menu finds the item by, besides its label's.
+  keywords: readonly string[];
+  icon: ComponentProps<typeof Icon>["name"];
+  // Adds the item's change to a command chain. The chain is either the
+  // editor's, which runs it, or editor.can()'s, which only asks whether it
+  // would apply here: one function serves both (runInsertItem,
+  // canInsertItem).
+  command: (chain: ChainedCommands) => ChainedCommands;
+};
+
+// The blocks the "/" menu and the toolbar's Insert menu offer, in menu
+// order (ADR-0009, decision 6). This is the one place a new block is added:
+// an entry here shows in both menus. Each command changes the block under
+// the caret, as the toolbar's buttons do: a list or quote command toggles,
+// so inside a list of the same kind it lifts the line out of it.
+const DOCUMENT_INSERT_ITEMS = [
+  {
+    id: "paragraph",
+    label: "Text",
+    keywords: ["paragraph", "plain"],
+    icon: "text",
+    // setParagraph fails on a line that is text already, which would hide
+    // "Text" from every plain line; there it counts as done, and choosing
+    // it only deletes "/query". Out of a list it lifts the line first.
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.first(({ commands }) => [
+        (): boolean => commands.setParagraph(),
+        (): boolean =>
+          commands.command(({ state }) => {
+            return state.selection.$from.parent.type.name === "paragraph";
+          }),
+      ]),
+  },
+  {
+    id: "heading-1",
+    label: "Heading 1",
+    keywords: ["h1", "title"],
+    icon: "heading1",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.setHeading({ level: 1 }),
+  },
+  {
+    id: "heading-2",
+    label: "Heading 2",
+    keywords: ["h2", "subtitle"],
+    icon: "heading2",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.setHeading({ level: 2 }),
+  },
+  {
+    id: "heading-3",
+    label: "Heading 3",
+    keywords: ["h3"],
+    icon: "heading3",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.setHeading({ level: 3 }),
+  },
+  {
+    id: "bullet-list",
+    label: "Bulleted list",
+    keywords: ["bullet", "unordered", "ul"],
+    icon: "bulletedList",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.toggleBulletList(),
+  },
+  {
+    id: "ordered-list",
+    label: "Numbered list",
+    keywords: ["ordered", "ol"],
+    icon: "numberedList",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.toggleOrderedList(),
+  },
+  {
+    id: "task-list",
+    label: "Checklist",
+    keywords: ["todo", "task", "checkbox"],
+    icon: "checklist",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.toggleTaskList(),
+  },
+  {
+    id: "blockquote",
+    label: "Quote",
+    keywords: ["blockquote", "citation"],
+    icon: "quote",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.toggleBlockquote(),
+  },
+] as const satisfies readonly InsertItemShape[];
+
+export { DOCUMENT_INSERT_ITEMS };

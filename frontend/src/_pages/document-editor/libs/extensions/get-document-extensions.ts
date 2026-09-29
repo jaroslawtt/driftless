@@ -8,6 +8,7 @@ import { ChecklistItem } from "./checklist-item.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
 import { EditedLabel } from "./edited-label.extension";
+import { SlashMenu } from "./slash-menu.extension";
 
 // The editor's schema and behaviour for one document. StarterKit brings the
 // headings, lists, quote, bold, italic, underline and undo history; the
@@ -23,7 +24,17 @@ import { EditedLabel } from "./edited-label.extension";
 // title. globals.css draws the hint for the title and the line under it.
 // BlankDocumentTitle keeps a blank document's first line a title, so the
 // hint is there after select-all and delete too.
-const getDocumentExtensions = (editedLabel: string): Extensions => {
+//
+// The controls that change the document live only in an editable one:
+// isEditable adds the "/" menu (SlashMenu). They add no node or mark, so
+// the schema, the static render and the plain text are the same either way;
+// a viewer's editor (ADR-0008) and the server's render leave it out.
+const getDocumentExtensions = (
+  editedLabel: string,
+  { isEditable = false }: { isEditable?: boolean } = {},
+): Extensions => {
+  const editingExtensions = isEditable ? [SlashMenu] : [];
+
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -43,6 +54,7 @@ const getDocumentExtensions = (editedLabel: string): Extensions => {
       showOnlyCurrent: false,
     }),
     BlankDocumentTitle,
+    ...editingExtensions,
   ];
 };
 

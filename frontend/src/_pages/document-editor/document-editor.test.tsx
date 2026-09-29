@@ -471,9 +471,16 @@ describe("DocumentEditorPage", () => {
       "Checklist",
       "Quote",
       "Link",
+      "Insert",
     ]);
+    // Курсор в названии: туда блоки не вставляются, Insert неактивна
+    // (rich-text/01, «Решения»); остальные кнопки работают.
     for (const tool of tools) {
-      expect(tool).not.toHaveAttribute("aria-disabled");
+      if (tool.textContent === "Insert") {
+        expect(tool).toHaveAttribute("aria-disabled", "true");
+      } else {
+        expect(tool).not.toHaveAttribute("aria-disabled");
+      }
     }
     expect(toolbar.className).not.toContain("text-foreground-400");
 
@@ -850,8 +857,13 @@ describe("NewDocumentEditorPage", () => {
       editor.commands.insertContent("Q4 planning notes");
     });
 
+    // Курсор в названии: Insert там неактивна (rich-text/01, «Решения»).
     for (const tool of getToolbarTools()) {
-      expect(tool).not.toHaveAttribute("aria-disabled");
+      if (tool.textContent === "Insert") {
+        expect(tool).toHaveAttribute("aria-disabled", "true");
+      } else {
+        expect(tool).not.toHaveAttribute("aria-disabled");
+      }
     }
     expect(
       screen.getByRole("toolbar", { name: "Formatting" }).className,

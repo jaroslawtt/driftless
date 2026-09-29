@@ -768,6 +768,7 @@ describe("DocumentWorkspace", () => {
       "Checklist",
       "Quote",
       "Link",
+      "Insert",
     ]);
 
     const [first, second] = tools;
@@ -786,10 +787,10 @@ describe("DocumentWorkspace", () => {
     fireEvent.keyDown(second as HTMLElement, { key: "End" });
 
     await waitFor(() => {
-      expect(getTool("Link")).toHaveFocus();
+      expect(getTool("Insert")).toHaveFocus();
     });
 
-    fireEvent.keyDown(getTool("Link"), { key: "Home" });
+    fireEvent.keyDown(getTool("Insert"), { key: "Home" });
 
     await waitFor(() => {
       expect(first).toHaveFocus();
