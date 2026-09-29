@@ -1,7 +1,7 @@
 # 03 — Роль в редакторе и диалог Share
 
 Type: task
-Status: claimed — 2026-09-28
+Status: done — 2026-09-29, PR #23
 Blocked by: 01, 02
 Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 
