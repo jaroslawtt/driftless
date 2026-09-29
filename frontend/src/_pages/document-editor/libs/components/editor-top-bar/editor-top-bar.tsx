@@ -2,6 +2,8 @@ import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import { DraftBadge } from "../draft-badge/draft-badge";
 import { SaveStatus } from "../save-status/save-status";
+import { ShareDialog } from "../share-dialog/share-dialog";
+import { ViewOnlyBadge } from "../view-only-badge/view-only-badge";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
@@ -16,9 +18,11 @@ type Properties = {
 
 const LIST_FORMAT = new Intl.ListFormat("en", { type: "conjunction" });
 
-// Breadcrumbs back to Documents, the Draft badge and the save state (both
-// from DocumentSaveProvider, which the page puts around the top bar), who
-// has the document open, and Share / More options, which do nothing yet. "Shared with …" is read
+// Breadcrumbs back to Documents, the Draft badge and the save state — or
+// "View only" for a member who may only read — (all from
+// DocumentSaveProvider, which the page puts around the top bar), who has the
+// document open, Share with its dialog (the owner's, once the document
+// exists) and More options, which does nothing yet. "Shared with …" is read
 // out only when someone besides the owner is there: a draft only you have
 // seen is shared with nobody.
 const EditorTopBar: FC<Properties> = ({ title, collaborators }) => {
@@ -61,18 +65,12 @@ const EditorTopBar: FC<Properties> = ({ title, collaborators }) => {
 
       <div className="flex shrink-0 items-center gap-2.5">
         <SaveStatus />
+        <ViewOnlyBadge />
         <CollaboratorAvatars collaborators={collaborators} size="md" />
         {sharedWith !== null && (
           <span className="sr-only">{`Shared with ${sharedWith}`}</span>
         )}
-        <Button
-          type="button"
-          variant="outline"
-          aria-disabled="true"
-          className="h-[30px] px-3 text-[12.5px] text-foreground-700"
-        >
-          Share
-        </Button>
+        <ShareDialog />
         <Button
           type="button"
           variant="outline"

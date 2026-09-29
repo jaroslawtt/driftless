@@ -1,3 +1,4 @@
+import { DocumentAccess } from "@shared/index";
 import { type Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
@@ -62,9 +63,12 @@ const getRecentDocuments = async (
 // editor mounts (DocumentWorkspace), and the labels — "Edited … ago",
 // "Created …" — from the document's dates. Edits are saved as they happen
 // by DocumentSaveProvider, which also feeds the save state in the top bar
-// and the version in the status bar. The signed-in user is the one avatar
-// in the top bar: only the owner can open a document (ADR-0007, decision
-// 6). The sidebar lists the user's recent documents (GET /documents). Like
+// and the version in the status bar. The document's `access` (ADR-0008)
+// goes to the provider too: a viewer reads without toolbar or autosave, an
+// editor edits, the owner also gets Share. The signed-in user is the one
+// avatar in the top bar. The sidebar lists the user's own recent documents
+// (GET /documents); a shared document open here is not among them and is
+// added on top as the current page (RecentDocumentsNav). Like
 // the Documents screen it awaits the signed-in user before rendering, so a
 // rejected session redirects before the first byte. An id
 // the backend does not know — malformed, missing or someone else's — is a
@@ -92,6 +96,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     <DocumentSaveProvider
       key={document.id}
       document={{ id: document.id, version: document.version }}
+      access={document.access}
     >
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
@@ -162,7 +167,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
 
   return (
     <DraftDocumentProvider key={draftId}>
-      <DocumentSaveProvider document={null}>
+      <DocumentSaveProvider document={null} access={DocumentAccess.OWNER}>
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar
             fullName={fullName}

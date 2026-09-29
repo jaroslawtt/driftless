@@ -191,7 +191,7 @@ describe("DocumentWorkspace", () => {
   it("новый документ: серверная разметка с подсказками гидрируется без расхождений", async () => {
     const workspace = (
       <DraftDocumentProvider>
-        <DocumentSaveProvider document={null}>
+        <DocumentSaveProvider document={null} access="owner">
           <NewDocumentWorkspace />
         </DocumentSaveProvider>
       </DraftDocumentProvider>
@@ -241,6 +241,51 @@ describe("DocumentWorkspace", () => {
     for (const button of within(templates).getAllByRole("button")) {
       expect(button).not.toHaveAttribute("aria-disabled");
     }
+
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    consoleError.mockRestore();
+  });
+
+  // Только чтение (viewer, ADR-0008): ни на сервере, ни после маунта нет
+  // панели и подсказок на пустых строках, поле не редактируется.
+  it("только чтение: без панели и подсказок до и после маунта, гидрация без расхождений", async () => {
+    const workspace = (
+      <DocumentWorkspace
+        title="Untitled"
+        editedLabel={WEEKLY_PLAN.editedLabel}
+        createdLabel={WEEKLY_PLAN.createdLabel}
+        content={{
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 1 } },
+            { type: "paragraph" },
+          ],
+        }}
+        isEditable={false}
+      />
+    );
+    const container = document.createElement("div");
+
+    container.innerHTML = renderToString(workspace);
+    document.body.append(container);
+
+    expect(within(container).queryByRole("toolbar")).toBeNull();
+    expect(container.querySelector("[data-placeholder]")).toBeNull();
+
+    const consoleError = vi.spyOn(console, "error");
+    const root = await act(() => hydrateRoot(container, workspace));
+    const textbox = await within(container).findByRole("textbox", {
+      name: "Document text",
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(textbox).toHaveAttribute("aria-readonly", "true");
+    expect(textbox.querySelector("[data-placeholder]")).toBeNull();
+    expect(within(container).queryByRole("toolbar")).toBeNull();
 
     act(() => {
       root.unmount();

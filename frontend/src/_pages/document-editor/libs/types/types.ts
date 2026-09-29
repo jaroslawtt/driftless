@@ -19,8 +19,9 @@ type DocumentTemplate = (typeof DOCUMENT_TEMPLATES)[number];
 // pending: edits wait for the pause; saving: a request is in flight; saved;
 // error: the last save failed and may pass on the next try; too-large
 // (413) and invalid (422): the backend refused the document as it is, so
-// the same save fails again until the text changes; conflict: another tab
-// saved first, and saving has stopped (ADR-0007, decision 3).
+// the same save fails again until the text changes; conflict: someone else
+// — another person with edit access, or this user in another tab — saved
+// first, and saving has stopped (ADR-0007, decision 3; ADR-0008).
 type AutosaveStatus =
   | "conflict"
   | "error"

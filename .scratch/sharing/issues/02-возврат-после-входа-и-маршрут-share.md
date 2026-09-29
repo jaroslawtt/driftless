@@ -1,7 +1,7 @@
 # 02 — Возврат после входа (`next`) и маршрут `/share/[token]`
 
 Type: task
-Status: claimed — 2026-09-28
+Status: done — 2026-09-28, PR #21
 Blocked by: 01
 Source: [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md)
 

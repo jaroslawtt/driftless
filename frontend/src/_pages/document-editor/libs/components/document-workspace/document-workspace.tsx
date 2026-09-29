@@ -33,6 +33,9 @@ type Properties = {
   editedLabel: string;
   createdLabel: string;
   content: JSONContent;
+  // false for a viewer (ADR-0008): the text cannot be changed, there is no
+  // formatting toolbar and no "Untitled" / "Start writing" hints.
+  isEditable?: boolean;
   // Put the caret at the start of the text once the editor exists: a new
   // document starts in its title.
   autofocus?: boolean;
@@ -75,11 +78,17 @@ const getDocumentSummary = (editor: Editor): DocumentSummary => {
 // static HTML and the status bar without it, and the first client render
 // matches, so hydration has nothing to disagree about. Saving is not done
 // here: every edit is reported through onEdit.
+//
+// Read-only (isEditable false), ProseMirror drops contenteditable and
+// Tiptap's Placeholder draws no hints (showOnlyWhenEditable); the static
+// HTML before mount leaves them out too, and the server renders no toolbar,
+// so the first frame is already the reader's page.
 const DocumentWorkspace: FC<Properties> = ({
   title,
   editedLabel,
   createdLabel,
   content,
+  isEditable = true,
   autofocus = false,
   onHeadingChange,
   onEdit,
@@ -101,6 +110,7 @@ const DocumentWorkspace: FC<Properties> = ({
   const editor = useEditor({
     extensions,
     content,
+    editable: isEditable,
     immediatelyRender: false,
     autofocus: autofocus ? "start" : false,
     editorProps: {
@@ -108,6 +118,7 @@ const DocumentWorkspace: FC<Properties> = ({
         role: "textbox",
         "aria-multiline": "true",
         "aria-label": "Document text",
+        ...(isEditable ? {} : { "aria-readonly": "true" }),
         class: "document-content",
       },
     },
@@ -123,6 +134,13 @@ const DocumentWorkspace: FC<Properties> = ({
       setEditedLabel(editor, editedLabel);
     }
   }, [editor, editedLabel]);
+  // useEditor reads `editable` once, when it creates the editor; access
+  // that changes afterwards reaches it here.
+  useEffect(() => {
+    if (editor !== null && editor.isEditable !== isEditable) {
+      editor.setEditable(isEditable);
+    }
+  }, [editor, isEditable]);
   // Reads the `editor` variable rather than the snapshot's, for the reason
   // given in FormattingToolbar: the snapshot lags one transaction behind a
   // newly created editor.
@@ -137,10 +155,12 @@ const DocumentWorkspace: FC<Properties> = ({
 
   return (
     <>
-      <FormattingToolbar
-        editor={hasEmptyState ? null : editor}
-        isInert={hasEmptyState}
-      />
+      {isEditable && (
+        <FormattingToolbar
+          editor={hasEmptyState ? null : editor}
+          isInert={hasEmptyState}
+        />
+      )}
       <div
         className={cn(
           "flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10",
@@ -154,6 +174,7 @@ const DocumentWorkspace: FC<Properties> = ({
             editedLabel={editedLabel}
             content={content}
             extensions={extensions}
+            hasPlaceholders={isEditable}
           />
           {hasEmptyState && renderEmptyState(editor)}
         </div>

@@ -37,7 +37,8 @@ sidebar shows the count only on the current tab's item, from that list's
 `total`, so the screen makes one list request; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
-autosaves every edit; its sidebar's "Recent" lists the user's 5 most
+autosaves every edit, read-only for a viewer, with Share and its dialog for
+the owner; its sidebar's "Recent" lists the user's 5 most
 recently edited documents, the open one marked (if that list fails, only
 the open document or draft — the editor still opens); and `/documents/new` — a
 blank document the
@@ -435,8 +436,9 @@ Router syncs the URL without a navigation, so the page, the editor and the
 caret stay (`router.replace` would render the `[id]` page and start the
 editor over). `pagehide`, `visibilitychange` to hidden and unmount send
 unsaved edits at once (best effort). The top bar's `SaveStatus` is a
-`role="status"` region — "Saving…", "Saved", "Couldn't save" + Retry, "This
-document was changed in another tab" + Reload (a full reload); `DraftBadge`
+`role="status"` region — "Saving…", "Saved", "Couldn't save" + Retry,
+"Someone else changed this document" + Reload (a full reload; the 409 comes
+from another tab or another person with edit access); `DraftBadge`
 shows "Draft" until the document exists; the status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB
 (`experimental.serverActions.bodySizeLimit` in `next.config.ts`), matching
@@ -445,6 +447,34 @@ checks that its node and mark types equal `DocumentNodeType` /
 `DocumentMarkType` (shared, the lists the content schema is built from) and
 that `getJSON()` of every block and mark passes
 `documentContentValidationSchema`: a new extension must change both.
+
+Roles in the editor (ADR-0008; ticket sharing/03, its «Решения»). The page
+passes the document's `access` to `DocumentSaveProvider`, which carries it
+in its context (`/documents/new` passes `owner`). A `viewer` gets a
+read-only editor (`DocumentWorkspace`'s `isEditable`: Tiptap `editable:
+false`, `aria-readonly`, no formatting toolbar, no "Untitled" / "Start
+writing" hints, before mount either), "View only" (`ViewOnlyBadge`) where
+`SaveStatus` would be, and no autosave at all: the provider creates no
+saver, so no edit, `pagehide`, `visibilitychange` or unmount sends a
+request. An `editor` works as the owner does, without Share. The owner's
+Share button (`ShareDialog`, shadcn `Dialog`; on `/documents/new` it
+appears once the first edit created the document) opens the sharing
+dialog: it loads `GET /documents/:id/sharing` on every opening, "Anyone
+with the link" (`Switch`: `PUT` with "Can view" / `DELETE` of the link),
+the link's role (`Select`), the absolute link (`window.location.origin` +
+`getSharePath`) with "Copy link" and a "Copied" notice in an `aria-live`
+region, "Reset link" behind an `AlertDialog`, and the members with a role
+`Select` and "Remove" ("Only you have access" when there are none).
+Changes are sent one after another in the order made; a role shows at once
+and goes back if refused; errors show as an alert in the dialog. The
+server actions (`documentSharingGetAction`, `shareLinkUpdateAction`,
+`shareLinkDeleteAction`, `shareLinkRegenerateAction`,
+`documentMemberUpdateAction`, `documentMemberDeleteAction`) go through
+`requestDocumentSharing` (`frontend/src/packages/documents/libs/helpers/`):
+ids checked as UUIDs, the answer against the shared schema, `joinedAt`
+kept on the server, a 401 to `/session-expired?next=/documents/<id>`. The
+sidebar's Recent stays the user's own documents; a shared document open in
+the editor is added on top as the current item.
 
 In tests, jsdom cannot type into
 `contenteditable` or measure a selection: they set the selection and insert

@@ -7,6 +7,9 @@ type Properties = {
   content: JSONContent;
   extensions: Extensions;
   editedLabel: string;
+  // Whether empty lines carry the editor's hints: a viewer's editor shows
+  // none (Placeholder's showOnlyWhenEditable), so neither does this.
+  hasPlaceholders: boolean;
 };
 
 type TaskItemProperties = {
@@ -63,7 +66,15 @@ const getHeadingTag = (node: TextBlockNode): "h1" | "h2" | "h3" => {
   return level === 2 || level === 3 ? HEADING_TAGS[level] : HEADING_TAGS[1];
 };
 
-const render = (content: JSONContent, extensions: Extensions): ReactNode => {
+const render = (
+  content: JSONContent,
+  extensions: Extensions,
+  hasPlaceholders: boolean,
+): ReactNode => {
+  const getAttributes: typeof getPlaceholderAttributes = (node, parent) => {
+    return hasPlaceholders ? getPlaceholderAttributes(node, parent) : {};
+  };
+
   return renderToReactElement({
     content,
     extensions,
@@ -75,12 +86,10 @@ const render = (content: JSONContent, extensions: Extensions): ReactNode => {
         heading: ({ node, parent, children }) => {
           const Tag = getHeadingTag(node);
 
-          return (
-            <Tag {...getPlaceholderAttributes(node, parent)}>{children}</Tag>
-          );
+          return <Tag {...getAttributes(node, parent)}>{children}</Tag>;
         },
         paragraph: ({ node, parent, children }) => (
-          <p {...getPlaceholderAttributes(node, parent)}>{children}</p>
+          <p {...getAttributes(node, parent)}>{children}</p>
         ),
       },
     },
@@ -100,6 +109,7 @@ const StaticDocumentContent: FC<Properties> = ({
   content,
   extensions,
   editedLabel,
+  hasPlaceholders,
 }) => {
   const [firstBlock, ...restBlocks] = content.content ?? [];
 
@@ -107,7 +117,11 @@ const StaticDocumentContent: FC<Properties> = ({
     <div className="document-content">
       <Fragment key="first-block">
         {firstBlock !== undefined &&
-          render({ type: "doc", content: [firstBlock] }, extensions)}
+          render(
+            { type: "doc", content: [firstBlock] },
+            extensions,
+            hasPlaceholders,
+          )}
       </Fragment>
       {editedLabel !== "" && (
         <p aria-hidden="true" className="document-edited-label">
@@ -115,7 +129,11 @@ const StaticDocumentContent: FC<Properties> = ({
         </p>
       )}
       <Fragment key="rest-blocks">
-        {render({ type: "doc", content: restBlocks }, extensions)}
+        {render(
+          { type: "doc", content: restBlocks },
+          extensions,
+          hasPlaceholders,
+        )}
       </Fragment>
     </div>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { DocumentAccess } from "@shared/index";
 import { type FC, useState } from "react";
 import { type AutosaveStatus } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
@@ -12,8 +13,7 @@ const STATUS_LABEL = {
   error: "Couldn't save",
   "too-large": "This document is too large to save",
   invalid: "This document can't be saved",
-  conflict:
-    "This document was changed in another tab. Your edits here aren't saved.",
+  conflict: "Someone else changed this document. Your edits here aren't saved.",
 } as const satisfies Record<AutosaveStatus, string>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
@@ -66,9 +66,10 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 
 // Where saving stands, in the top bar: "Saving…" from the first edit until
 // the save is back, "Saved", "Couldn't save" with Retry, why the backend
-// refused the document (too large, cannot be stored), and, when another tab
-// saved first, that message with Reload. A new document that has not been
-// created yet shows nothing: the Draft badge says it.
+// refused the document (too large, cannot be stored), and, when someone else
+// — another person or another tab — saved first, that message with Reload.
+// A new document that has not been created yet shows nothing: the Draft
+// badge says it.
 //
 // Progress is shown, not announced: a screen reader would hear "Saving…"
 // and "Saved" after every pause in typing. Problems go to an alert region,
@@ -78,18 +79,25 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 //
 // Retry sends the failed save again and puts the caret back in the text:
 // the button goes away as the save starts, and focus would fall to the
-// page. Reload loads the page again, the other tab's text with it; until
+// page. Reload loads the page again, the other save's text with it; until
 // then this tab's text stays in the editor, unsaved, so it can still be
 // copied, and closing or reloading the tab asks first (beforeunload,
 // DocumentSaveProvider).
+//
+// A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
+// instead.
 const SaveStatus: FC = () => {
-  const { status, document, retry } = useDocumentSave();
+  const { status, document, access, retry } = useDocumentSave();
   const announcement = useRecoveryAnnouncement(status);
   const hasProblem = isProblem(status);
   const progress =
     hasProblem || (status === "idle" && document === null)
       ? ""
       : STATUS_LABEL[status];
+
+  if (access === DocumentAccess.VIEWER) {
+    return null;
+  }
 
   return (
     <div className="flex items-center gap-2">
