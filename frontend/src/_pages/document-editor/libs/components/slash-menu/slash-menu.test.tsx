@@ -87,7 +87,7 @@ const ALL_ITEMS = [
   "Checklist",
   "Quote",
   "Divider",
-  "Callout",
+  "Info callout",
   "Warning callout",
 ];
 
@@ -333,7 +333,7 @@ describe("Меню «/»", () => {
   });
 
   it.each([
-    ["callout", ["Callout", "Warning callout"], "info"],
+    ["callout", ["Info callout", "Warning callout"], "info"],
     ["warn", ["Warning callout"], "warning"],
   ])(
     "/%s и Enter: строка становится callout варианта %s",
@@ -621,10 +621,10 @@ describe("Меню «/»", () => {
       expect(getOptionLabels(listbox)).not.toContain("Heading 1");
     });
     expect(getOptionLabels(listbox)).toContain("Text");
-    // В пункте чек-листа — только абзацы: callout туда не обернуть.
-    // Разделитель остаётся: setHorizontalRule ставит его уровнем выше, где
-    // блок разрешён, и делит список.
-    expect(getOptionLabels(listbox)).not.toContain("Callout");
+    // В пункте чек-листа — только абзацы: callout туда не обернуть, а
+    // разделитель разделил бы список (isDividerAllowed).
+    expect(getOptionLabels(listbox)).not.toContain("Divider");
+    expect(getOptionLabels(listbox)).not.toContain("Info callout");
     expect(getOptionLabels(listbox)).not.toContain("Warning callout");
   });
 

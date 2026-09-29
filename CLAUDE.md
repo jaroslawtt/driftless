@@ -499,9 +499,18 @@ Divider and callout (ADR-0009; ticket rich-text/02, its «Решения»). The
 divider is StarterKit's `horizontalRule` (`<hr>`, no attributes; the
 `---` input rule works). The callout is our `Callout` node
 (`libs/extensions/callout.extension.ts`): `<aside data-type="callout"
-data-variant="info|warning" role="note">`, content `paragraph (paragraph
-| bulletList | orderedList | taskList)*`, `defining`; a pasted `aside`
-with any other `data-variant` becomes `info`. `setCallout(chain,
+role="note" data-variant="info|warning" aria-label="Info|Warning">`,
+content `paragraph (paragraph | bulletList | orderedList | taskList)*`,
+`defining`; a pasted or loaded `aside` with any other `data-variant`
+becomes `info`, one that opens with a list gets an empty paragraph first,
+and a nested one gives its blocks to the outer one (`getContent` of the
+parse rule). A divider never goes into a callout or a checklist item
+(`isDividerAllowed`, `libs/helpers/`): the "Divider" entry does not apply
+there, and `DividerInputGuard` (an extension above the divider's
+priority) keeps `---`, `—-`, `___ ` and `*** ` typed there as text. The
+callout's left bar and the variant icon (a CSS `::before` mask in the
+padding, not content) are 3:1 or more against the page and the fill;
+forced colours show a frame and a dashed bar for a warning. `setCallout(chain,
 variant)` wraps the selected blocks in a callout, or inside one changes
 its variant; it applies nowhere a callout cannot start (a heading, a
 checklist item). `setCallout` lives in `libs/helpers/`, not in the
@@ -512,8 +521,9 @@ the extension (a test mocks `@tiptap/react` empty and imports the
 barrel). On an empty line right inside a callout, Enter on the last line
 leaves it and Backspace on the only line removes it (both ProseMirror's
 own behaviour); Enter on a higher empty line only adds a line, our one
-key handler, instead of ProseMirror splitting the callout. Both are `DOCUMENT_INSERT_ITEMS` entries ("Divider", "Callout",
-"Warning callout"), so both menus offer them. In shared they are
+key handler, instead of ProseMirror splitting the callout. The divider
+and the callout are `DOCUMENT_INSERT_ITEMS` entries ("Divider", "Info
+callout", "Warning callout"), so both menus offer them. In shared they are
 `DocumentNodeType.HORIZONTAL_RULE` / `CALLOUT` and `CALLOUT_VARIANTS`
 (`as const`, `DocumentCalloutVariant` derived from it); the content
 schema accepts `horizontalRule` with no `attrs` and `callout` with

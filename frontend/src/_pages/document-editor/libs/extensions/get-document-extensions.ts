@@ -6,6 +6,7 @@ import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
 import { ChecklistItem } from "./checklist-item.extension";
+import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
@@ -54,6 +55,7 @@ const getDocumentExtensions = (
     TaskList,
     ChecklistItem,
     Callout,
+    DividerInputGuard,
     EditedLabel.configure({ label: editedLabel }),
     Placeholder.configure({
       placeholder: ({ node }) => getBlockPlaceholder(node),

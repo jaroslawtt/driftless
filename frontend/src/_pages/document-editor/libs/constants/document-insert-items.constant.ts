@@ -1,5 +1,6 @@
 import { type ChainedCommands } from "@tiptap/react";
 import { type ComponentProps } from "react";
+import { isDividerAllowed } from "../helpers/is-divider-allowed.helper";
 import { setCallout } from "../helpers/set-callout.helper";
 import { type Icon } from "~/libs/components/components";
 
@@ -103,13 +104,22 @@ const DOCUMENT_INSERT_ITEMS = [
     icon: "divider",
     // A rule goes in at the caret: on an empty line in place of it, and
     // the caret moves to the line after it (a new one if there is none).
+    // Never in a callout or a checklist item (isDividerAllowed): Tiptap
+    // would put it a level up and split the block. One command, not a
+    // chain of a check and the insert: a chain applies its steps even when
+    // a command in it fails.
     command: (chain: ChainedCommands): ChainedCommands =>
-      chain.setHorizontalRule(),
+      chain.command(({ state, commands }) => {
+        return (
+          isDividerAllowed(state.selection.$from) &&
+          commands.setHorizontalRule()
+        );
+      }),
   },
   {
-    id: "callout",
-    label: "Callout",
-    keywords: ["info", "note", "tip", "aside"],
+    id: "info-callout",
+    label: "Info callout",
+    keywords: ["callout", "note", "tip", "aside"],
     icon: "callout",
     command: (chain: ChainedCommands): ChainedCommands =>
       setCallout(chain, "info"),

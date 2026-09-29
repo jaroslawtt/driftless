@@ -21,7 +21,7 @@ describe("DOCUMENT_INSERT_ITEMS на сервере", () => {
       "task-list",
       "blockquote",
       "horizontal-rule",
-      "callout",
+      "info-callout",
       "warning-callout",
     ]);
   });

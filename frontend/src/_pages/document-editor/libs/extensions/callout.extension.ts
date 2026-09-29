@@ -3,15 +3,58 @@ import {
   type DocumentCalloutVariant,
   DocumentNodeType,
 } from "@shared/index";
-import { type ResolvedPos } from "@tiptap/pm/model";
+import {
+  DOMParser,
+  Fragment,
+  type Node as ProseMirrorNode,
+  type ResolvedPos,
+  type Schema,
+} from "@tiptap/pm/model";
 import { type Editor, mergeAttributes, Node } from "@tiptap/react";
 
 const CALLOUT_NODE_NAME = DocumentNodeType.CALLOUT;
 
 const [DEFAULT_VARIANT] = CALLOUT_VARIANTS;
 
+// The name a screen reader gives each variant's note: role="note" alone
+// reads both the same, and the colour that tells them apart is not heard.
+const CALLOUT_LABELS = {
+  info: "Info",
+  warning: "Warning",
+} as const satisfies Record<DocumentCalloutVariant, string>;
+
 const isCalloutVariant = (value: unknown): value is DocumentCalloutVariant => {
   return CALLOUT_VARIANTS.some((variant) => variant === value);
+};
+
+// The blocks of a pasted or loaded <aside data-type="callout">, made to fit
+// the callout: a nested callout gives up its frame and keeps its blocks (a
+// callout holds no callout, and ProseMirror would close the outer one and
+// leave it empty), and a callout that opens with anything but a paragraph
+// gets an empty one first (ProseMirror would otherwise drop the callout
+// and keep only the list).
+const getCalloutContent = (
+  element: globalThis.Node,
+  schema: Schema,
+): Fragment => {
+  const blocks: ProseMirrorNode[] = [];
+  const flatten = (node: ProseMirrorNode): void => {
+    if (node.type.name === CALLOUT_NODE_NAME) {
+      node.forEach(flatten);
+    } else {
+      blocks.push(node);
+    }
+  };
+
+  DOMParser.fromSchema(schema).parseSlice(element).content.forEach(flatten);
+
+  const paragraph = schema.nodes["paragraph"];
+
+  if (paragraph !== undefined && blocks[0]?.type !== paragraph) {
+    blocks.unshift(paragraph.create());
+  }
+
+  return Fragment.from(blocks);
 };
 
 // The depth of the callout the position sits in directly (its parent's
@@ -75,13 +118,13 @@ const Callout = Node.create({
         },
         renderHTML: (
           attributes: Record<string, unknown>,
-        ): { "data-variant": DocumentCalloutVariant } => {
-          const variant = attributes["variant"];
+        ): { "aria-label": string; "data-variant": DocumentCalloutVariant } => {
+          const value = attributes["variant"];
+          const variant = isCalloutVariant(value) ? value : DEFAULT_VARIANT;
 
           return {
-            "data-variant": isCalloutVariant(variant)
-              ? variant
-              : DEFAULT_VARIANT,
+            "data-variant": variant,
+            "aria-label": CALLOUT_LABELS[variant],
           };
         },
       },
@@ -89,7 +132,12 @@ const Callout = Node.create({
   },
 
   parseHTML() {
-    return [{ tag: `aside[data-type="${CALLOUT_NODE_NAME}"]` }];
+    return [
+      {
+        tag: `aside[data-type="${CALLOUT_NODE_NAME}"]`,
+        getContent: getCalloutContent,
+      },
+    ];
   },
 
   renderHTML({ HTMLAttributes }) {
