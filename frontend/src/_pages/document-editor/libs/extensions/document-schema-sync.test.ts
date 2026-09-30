@@ -51,7 +51,11 @@ const EVERY_BLOCK_AND_MARK_HTML = [
   `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "info")}>`,
   "<p>Info</p><ul><li><p>In a callout</p></li></ul></aside>",
   `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "warning")}>`,
-  "<p>Warning</p></aside>",
+  "<p>Warning</p>",
+  // Абзац в callout — обычный абзац: выравнивание и выделение цветом тоже.
+  `<p ${attribute("style", "text-align: center")}>`,
+  `<mark ${attribute("data-color", "yellow")}>Centered in a callout</mark>`,
+  "</p></aside>",
 ].join("");
 
 let editor: Editor | null = null;

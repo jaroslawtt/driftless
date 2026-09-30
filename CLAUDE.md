@@ -483,8 +483,8 @@ no `attrs` (as before), a heading with `{ level }` only, and a document
 nobody aligned is byte-identical to its old form. The editor never holds
 `left` either: `DocumentTextAlign` reads `text-align: left` as `null`,
 has no `left` among its alignments, and Mod-Shift-L unsets. Every
-paragraph goes through `sanitizeParagraph`, in lists, checklists and
-quotes too. The toolbar has "Highlight" (`HighlightMenu`, a
+paragraph goes through `sanitizeParagraph`, in lists, checklists,
+quotes and callouts too. The toolbar has "Highlight" (`HighlightMenu`, a
 `DropdownMenu`: five colours by name, the current one checked, "Remove
 highlight", enabled while any selected text is highlighted; `aria-pressed`
 while the text under the caret is highlighted, named "Highlight: <colour>"

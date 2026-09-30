@@ -1,4 +1,7 @@
-import { documentContentValidationSchema } from "@shared/index";
+import {
+  documentContentValidationSchema,
+  sanitizeDocumentContent,
+} from "@shared/index";
 import { act, within } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { hydrateRoot } from "react-dom/client";
@@ -68,10 +71,12 @@ const text = (value: string): JSONContent => {
   return { type: "text", text: value };
 };
 
+// Абзац и заголовок так, как их пишет editor.getJSON(): TextAlign
+// (rich-text/03) ставит textAlign: null на каждый.
 const paragraph = (value?: string): JSONContent => {
   return value === undefined
-    ? { type: "paragraph" }
-    : { type: "paragraph", content: [text(value)] };
+    ? { type: "paragraph", attrs: { textAlign: null } }
+    : { type: "paragraph", attrs: { textAlign: null }, content: [text(value)] };
 };
 
 const callout = (variant: string, ...content: JSONContent[]): JSONContent => {
@@ -84,7 +89,7 @@ const doc = (...content: JSONContent[]): JSONContent => {
 
 const TITLE: JSONContent = {
   type: "heading",
-  attrs: { level: 1 },
+  attrs: { level: 1, textAlign: null },
   content: [text("Title")],
 };
 
@@ -222,6 +227,57 @@ describe("callout: вставленный HTML", () => {
       ).toBe(true);
     },
   );
+});
+
+describe("callout: выравнивание и выделение внутри (rich-text/03)", () => {
+  it("абзац в callout выравнивается и выделяется, JSON проходит схему, sanitize их сохраняет", () => {
+    const current = createEditor(
+      `<h1>T</h1><aside ${attribute("data-type", "callout")} ${attribute("data-variant", "warning")}><p ${attribute("style", "text-align: center")}><mark ${attribute("data-color", "blue")}>Marked</mark></p></aside><p>After</p>`,
+    );
+    const json = current.getJSON();
+
+    expect(json.content?.[1]).toEqual({
+      type: "callout",
+      attrs: { variant: "warning" },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { textAlign: "center" },
+          content: [
+            {
+              type: "text",
+              text: "Marked",
+              marks: [{ type: "highlight", attrs: { color: "blue" } }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const parsed = documentContentValidationSchema.safeParse(json);
+
+    expect(parsed.success).toBe(true);
+    expect(
+      parsed.success ? sanitizeDocumentContent(parsed.data).content[1] : null,
+    ).toEqual(json.content?.[1]);
+  });
+
+  it("команда выравнивания работает на абзаце внутри callout", () => {
+    const current = createEditor(
+      doc(TITLE, callout("info", paragraph("Note")), paragraph("After")),
+    );
+
+    current.commands.setTextSelection(positionInCallout(current, 1, 0) + 1);
+    current.commands.setTextAlign("right");
+
+    expect(current.getJSON().content?.[1]).toEqual(
+      callout("info", {
+        type: "paragraph",
+        attrs: { textAlign: "right" },
+        content: [text("Note")],
+      }),
+    );
+  });
 });
 
 describe("callout: имя для экранного диктора", () => {
