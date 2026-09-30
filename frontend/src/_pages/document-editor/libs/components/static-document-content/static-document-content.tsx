@@ -2,7 +2,11 @@ import { TEXT_ALIGNMENTS, type TextAlignment } from "@shared/index";
 import { type Extensions, type JSONContent } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import { type FC, Fragment, type ReactNode } from "react";
-import { getBlockPlaceholder } from "../../helpers/helpers";
+import { CODE_BLOCK_LANGUAGE_LABELS } from "../../constants/constants";
+import {
+  getBlockPlaceholder,
+  getCodeBlockLanguage,
+} from "../../helpers/helpers";
 
 type Properties = {
   content: JSONContent;
@@ -39,6 +43,50 @@ const StaticTaskItem: FC<TaskItemProperties> = ({ node, children }) => {
       </label>
       <div>{children}</div>
     </li>
+  );
+};
+
+type CodeBlockProperties = {
+  node: { attrs: Record<string, unknown>; textContent: string };
+  children?: ReactNode;
+};
+
+// A code block as the editor's node view draws it (CodeBlockView): the
+// block, the view's wrapper, the language strip with the language's name
+// (the editor puts its picker there, same height), then pre > code > span
+// with the text, so the same CSS lays it out. No highlighting: lowlight's
+// colours are editor decorations, and they only colour the text, so
+// nothing moves when they appear (ADR-0009, decision 9). An empty block,
+// or one whose text ends with a line break, gets the line break
+// ProseMirror adds there, or the static block would be a line shorter.
+const StaticCodeBlock: FC<CodeBlockProperties> = ({ node, children }) => {
+  const language = getCodeBlockLanguage(node.attrs["language"]);
+  const hasTrailingBreak =
+    node.textContent === "" || node.textContent.endsWith("\n");
+
+  return (
+    <div className="document-code-block">
+      <div>
+        <div
+          className="document-code-block-toolbar"
+          contentEditable={false}
+          data-code-block-toolbar=""
+        >
+          <span className="document-code-block-language">
+            {CODE_BLOCK_LANGUAGE_LABELS[language]}
+          </span>
+        </div>
+        {/* Inline like CodeBlockView's, which must beat Tiptap's CSS. */}
+        <pre style={{ whiteSpace: "pre" }}>
+          <code className={`language-${language}`}>
+            <span>
+              {children}
+              {hasTrailingBreak && <br className="ProseMirror-trailingBreak" />}
+            </span>
+          </code>
+        </pre>
+      </div>
+    </div>
   );
 };
 
@@ -98,6 +146,9 @@ const render = (
       nodeMapping: {
         taskItem: ({ node, children }) => (
           <StaticTaskItem node={node}>{children}</StaticTaskItem>
+        ),
+        codeBlock: ({ node, children }) => (
+          <StaticCodeBlock node={node}>{children}</StaticCodeBlock>
         ),
         heading: ({ node, parent, children }) => {
           const Tag = getHeadingTag(node);

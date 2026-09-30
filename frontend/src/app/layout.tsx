@@ -1,5 +1,5 @@
 import { type Metadata } from "next";
-import { Instrument_Sans, Source_Serif_4 } from "next/font/google";
+import { Geist_Mono, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { type FC, type PropsWithChildren } from "react";
 import { Toaster } from "~/libs/components/ui/ui";
 
@@ -19,6 +19,15 @@ const sourceSerif = Source_Serif_4({
   axes: ["opsz"],
 });
 
+// Code in documents (ADR-0009): the name globals.css already gave
+// --font-mono. Loaded here like the other two, so the static text before
+// the editor mounts and the editor set code in the same font and nothing
+// moves (ticket rich-text/04, «Решения»).
+const geistMono = Geist_Mono({
+  variable: "--font-mono",
+  subsets: ["latin"],
+});
+
 const metadata = {
   title: "Syncpad",
   description: "Collaborative notes that stay in sync.",
@@ -30,7 +39,7 @@ const RootLayout: FC<Properties> = ({ children }) => {
   return (
     <html
       lang="en"
-      className={`${instrumentSans.variable} ${sourceSerif.variable} antialiased`}
+      className={`${instrumentSans.variable} ${sourceSerif.variable} ${geistMono.variable} antialiased`}
     >
       <body>
         {children}

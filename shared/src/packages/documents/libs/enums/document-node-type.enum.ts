@@ -18,6 +18,7 @@ const DocumentNodeType = {
   TASK_ITEM: "taskItem",
   HORIZONTAL_RULE: "horizontalRule",
   CALLOUT: "callout",
+  CODE_BLOCK: "codeBlock",
 } as const;
 
 export { DocumentNodeType };

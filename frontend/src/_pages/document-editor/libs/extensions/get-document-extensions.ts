@@ -7,6 +7,7 @@ import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
 import { ChecklistItem } from "./checklist-item.extension";
 import { DividerInputGuard } from "./divider-input-guard.extension";
+import { DocumentCodeBlock } from "./document-code-block.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
@@ -15,10 +16,11 @@ import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
 
 // The editor's schema and behaviour for one document. StarterKit brings the
-// headings, lists, quote, divider (horizontal rule), bold, italic, underline
-// and undo history; code and code block are off, so no shortcut or pasted
-// HTML can produce them until the documents API accepts them (ADR-0009).
-// Callout is our own node. StarterKit's own link is off too:
+// headings, lists, quote, divider (horizontal rule), bold, italic,
+// underline, code in a line of text and undo history. Its code block is
+// off: DocumentCodeBlock replaces it, with lowlight's highlighting and the
+// language kept to the list the documents API accepts (ADR-0009,
+// decision 5). Callout is our own node. StarterKit's own link is off too:
 // DocumentLink replaces it, with the href checks and the fixed target and rel
 // described there. So is its numbered list: DocumentOrderedList reads a
 // pasted list's start and style the way the documents API accepts them.
@@ -33,7 +35,9 @@ import { SlashMenu } from "./slash-menu.extension";
 // The controls that change the document live only in an editable one:
 // isEditable adds the "/" menu (SlashMenu). They add no node or mark, so
 // the schema, the static render and the plain text are the same either way;
-// a viewer's editor (ADR-0008) and the server's render leave it out.
+// a viewer's editor (ADR-0008) and the server's render leave it out. The
+// code block's language picker is drawn by its node view, which asks
+// editor.isEditable itself and shows a reader the language's name instead.
 const getDocumentExtensions = (
   editedLabel: string,
   { isEditable = false }: { isEditable?: boolean } = {},
@@ -43,7 +47,6 @@ const getDocumentExtensions = (
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
-      code: false,
       codeBlock: false,
       link: false,
       orderedList: false,
@@ -54,6 +57,7 @@ const getDocumentExtensions = (
     DocumentOrderedList,
     TaskList,
     ChecklistItem,
+    DocumentCodeBlock,
     Callout,
     DividerInputGuard,
     EditedLabel.configure({ label: editedLabel }),

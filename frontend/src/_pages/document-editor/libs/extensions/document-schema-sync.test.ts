@@ -36,7 +36,13 @@ const EVERY_BLOCK_AND_MARK_HTML = [
   "<br>",
   `<a ${attribute("href", "https://example.com")}>link</a>`,
   `<mark ${attribute("data-color", "green")}>highlight</mark>`,
+  " <code>code</code>",
   "</p>",
+  // Блок кода с языком из списка (ADR-0009, решение 5): текст с переносом
+  // строки и отступом.
+  `<pre><code ${attribute("class", "language-typescript")}>`,
+  "const a = 1;\n  return a;\n",
+  "</code></pre>",
   "<blockquote><p>Quote</p></blockquote>",
   "<ul><li><p>Bullet</p><ul><li><p>Nested bullet</p></li></ul></li></ul>",
   `<ol ${attribute("start", "3")} ${attribute("type", "a")}><li><p>Third</p>`,

@@ -1,5 +1,6 @@
 export { BLOCK_PLACEHOLDERS } from "./block-placeholders.constant";
 export { BLOCK_TYPES } from "./block-types.constant";
+export { CODE_BLOCK_LANGUAGE_LABELS } from "./code-block-language-labels.constant";
 export { DOCUMENT_INSERT_ITEMS } from "./document-insert-items.constant";
 export { DOCUMENT_TEMPLATES } from "./document-templates.constant";
 export { HIGHLIGHT_OPTIONS } from "./highlight-options.constant";

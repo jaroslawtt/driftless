@@ -467,6 +467,7 @@ describe("DocumentEditorPage", () => {
       "Bold",
       "Italic",
       "Underline",
+      "Code",
       "Highlight",
       "Bulleted list",
       "Checklist",

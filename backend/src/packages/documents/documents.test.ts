@@ -306,11 +306,11 @@ describe("POST /documents", () => {
   test.each([
     [
       "an unknown node type",
-      { title: "", content: doc({ type: "codeBlock" }) },
+      { title: "", content: doc({ type: "image", attrs: { src: "x.png" } }) },
     ],
     [
       "an unknown mark",
-      { title: "", content: doc(paragraph("x", [{ type: "code" }])) },
+      { title: "", content: doc(paragraph("x", [{ type: "subscript" }])) },
     ],
     [
       "content over 1 MB",
@@ -841,6 +841,51 @@ describe("PATCH /documents/:id", () => {
     expect(row?.excerpt).toBe("Careful Note");
   });
 
+  test("200: code in a line and code blocks are stored, the text verbatim and a null language as plaintext", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const source = "\n  if (x) {\n\treturn 1;\n  }\n\n";
+    const codeBlock = (language: null | string, text?: string): unknown => {
+      return {
+        type: "codeBlock",
+        attrs: { language },
+        ...(text === undefined ? {} : { content: [{ type: "text", text }] }),
+      };
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc(
+          heading("Setup"),
+          paragraph("pnpm install", [{ type: "code" }]),
+          codeBlock("typescript", source),
+          codeBlock(null, "plain"),
+          codeBlock("bash"),
+        ),
+        version: 1,
+      },
+    });
+    const expected = doc(
+      heading("Setup"),
+      paragraph("pnpm install", [{ type: "code" }]),
+      codeBlock("typescript", source),
+      codeBlock("plaintext", "plain"),
+      codeBlock("bash"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
+
+    const row = await storedRow(created.id);
+    expect(row?.content).toEqual(expected);
+    // A code block is left out of the excerpt; code in a line is text.
+    expect(row?.excerpt).toBe("pnpm install");
+  });
+
   test("409: a stale version gets the stored version and writes nothing", async () => {
     const author = await signUp();
     const created = await createDocument(author);
@@ -941,6 +986,18 @@ describe("PATCH /documents/:id", () => {
           type: "callout",
           attrs: { variant: "danger" },
           content: [paragraph("x")],
+        }),
+        version: 1,
+      },
+    ],
+    [
+      "a code block language outside the allowed ones",
+      {
+        title: "",
+        content: doc({
+          type: "codeBlock",
+          attrs: { language: "cobol" },
+          content: [{ type: "text", text: "DISPLAY 'X'." }],
         }),
         version: 1,
       },

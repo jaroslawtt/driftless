@@ -1,7 +1,7 @@
 # 02 — Разделитель и callout
 
 Type: task
-Status: claimed — 2026-09-29
+Status: done — 2026-09-30, PR #29
 Blocked by: 01
 Source: [ADR-0009](../../../docs/adr/0009-rich-text-elements.md), решения 1, 3, 4, 8, 9
 

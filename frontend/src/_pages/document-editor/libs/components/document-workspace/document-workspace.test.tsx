@@ -764,6 +764,7 @@ describe("DocumentWorkspace", () => {
       "Bold",
       "Italic",
       "Underline",
+      "Code",
       "Highlight",
       "Bulleted list",
       "Checklist",

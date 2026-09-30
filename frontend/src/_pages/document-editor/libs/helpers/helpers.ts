@@ -5,6 +5,7 @@ export {
   savedVersions,
 } from "./create-document-saver.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
+export { getCodeBlockLanguage } from "./get-code-block-language.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
 export { isDividerAllowed } from "./is-divider-allowed.helper";

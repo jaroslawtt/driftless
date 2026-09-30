@@ -20,6 +20,7 @@ describe("DOCUMENT_INSERT_ITEMS на сервере", () => {
       "ordered-list",
       "task-list",
       "blockquote",
+      "code-block",
       "horizontal-rule",
       "info-callout",
       "warning-callout",

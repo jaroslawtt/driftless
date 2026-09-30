@@ -71,6 +71,15 @@ const MARK_TOOLS = [
     toggle: (editor: Editor): boolean =>
       editor.chain().focus().toggleUnderline().run(),
   },
+  // Code in a line of text (ADR-0009): an icon, not a letter. Mod-E and
+  // `text` between backticks do the same.
+  {
+    label: "Code",
+    name: "code",
+    icon: "code",
+    toggle: (editor: Editor): boolean =>
+      editor.chain().focus().toggleCode().run(),
+  },
 ] as const;
 
 const BLOCK_TOOLS = [
@@ -294,21 +303,29 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         blockType={state?.blockType ?? "paragraph"}
       />
       <ToolbarDivider />
-      {MARK_TOOLS.map(({ label, name, letter, className, toggle }) => (
+      {MARK_TOOLS.map((tool) => (
         <ToolbarToggle
-          key={name}
-          label={label}
+          key={tool.name}
+          label={tool.label}
           hint={null}
-          isPressed={isActive(name)}
+          isPressed={isActive(tool.name)}
           isDisabled={isDisabled}
-          className={cn(LETTER_TOOL_CLASS, className)}
+          className={
+            "icon" in tool
+              ? ICON_TOOL_CLASS
+              : cn(LETTER_TOOL_CLASS, tool.className)
+          }
           onPress={() => {
             if (editor !== null) {
-              toggle(editor);
+              tool.toggle(editor);
             }
           }}
         >
-          {letter}
+          {"icon" in tool ? (
+            <Icon name={tool.icon} className="size-[15px]" />
+          ) : (
+            tool.letter
+          )}
         </ToolbarToggle>
       ))}
       <HighlightMenu

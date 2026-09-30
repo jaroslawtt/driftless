@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CALLOUT_VARIANTS,
+  CODE_BLOCK_LANGUAGES,
   HIGHLIGHT_COLORS,
   TEXT_ALIGNMENTS,
 } from "../constants/constants";
@@ -37,12 +38,16 @@ const linkMark = z.strictObject({
   }),
 });
 
+// Code in a line of text is a mark without attributes, like bold. The
+// editor never puts another mark next to it (Tiptap's code mark excludes
+// every other one); sanitizeDocumentContent keeps it alone.
 const plainMark = z.strictObject({
   type: z.enum([
     DocumentMarkType.BOLD,
     DocumentMarkType.ITALIC,
     DocumentMarkType.STRIKE,
     DocumentMarkType.UNDERLINE,
+    DocumentMarkType.CODE,
   ]),
 });
 
@@ -70,6 +75,26 @@ const hardBreakNode = z.strictObject({
 });
 
 const inlineNode = z.discriminatedUnion("type", [textNode, hardBreakNode]);
+
+// The text of a code block: ProseMirror's "text*" with no marks, so no
+// hardBreak (a line break is "\n" in the text) and no `marks` key at all.
+const codeTextNode = z.strictObject({
+  type: z.literal(DocumentNodeType.TEXT),
+  text: z.string().min(1).refine(isStorableText),
+});
+
+// The language comes only from the closed list (ADR-0009, decisions 3 and
+// 5); null, or no attrs, is the default, which sanitizeDocumentContent
+// writes out as "plaintext".
+const codeBlockNode = z.strictObject({
+  type: z.literal(DocumentNodeType.CODE_BLOCK),
+  attrs: z
+    .strictObject({
+      language: z.enum(CODE_BLOCK_LANGUAGES).nullable().optional(),
+    })
+    .optional(),
+  content: z.array(codeTextNode).optional(),
+});
 
 // TextAlign writes textAlign on every paragraph and heading, null for the
 // default; documents saved before it have no attrs on a paragraph at all.
@@ -117,6 +142,7 @@ type BlockNodePayload =
   | { content: ListItemNodePayload[]; type: "bulletList" }
   | { content: TaskItemNodePayload[]; type: "taskList" }
   | { type: "horizontalRule" }
+  | z.infer<typeof codeBlockNode>
   | {
       attrs?: { variant?: DocumentCalloutVariant | undefined } | undefined;
       content: [ParagraphNodePayload, ...BlockNodePayload[]];
@@ -176,6 +202,7 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
       content: z.array(taskItemNode).min(1),
     }),
     z.strictObject({ type: z.literal(DocumentNodeType.HORIZONTAL_RULE) }),
+    codeBlockNode,
     z.strictObject({
       type: z.literal(DocumentNodeType.CALLOUT),
       attrs: z

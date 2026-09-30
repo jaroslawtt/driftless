@@ -1,5 +1,6 @@
 import {
   CALLOUT_VARIANTS,
+  CODE_BLOCK_LANGUAGES,
   type TextAlignment,
 } from "../../constants/constants";
 import {
@@ -45,9 +46,13 @@ const sanitizeMark = (mark: MarkPayload): DocumentMark | null => {
   return href === null ? null : { type: "link", attrs: { href } };
 };
 
+const CODE_MARK = { type: "code" } as const satisfies DocumentMark;
+
 // `marks` is left out when none is left, as ProseMirror writes it. A text
 // holds at most one mark of each type (two links on one text are invalid in
-// ProseMirror): the first one that survives sanitizeMark is kept.
+// ProseMirror): the first one that survives sanitizeMark is kept. Code in
+// a line of text stands alone: Tiptap's code mark excludes every other
+// mark, so ProseMirror would refuse to open a text that has both.
 const sanitizeMarks = (
   marks: MarkPayload[] | undefined,
 ): { marks?: DocumentMark[] } => {
@@ -58,6 +63,10 @@ const sanitizeMarks = (
       (mark, index, all) =>
         all.findIndex((other) => other.type === mark.type) === index,
     );
+
+  if (kept.some((mark) => mark.type === CODE_MARK.type)) {
+    return { marks: [CODE_MARK] };
+  }
 
   return kept.length > 0 ? { marks: kept } : {};
 };
@@ -162,6 +171,25 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
 
     case "horizontalRule": {
       return { type: "horizontalRule" };
+    }
+
+    // Not a paragraph: the text is kept exactly as typed (no trimming of
+    // spaces or line breaks), and the default language is written out.
+    case "codeBlock": {
+      const content = node.content ?? [];
+
+      return {
+        type: "codeBlock",
+        attrs: { language: node.attrs?.language ?? CODE_BLOCK_LANGUAGES[0] },
+        ...(content.length > 0
+          ? {
+              content: content.map((child) => ({
+                type: "text",
+                text: child.text,
+              })),
+            }
+          : {}),
+      };
     }
 
     case "callout": {

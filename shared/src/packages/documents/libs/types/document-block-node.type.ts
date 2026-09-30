@@ -1,4 +1,7 @@
-import { type TextAlignment } from "../constants/constants";
+import {
+  type CodeBlockLanguage,
+  type TextAlignment,
+} from "../constants/constants";
 import { type DocumentCalloutVariant } from "./document-callout-variant.type";
 import { type DocumentInlineNode } from "./document-inline-node.type";
 
@@ -44,6 +47,15 @@ type DocumentBlockNode =
   | { content: DocumentListItemNode[]; type: "bulletList" }
   | { content: DocumentTaskItemNode[]; type: "taskList" }
   | { type: "horizontalRule" }
+  | {
+      // The default, "plaintext", is written out, never null (ADR-0009,
+      // decision 3).
+      attrs: { language: CodeBlockLanguage };
+      // The text as typed, line breaks ("\n"), tabs and edge spaces
+      // included; no marks. An empty block has no `content` key.
+      content?: { text: string; type: "text" }[];
+      type: "codeBlock";
+    }
   | {
       attrs: { variant: DocumentCalloutVariant };
       // ProseMirror's "paragraph (paragraph | bulletList | orderedList |

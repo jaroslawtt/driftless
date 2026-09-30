@@ -216,6 +216,21 @@ const ICON_PATHS = {
       <path d="M12 17h.01" />
     </>
   ),
+  // Code in a line of text: two angle brackets.
+  code: (
+    <>
+      <path d="M8.5 7L3.5 12l5 5" />
+      <path d="M15.5 7l5 5-5 5" />
+    </>
+  ),
+  // A code block: the brackets in a frame.
+  codeBlock: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M10 9.5L7.5 12l2.5 2.5" />
+      <path d="M14 9.5l2.5 2.5-2.5 2.5" />
+    </>
+  ),
   link: (
     <>
       <path d="M10 13a4 4 0 0 0 5.7.4l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.4 1.4" />

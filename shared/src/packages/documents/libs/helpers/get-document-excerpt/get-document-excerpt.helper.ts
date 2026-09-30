@@ -22,6 +22,9 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
       return block.content.flatMap((item) => item.content);
     }
 
+    // A code block is skipped whole (ADR-0009, decision 8): code without
+    // its line breaks is unreadable in a list row.
+    case "codeBlock":
     case "heading":
     case "horizontalRule":
     case "paragraph": {

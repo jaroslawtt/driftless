@@ -7,6 +7,7 @@ const DocumentMarkType = {
   UNDERLINE: "underline",
   LINK: "link",
   HIGHLIGHT: "highlight",
+  CODE: "code",
 } as const;
 
 export { DocumentMarkType };

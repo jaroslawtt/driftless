@@ -42,6 +42,23 @@ describe("isDocumentBlank", () => {
       ],
       false,
     ],
+    // Блок кода — тоже textblock, но пустой блок кода автор вставил сам:
+    // шаблоны должны уйти, toolbar — ожить (rich-text/04, «Решения»).
+    [
+      "пустой блок кода под пустым названием",
+      [EMPTY_TITLE, { type: "codeBlock", attrs: { language: "plaintext" } }],
+      false,
+    ],
+    [
+      "только пустой блок кода",
+      [{ type: "codeBlock", attrs: { language: "typescript" } }],
+      false,
+    ],
+    [
+      "пустой заголовок второго уровня",
+      [EMPTY_TITLE, { type: "heading", attrs: { level: 2 } }],
+      true,
+    ],
   ])("%s → %s", (_, content, expected) => {
     expect(isDocumentBlank(toNode(content))).toBe(expected);
   });
