@@ -467,10 +467,14 @@ describe("DocumentEditorPage", () => {
       "Bold",
       "Italic",
       "Underline",
+      "Highlight",
       "Bulleted list",
       "Checklist",
       "Quote",
       "Link",
+      "Align left",
+      "Align center",
+      "Align right",
       "Insert",
     ]);
     // Курсор в названии: туда блоки не вставляются, Insert неактивна

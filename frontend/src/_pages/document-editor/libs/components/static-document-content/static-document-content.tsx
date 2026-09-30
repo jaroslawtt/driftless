@@ -1,3 +1,4 @@
+import { TEXT_ALIGNMENTS, type TextAlignment } from "@shared/index";
 import { type Extensions, type JSONContent } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import { type FC, Fragment, type ReactNode } from "react";
@@ -58,6 +59,18 @@ const getPlaceholderAttributes = (
     : { className: "is-empty", "data-placeholder": placeholder };
 };
 
+// The style TextAlign's renderHTML puts on an aligned paragraph or heading
+// (text-align), which the mappings here would otherwise drop: the text
+// would stand on the left until the editor mounts.
+const getTextAlignAttributes = (
+  node: TextBlockNode,
+): { style?: { textAlign: TextAlignment } } => {
+  const textAlign: unknown = node.attrs["textAlign"];
+  const alignment = TEXT_ALIGNMENTS.find((value) => value === textAlign);
+
+  return alignment === undefined ? {} : { style: { textAlign: alignment } };
+};
+
 const HEADING_TAGS = { 1: "h1", 2: "h2", 3: "h3" } as const;
 
 const getHeadingTag = (node: TextBlockNode): "h1" | "h2" | "h3" => {
@@ -86,10 +99,19 @@ const render = (
         heading: ({ node, parent, children }) => {
           const Tag = getHeadingTag(node);
 
-          return <Tag {...getAttributes(node, parent)}>{children}</Tag>;
+          return (
+            <Tag
+              {...getAttributes(node, parent)}
+              {...getTextAlignAttributes(node)}
+            >
+              {children}
+            </Tag>
+          );
         },
         paragraph: ({ node, parent, children }) => (
-          <p {...getAttributes(node, parent)}>{children}</p>
+          <p {...getAttributes(node, parent)} {...getTextAlignAttributes(node)}>
+            {children}
+          </p>
         ),
       },
     },

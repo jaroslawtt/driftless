@@ -41,6 +41,11 @@
   --color-avatar-medium: var(--avatar-medium);
   --color-avatar-light: var(--avatar-light);
   --color-row-selected: var(--row-selected);
+  --color-highlight-yellow: var(--highlight-yellow);
+  --color-highlight-green: var(--highlight-green);
+  --color-highlight-blue: var(--highlight-blue);
+  --color-highlight-red: var(--highlight-red);
+  --color-highlight-purple: var(--highlight-purple);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -88,6 +93,20 @@
      muted/50 over white comes to. Opaque, so the 2px ring around an avatar
      in that row can take the same colour and still hide what it overlaps. */
   --row-selected: oklch(0.985 0 0);
+  /* The highlight palette (ADR-0009, decision 4): a highlight mark stores
+     only the key, these are its colours. Contrast of the text drawn on
+     them, WCAG 2 in sRGB: --foreground 14.4:1 or more (yellow 17.0, green
+     16.4, blue 14.7, red 14.4, purple 14.5), the body's --primary 13.0:1
+     or more, --foreground-600 5.68:1 or more (yellow 6.70, green 6.44,
+     blue 5.81, red 5.68, purple 5.71) — a quote's text, and a done
+     checklist item's highlighted text, which would be 3.45–4.07:1 in its
+     --muted-foreground (yellow 4.07, green 3.91, blue 3.52, red 3.45,
+     purple 3.46). Light theme only. */
+  --highlight-yellow: oklch(0.945 0.129 101.54);
+  --highlight-green: oklch(0.925 0.084 156);
+  --highlight-blue: oklch(0.9 0.05 250);
+  --highlight-red: oklch(0.9 0.05 18);
+  --highlight-purple: oklch(0.9 0.05 305);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -239,6 +258,40 @@
       @apply underline underline-offset-2;
     }
 
+    /* A highlight carries its palette key in data-color and no inline
+       style (DocumentHighlight); the text keeps its own colour. */
+    & mark {
+      @apply bg-highlight-yellow text-inherit;
+    }
+
+    & mark[data-color="green"] {
+      @apply bg-highlight-green;
+    }
+
+    & mark[data-color="blue"] {
+      @apply bg-highlight-blue;
+    }
+
+    & mark[data-color="red"] {
+      @apply bg-highlight-red;
+    }
+
+    & mark[data-color="purple"] {
+      @apply bg-highlight-purple;
+    }
+
+    /* In Windows high contrast (forced colours) the palette is replaced by
+       the system's own highlight pair, so the text stays readable.
+       !important: the data-color rules above and the done checklist item's
+       rule below are more specific than a bare mark. */
+    @media (forced-colors: active) {
+      & mark {
+        forced-color-adjust: none;
+        background-color: Mark !important;
+        color: MarkText !important;
+      }
+    }
+
     & blockquote {
       @apply mb-6 border-l-2 border-border py-0.5 pl-4 text-base leading-[1.6] text-foreground-600;
     }
@@ -282,6 +335,12 @@
        #A1A1AA (2.6:1), as on the static page. */
     & ul[data-type="taskList"] > li[data-checked="true"] > div {
       @apply text-muted-foreground line-through;
+    }
+
+    /* muted-foreground on a highlight is 3.45–4.07:1; foreground-600 keeps
+       5.68:1 or more on every palette colour (figures at --highlight-*). */
+    & ul[data-type="taskList"] > li[data-checked="true"] > div mark {
+      @apply text-foreground-600;
     }
 
     /* Blocks inside a list item (a checklist item's text sits in a div) or

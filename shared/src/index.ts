@@ -49,12 +49,16 @@ export {
   getDocumentExcerpt,
   getDocumentTitle,
   getLinkHref,
+  HIGHLIGHT_COLORS,
+  type HighlightColor,
   sanitizeDocumentContent,
   type ShareLinkJoinResponseDto,
   shareLinkJoinResponseValidationSchema,
   type ShareLinkResponseDto,
   shareLinkResponseValidationSchema,
   ShareLinksApiPath,
+  TEXT_ALIGNMENTS,
+  type TextAlignment,
 } from "./packages/documents/documents";
 export {
   type UserSignInRequestDto,

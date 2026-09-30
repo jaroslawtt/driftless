@@ -5,8 +5,10 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { ChecklistItem } from "./checklist-item.extension";
+import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
+import { DocumentTextAlign } from "./document-text-align.extension";
 import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
 
@@ -45,6 +47,8 @@ const getDocumentExtensions = (
       orderedList: false,
     }),
     DocumentLink,
+    DocumentHighlight,
+    DocumentTextAlign,
     DocumentOrderedList,
     TaskList,
     ChecklistItem,

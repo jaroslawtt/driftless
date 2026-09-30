@@ -1,10 +1,12 @@
+import { type HighlightColor, type TextAlignment } from "@shared/index";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, type ReactNode } from "react";
 import { BLOCK_TYPES, TOOLBAR_TOOL_CLASS } from "../../constants/constants";
-import { isInDocumentTitle } from "../../helpers/helpers";
+import { isHighlightColor, isInDocumentTitle } from "../../helpers/helpers";
 import { type BlockType } from "../../types/types";
 import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
+import { HighlightMenu } from "../highlight-menu/highlight-menu";
 import { InsertMenu } from "../insert-menu/insert-menu";
 import { LinkPopover } from "../link-popover/link-popover";
 import { Icon } from "~/libs/components/components";
@@ -32,6 +34,11 @@ type ToolbarState = {
   linkHref: string | null;
   // The caret is in the document's title, where no block is inserted.
   isInTitle: boolean;
+  highlightColor: HighlightColor | null;
+  // Some of the selected text is highlighted ("Remove highlight" applies).
+  hasHighlight: boolean;
+  // The alignment of the blocks under the selection; null when they differ.
+  textAlign: TextAlignment | null;
 };
 
 const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
@@ -94,11 +101,80 @@ const BLOCK_TOOLS = [
   },
 ] as const;
 
+// Left is the default alignment: it removes textAlign rather than writing
+// "left", so the editor holds what the documents API stores (ADR-0009).
+const ALIGN_TOOLS = [
+  {
+    label: "Align left",
+    value: "left",
+    icon: "alignLeft",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().unsetTextAlign().run(),
+  },
+  {
+    label: "Align center",
+    value: "center",
+    icon: "alignCenter",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().setTextAlign("center").run(),
+  },
+  {
+    label: "Align right",
+    value: "right",
+    icon: "alignRight",
+    apply: (editor: Editor): boolean =>
+      editor.chain().focus().setTextAlign("right").run(),
+  },
+] as const satisfies readonly {
+  label: string;
+  value: TextAlignment;
+  icon: string;
+  apply: (editor: Editor) => boolean;
+}[];
+
 const TOGGLE_NAMES = [
   ...MARK_TOOLS.map(({ name }) => name),
   ...BLOCK_TOOLS.map(({ name }) => name),
   "link",
+  "highlight",
 ];
+
+// The alignment of every text block the selection touches, or null when
+// they differ. A block with no textAlign (null) is aligned left. Each text
+// block is read by itself: editor.isActive({ textAlign }) also counts the
+// list items around the text, which have no textAlign, and so saw no
+// alignment across two centered list items.
+const getTextAlign = (editor: Editor): TextAlignment | null => {
+  const { from, to } = editor.state.selection;
+  const alignments = new Set<TextAlignment>();
+
+  editor.state.doc.nodesBetween(from, to, (node) => {
+    if (!node.isTextblock) {
+      return true;
+    }
+
+    const value: unknown = node.attrs["textAlign"];
+
+    alignments.add(value === "center" || value === "right" ? value : "left");
+
+    return false;
+  });
+
+  const [only] = alignments;
+
+  return alignments.size === 1 && only !== undefined ? only : null;
+};
+
+// Whether any text in the selection is highlighted, all of it or not; at
+// a caret, whether the text typed there will be.
+const hasHighlight = (editor: Editor): boolean => {
+  const { from, to, empty } = editor.state.selection;
+  const type = editor.schema.marks["highlight"];
+
+  return empty || type === undefined
+    ? editor.isActive("highlight")
+    : editor.state.doc.rangeHasMark(from, to, type);
+};
 
 const getBlockType = (editor: Editor): BlockType => {
   const current = BLOCK_TYPES.find(({ level }) => {
@@ -112,12 +188,18 @@ const getBlockType = (editor: Editor): BlockType => {
 
 const getToolbarState = (editor: Editor): ToolbarState => {
   const href: unknown = editor.getAttributes("link")["href"];
+  const active = TOGGLE_NAMES.filter((name) => editor.isActive(name));
+  const color: unknown = editor.getAttributes("highlight")["color"];
 
   return {
     blockType: getBlockType(editor),
-    active: TOGGLE_NAMES.filter((name) => editor.isActive(name)),
+    active,
     linkHref: typeof href === "string" ? href : null,
     isInTitle: isInDocumentTitle(editor.state.doc, editor.state.selection.from),
+    highlightColor:
+      active.includes("highlight") && isHighlightColor(color) ? color : null,
+    hasHighlight: hasHighlight(editor),
+    textAlign: getTextAlign(editor),
   };
 };
 
@@ -167,6 +249,10 @@ const ToolbarDivider: FC = () => {
 // follows the formatting under the caret. One toolbar tab stop: arrow keys,
 // Home and End move between the controls (Radix Toolbar's roving tabindex).
 // Without an editor the controls are drawn but marked unavailable.
+// Narrower than its controls (below about 850px of window), the toolbar
+// scrolls sideways rather than wrapping or clipping, and a control that
+// takes focus is scrolled into view, so no control is focused while hidden
+// (ticket rich-text/03, «Решения»).
 const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
   // The selector reads the `editor` prop, not the snapshot's: when the editor
   // appears after mount, Tiptap's snapshot still holds null until the first
@@ -186,8 +272,20 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
   return (
     <Toolbar.Root
       aria-label="Formatting"
+      // Radix moves focus with preventScroll, so a control reached with the
+      // arrow keys would stay hidden past the edge; bring it into view.
+      // (jsdom has no scrollIntoView, as SlashMenu notes.)
+      onFocus={(event) => {
+        if (event.target instanceof HTMLElement) {
+          event.target.scrollIntoView?.({
+            block: "nearest",
+            inline: "nearest",
+          });
+        }
+      }}
       className={cn(
         "flex h-11 shrink-0 items-center gap-0.5 border-b border-muted px-5",
+        "overflow-x-auto overflow-y-hidden scroll-px-5 [scrollbar-width:thin] *:shrink-0",
         isInert && "[&_button]:text-foreground-400",
       )}
     >
@@ -213,6 +311,12 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
           {letter}
         </ToolbarToggle>
       ))}
+      <HighlightMenu
+        editor={editor}
+        color={state?.highlightColor ?? null}
+        canRemove={state?.hasHighlight ?? false}
+        className={ICON_TOOL_CLASS}
+      />
       <ToolbarDivider />
       {BLOCK_TOOLS.map(({ label, name, icon, hint, toggle }) => (
         <ToolbarToggle
@@ -237,6 +341,24 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         isActive={isActive("link")}
         className={ICON_TOOL_CLASS}
       />
+      <ToolbarDivider />
+      {ALIGN_TOOLS.map(({ label, value, icon, apply }) => (
+        <ToolbarToggle
+          key={value}
+          label={label}
+          hint={null}
+          isPressed={state?.textAlign === value}
+          isDisabled={isDisabled}
+          className={ICON_TOOL_CLASS}
+          onPress={() => {
+            if (editor !== null) {
+              apply(editor);
+            }
+          }}
+        >
+          <Icon name={icon} className="size-[15px]" />
+        </ToolbarToggle>
+      ))}
       <ToolbarDivider />
       <InsertMenu editor={editor} isInTitle={state?.isInTitle ?? false} />
     </Toolbar.Root>

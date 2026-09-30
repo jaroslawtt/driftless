@@ -97,6 +97,35 @@ const ICON_PATHS = {
   comment: (
     <path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />
   ),
+  // The toolbar's highlight and alignment controls (ADR-0009). The design
+  // has none of these; they follow lucide's shapes in the same line style.
+  highlight: (
+    <>
+      <path d="M9 11l-6 6v3h9l3-3" />
+      <path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+    </>
+  ),
+  alignLeft: (
+    <>
+      <path d="M21 5H3" />
+      <path d="M15 12H3" />
+      <path d="M17 19H3" />
+    </>
+  ),
+  alignCenter: (
+    <>
+      <path d="M21 5H3" />
+      <path d="M17 12H7" />
+      <path d="M19 19H5" />
+    </>
+  ),
+  alignRight: (
+    <>
+      <path d="M21 5H3" />
+      <path d="M21 12H9" />
+      <path d="M21 19H7" />
+    </>
+  ),
   bulletedList: (
     <>
       <path d="M9 6h11" />

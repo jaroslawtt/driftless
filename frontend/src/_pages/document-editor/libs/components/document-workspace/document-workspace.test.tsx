@@ -764,10 +764,14 @@ describe("DocumentWorkspace", () => {
       "Bold",
       "Italic",
       "Underline",
+      "Highlight",
       "Bulleted list",
       "Checklist",
       "Quote",
       "Link",
+      "Align left",
+      "Align center",
+      "Align right",
       "Insert",
     ]);
 
