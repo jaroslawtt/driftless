@@ -79,6 +79,9 @@ const getHeadingTag = (node: TextBlockNode): "h1" | "h2" | "h3" => {
   return level === 2 || level === 3 ? HEADING_TAGS[level] : HEADING_TAGS[1];
 };
 
+// Nodes without a mapping below — the divider and the callout among them —
+// are drawn by their extension's own renderHTML, the same HTML the editor
+// writes (ADR-0009, decision 9).
 const render = (
   content: JSONContent,
   extensions: Extensions,

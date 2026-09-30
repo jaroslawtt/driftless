@@ -31,6 +31,10 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-callout-info: var(--callout-info);
+  --color-callout-info-border: var(--callout-info-border);
+  --color-callout-warning: var(--callout-warning);
+  --color-callout-warning-border: var(--callout-warning-border);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -110,6 +114,18 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
+  /* A document's callout (ADR-0009, decisions 1 and 3): a fill and a bar
+     per variant, blue for info and amber for warning. On either fill the
+     document's text, primary, is above 16:1 and muted-foreground (a done
+     checklist item) above 4.5:1, which is why the blue fill is lighter
+     than blue-50 (4.3:1 there). The bar (the callout's left edge) and the
+     variant icon are drawn in the -border colour: 3.8:1 against the page
+     and 3.6:1 (info) / 3.7:1 (warning) against the fill, above the 3:1 a
+     block's edge and an icon need. */
+  --callout-info: oklch(0.985 0.01 254.604);
+  --callout-info-border: oklch(0.623 0.214 259.815);
+  --callout-warning: oklch(0.987 0.022 95.277);
+  --callout-warning-border: oklch(0.62 0.17 54);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -296,6 +312,83 @@
       @apply mb-6 border-l-2 border-border py-0.5 pl-4 text-base leading-[1.6] text-foreground-600;
     }
 
+    /* The divider: a 1px line in the border colour, spaced as a paragraph.
+       Selected as a whole (a click, or Backspace next to it), it gets the
+       checkbox's focus outline. */
+    & hr {
+      @apply mb-5 border-t border-border;
+    }
+
+    & hr.ProseMirror-selectednode {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
+    /* The callout: a fill, a 4px bar on the left and the variant's icon
+       (an "i" in a circle, or a warning triangle) in the left padding, so
+       the variant does not rest on colour alone. The icon is a ::before
+       mask, positioned outside the text: it is not document content, the
+       caret never reaches it, and it sits on the first line (0.75rem of
+       padding, then half of the 1.7em line, less half the icon). Print
+       keeps the fill and the icon; forced colours (below) keep the icon
+       and tell the variants apart by the bar's style. */
+    & aside[data-type="callout"] {
+      @apply relative mb-5 rounded-r-md border-l-4 py-3 pr-4 pl-11;
+      print-color-adjust: exact;
+    }
+
+    & aside[data-type="callout"]::before {
+      @apply pointer-events-none absolute left-3.5 size-[18px] select-none;
+      top: calc(0.75rem + 0.85em - 9px);
+      content: "";
+      mask-position: center;
+      mask-repeat: no-repeat;
+      mask-size: contain;
+      print-color-adjust: exact;
+    }
+
+    & aside[data-type="callout"][data-variant="info"] {
+      @apply border-callout-info-border bg-callout-info;
+    }
+
+    & aside[data-type="callout"][data-variant="info"]::before {
+      @apply bg-callout-info-border;
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E");
+    }
+
+    & aside[data-type="callout"][data-variant="warning"] {
+      @apply border-callout-warning-border bg-callout-warning;
+    }
+
+    & aside[data-type="callout"][data-variant="warning"]::before {
+      @apply bg-callout-warning-border;
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 4.2L2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9.5v4M12 17h.01'/%3E%3C/svg%3E");
+    }
+
+    /* A callout selected as a whole node gets the divider's outline. */
+    & aside[data-type="callout"].ProseMirror-selectednode {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
+    /* Forced colours drop the fill and recolour the bar: a thin frame
+       shows the block, a dashed bar marks a warning, and the icon keeps a
+       system colour instead of vanishing with the background. */
+    @media (forced-colors: active) {
+      & aside[data-type="callout"] {
+        border-width: 1px 1px 1px 4px;
+        border-style: solid;
+      }
+
+      & aside[data-type="callout"][data-variant="warning"] {
+        border-left-style: dashed;
+      }
+
+      /* [data-variant] matches the variant rules' weight above. */
+      & aside[data-type="callout"][data-variant]::before {
+        forced-color-adjust: none;
+        background-color: CanvasText;
+      }
+    }
+
     & ul:not([data-type="taskList"]) {
       @apply mb-5 list-disc pl-5;
     }
@@ -345,12 +438,14 @@
 
     /* Blocks inside a list item (a checklist item's text sits in a div) or
        a quote sit flush: the list or the quote carries the spacing. So do
-       the last item of a list and the last block of the document. */
+       the last item of a list, the last block of a quote or a callout and
+       the last block of the document. */
     & li > *,
     & li > div > p,
     & ul > li:last-child,
     & ol > li:last-child,
     & blockquote > :last-child,
+    & aside[data-type="callout"] > :last-child,
     & > :last-child {
       @apply mb-0;
     }

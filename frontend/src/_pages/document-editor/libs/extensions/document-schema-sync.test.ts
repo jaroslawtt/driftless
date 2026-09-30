@@ -23,7 +23,7 @@ const attribute = (name: string, value: string): string => {
 // с абзацем внутри, маркированный и нумерованный списки (с номером начала и
 // стилем, с нечисловым номером и чужим стилем, с вложенным списком),
 // чек-лист с отмеченным и неотмеченным пунктом, перенос строки и все метки,
-// ссылка тоже.
+// ссылка тоже; разделитель и callout обоих вариантов, со списком внутри.
 const EVERY_BLOCK_AND_MARK_HTML = [
   "<h1>Title</h1>",
   "<h2>Section</h2>",
@@ -47,6 +47,15 @@ const EVERY_BLOCK_AND_MARK_HTML = [
   `<li ${attribute("data-type", "taskItem")} ${attribute("data-checked", "true")}><p>Done</p></li>`,
   `<li ${attribute("data-type", "taskItem")} ${attribute("data-checked", "false")}><p>To do</p></li>`,
   "</ul>",
+  "<hr>",
+  `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "info")}>`,
+  "<p>Info</p><ul><li><p>In a callout</p></li></ul></aside>",
+  `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "warning")}>`,
+  "<p>Warning</p>",
+  // Абзац в callout — обычный абзац: выравнивание и выделение цветом тоже.
+  `<p ${attribute("style", "text-align: center")}>`,
+  `<mark ${attribute("data-color", "yellow")}>Centered in a callout</mark>`,
+  "</p></aside>",
 ].join("");
 
 let editor: Editor | null = null;

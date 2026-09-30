@@ -1,4 +1,5 @@
 export {
+  CALLOUT_VARIANTS,
   DEFAULT_DOCUMENT_TITLE,
   HIGHLIGHT_COLORS,
   type HighlightColor,
@@ -25,6 +26,7 @@ export {
 export {
   type DocumentAccessValue,
   type DocumentBlockNode,
+  type DocumentCalloutVariant,
   type DocumentContent,
   type DocumentContentPayload,
   type DocumentCreateRequestDto,

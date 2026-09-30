@@ -7,8 +7,10 @@ export {
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
+export { isDividerAllowed } from "./is-divider-allowed.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";
 export { isHighlightColor } from "./is-highlight-color.helper";
 export { isInDocumentTitle } from "./is-in-document-title.helper";
 export { reloadPage } from "./reload-page.helper";
 export { runInsertItem } from "./run-insert-item.helper";
+export { setCallout } from "./set-callout.helper";

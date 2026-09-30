@@ -1,11 +1,16 @@
 import { z } from "zod";
-import { HIGHLIGHT_COLORS, TEXT_ALIGNMENTS } from "../constants/constants";
+import {
+  CALLOUT_VARIANTS,
+  HIGHLIGHT_COLORS,
+  TEXT_ALIGNMENTS,
+} from "../constants/constants";
 import {
   DocumentMarkType,
   DocumentNodeType,
   DocumentValidationRule,
 } from "../enums/enums";
 import { isStorableText } from "../helpers/is-storable-text/is-storable-text.helper";
+import { type DocumentCalloutVariant } from "../types/document-callout-variant.type";
 
 // Tiptap JSON as the editor sends it (ADR-0007, decision 4). Only the nodes
 // and marks getDocumentExtensions enables in the frontend are accepted, each
@@ -110,7 +115,24 @@ type BlockNodePayload =
     }
   | { content: BlockNodePayload[]; type: "blockquote" }
   | { content: ListItemNodePayload[]; type: "bulletList" }
-  | { content: TaskItemNodePayload[]; type: "taskList" };
+  | { content: TaskItemNodePayload[]; type: "taskList" }
+  | { type: "horizontalRule" }
+  | {
+      attrs?: { variant?: DocumentCalloutVariant | undefined } | undefined;
+      content: [ParagraphNodePayload, ...BlockNodePayload[]];
+      type: "callout";
+    };
+
+// The blocks a callout holds after its first paragraph: ProseMirror's
+// "paragraph (paragraph | bulletList | orderedList | taskList)*" (ADR-0009,
+// decision 3). No heading, quote, rule or callout directly; a list item
+// inside may still hold any block, as elsewhere.
+const CALLOUT_CHILD_TYPES: ReadonlySet<string> = new Set([
+  DocumentNodeType.PARAGRAPH,
+  DocumentNodeType.BULLET_LIST,
+  DocumentNodeType.ORDERED_LIST,
+  DocumentNodeType.TASK_LIST,
+]);
 
 // The nodes that hold other blocks refer back to this one. z.lazy builds the
 // union once, on first use, after every const above exists.
@@ -152,6 +174,19 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
     z.strictObject({
       type: z.literal(DocumentNodeType.TASK_LIST),
       content: z.array(taskItemNode).min(1),
+    }),
+    z.strictObject({ type: z.literal(DocumentNodeType.HORIZONTAL_RULE) }),
+    z.strictObject({
+      type: z.literal(DocumentNodeType.CALLOUT),
+      attrs: z
+        .strictObject({ variant: z.enum(CALLOUT_VARIANTS).optional() })
+        .optional(),
+      content: z.tuple(
+        [paragraphNode],
+        blockNode.refine((node) => CALLOUT_CHILD_TYPES.has(node.type), {
+          message: "A callout holds only paragraphs and lists",
+        }),
+      ),
     }),
   ]);
 });

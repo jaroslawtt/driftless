@@ -1,7 +1,7 @@
 # 01 — Меню «/» и меню «Insert» для существующих блоков
 
 Type: task
-Status: claimed — 2026-09-29
+Status: done — 2026-09-29, PR #27
 Blocked by: none
 Source: [ADR-0009](../../../docs/adr/0009-rich-text-elements.md), решение 6
 
