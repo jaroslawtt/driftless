@@ -1,3 +1,4 @@
+import { closeHistory } from "@tiptap/pm/history";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { getDocumentExtensions } from "./get-document-extensions";
@@ -30,9 +31,20 @@ afterEach(() => {
 });
 
 // Нажатие клавиши так, как его получает ProseMirror.
-const press = (current: Editor, key: string): void => {
+// "Mod-Backspace" — с Ctrl: в jsdom платформа не macOS, и Mod у Tiptap —
+// Ctrl.
+const press = (current: Editor, shortcut: string): void => {
+  const parts = shortcut.split("-");
+  const key = parts.at(-1) ?? shortcut;
+  const event = new KeyboardEvent("keydown", {
+    key,
+    ctrlKey: parts.includes("Mod") || parts.includes("Ctrl"),
+    shiftKey: parts.includes("Shift"),
+    altKey: parts.includes("Alt"),
+  });
+
   current.view.someProp("handleKeyDown", (handleKeyDown) => {
-    return handleKeyDown(current.view, new KeyboardEvent("keydown", { key }));
+    return handleKeyDown(current.view, event);
   });
 };
 
@@ -150,66 +162,69 @@ const caret = (current: Editor): { from: number; to: number } => {
   return { from, to };
 };
 
-describe.each(["Backspace", "Delete"])(
-  "%s с выделением от начала названия",
-  (key) => {
-    it("до середины пункта списка: остаток пункта — в названии, список ниже", () => {
-      const current = createEditor(WITH_LIST);
+describe.each([
+  "Backspace",
+  "Delete",
+  "Mod-Backspace",
+  "Shift-Backspace",
+  "Mod-Delete",
+])("%s с выделением от начала названия", (key) => {
+  it("до середины пункта списка: остаток пункта — в названии, список ниже", () => {
+    const current = createEditor(WITH_LIST);
 
-      current.commands.setTextSelection({
-        from: 1,
-        to: positionIn(current, "Point", 2),
-      });
-      press(current, key);
-
-      expect(describeBlocks(current)).toEqual([
-        "heading1:int",
-        "bulletList:Next",
-        "paragraph:Tail",
-      ]);
-      expect(caret(current)).toEqual({ from: 1, to: 1 });
+    current.commands.setTextSelection({
+      from: 1,
+      to: positionIn(current, "Point", 2),
     });
+    press(current, key);
 
-    it("до ячейки таблицы: название остаётся первым H1", () => {
-      const current = createEditor(WITH_TABLE);
+    expect(describeBlocks(current)).toEqual([
+      "heading1:int",
+      "bulletList:Next",
+      "paragraph:Tail",
+    ]);
+    expect(caret(current)).toEqual({ from: 1, to: 1 });
+  });
 
-      current.commands.setTextSelection({
-        from: 1,
-        to: positionIn(current, "A1", 1),
-      });
-      press(current, key);
+  it("до ячейки таблицы: название остаётся первым H1", () => {
+    const current = createEditor(WITH_TABLE);
 
-      expect(describeBlocks(current)[0]).toBe("heading1:1");
-      expect(caret(current)).toEqual({ from: 1, to: 1 });
+    current.commands.setTextSelection({
+      from: 1,
+      to: positionIn(current, "A1", 1),
     });
+    press(current, key);
 
-    it("до конца документа: пустое название", () => {
-      const current = createEditor(WITH_BODY);
+    expect(describeBlocks(current)[0]).toBe("heading1:1");
+    expect(caret(current)).toEqual({ from: 1, to: 1 });
+  });
 
-      current.commands.setTextSelection({
-        from: 1,
-        to: current.state.doc.content.size - 1,
-      });
-      press(current, key);
+  it("до конца документа: пустое название", () => {
+    const current = createEditor(WITH_BODY);
 
-      expect(describeBlocks(current)[0]).toBe("heading1:");
-      expect(caret(current)).toEqual({ from: 1, to: 1 });
+    current.commands.setTextSelection({
+      from: 1,
+      to: current.state.doc.content.size - 1,
     });
+    press(current, key);
 
-    it("одна правка: Undo возвращает документ и выделение", () => {
-      const current = createEditor(WITH_LIST);
-      const before = current.getJSON();
-      const to = positionIn(current, "Point", 2);
+    expect(describeBlocks(current)[0]).toBe("heading1:");
+    expect(caret(current)).toEqual({ from: 1, to: 1 });
+  });
 
-      current.commands.setTextSelection({ from: 1, to });
-      press(current, key);
-      current.commands.undo();
+  it("одна правка: Undo возвращает документ и выделение", () => {
+    const current = createEditor(WITH_LIST);
+    const before = current.getJSON();
+    const to = positionIn(current, "Point", 2);
 
-      expect(current.getJSON()).toEqual(before);
-      expect(caret(current)).toEqual({ from: 1, to });
-    });
-  },
-);
+    current.commands.setTextSelection({ from: 1, to });
+    press(current, key);
+    current.commands.undo();
+
+    expect(current.getJSON()).toEqual(before);
+    expect(caret(current)).toEqual({ from: 1, to });
+  });
+});
 
 describe("остальные выделения — как раньше", () => {
   it("всё название: пустое название, абзацы под ним на месте", () => {
@@ -321,5 +336,89 @@ describe("вырезание и ввод поверх выделения от н
       "paragraph:Tail",
     ]);
     expect(caret(current)).toEqual({ from: 2, to: 2 });
+  });
+});
+
+describe("только локальный ввод: история и чужие изменения не заменяются", () => {
+  it("три удаления от начала названия, Undo ×3 и Redo ×3: все шаги на месте", () => {
+    const current = createEditor({
+      type: "doc",
+      content: [
+        TITLE,
+        paragraph("One"),
+        paragraph("Two"),
+        paragraph("Three"),
+        paragraph("Tail"),
+      ],
+    });
+    const before = current.getJSON();
+
+    for (let edit = 0; edit < 3; edit += 1) {
+      // Выделение от начала названия до конца абзаца под ним — на нём
+      // результат redo совпадает с deleteSelection.
+      const secondLine = current.state.doc.child(1);
+      const titleSize = current.state.doc.child(0).nodeSize;
+
+      current.commands.setTextSelection({
+        from: 1,
+        to: titleSize + secondLine.nodeSize - 1,
+      });
+      press(current, "Backspace");
+      current.view.dispatch(closeHistory(current.state.tr));
+    }
+
+    const after = current.getJSON();
+
+    expect(describeBlocks(current)).toEqual(["heading1:", "paragraph:Tail"]);
+    expect([
+      current.commands.undo(),
+      current.commands.undo(),
+      current.commands.undo(),
+    ]).toEqual([true, true, true]);
+    expect(current.getJSON()).toEqual(before);
+    expect([
+      current.commands.redo(),
+      current.commands.redo(),
+      current.commands.redo(),
+    ]).toEqual([true, true, true]);
+    expect(current.getJSON()).toEqual(after);
+  });
+
+  it("transaction с чужой meta (y-sync$) проходит как есть", () => {
+    const current = createEditor(WITH_LIST);
+    const applied: unknown[] = [];
+
+    current.on("transaction", ({ transaction }) => {
+      applied.push(transaction.getMeta("y-sync$"));
+    });
+    current.commands.setTextSelection({
+      from: 1,
+      to: positionIn(current, "Point", 2),
+    });
+
+    const remote = current.state.tr
+      .deleteSelection()
+      .setMeta("y-sync$", { isChangeOrigin: true });
+    const expected = remote.doc;
+
+    current.view.dispatch(remote);
+
+    expect(current.state.doc.eq(expected)).toBe(true);
+    expect(applied).toContainEqual({ isChangeOrigin: true });
+  });
+
+  it("deleteSelection не с клавиш и не вырезание (команда) не заменяется", () => {
+    const current = createEditor(WITH_LIST);
+
+    current.commands.setTextSelection({
+      from: 1,
+      to: positionIn(current, "Point", 2),
+    });
+
+    const expected = current.state.tr.deleteSelection().doc;
+
+    current.commands.deleteSelection();
+
+    expect(current.state.doc.eq(expected)).toBe(true);
   });
 });
