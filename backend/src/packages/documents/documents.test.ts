@@ -886,6 +886,195 @@ describe("PATCH /documents/:id", () => {
     expect(row?.excerpt).toBe("pnpm install");
   });
 
+  // Tables (ADR-0009, decisions 3, 7 and 8): a header row, a merged cell,
+  // column widths and a formatted paragraph in a cell are stored, a cell
+  // without attrs gets the defaults written out, and the excerpt in the
+  // documents list holds the cells' text row by row.
+  test("200: a table is stored with its cell attributes, and its text is in the list's excerpt", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const cell = (
+      type: "tableCell" | "tableHeader",
+      text: string,
+      attrs?: unknown,
+    ): unknown => {
+      return {
+        type,
+        ...(attrs === undefined ? {} : { attrs }),
+        content: [paragraph(text)],
+      };
+    };
+    const row = (...cells: unknown[]): unknown => {
+      return { type: "tableRow", content: cells };
+    };
+    const formatted = {
+      type: "tableCell",
+      attrs: { colspan: 1, rowspan: 1, colwidth: [180] },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { textAlign: "center" },
+          content: [
+            {
+              type: "text",
+              text: "Ada",
+              marks: [{ type: "highlight", attrs: { color: "yellow" } }],
+            },
+          ],
+        },
+      ],
+    };
+    const table = (lastCell: unknown): unknown => {
+      return {
+        type: "table",
+        content: [
+          row(
+            cell("tableHeader", "Team", {
+              colspan: 2,
+              rowspan: 1,
+              colwidth: [180, 0],
+            }),
+          ),
+          row(formatted, lastCell),
+        ],
+      };
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc(heading("Roster"), table(cell("tableCell", "Lead"))),
+        version: 1,
+      },
+    });
+    const expected = doc(
+      heading("Roster"),
+      table(
+        cell("tableCell", "Lead", { colspan: 1, rowspan: 1, colwidth: null }),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
+
+    const read = await request({
+      method: "GET",
+      path: `/documents/${created.id}`,
+      token: author.token,
+    });
+
+    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
+
+    const list = await request({
+      method: "GET",
+      path: "/documents",
+      token: author.token,
+    });
+    const { items } = (await list.json()) as {
+      items: { excerpt: string; id: string }[];
+    };
+
+    expect(items.find(({ id }) => id === created.id)?.excerpt).toBe(
+      "Team Ada Lead",
+    );
+  });
+
+  test("201: POST stores a table too", async () => {
+    const author = await signUp();
+    const table = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableHeader",
+              attrs: { colspan: 1, rowspan: 1, colwidth: [120] },
+              content: [paragraph("Name")],
+            },
+          ],
+        },
+      ],
+    };
+
+    const created = await createDocument(author, {
+      title: "",
+      content: doc(table),
+    });
+
+    expect(created.content).toEqual(doc(table));
+    expect((await storedRow(created.id))?.excerpt).toBe("Name");
+  });
+
+  test.each([
+    ["colwidth [0]", { colspan: 1, rowspan: 1, colwidth: [0] }],
+    ["colwidth [3000]", { colspan: 1, rowspan: 1, colwidth: [3000] }],
+    ["colwidth [1.5]", { colspan: 1, rowspan: 1, colwidth: [1.5] }],
+    ["colwidth not one per column", { colspan: 2, rowspan: 1, colwidth: [9] }],
+    ["colspan 51", { colspan: 51, rowspan: 1, colwidth: null }],
+    ["rowspan 0", { colspan: 1, rowspan: 0, colwidth: null }],
+  ])("422: a table cell with %s", async (_name, attrs) => {
+    const author = await signUp();
+    const created = await createDocument(author);
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc({
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", attrs, content: [paragraph("x")] },
+              ],
+            },
+          ],
+        }),
+        version: 1,
+      },
+    });
+
+    expect(response.status).toBe(422);
+    expect((await storedRow(created.id))?.version).toBe(1);
+  });
+
+  test("422: a list in a table cell", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const list = {
+      type: "bulletList",
+      content: [{ type: "listItem", content: [paragraph("x")] }],
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: {
+        title: "",
+        content: doc({
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [{ type: "tableCell", content: [list] }],
+            },
+          ],
+        }),
+        version: 1,
+      },
+    });
+
+    expect(response.status).toBe(422);
+  });
+
   test("409: a stale version gets the stored version and writes nothing", async () => {
     const author = await signUp();
     const created = await createDocument(author);

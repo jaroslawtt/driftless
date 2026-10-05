@@ -1,4 +1,8 @@
-import { type HighlightColor, type TextAlignment } from "@shared/index";
+import {
+  DocumentNodeType,
+  type HighlightColor,
+  type TextAlignment,
+} from "@shared/index";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, type ReactNode } from "react";
@@ -9,6 +13,7 @@ import { BlockTypeMenu } from "../block-type-menu/block-type-menu";
 import { HighlightMenu } from "../highlight-menu/highlight-menu";
 import { InsertMenu } from "../insert-menu/insert-menu";
 import { LinkPopover } from "../link-popover/link-popover";
+import { TableMenu } from "../table-menu/table-menu";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -43,6 +48,9 @@ type ToolbarState = {
   // block, which holds no marks. Their buttons are aria-disabled there
   // rather than pressable and doing nothing.
   unavailableMarks: string[];
+  // The caret is in a table, and that table's first row is its header row.
+  isInTable: boolean;
+  hasHeaderRow: boolean;
 };
 
 const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
@@ -192,6 +200,34 @@ const hasHighlight = (editor: Editor): boolean => {
 // Every mark a toolbar control applies.
 const MARK_NAMES = [...MARK_TOOLS.map(({ name }) => name), "highlight", "link"];
 
+// The table the caret is in, if any (a cell selection's first cell
+// counts), and whether its first row is all header cells — what "Header
+// row" toggles.
+const getTableState = (
+  editor: Editor,
+): Pick<ToolbarState, "hasHeaderRow" | "isInTable"> => {
+  const { $from } = editor.state.selection;
+
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+
+    if (node.type.name === DocumentNodeType.TABLE) {
+      const cells = node.firstChild?.children ?? [];
+
+      return {
+        isInTable: true,
+        hasHeaderRow:
+          cells.length > 0 &&
+          cells.every((cell) => {
+            return cell.type.name === DocumentNodeType.TABLE_HEADER;
+          }),
+      };
+    }
+  }
+
+  return { isInTable: false, hasHeaderRow: false };
+};
+
 const getBlockType = (editor: Editor): BlockType => {
   const current = BLOCK_TYPES.find(({ node, level }) => {
     return level === null
@@ -219,6 +255,7 @@ const getToolbarState = (editor: Editor): ToolbarState => {
     unavailableMarks: MARK_NAMES.filter((name) => {
       return !editor.can().toggleMark(name);
     }),
+    ...getTableState(editor),
   };
 };
 
@@ -392,6 +429,11 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
       ))}
       <ToolbarDivider />
       <InsertMenu editor={editor} isInTitle={state?.isInTitle ?? false} />
+      <TableMenu
+        editor={editor}
+        isInTable={state?.isInTable ?? false}
+        hasHeaderRow={state?.hasHeaderRow ?? false}
+      />
     </Toolbar.Root>
   );
 };

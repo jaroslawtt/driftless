@@ -192,6 +192,27 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
       };
     }
 
+    // Each cell's attributes are written out, the defaults included
+    // (colspan 1, rowspan 1, colwidth null, as the editor writes them), and
+    // its paragraphs go through sanitizeParagraph like any other.
+    case "table": {
+      return {
+        type: "table",
+        content: node.content.map((row) => ({
+          type: "tableRow",
+          content: row.content.map((cell) => ({
+            type: cell.type,
+            attrs: {
+              colspan: cell.attrs?.colspan ?? 1,
+              rowspan: cell.attrs?.rowspan ?? 1,
+              colwidth: cell.attrs?.colwidth ?? null,
+            },
+            content: cell.content.map(sanitizeParagraph),
+          })),
+        })),
+      };
+    }
+
     case "callout": {
       const [paragraph, ...blocks] = node.content;
 

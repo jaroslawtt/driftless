@@ -54,6 +54,33 @@ describe("isDocumentBlank", () => {
       [{ type: "codeBlock", attrs: { language: "typescript" } }],
       false,
     ],
+    // Пустую таблицу тоже вставил автор (rich-text/05): документ не пуст.
+    [
+      "пустая таблица под пустым названием",
+      [
+        EMPTY_TITLE,
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableHeader", content: [EMPTY_PARAGRAPH] },
+                { type: "tableHeader", content: [EMPTY_PARAGRAPH] },
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [
+                { type: "tableCell", content: [EMPTY_PARAGRAPH] },
+                { type: "tableCell", content: [EMPTY_PARAGRAPH] },
+              ],
+            },
+          ],
+        },
+      ],
+      false,
+    ],
     [
       "пустой заголовок второго уровня",
       [EMPTY_TITLE, { type: "heading", attrs: { level: 2 } }],

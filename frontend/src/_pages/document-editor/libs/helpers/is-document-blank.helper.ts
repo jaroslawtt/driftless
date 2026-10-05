@@ -10,7 +10,7 @@ const WRITABLE_LINE_TYPES: ReadonlySet<string> = new Set([
 
 // Whether nothing has been written yet: every top-level block is an empty
 // paragraph or heading (a new document's title and paragraph). An empty
-// list, checklist or code block is already something the writer made, so
+// list, checklist, code block or table is already something the writer made, so
 // it does not count, although a code block is a line of text too.
 const isDocumentBlank = (document: Node): boolean => {
   let isBlank = true;

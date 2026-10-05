@@ -8,6 +8,12 @@ const DocumentValidationRule = {
   // GET /documents: `pageSize` when the query has none, and its largest value.
   PAGE_SIZE_DEFAULT: 8,
   PAGE_SIZE_MAX: 50,
+  // A table cell's colspan and rowspan: whole numbers from 1 to this
+  // (ADR-0009, decision 3). The editor brings a pasted larger span down to it.
+  TABLE_CELL_SPAN_MAX: 50,
+  // A column width in a cell's colwidth, in pixels: a whole number up to
+  // this. 0 is a column without a width (see the content schema).
+  TABLE_COLUMN_WIDTH_MAX: 2000,
   // A longer title is cut to this many characters when stored.
   TITLE_MAX_LENGTH: 200,
 } as const;

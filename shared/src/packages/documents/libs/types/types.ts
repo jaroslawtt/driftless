@@ -3,6 +3,8 @@ export {
   type DocumentBlockNode,
   type DocumentListItemNode,
   type DocumentParagraphNode,
+  type DocumentTableCellNode,
+  type DocumentTableRowNode,
   type DocumentTaskItemNode,
 } from "./document-block-node.type";
 export { type DocumentCalloutVariant } from "./document-callout-variant.type";

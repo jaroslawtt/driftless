@@ -1,8 +1,7 @@
 import { CODE_BLOCK_LANGUAGES, type CodeBlockLanguage } from "@shared/index";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { AttrStep } from "@tiptap/pm/transform";
-import { combineTransactionSteps, ReactNodeViewRenderer } from "@tiptap/react";
+import { ReactNodeViewRenderer } from "@tiptap/react";
 import { type LanguageFn } from "highlight.js";
 import bash from "highlight.js/lib/languages/bash";
 import css from "highlight.js/lib/languages/css";
@@ -22,7 +21,7 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { createLowlight } from "lowlight";
 import { CodeBlockView } from "../components/code-block-view/code-block-view";
 import { CODE_BLOCK_LANGUAGE_SHORTCUT } from "../constants/constants";
-import { getCodeBlockLanguage } from "../helpers/helpers";
+import { getChangedRanges, getCodeBlockLanguage } from "../helpers/helpers";
 
 const DEFAULT_LANGUAGE = CODE_BLOCK_LANGUAGES[0];
 
@@ -70,35 +69,6 @@ const getLanguageClass = (element: HTMLElement): string | null => {
 };
 
 const normalizeLanguagePluginKey = new PluginKey("documentCodeBlockLanguage");
-
-// Where the transactions changed the document, in the new document's
-// positions: the range each step replaced, carried through the steps after
-// it. An attribute step (setNodeAttribute) replaces nothing, so its node's
-// position is taken instead.
-const getChangedRanges = (
-  oldDocument: Parameters<typeof combineTransactionSteps>[0],
-  transactions: readonly Transaction[],
-): { from: number; to: number }[] => {
-  const transform = combineTransactionSteps(oldDocument, [...transactions]);
-  const ranges: { from: number; to: number }[] = [];
-
-  transform.steps.forEach((step, index) => {
-    const after = transform.mapping.slice(index + 1);
-    const add = (from: number, to: number): void => {
-      ranges.push({ from: after.map(from, -1), to: after.map(to, 1) });
-    };
-
-    step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => {
-      add(newStart, newEnd);
-    });
-
-    if (step instanceof AttrStep) {
-      add(step.pos, step.pos + 1);
-    }
-  });
-
-  return ranges;
-};
 
 // Events inside the strip above the code (the language picker) belong to
 // the picker, not to ProseMirror, which would otherwise select the block

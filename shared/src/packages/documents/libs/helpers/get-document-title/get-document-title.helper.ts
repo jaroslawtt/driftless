@@ -44,11 +44,13 @@ const getHeadingCandidates = (
       return block.content.flatMap((item) => item.content);
     }
 
-    // A checklist item holds only paragraphs; a code block only its text.
+    // A checklist item and a table cell hold only paragraphs (ADR-0009,
+    // decision 7); a code block only its text.
     case "codeBlock":
     case "heading":
     case "horizontalRule":
     case "paragraph":
+    case "table":
     case "taskList": {
       return [];
     }

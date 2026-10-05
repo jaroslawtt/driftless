@@ -775,6 +775,7 @@ describe("DocumentWorkspace", () => {
       "Align center",
       "Align right",
       "Insert",
+      "Table",
     ]);
 
     const [first, second] = tools;
@@ -792,11 +793,12 @@ describe("DocumentWorkspace", () => {
 
     fireEvent.keyDown(second as HTMLElement, { key: "End" });
 
+    // Последняя — Table: неактивная вне таблицы, но в фокусе, как Insert.
     await waitFor(() => {
-      expect(getTool("Insert")).toHaveFocus();
+      expect(getTool("Table")).toHaveFocus();
     });
 
-    fireEvent.keyDown(getTool("Insert"), { key: "Home" });
+    fireEvent.keyDown(getTool("Table"), { key: "Home" });
 
     await waitFor(() => {
       expect(first).toHaveFocus();

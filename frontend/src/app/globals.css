@@ -575,16 +575,83 @@
       @apply text-foreground-600;
     }
 
+    /* Tables (ADR-0009, decision 7). The wrapper (div.tableWrapper, drawn
+       by Tiptap's node view and by the static render alike) scrolls a
+       table wider than the 640px column sideways; the page does not. The
+       table fills the column; a column the writer resized keeps its width
+       from the <col> the node view writes, and once every column has one,
+       the table takes their sum (an inline width). Fixed layout, so the
+       widths are the cols' and not the text's. */
+    & .tableWrapper {
+      @apply mb-5 overflow-x-auto;
+    }
+
+    & table {
+      @apply w-full table-fixed border-collapse font-sans text-[15px] leading-normal;
+    }
+
+    & th,
+    & td {
+      @apply relative border border-border px-2.5 py-1.5 text-left align-top;
+    }
+
+    /* The header row: the muted fill and semibold text. text-left above
+       undoes the browser's centred th, so a paragraph's own alignment
+       (textAlign) is what moves the text. */
+    & th {
+      @apply bg-muted font-semibold text-foreground;
+    }
+
+    /* Paragraphs in a cell sit close; the last one sits flush (below). */
+    & th > p,
+    & td > p {
+      @apply mb-2;
+    }
+
+    /* Cells selected together (a drag across cells, prosemirror-tables'
+       CellSelection): a tint over the cell, its text left as it is. */
+    & .selectedCell::after {
+      @apply pointer-events-none absolute inset-0 bg-foreground/8 content-[""];
+    }
+
+    /* The edge to drag while the pointer is over it (prosemirror-tables'
+       column-resize-handle decoration, only in an editable editor); the
+       editor takes resize-cursor meanwhile. */
+    & .column-resize-handle {
+      @apply pointer-events-none absolute top-0 -right-px -bottom-px w-[3px] bg-foreground-600;
+    }
+
+    &.resize-cursor {
+      @apply cursor-col-resize;
+    }
+
+    @media (forced-colors: active) {
+      & th {
+        @apply font-bold;
+      }
+
+      & .selectedCell::after {
+        background: Highlight;
+        opacity: 0.3;
+      }
+
+      & .column-resize-handle {
+        background: Highlight;
+      }
+    }
+
     /* Blocks inside a list item (a checklist item's text sits in a div) or
        a quote sit flush: the list or the quote carries the spacing. So do
-       the last item of a list, the last block of a quote or a callout and
-       the last block of the document. */
+       the last item of a list, the last block of a quote, a callout or a
+       table cell and the last block of the document. */
     & li > *,
     & li > div > p,
     & ul > li:last-child,
     & ol > li:last-child,
     & blockquote > :last-child,
     & aside[data-type="callout"] > :last-child,
+    & th > :last-child,
+    & td > :last-child,
     & > :last-child {
       @apply mb-0;
     }

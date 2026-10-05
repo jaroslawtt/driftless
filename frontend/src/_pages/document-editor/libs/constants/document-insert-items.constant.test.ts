@@ -21,6 +21,7 @@ describe("DOCUMENT_INSERT_ITEMS на сервере", () => {
       "task-list",
       "blockquote",
       "code-block",
+      "table",
       "horizontal-rule",
       "info-callout",
       "warning-callout",

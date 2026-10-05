@@ -1,6 +1,7 @@
 import { type ChainedCommands } from "@tiptap/react";
 import { type ComponentProps } from "react";
 import { isDividerAllowed } from "../helpers/is-divider-allowed.helper";
+import { isTableAllowed } from "../helpers/is-table-allowed.helper";
 import { setCallout } from "../helpers/set-callout.helper";
 import { type Icon } from "~/libs/components/components";
 
@@ -108,6 +109,23 @@ const DOCUMENT_INSERT_ITEMS = [
     // editor.can() says no, as it does in a callout, a checklist item and
     // a list item's first line, whose content does not allow one.
     command: (chain: ChainedCommands): ChainedCommands => chain.setCodeBlock(),
+  },
+  {
+    id: "table",
+    label: "Table",
+    keywords: ["grid", "rows", "columns", "spreadsheet"],
+    icon: "table",
+    // Three by three with a header row, the caret in its first cell. Never
+    // in a table (ADR-0009, decision 7: a cell holds paragraphs only) nor
+    // in a callout or a checklist item, whose content allows none:
+    // insertTable alone would put it a level up, next to the block.
+    command: (chain: ChainedCommands): ChainedCommands =>
+      chain.command(({ state, commands }) => {
+        return (
+          isTableAllowed(state.selection.$from) &&
+          commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+        );
+      }),
   },
   {
     id: "horizontal-rule",
