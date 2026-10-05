@@ -7,6 +7,7 @@ export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";
 export { DocumentTextAlign } from "./document-text-align.extension";
+export { DocumentTitleDelete } from "./document-title-delete.extension";
 export { DocumentTitleEnter } from "./document-title-enter.extension";
 export { EditedLabel, setEditedLabel } from "./edited-label.extension";
 export { getDocumentExtensions } from "./get-document-extensions";
