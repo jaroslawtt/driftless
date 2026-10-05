@@ -1,7 +1,7 @@
 # 02 — Backspace и Delete с выделением от начала названия
 
 Type: task
-Status: claimed — 2026-10-05
+Status: done — 2026-10-05, PR #34
 Blocked by: 01
 Source: [PR #33](https://github.com/jaroslawtt/driftless/pull/33), «not verified» отчёта: Backspace и Delete с выделением от начала названия в список удаляют название
 
