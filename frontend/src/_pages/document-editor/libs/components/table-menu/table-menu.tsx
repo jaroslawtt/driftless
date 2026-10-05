@@ -50,14 +50,14 @@ const fromCommand = (
 ): TableAction => {
   return {
     label,
-    isAvailable: (editor) => {
+    isAvailable: (editor): boolean => {
       return (
         command(editor.can().chain()).run() &&
         isInTable(editor.state) &&
         isAvailable(editor.state)
       );
     },
-    run: (editor) => {
+    run: (editor): void => {
       command(editor.chain().focus()).run();
     },
   };
@@ -97,24 +97,25 @@ const TABLE_ACTION_GROUPS: readonly (readonly TableAction[])[] = [
   [
     {
       label: "Wider column",
-      isAvailable: (editor) => canResizeColumn(editor, TABLE_COLUMN_WIDTH.STEP),
-      run: (editor) => {
+      isAvailable: (editor): boolean =>
+        canResizeColumn(editor, TABLE_COLUMN_WIDTH.STEP),
+      run: (editor): void => {
         resizeColumn(editor, TABLE_COLUMN_WIDTH.STEP);
       },
     },
     {
       label: "Narrower column",
-      isAvailable: (editor) => {
+      isAvailable: (editor): boolean => {
         return canResizeColumn(editor, -TABLE_COLUMN_WIDTH.STEP);
       },
-      run: (editor) => {
+      run: (editor): void => {
         resizeColumn(editor, -TABLE_COLUMN_WIDTH.STEP);
       },
     },
     {
       label: "Reset column widths",
       isAvailable: hasColumnWidths,
-      run: (editor) => {
+      run: (editor): void => {
         resetColumnWidths(editor);
       },
     },
