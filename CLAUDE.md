@@ -378,7 +378,8 @@ The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 text before the editor mounts), `@tiptap/suggestion` (the "/" menu) and
 `@tiptap/extension-code-block-lowlight` (the code block, with `lowlight`
 3.3.0 and `highlight.js` 11.11.2, a direct dependency because its grammars
-are imported by path), all in `frontend` only and pinned to one
+are imported by path) and `@tiptap/extension-table` (tables, on
+`prosemirror-tables`), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
@@ -595,6 +596,72 @@ whole and reads code in a line as text. "Code block" is a
 block, callout, checklist item or a list item's first line); "/" never
 opens inside a code block. `isDocumentBlank` counts only empty paragraphs
 and headings, so an empty code block ends a new document's blank state.
+
+Tables (ADR-0009, decisions 1, 3, 7, 8 and 9; ticket rich-text/05, its
+«Решения»). Four nodes, `table` → `tableRow` → `tableHeader` | `tableCell`
+(`libs/extensions/document-table.extension.ts`: `DocumentTable`,
+`DocumentTableRow`, `DocumentTableHeader`, `DocumentTableCell`, on Tiptap's).
+**A cell holds paragraphs only** (`paragraph+`): no heading, list, code,
+divider or table; a paragraph there keeps its alignment and marks. A cell
+has three attributes, `colspan`, `rowspan` (whole numbers 1–50,
+`DocumentValidationRule.TABLE_CELL_SPAN_MAX`) and `colwidth` (`null`, or
+one width per spanned column: a whole number of pixels up to 2000,
+`TABLE_COLUMN_WIDTH_MAX`, or `0` for a column without one —
+prosemirror-tables writes `[w, 0]` into a cell spanning a resized and an
+unresized column — never all zeros); Tiptap's fourth, `align`, is left out
+(alignment is the paragraphs' `textAlign`). Defaults are stored explicitly
+(`colspan: 1, rowspan: 1, colwidth: null`, as the editor writes them). **A
+row may have no cells** (stored without `content`, as ProseMirror writes
+it): prosemirror-tables leaves one when a rowspan from above covers all its
+columns (ADR-0009, «Уточнение 2026-10-05», which also records the `0`
+width). In the editor a pasted cell's attributes are clamped in
+`parseHTML` (`getPastedCellLayout`, `normalizeColumnWidths`,
+`libs/helpers/`: a colspan is cut to the columns the pasted table really
+has from the cell on, at most 50; a `colwidth="99999"` or a `<col width>`
+of 5000 is 2000; `<colgroup>` widths are taken by column, counting
+colspans to the left, rowspans from above and `<col span>`) and its content is rebuilt as paragraphs (`getCellParagraphs`: a
+`<p>` is kept, the text of any other block — list item, heading, `pre`, a
+nested table's cell — becomes a paragraph), so a Google Docs or Excel
+table saves without 422; after every transaction an `appendTransaction`
+brings every cell back into range (a drag can end between pixels or past
+2000px). `Table` is `resizable` (column edges drag while the editor is
+editable; a viewer gets no handles and no `columnResizing` plugin),
+`cellMinWidth` 80 (`TABLE_COLUMN_WIDTH`, `libs/constants/`) and
+`renderWrapper: true`, so its `renderHTML` — and so the static render,
+`getHTML()` and a copied table — has the same `div.tableWrapper` and
+`<colgroup>` widths its node view draws: nothing moves at mount. A
+reader's wrapper (the viewer's node view, `DocumentTableView`, and
+`renderHTML`, which is the static render) is a focusable region
+(`tabindex="0"`, `role="region"`, "Table"), so a wide table scrolls with
+the arrow keys in Safari too; an editable editor's is not. Every `th` has
+`scope="col"` (the only header is the header row). Tab and Shift+Tab move
+between cells, Tab in the last cell adds a row (Tiptap's); Shift+Tab in
+the first cell of a table inside a list item stays put instead of lifting
+the item. The toolbar's "Table" button (named "Table options";
+`TableMenu`, `libs/components/table-menu/`, a shadcn `DropdownMenu`, the
+last toolbar control) has Insert row above/below, Insert column
+left/right, Delete row, Delete column, Wider column / Narrower column
+(40px steps within 80–2000px, written into every cell of the column as
+prosemirror-tables' drag does: the keyboard's way to resize,
+`table-column-width.helper.ts`), Reset column widths, "Header row" (a
+`menuitemcheckbox` for the first row) and Delete table; its button is
+`aria-disabled` (and drawn in `foreground-400`) outside a table, an item is disabled where the command
+would not apply (`editor.can()`; deleting the only row or column, which
+prosemirror-tables' `can()` does not catch, via `selectedRect`). No
+merge/split (decision 2). "Table" is a `DOCUMENT_INSERT_ITEMS` entry (3×3
+with a header row, caret in its first cell); it does not apply inside a
+table, a callout or a checklist item (`isTableAllowed`), and
+`isDividerAllowed` now refuses a table too, so in a cell "/" offers only
+"Text". Shared: `DocumentTableCellNode`, `DocumentTableRowNode`; the
+schema accepts a table wherever a block may stand except a callout and a
+checklist item; `sanitizeDocumentContent` runs each cell's paragraphs
+through `sanitizeParagraph`; the excerpt reads the cells row by row, left
+to right; `getDocumentTitle` finds no heading in a table. Styles in
+`globals.css`: the wrapper scrolls a table wider than the column
+sideways, cells framed with `table-border` (3.1:1 on white), the header
+row `muted` and semibold, `.selectedCell` tinted with a 2px
+`foreground-600` frame inside, `.column-resize-handle` in
+`foreground-600`; `isDocumentBlank` treats an empty table as written.
 
 Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
 pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s

@@ -14,3 +14,9 @@ export {
   SlashMenu,
   type SlashMenuState,
 } from "./slash-menu.extension";
+export {
+  DocumentTable,
+  DocumentTableCell,
+  DocumentTableHeader,
+  DocumentTableRow,
+} from "./document-table.extension";

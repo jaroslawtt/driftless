@@ -87,6 +87,7 @@ const ALL_ITEMS = [
   "Checklist",
   "Quote",
   "Code block",
+  "Table",
   "Divider",
   "Info callout",
   "Warning callout",
@@ -210,7 +211,7 @@ describe("Меню «/»", () => {
     expect(listbox).not.toContainElement(
       document.activeElement as HTMLElement | null,
     );
-    expect(screen.getByText("12 results")).toHaveAttribute(
+    expect(screen.getByText("13 results")).toHaveAttribute(
       "aria-live",
       "polite",
     );
@@ -671,8 +672,9 @@ describe("Меню «/»", () => {
     expect(getOptionLabels(listbox)).not.toContain("Divider");
     expect(getOptionLabels(listbox)).not.toContain("Info callout");
     expect(getOptionLabels(listbox)).not.toContain("Warning callout");
-    // Блок кода — тоже не абзац.
+    // Блок кода — тоже не абзац, таблица тоже (isTableAllowed).
     expect(getOptionLabels(listbox)).not.toContain("Code block");
+    expect(getOptionLabels(listbox)).not.toContain("Table");
   });
 
   // Enter пункта чек-листа (разбить пункт) не должен опередить меню.

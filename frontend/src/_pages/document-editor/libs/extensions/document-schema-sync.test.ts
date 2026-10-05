@@ -62,6 +62,15 @@ const EVERY_BLOCK_AND_MARK_HTML = [
   `<p ${attribute("style", "text-align: center")}>`,
   `<mark ${attribute("data-color", "yellow")}>Centered in a callout</mark>`,
   "</p></aside>",
+  // Таблица (ADR-0009, решение 7): строка заголовков, ширина столбца,
+  // объединённая ячейка и абзац в ячейке с выравниванием и выделением.
+  "<table><tbody>",
+  `<tr><th ${attribute("colwidth", "120")}><p>Name</p></th><th><p>Role</p></th></tr>`,
+  `<tr><td ${attribute("colspan", "2")} ${attribute("colwidth", "120,0")}>`,
+  `<p ${attribute("style", "text-align: right")}>`,
+  `<mark ${attribute("data-color", "blue")}>Merged</mark> <strong>cell</strong>`,
+  "</p></td></tr>",
+  "</tbody></table>",
 ].join("");
 
 let editor: Editor | null = null;
@@ -211,6 +220,136 @@ describe("схема редактора и схема содержимого sha
     expect(getOrderedListStarts(json)).toEqual([expected]);
     expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
   });
+
+  const getTable = (json: JSONContent): JSONContent | undefined => {
+    return (json.content ?? []).find(
+      (block) => block.type === DocumentNodeType.TABLE,
+    );
+  };
+
+  const getCells = (json: JSONContent): JSONContent[] => {
+    return (getTable(json)?.content ?? []).flatMap((row) => row.content ?? []);
+  };
+
+  it("таблица из документа «все блоки»: attrs ячеек — только colspan, rowspan, colwidth", () => {
+    const cells = getCells(createEditor(EVERY_BLOCK_AND_MARK_HTML).getJSON());
+
+    expect(cells.map(({ type, attrs }) => ({ type, attrs }))).toEqual([
+      {
+        type: "tableHeader",
+        attrs: { colspan: 1, rowspan: 1, colwidth: [120] },
+      },
+      {
+        type: "tableHeader",
+        attrs: { colspan: 1, rowspan: 1, colwidth: null },
+      },
+      {
+        type: "tableCell",
+        attrs: { colspan: 2, rowspan: 1, colwidth: [120, 0] },
+      },
+    ]);
+    expect(cells[2]?.content).toEqual([
+      {
+        type: "paragraph",
+        attrs: { textAlign: "right" },
+        content: [
+          {
+            type: "text",
+            text: "Merged",
+            marks: [{ type: "highlight", attrs: { color: "blue" } }],
+          },
+          { type: "text", text: " " },
+          { type: "text", text: "cell", marks: [{ type: "bold" }] },
+        ],
+      },
+    ]);
+  });
+
+  // Вставленная таблица из другой программы: пределы attrs и «в ячейке
+  // только абзацы» (ADR-0009, решения 3 и 7) — иначе каждое следующее
+  // сохранение документа получало бы 422.
+  it("вставленная таблица: colspan 99 и colwidth 99999 приведены к пределам, список и заголовок в ячейке — абзацы", () => {
+    const json = createEditor(
+      [
+        "<table><tr>",
+        `<td ${attribute("colspan", "99")} ${attribute("rowspan", "x")} ${attribute("colwidth", "99999")}>`,
+        "<h2>Heading</h2><ul><li>One</li><li><p>Two</p></li></ul>",
+        "<table><tr><td>Nested</td></tr></table>",
+        "<pre><code>code</code></pre>",
+        "</td></tr>",
+        "<tr><td>a</td><td>b</td><td>c</td></tr></table>",
+      ].join(""),
+    ).getJSON();
+    const [cell] = getCells(json);
+
+    expect(json.content?.map((block) => block.type)).toEqual([
+      DocumentNodeType.TABLE,
+    ]);
+    // colspan 99 доходит лишь до трёх столбцов, которые у таблицы есть:
+    // строки не дополняются пустыми ячейками до 50.
+    expect(cell?.attrs).toEqual({
+      colspan: 3,
+      rowspan: 1,
+      colwidth: [2000, 0, 0],
+    });
+    expect(
+      getTable(json)?.content?.map((tableRow) => tableRow.content?.length),
+    ).toEqual([1, 3]);
+    expect(
+      cell?.content?.map((block) => [
+        block.type,
+        block.content?.map((inline) => inline.text).join(""),
+      ]),
+    ).toEqual([
+      ["paragraph", "Heading"],
+      ["paragraph", "One"],
+      ["paragraph", "Two"],
+      ["paragraph", "Nested"],
+      ["paragraph", "code"],
+    ]);
+    expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
+  });
+
+  it("ширина столбца из <colgroup> вставленной таблицы тоже в пределах", () => {
+    const json = createEditor(
+      [
+        `<table><colgroup><col ${attribute("width", "5000")}></colgroup>`,
+        "<tr><td>A</td></tr></table>",
+      ].join(""),
+    ).getJSON();
+
+    expect(getCells(json)[0]?.attrs).toEqual({
+      colspan: 1,
+      rowspan: 1,
+      colwidth: [2000],
+    });
+  });
+
+  // Перетаскивание границы столбца кончается где угодно: между пикселями
+  // или шире предела. Ширина правится на уровне ячейки после каждого
+  // изменения, откуда бы она ни пришла.
+  it.each([
+    [[2500.7], [2000]],
+    [[120.4], [120]],
+    [[0.2], [1]],
+    [[-3], null],
+    [[100, 200], [100]],
+  ])(
+    "ширина %j, записанная командой, хранится как %j",
+    (colwidth, expected) => {
+      const current = createEditor("<table><tr><td>A</td></tr></table>");
+
+      current.commands.setTextSelection(3);
+      current.commands.setCellAttribute("colwidth", colwidth);
+
+      const json = current.getJSON();
+
+      expect(getCells(json)[0]?.attrs?.["colwidth"]).toEqual(expected);
+      expect(documentContentValidationSchema.safeParse(json).success).toBe(
+        true,
+      );
+    },
+  );
 
   it("<ol start> больше int32 из HTML — тоже в пределах int32", () => {
     const json = createEditor(

@@ -19,6 +19,10 @@ const DocumentNodeType = {
   HORIZONTAL_RULE: "horizontalRule",
   CALLOUT: "callout",
   CODE_BLOCK: "codeBlock",
+  TABLE: "table",
+  TABLE_ROW: "tableRow",
+  TABLE_HEADER: "tableHeader",
+  TABLE_CELL: "tableCell",
 } as const;
 
 export { DocumentNodeType };

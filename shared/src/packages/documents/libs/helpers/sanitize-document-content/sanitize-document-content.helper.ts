@@ -192,6 +192,37 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
       };
     }
 
+    // Each cell's attributes are written out, the defaults included
+    // (colspan 1, rowspan 1, colwidth null, as the editor writes them), and
+    // its paragraphs go through sanitizeParagraph like any other.
+    case "table": {
+      return {
+        type: "table",
+        // A row without cells (all its columns covered by a rowspan from
+        // above) is stored without `content`, as ProseMirror writes it.
+        content: node.content.map((row) => {
+          const cells = row.content ?? [];
+
+          return {
+            type: "tableRow",
+            ...(cells.length > 0
+              ? {
+                  content: cells.map((cell) => ({
+                    type: cell.type,
+                    attrs: {
+                      colspan: cell.attrs?.colspan ?? 1,
+                      rowspan: cell.attrs?.rowspan ?? 1,
+                      colwidth: cell.attrs?.colwidth ?? null,
+                    },
+                    content: cell.content.map(sanitizeParagraph),
+                  })),
+                }
+              : {}),
+          };
+        }),
+      };
+    }
+
     case "callout": {
       const [paragraph, ...blocks] = node.content;
 

@@ -112,6 +112,66 @@ const headingNode = z.strictObject({
   content: z.array(inlineNode).optional(),
 });
 
+// A table cell's attributes (ADR-0009, decisions 3 and 7). colspan and
+// rowspan are whole numbers from 1 to TABLE_CELL_SPAN_MAX; a key left out
+// is 1. colwidth is null (no column of the cell has a width yet) or one
+// width in pixels per column the cell spans. A width is a whole number up
+// to TABLE_COLUMN_WIDTH_MAX, or 0 for a column without one:
+// prosemirror-tables writes [200, 0] into a cell spanning two columns when
+// only the first was resized, and keeps every cell of a column in step, so
+// a 0 there is its own "no width" and cannot be dropped. An array of zeros
+// only is refused: the library writes null for it.
+const tableCellSpan = z
+  .int()
+  .min(1)
+  .max(DocumentValidationRule.TABLE_CELL_SPAN_MAX);
+
+const tableCellAttributes = z
+  .strictObject({
+    colspan: tableCellSpan.optional(),
+    rowspan: tableCellSpan.optional(),
+    colwidth: z
+      .array(z.int().min(0).max(DocumentValidationRule.TABLE_COLUMN_WIDTH_MAX))
+      .nullable()
+      .optional(),
+  })
+  .refine(
+    ({ colspan = 1, colwidth }) => {
+      return (
+        colwidth === null ||
+        colwidth === undefined ||
+        (colwidth.length === colspan && colwidth.some((width) => width > 0))
+      );
+    },
+    { message: "A cell has one column width per column it spans" },
+  );
+
+// Header cells (the header row) and body cells hold paragraphs only
+// (ADR-0009, decision 7): no heading, list, code, divider or table, so a
+// cell's text is always plain lines.
+const tableCellNode = z.strictObject({
+  type: z.enum([DocumentNodeType.TABLE_HEADER, DocumentNodeType.TABLE_CELL]),
+  attrs: tableCellAttributes.optional(),
+  content: z.array(paragraphNode).min(1),
+});
+
+// A row may hold no cell at all, as ProseMirror's "(tableCell |
+// tableHeader)*" allows: a row whose every column is covered by a rowspan
+// from a row above stays as an empty row (prosemirror-tables keeps it after
+// deleting the column of its only cell, and a pasted <tr></tr> under a
+// rowspan parses to one). Its JSON has no `content` key.
+const tableNode = z.strictObject({
+  type: z.literal(DocumentNodeType.TABLE),
+  content: z
+    .array(
+      z.strictObject({
+        type: z.literal(DocumentNodeType.TABLE_ROW),
+        content: z.array(tableCellNode).optional(),
+      }),
+    )
+    .min(1),
+});
+
 type ParagraphNodePayload = z.infer<typeof paragraphNode>;
 
 type ListItemNodePayload = {
@@ -143,6 +203,7 @@ type BlockNodePayload =
   | { content: TaskItemNodePayload[]; type: "taskList" }
   | { type: "horizontalRule" }
   | z.infer<typeof codeBlockNode>
+  | z.infer<typeof tableNode>
   | {
       attrs?: { variant?: DocumentCalloutVariant | undefined } | undefined;
       content: [ParagraphNodePayload, ...BlockNodePayload[]];
@@ -203,6 +264,7 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
     }),
     z.strictObject({ type: z.literal(DocumentNodeType.HORIZONTAL_RULE) }),
     codeBlockNode,
+    tableNode,
     z.strictObject({
       type: z.literal(DocumentNodeType.CALLOUT),
       attrs: z

@@ -22,6 +22,14 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
       return block.content.flatMap((item) => item.content);
     }
 
+    // A table's text is its cells' paragraphs, row by row, left to right
+    // (ADR-0009, decision 8), joined like neighbouring paragraphs.
+    case "table": {
+      return block.content.flatMap((row) =>
+        (row.content ?? []).flatMap((cell) => cell.content),
+      );
+    }
+
     // A code block is skipped whole (ADR-0009, decision 8): code without
     // its line breaks is unreadable in a list row.
     case "codeBlock":

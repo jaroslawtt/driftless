@@ -28,6 +28,29 @@ type DocumentTaskItemNode = {
   type: "taskItem";
 };
 
+// A table cell as it is stored: a header cell (the header row) or a body
+// cell, its three attributes always written out (ADR-0009, decision 3) —
+// the defaults are colspan 1, rowspan 1 and colwidth null, as the editor
+// writes them — and paragraphs only (decision 7).
+type DocumentTableCellNode = {
+  attrs: {
+    colspan: number;
+    rowspan: number;
+    // One width in pixels per spanned column, 0 for a column without one;
+    // null when no column of the cell has a width.
+    colwidth: null | number[];
+  };
+  content: DocumentParagraphNode[];
+  type: "tableCell" | "tableHeader";
+};
+
+// A row whose columns are all covered by a rowspan from above has no cells
+// and no `content` key, as in ProseMirror's own JSON.
+type DocumentTableRowNode = {
+  content?: DocumentTableCellNode[];
+  type: "tableRow";
+};
+
 // A block as it is stored, one variant per block the editor enables
 // (getDocumentExtensions in the frontend). An empty paragraph or heading has
 // no `content` key, as in ProseMirror's own JSON.
@@ -56,6 +79,7 @@ type DocumentBlockNode =
       content?: { text: string; type: "text" }[];
       type: "codeBlock";
     }
+  | { content: DocumentTableRowNode[]; type: "table" }
   | {
       attrs: { variant: DocumentCalloutVariant };
       // ProseMirror's "paragraph (paragraph | bulletList | orderedList |
@@ -70,5 +94,7 @@ export {
   type DocumentBlockNode,
   type DocumentListItemNode,
   type DocumentParagraphNode,
+  type DocumentTableCellNode,
+  type DocumentTableRowNode,
   type DocumentTaskItemNode,
 };

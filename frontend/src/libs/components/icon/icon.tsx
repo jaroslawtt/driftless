@@ -231,6 +231,16 @@ const ICON_PATHS = {
       <path d="M14 9.5l2.5 2.5-2.5 2.5" />
     </>
   ),
+  // Not in the design: drawn in its stroke, a grid with a header row.
+  table: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 9.5h18" />
+      <path d="M3 14.75h18" />
+      <path d="M9 9.5V20" />
+      <path d="M15 9.5V20" />
+    </>
+  ),
   link: (
     <>
       <path d="M10 13a4 4 0 0 0 5.7.4l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.4 1.4" />

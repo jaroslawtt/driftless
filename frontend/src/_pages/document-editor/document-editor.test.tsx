@@ -477,11 +477,13 @@ describe("DocumentEditorPage", () => {
       "Align center",
       "Align right",
       "Insert",
+      "Table options",
     ]);
     // Курсор в названии: туда блоки не вставляются, Insert неактивна
-    // (rich-text/01, «Решения»); остальные кнопки работают.
+    // (rich-text/01, «Решения»); Table — вне таблицы (rich-text/05);
+    // остальные кнопки работают.
     for (const tool of tools) {
-      if (tool.textContent === "Insert") {
+      if (tool.textContent === "Insert" || tool.textContent === "Table") {
         expect(tool).toHaveAttribute("aria-disabled", "true");
       } else {
         expect(tool).not.toHaveAttribute("aria-disabled");
@@ -862,9 +864,10 @@ describe("NewDocumentEditorPage", () => {
       editor.commands.insertContent("Q4 planning notes");
     });
 
-    // Курсор в названии: Insert там неактивна (rich-text/01, «Решения»).
+    // Курсор в названии: Insert там неактивна (rich-text/01, «Решения»),
+    // Table — вне таблицы (rich-text/05).
     for (const tool of getToolbarTools()) {
-      if (tool.textContent === "Insert") {
+      if (tool.textContent === "Insert" || tool.textContent === "Table") {
         expect(tool).toHaveAttribute("aria-disabled", "true");
       } else {
         expect(tool).not.toHaveAttribute("aria-disabled");
@@ -982,8 +985,13 @@ describe("NewDocumentEditorPage", () => {
 
       expect(screen.queryByText(EMPTY_STATE_LABEL)).toBeNull();
       expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+      // Table неактивна вне таблицы (rich-text/05), остальные работают.
       for (const tool of getToolbarTools()) {
-        expect(tool).not.toHaveAttribute("aria-disabled");
+        if (tool.textContent === "Table") {
+          expect(tool).toHaveAttribute("aria-disabled", "true");
+        } else {
+          expect(tool).not.toHaveAttribute("aria-disabled");
+        }
       }
 
       expect(getCurrentCrumb()).toHaveTextContent(name);

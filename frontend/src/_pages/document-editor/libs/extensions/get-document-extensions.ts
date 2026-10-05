@@ -11,6 +11,12 @@ import { DocumentCodeBlock } from "./document-code-block.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
+import {
+  DocumentTable,
+  DocumentTableCell,
+  DocumentTableHeader,
+  DocumentTableRow,
+} from "./document-table.extension";
 import { DocumentTextAlign } from "./document-text-align.extension";
 import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
@@ -20,7 +26,9 @@ import { SlashMenu } from "./slash-menu.extension";
 // underline, code in a line of text and undo history. Its code block is
 // off: DocumentCodeBlock replaces it, with lowlight's highlighting and the
 // language kept to the list the documents API accepts (ADR-0009,
-// decision 5). Callout is our own node. StarterKit's own link is off too:
+// decision 5). Callout is our own node. DocumentTable and its cells are
+// Tiptap's table with paragraphs only in a cell and the cell attributes
+// kept to what the API stores (ADR-0009, decision 7). StarterKit's own link is off too:
 // DocumentLink replaces it, with the href checks and the fixed target and rel
 // described there. So is its numbered list: DocumentOrderedList reads a
 // pasted list's start and style the way the documents API accepts them.
@@ -62,6 +70,10 @@ const getDocumentExtensions = (
     ChecklistItem,
     DocumentCodeBlock,
     Callout,
+    DocumentTable,
+    DocumentTableRow,
+    DocumentTableHeader,
+    DocumentTableCell,
     DividerInputGuard,
     EditedLabel.configure({ label: editedLabel }),
     Placeholder.configure({
