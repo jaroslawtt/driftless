@@ -674,9 +674,13 @@ describe("таблица: статичный рендер", () => {
 
     const staticHtml = container.querySelector(".document-content")?.innerHTML;
 
-    expect(normalizeStyles(staticHtml)).toBe(
-      normalizeStyles(current.getHTML()),
-    );
+    // getHTML() — сериализатор, без br.ProseMirror-trailingBreak, который
+    // DOM редактора и статичный рендер ставят в пустую строку.
+    expect(
+      normalizeStyles(
+        staticHtml?.replaceAll(/<br class=.ProseMirror-trailingBreak.>/g, ""),
+      ),
+    ).toBe(normalizeStyles(current.getHTML()));
     // name="value": строки с двойными кавычками внутри линтер и Prettier
     // переписывают друг другу по кругу.
     const quote = String.fromCodePoint(34);
