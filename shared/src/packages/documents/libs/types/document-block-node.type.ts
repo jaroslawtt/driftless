@@ -44,8 +44,10 @@ type DocumentTableCellNode = {
   type: "tableCell" | "tableHeader";
 };
 
+// A row whose columns are all covered by a rowspan from above has no cells
+// and no `content` key, as in ProseMirror's own JSON.
 type DocumentTableRowNode = {
-  content: DocumentTableCellNode[];
+  content?: DocumentTableCellNode[];
   type: "tableRow";
 };
 

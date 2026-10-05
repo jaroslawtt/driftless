@@ -4,23 +4,77 @@ import {
   TableCell,
   TableHeader,
   TableRow,
+  TableView,
 } from "@tiptap/extension-table";
 import {
+  type DOMOutputSpec,
   type Node as ProseMirrorNode,
   type TagParseRule,
 } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { isInTable } from "@tiptap/pm/tables";
+import { type EditorView } from "@tiptap/pm/view";
 import { type Attributes } from "@tiptap/react";
+import { TABLE_COLUMN_WIDTH } from "../constants/constants";
 import {
   getChangedRanges,
+  getPastedCellLayout,
   normalizeColumnWidths,
   normalizeTableSpan,
 } from "../helpers/helpers";
 
-// The narrowest a column gets, in pixels: a column without a width starts
-// here, and a drag stops here. Three columns of a new table fill the 640px
-// text column; past eight the table scrolls inside its wrapper.
-const TABLE_CELL_MIN_WIDTH = 80;
+// What makes a reader's table wrapper a named, focusable region: a table
+// wider than the text column scrolls inside it, and a reader (a viewer's
+// editor, the static render before mount) scrolls it with the arrow keys,
+// in Safari too, which does not focus a scroll container by itself. In an
+// editable editor the caret moves through the cells and scrolls them into
+// view, so the wrapper stays out of the tab order there. As the reader's
+// code block (CodeBlockView). Spelled tabIndex: the static render hands
+// these to React, which knows no "tabindex" prop; in the DOM an HTML
+// attribute name is case-insensitive, so it is tabindex there.
+const READER_WRAPPER_ATTRIBUTES = {
+  tabIndex: "0",
+  role: "region",
+  "aria-label": "Table",
+} as const;
+
+type WrapperSpec = readonly ["div", Record<string, string>, DOMOutputSpec];
+
+// renderWrapper's output: ["div", { class: "tableWrapper" }, table].
+const isWrapperSpec = (spec: DOMOutputSpec): spec is WrapperSpec => {
+  return (
+    Array.isArray(spec) &&
+    spec[0] === "div" &&
+    typeof spec[1] === "object" &&
+    spec[1] !== null
+  );
+};
+
+// The list items whose Shift+Tab lifts them (StarterKit's list item and
+// ChecklistItem).
+const LIST_ITEM_TYPES: ReadonlySet<string> = new Set([
+  DocumentNodeType.LIST_ITEM,
+  DocumentNodeType.TASK_ITEM,
+]);
+
+// Tiptap's node view (div.tableWrapper > table > colgroup + tbody), with
+// the reader's attributes on the wrapper when the editor is not editable.
+class DocumentTableView extends TableView {
+  public constructor(
+    node: ProseMirrorNode,
+    cellMinWidth: number,
+    view: EditorView,
+    HTMLAttributes?: Record<string, unknown>,
+  ) {
+    super(node, cellMinWidth, view, HTMLAttributes);
+
+    if (!view.editable) {
+      for (const [name, value] of Object.entries(READER_WRAPPER_ATTRIBUTES)) {
+        this.dom.setAttribute(name, value);
+      }
+    }
+  }
+}
 
 // Elements that end a line of text. In a pasted cell each becomes its own
 // paragraph (its text kept, its kind dropped): a cell holds paragraphs only
@@ -119,44 +173,46 @@ const getCellParagraphs = (cell: HTMLElement): HTMLElement => {
   return result;
 };
 
-const readSpan = (element: HTMLElement, name: string): number => {
-  return normalizeTableSpan(
-    Number.parseInt(element.getAttribute(name) ?? "", 10),
-  );
+// The widths a cell's own colwidth attribute gives (the editor's HTML,
+// "120,0"), else the pasted table's <col> widths of the columns the cell
+// covers (Google Docs, Excel).
+const readColumnWidths = (element: HTMLElement): (number | undefined)[] => {
+  const own = element.getAttribute("colwidth");
+
+  return own === null || own === ""
+    ? getPastedCellLayout(element).colgroupWidths
+    : own.split(",").map((width) => Number.parseInt(width, 10));
 };
 
 // The attributes of a header cell and a body cell (ADR-0009, decisions 3
 // and 7): colspan, rowspan and colwidth, each read from pasted HTML only
-// as a value the documents API accepts (a colspan="99" is 50, a
+// as a value the documents API accepts (a colspan="99" is 50 at most, and
+// no more than the columns the table really has from the cell on; a
 // colwidth="99999" is 2000, a width without a number is none). Tiptap's
 // fourth attribute, align, is left out: alignment belongs to the
 // paragraphs in the cell (textAlign), which the API stores.
-const getCellAttributes = (parentAttributes: Attributes): Attributes => {
-  const parseColumnWidths = parentAttributes["colwidth"]?.parseHTML;
-
-  return {
-    colspan: {
-      default: 1,
-      parseHTML: (element: HTMLElement): number => {
-        return readSpan(element, "colspan");
-      },
+const CELL_ATTRIBUTES: Attributes = {
+  colspan: {
+    default: 1,
+    parseHTML: (element: HTMLElement): number => {
+      return getPastedCellLayout(element).colspan;
     },
-    rowspan: {
-      default: 1,
-      parseHTML: (element: HTMLElement): number => {
-        return readSpan(element, "rowspan");
-      },
+  },
+  rowspan: {
+    default: 1,
+    parseHTML: (element: HTMLElement): number => {
+      return getPastedCellLayout(element).rowspan;
     },
-    colwidth: {
-      default: null,
-      parseHTML: (element: HTMLElement): null | number[] => {
-        return normalizeColumnWidths(
-          parseColumnWidths?.(element),
-          readSpan(element, "colspan"),
-        );
-      },
+  },
+  colwidth: {
+    default: null,
+    parseHTML: (element: HTMLElement): null | number[] => {
+      return normalizeColumnWidths(
+        readColumnWidths(element),
+        getPastedCellLayout(element).colspan,
+      );
     },
-  };
+  },
 };
 
 // A cell's parse rules: Tiptap's (an empty cell gets an empty paragraph),
@@ -177,7 +233,7 @@ const DocumentTableCell = TableCell.extend({
   content: "paragraph+",
 
   addAttributes() {
-    return getCellAttributes(this.parent?.() ?? {});
+    return CELL_ATTRIBUTES;
   },
 
   parseHTML() {
@@ -185,17 +241,21 @@ const DocumentTableCell = TableCell.extend({
   },
 });
 
+// A header cell is a column header: the only header the editor makes is
+// the header row ("Header row" in the Table menu; there is no header
+// column), so every th says scope="col", in the editor and in the static
+// render alike.
 const DocumentTableHeader = TableHeader.extend({
   content: "paragraph+",
 
   addAttributes() {
-    return getCellAttributes(this.parent?.() ?? {});
+    return CELL_ATTRIBUTES;
   },
 
   parseHTML() {
     return getCellParseRules("th", this.parent?.());
   },
-});
+}).configure({ HTMLAttributes: { scope: "col" } });
 
 const CELL_TYPES: ReadonlySet<string> = new Set([
   DocumentNodeType.TABLE_CELL,
@@ -232,7 +292,53 @@ const normalizeCellsPluginKey = new PluginKey("documentTableCells");
 // normalizeColumnWidths), however they got there — a drag, a paste, a
 // command — or the next save would be a 422, as with a numbered list's
 // start (DocumentOrderedList).
+//
+// A reader's wrapper is a focusable region (READER_WRAPPER_ATTRIBUTES): the
+// node view adds it when the editor is not editable, and renderHTML always,
+// since its HTML is the static render, drawn before any editor exists.
+//
+// Shift+Tab in the first cell stays in the table when the table sits in a
+// list item: goToPreviousCell has nowhere to go, and the list item's own
+// Shift+Tab, next in line, would lift the whole item out of its list.
 const DocumentTable = Table.extend({
+  renderHTML(properties) {
+    const spec: DOMOutputSpec = this.parent?.(properties) ?? ["table", 0];
+
+    if (!isWrapperSpec(spec)) {
+      return spec;
+    }
+
+    const [, attributes, table] = spec;
+
+    return ["div", { ...attributes, ...READER_WRAPPER_ATTRIBUTES }, table];
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      "Shift-Tab": (): boolean => {
+        if (this.editor.commands.goToPreviousCell()) {
+          return true;
+        }
+
+        const { state } = this.editor;
+        const { $from } = state.selection;
+
+        if (!isInTable(state)) {
+          return false;
+        }
+
+        for (let depth = $from.depth; depth > 0; depth -= 1) {
+          if (LIST_ITEM_TYPES.has($from.node(depth).type.name)) {
+            return true;
+          }
+        }
+
+        return false;
+      },
+    };
+  },
+
   addProseMirrorPlugins() {
     const parentPlugins = this.parent?.() ?? [];
 
@@ -313,7 +419,8 @@ const DocumentTable = Table.extend({
 }).configure({
   resizable: true,
   renderWrapper: true,
-  cellMinWidth: TABLE_CELL_MIN_WIDTH,
+  cellMinWidth: TABLE_COLUMN_WIDTH.MIN,
+  View: DocumentTableView,
 });
 
 export {

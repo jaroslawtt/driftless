@@ -26,7 +26,7 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
     // (ADR-0009, decision 8), joined like neighbouring paragraphs.
     case "table": {
       return block.content.flatMap((row) =>
-        row.content.flatMap((cell) => cell.content),
+        (row.content ?? []).flatMap((cell) => cell.content),
       );
     }
 

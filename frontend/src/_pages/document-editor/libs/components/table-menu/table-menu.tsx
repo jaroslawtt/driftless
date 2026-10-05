@@ -3,7 +3,16 @@ import { isInTable, selectedRect } from "@tiptap/pm/tables";
 import { type ChainedCommands, type Editor } from "@tiptap/react";
 import { Toolbar } from "radix-ui";
 import { type FC, Fragment, useRef, useState } from "react";
-import { TOOLBAR_TOOL_CLASS } from "../../constants/constants";
+import {
+  TABLE_COLUMN_WIDTH,
+  TOOLBAR_TOOL_CLASS,
+} from "../../constants/constants";
+import {
+  canResizeColumn,
+  hasColumnWidths,
+  resetColumnWidths,
+  resizeColumn,
+} from "../../helpers/helpers";
 import { Icon } from "~/libs/components/components";
 import {
   Button,
@@ -24,12 +33,34 @@ type Properties = {
   hasHeaderRow: boolean;
 };
 
-type TableCommand = {
+type TableAction = {
   label: string;
-  command: (chain: ChainedCommands) => ChainedCommands;
-  // Whether the command would change the table here, when editor.can()
-  // cannot tell.
-  isAvailable?: (state: EditorState) => boolean;
+  // Whether the action would change the table here.
+  isAvailable: (editor: Editor) => boolean;
+  run: (editor: Editor) => void;
+};
+
+// An action from a Tiptap table command: editor.can() says whether it
+// applies (it runs the command without changing the document), and
+// `isAvailable` adds a check where can() cannot tell.
+const fromCommand = (
+  label: string,
+  command: (chain: ChainedCommands) => ChainedCommands,
+  isAvailable: (state: EditorState) => boolean = () => true,
+): TableAction => {
+  return {
+    label,
+    isAvailable: (editor) => {
+      return (
+        command(editor.can().chain()).run() &&
+        isInTable(editor.state) &&
+        isAvailable(editor.state)
+      );
+    },
+    run: (editor) => {
+      command(editor.chain().focus()).run();
+    },
+  };
 };
 
 // Whether the selected cells leave a row, or a column, standing.
@@ -48,81 +79,81 @@ const leavesColumn = (state: EditorState): boolean => {
   return left > 0 || right < map.width;
 };
 
-// The table commands, in groups split by a line (ADR-0009, decision 7).
-// Merging and splitting cells are not offered (decision 2).
-const ROW_AND_COLUMN_COMMANDS: readonly (readonly TableCommand[])[] = [
+// The table actions, in groups split by a line (ADR-0009, decision 7).
+// Merging and splitting cells are not offered (decision 2). The column
+// width actions are the keyboard's way to resize a column: prosemirror-
+// tables resizes only by a pointer drag (WCAG 2.1.1, 2.5.7).
+const TABLE_ACTION_GROUPS: readonly (readonly TableAction[])[] = [
   [
-    {
-      label: "Insert row above",
-      command: (chain) => chain.addRowBefore(),
-    },
-    {
-      label: "Insert row below",
-      command: (chain) => chain.addRowAfter(),
-    },
-    {
-      label: "Insert column left",
-      command: (chain) => chain.addColumnBefore(),
-    },
-    {
-      label: "Insert column right",
-      command: (chain) => chain.addColumnAfter(),
-    },
+    fromCommand("Insert row above", (chain) => chain.addRowBefore()),
+    fromCommand("Insert row below", (chain) => chain.addRowAfter()),
+    fromCommand("Insert column left", (chain) => chain.addColumnBefore()),
+    fromCommand("Insert column right", (chain) => chain.addColumnAfter()),
+  ],
+  [
+    fromCommand("Delete row", (chain) => chain.deleteRow(), leavesRow),
+    fromCommand("Delete column", (chain) => chain.deleteColumn(), leavesColumn),
   ],
   [
     {
-      label: "Delete row",
-      command: (chain) => chain.deleteRow(),
-      isAvailable: leavesRow,
+      label: "Wider column",
+      isAvailable: (editor) => canResizeColumn(editor, TABLE_COLUMN_WIDTH.STEP),
+      run: (editor) => {
+        resizeColumn(editor, TABLE_COLUMN_WIDTH.STEP);
+      },
     },
     {
-      label: "Delete column",
-      command: (chain) => chain.deleteColumn(),
-      isAvailable: leavesColumn,
+      label: "Narrower column",
+      isAvailable: (editor) => {
+        return canResizeColumn(editor, -TABLE_COLUMN_WIDTH.STEP);
+      },
+      run: (editor) => {
+        resizeColumn(editor, -TABLE_COLUMN_WIDTH.STEP);
+      },
+    },
+    {
+      label: "Reset column widths",
+      isAvailable: hasColumnWidths,
+      run: (editor) => {
+        resetColumnWidths(editor);
+      },
     },
   ],
 ];
 
+const HEADER_ROW = fromCommand("Header row", (chain) => {
+  return chain.toggleHeaderRow();
+});
+
+const DELETE_TABLE = fromCommand("Delete table", (chain) => {
+  return chain.deleteTable();
+});
+
 const TABLE_HINT = "Place the caret in a table to change it";
 
-// Whether the command applies here: editor.can() runs it without changing
-// the document, and isInTable guards selectedRect, which throws
-// outside a table.
-const canRun = (
-  editor: Editor,
-  { command, isAvailable }: Pick<TableCommand, "command" | "isAvailable">,
-): boolean => {
-  if (!command(editor.can().chain()).run()) {
-    return false;
-  }
-
-  return (
-    isAvailable === undefined ||
-    (isInTable(editor.state) && isAvailable(editor.state))
-  );
-};
-
-// The toolbar's "Table" menu: the commands for the table under the caret.
-// One toolbar control rather than eight buttons, so the toolbar, already
+// The toolbar's "Table" menu, named "Table options" so it does not read as
+// "insert a table": the actions for the table under the caret. One
+// toolbar control rather than a dozen buttons, so the toolbar, already
 // scrolling sideways on a narrow window, grows by one control (ticket
 // rich-text/05, «Решения»). Outside a table, and until there is an editor,
-// the button stays focusable but aria-disabled and the menu stays shut, as
-// with the Insert menu; a tooltip says why. A command that does not apply
-// (deleting the only row) is a disabled item, which the arrow keys skip.
-// "Header row" is a checkbox item (menuitemcheckbox, aria-checked). After
-// a choice the caret goes back into the text.
+// the button stays focusable but aria-disabled, drawn in the faint tone of
+// an unavailable control, and the menu stays shut, as with the Insert
+// menu; a tooltip says why. An action that does not apply (deleting the
+// only row) is a disabled item, which the arrow keys skip. "Header row" is
+// a checkbox item (menuitemcheckbox, aria-checked). After a choice the
+// caret goes back into the text.
 const TableMenu: FC<Properties> = ({ editor, isInTable, hasHeaderRow }) => {
   const [isOpen, setIsOpen] = useState(false);
   const hasChosenReference = useRef(false);
   const isDisabled = editor === null || !isInTable;
 
-  const run = (command: TableCommand["command"]): void => {
+  const choose = (action: TableAction): void => {
     if (editor === null) {
       return;
     }
 
     hasChosenReference.current = true;
-    command(editor.chain().focus()).run();
+    action.run(editor);
   };
 
   return (
@@ -140,10 +171,12 @@ const TableMenu: FC<Properties> = ({ editor, isInTable, hasHeaderRow }) => {
           <Button
             type="button"
             variant="ghost"
+            aria-label="Table options"
             title={editor !== null && !isInTable ? TABLE_HINT : undefined}
             className={cn(
               TOOLBAR_TOOL_CLASS,
               "gap-1 px-2 text-[12.5px] font-normal text-foreground-700",
+              "aria-disabled:text-foreground-400",
             )}
           >
             <Icon name="table" className="size-[14px]" />
@@ -167,18 +200,18 @@ const TableMenu: FC<Properties> = ({ editor, isInTable, hasHeaderRow }) => {
       >
         {editor !== null && (
           <>
-            {ROW_AND_COLUMN_COMMANDS.map((group, index) => (
+            {TABLE_ACTION_GROUPS.map((group, index) => (
               <Fragment key={group[0]?.label}>
                 {index > 0 && <DropdownMenuSeparator />}
-                {group.map((item) => (
+                {group.map((action) => (
                   <DropdownMenuItem
-                    key={item.label}
-                    disabled={!canRun(editor, item)}
+                    key={action.label}
+                    disabled={!action.isAvailable(editor)}
                     onSelect={() => {
-                      run(item.command);
+                      choose(action);
                     }}
                   >
-                    {item.label}
+                    {action.label}
                   </DropdownMenuItem>
                 ))}
               </Fragment>
@@ -186,28 +219,22 @@ const TableMenu: FC<Properties> = ({ editor, isInTable, hasHeaderRow }) => {
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
               checked={hasHeaderRow}
-              disabled={
-                !canRun(editor, {
-                  command: (chain) => chain.toggleHeaderRow(),
-                })
-              }
+              disabled={!HEADER_ROW.isAvailable(editor)}
               onSelect={() => {
-                run((chain) => chain.toggleHeaderRow());
+                choose(HEADER_ROW);
               }}
             >
-              Header row
+              {HEADER_ROW.label}
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
-              disabled={
-                !canRun(editor, { command: (chain) => chain.deleteTable() })
-              }
+              disabled={!DELETE_TABLE.isAvailable(editor)}
               onSelect={() => {
-                run((chain) => chain.deleteTable());
+                choose(DELETE_TABLE);
               }}
             >
-              Delete table
+              {DELETE_TABLE.label}
             </DropdownMenuItem>
           </>
         )}

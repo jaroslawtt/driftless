@@ -155,13 +155,18 @@ const tableCellNode = z.strictObject({
   content: z.array(paragraphNode).min(1),
 });
 
+// A row may hold no cell at all, as ProseMirror's "(tableCell |
+// tableHeader)*" allows: a row whose every column is covered by a rowspan
+// from a row above stays as an empty row (prosemirror-tables keeps it after
+// deleting the column of its only cell, and a pasted <tr></tr> under a
+// rowspan parses to one). Its JSON has no `content` key.
 const tableNode = z.strictObject({
   type: z.literal(DocumentNodeType.TABLE),
   content: z
     .array(
       z.strictObject({
         type: z.literal(DocumentNodeType.TABLE_ROW),
-        content: z.array(tableCellNode).min(1),
+        content: z.array(tableCellNode).optional(),
       }),
     )
     .min(1),

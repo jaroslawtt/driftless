@@ -276,7 +276,8 @@ describe("схема редактора и схема содержимого sha
         "<h2>Heading</h2><ul><li>One</li><li><p>Two</p></li></ul>",
         "<table><tr><td>Nested</td></tr></table>",
         "<pre><code>code</code></pre>",
-        "</td></tr></table>",
+        "</td></tr>",
+        "<tr><td>a</td><td>b</td><td>c</td></tr></table>",
       ].join(""),
     ).getJSON();
     const [cell] = getCells(json);
@@ -284,11 +285,16 @@ describe("схема редактора и схема содержимого sha
     expect(json.content?.map((block) => block.type)).toEqual([
       DocumentNodeType.TABLE,
     ]);
+    // colspan 99 доходит лишь до трёх столбцов, которые у таблицы есть:
+    // строки не дополняются пустыми ячейками до 50.
     expect(cell?.attrs).toEqual({
-      colspan: 50,
+      colspan: 3,
       rowspan: 1,
-      colwidth: [2000, ...Array.from({ length: 49 }, () => 0)],
+      colwidth: [2000, 0, 0],
     });
+    expect(
+      getTable(json)?.content?.map((tableRow) => tableRow.content?.length),
+    ).toEqual([1, 3]);
     expect(
       cell?.content?.map((block) => [
         block.type,

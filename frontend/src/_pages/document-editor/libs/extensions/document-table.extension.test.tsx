@@ -14,7 +14,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { DocumentWorkspace } from "../components/document-workspace/document-workspace";
 import { StaticDocumentContent } from "../components/static-document-content/static-document-content";
 import { DOCUMENT_INSERT_ITEMS } from "../constants/constants";
-import { canInsertItem, runInsertItem } from "../helpers/helpers";
+import {
+  canInsertItem,
+  canResizeColumn,
+  hasColumnWidths,
+  resetColumnWidths,
+  resizeColumn,
+  runInsertItem,
+} from "../helpers/helpers";
 import { getDocumentExtensions } from "./get-document-extensions";
 
 // Таблицы в редакторе (ADR-0009, решения 7 и 9): клавиши Tab, меню «Table»
@@ -376,7 +383,7 @@ const renderWorkspace = async (
 const getTableButton = (): HTMLElement => {
   return within(screen.getByRole("toolbar", { name: "Formatting" })).getByRole(
     "button",
-    { name: "Table" },
+    { name: "Table options" },
   );
 };
 
@@ -468,6 +475,9 @@ describe("таблица: меню «Table» в toolbar", () => {
       "Insert column right",
       "Delete row",
       "Delete column",
+      "Wider column",
+      "Narrower column",
+      "Reset column widths",
       "Header row",
       "Delete table",
     ]);
@@ -670,7 +680,12 @@ describe("таблица: статичный рендер", () => {
     // name="value": строки с двойными кавычками внутри линтер и Prettier
     // переписывают друг другу по кругу.
     const quote = String.fromCodePoint(34);
-    const wrapper = `class=${quote}tableWrapper${quote}`;
+    const wrapper = [
+      `class=${quote}tableWrapper${quote}`,
+      `tabindex=${quote}0${quote}`,
+      `role=${quote}region${quote}`,
+      `aria-label=${quote}Table${quote}`,
+    ].join(" ");
     const tableStyle = `style=${quote}min-width:230px${quote}`;
 
     expect(staticHtml).toContain(
@@ -725,5 +740,296 @@ describe("таблица: режим чтения", () => {
     const writer = createEditor();
 
     expect(columnResizingPluginKey.getState(writer.state)).toBeDefined();
+  });
+});
+
+describe("таблица: обёртка читателя и заголовки столбцов", () => {
+  it("у viewer обёртка — фокусируемая область «Table», у редактора — нет; th с scope=col", async () => {
+    const { textbox } = await renderWorkspace(false);
+    const wrapper = textbox.querySelector("div.tableWrapper");
+
+    expect(wrapper).toHaveAttribute("tabindex", "0");
+    expect(wrapper).toHaveAttribute("role", "region");
+    expect(wrapper).toHaveAttribute("aria-label", "Table");
+    expect(
+      Array.from(textbox.querySelectorAll("th"), (th) =>
+        th.getAttribute("scope"),
+      ),
+    ).toEqual(["col", "col"]);
+
+    const writer = createEditor();
+    const writerWrapper = writer.view.dom.querySelector("div.tableWrapper");
+
+    expect(writerWrapper).not.toBeNull();
+    expect(writerWrapper).not.toHaveAttribute("tabindex");
+    expect(writerWrapper).not.toHaveAttribute("role");
+  });
+
+  it("статичный рендер: та же область и scope=col до маунта, без предупреждений React", () => {
+    const consoleError = vi.spyOn(console, "error");
+    const container = document.createElement("div");
+
+    container.innerHTML = renderToStaticMarkup(
+      <StaticDocumentContent
+        content={CONTENT}
+        extensions={getDocumentExtensions("")}
+        editedLabel=""
+        hasPlaceholders={false}
+      />,
+    );
+
+    expect(
+      within(container).getByRole("region", { name: "Table" }),
+    ).toHaveAttribute("tabindex", "0");
+    expect(
+      Array.from(container.querySelectorAll("th"), (th) =>
+        th.getAttribute("scope"),
+      ),
+    ).toEqual(["col", "col"]);
+    // «tabindex» вместо «tabIndex» React отверг бы с предупреждением.
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe("таблица: Shift+Tab в первой ячейке", () => {
+  const inListItem = {
+    type: "doc",
+    content: [
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [text("First")] }],
+          },
+          {
+            type: "listItem",
+            content: [{ type: "paragraph", content: [text("Second")] }, TABLE],
+          },
+        ],
+      },
+    ],
+  } satisfies JSONContent;
+
+  it("в таблице внутри пункта списка остаётся в ячейке и не поднимает пункт", () => {
+    const current = createEditor(inListItem);
+
+    current.commands.setTextSelection(getCellTextPosition(current, "Name"));
+
+    // После первой транзакции: TrailingNode из StarterKit добавляет строку.
+    const before = current.getJSON();
+
+    expect(press(current, "Tab", true)).toBe(true);
+    expect(current.getJSON()).toEqual(before);
+    expect(getParentText(current)).toBe("Name");
+  });
+
+  it("в таблице вне списка не перехватывается: фокус уходит, как из текста", () => {
+    const current = createEditor();
+    const before = current.getJSON();
+
+    current.commands.setTextSelection(getCellTextPosition(current, "Name"));
+    expect(press(current, "Tab", true)).toBe(false);
+    expect(current.getJSON()).toEqual(before);
+  });
+});
+
+describe("таблица: строка без ячеек под rowspan", () => {
+  it("удаление столбца единственной ячейки строки под rowspan: JSON проходит схему", () => {
+    const tall = {
+      type: "tableCell",
+      attrs: { colspan: 1, rowspan: 2, colwidth: null },
+      content: [{ type: "paragraph", content: [text("A")] }],
+    };
+    const current = createEditor({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [row(tall, cell("B")), row(cell("C"))],
+        },
+      ],
+    });
+
+    current.commands.setTextSelection(getCellTextPosition(current, "C"));
+    expect(current.commands.deleteColumn()).toBe(true);
+
+    const json = current.getJSON();
+
+    expect(getTableJson(current)?.content?.[1]).toEqual({ type: "tableRow" });
+    expect(documentContentValidationSchema.safeParse(json).success).toBe(true);
+  });
+
+  it("вставленная <tr></tr> под rowspan: JSON проходит схему", () => {
+    const current = createEditor(
+      [
+        "<table><tr><td rowspan='2'>A</td><td>B</td></tr><tr></tr>",
+        "<tr><td>C</td><td>D</td></tr></table>",
+      ].join(""),
+    );
+
+    expect(
+      documentContentValidationSchema.safeParse(current.getJSON()).success,
+    ).toBe(true);
+  });
+});
+
+describe("таблица: вставленные ширины из <colgroup>", () => {
+  it("ширина берётся по номеру столбца с учётом colspan слева и <col span>", () => {
+    const current = createEditor(
+      [
+        "<table>",
+        "<colgroup><col width='100'><col width='64' span='2'><col width='300'></colgroup>",
+        "<tr><td colspan='2'>A</td><td>B</td><td>C</td></tr>",
+        "</table>",
+      ].join(""),
+    );
+    const cells = (getTableJson(current)?.content?.[0]?.content ?? []).map(
+      (tableCell) => tableCell.attrs?.["colwidth"],
+    );
+
+    expect(cells).toEqual([[100, 64], [64], [300]]);
+  });
+
+  it("rowspan сверху сдвигает ячейку строки ниже на её настоящий столбец", () => {
+    const current = createEditor(
+      [
+        "<table>",
+        "<colgroup><col width='100'><col width='200'></colgroup>",
+        "<tr><td rowspan='2'>A</td><td>B</td></tr>",
+        "<tr><td>C</td></tr>",
+        "</table>",
+      ].join(""),
+    );
+    const rows = getTableJson(current)?.content ?? [];
+
+    expect(rows[1]?.content?.[0]?.attrs?.["colwidth"]).toEqual([200]);
+  });
+});
+
+describe("таблица: rowspan в пределах после изменения", () => {
+  it.each([
+    [1.5, 1],
+    [0, 1],
+    [-2, 1],
+  ])(
+    "rowspan %s, записанный командой, хранится как %s",
+    (rowspan, expected) => {
+      const current = createEditor("<table><tr><td>A</td></tr></table>");
+
+      current.commands.setTextSelection(3);
+      current.commands.setCellAttribute("rowspan", rowspan);
+
+      const json = current.getJSON();
+
+      expect(
+        getTableJson(current)?.content?.[0]?.content?.[0]?.attrs?.["rowspan"],
+      ).toBe(expected);
+      expect(documentContentValidationSchema.safeParse(json).success).toBe(
+        true,
+      );
+    },
+  );
+});
+
+describe("таблица: ширина столбца с клавиатуры", () => {
+  const getColumnWidths = (current: Editor): unknown[][] => {
+    return (getTableJson(current)?.content ?? []).map((tableRow) =>
+      (tableRow.content ?? []).map(
+        (tableCell) => tableCell.attrs?.["colwidth"],
+      ),
+    );
+  };
+
+  it("Wider и Narrower меняют ширину на 40px во всех ячейках столбца, в пределах 80–2000", () => {
+    const current = createEditor();
+
+    current.commands.setTextSelection(getCellTextPosition(current, "Ada"));
+    expect(canResizeColumn(current, 40)).toBe(true);
+    expect(resizeColumn(current, 40)).toBe(true);
+    expect(getColumnWidths(current)).toEqual([
+      [[190], null],
+      [[190], null],
+    ]);
+
+    resizeColumn(current, -40);
+    resizeColumn(current, -40);
+    resizeColumn(current, -40);
+    expect(getColumnWidths(current)[0]?.[0]).toEqual([80]);
+    expect(canResizeColumn(current, -40)).toBe(false);
+    expect(resizeColumn(current, -40)).toBe(false);
+
+    current.commands.setCellAttribute("colwidth", [1990]);
+    resizeColumn(current, 40);
+    expect(getColumnWidths(current)[1]?.[0]).toEqual([2000]);
+    expect(canResizeColumn(current, 40)).toBe(false);
+    expect(
+      documentContentValidationSchema.safeParse(current.getJSON()).success,
+    ).toBe(true);
+  });
+
+  it("столбец без ширины начинает с нарисованной; объединённая ячейка получает ширину на своём месте", () => {
+    const current = createEditor({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [
+            row(cell("A"), cell("B")),
+            row({
+              type: "tableCell",
+              attrs: { colspan: 2, rowspan: 1, colwidth: null },
+              content: [{ type: "paragraph", content: [text("Merged")] }],
+            }),
+          ],
+        },
+      ],
+    });
+
+    current.commands.setTextSelection(getCellTextPosition(current, "B"));
+    // jsdom рисует каждый <col> шириной 100 (заглушка getBoundingClientRect).
+    resizeColumn(current, 40);
+    expect(getColumnWidths(current)).toEqual([[null, [140]], [[0, 140]]]);
+    expect(
+      documentContentValidationSchema.safeParse(current.getJSON()).success,
+    ).toBe(true);
+  });
+
+  it("Reset column widths снимает ширины со всей таблицы", () => {
+    const current = createEditor();
+
+    current.commands.setTextSelection(getCellTextPosition(current, "Engineer"));
+    expect(hasColumnWidths(current)).toBe(true);
+    expect(resetColumnWidths(current)).toBe(true);
+    expect(getColumnWidths(current)).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+    expect(hasColumnWidths(current)).toBe(false);
+    expect(resetColumnWidths(current)).toBe(false);
+  });
+
+  it("пункты меню: Wider column меняет ширину, Reset недоступен без ширин", async () => {
+    const { editor: current } = await renderWorkspace();
+
+    act(() => {
+      current.commands.setTextSelection(getCellTextPosition(current, "Ada"));
+    });
+
+    let menu = await openTableMenu();
+
+    await choose(menu, "Wider column");
+    expect(getColumnWidths(current)[0]?.[0]).toEqual([190]);
+
+    menu = await openTableMenu();
+    await choose(menu, "Reset column widths");
+    expect(hasColumnWidths(current)).toBe(false);
+
+    menu = await openTableMenu();
+    expect(
+      getMenuItems(menu).find(
+        (item) => item.textContent === "Reset column widths",
+      ),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 });

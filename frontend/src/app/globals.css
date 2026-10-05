@@ -45,6 +45,7 @@
   --color-avatar-medium: var(--avatar-medium);
   --color-avatar-light: var(--avatar-light);
   --color-row-selected: var(--row-selected);
+  --color-table-border: var(--table-border);
   --color-highlight-yellow: var(--highlight-yellow);
   --color-highlight-green: var(--highlight-green);
   --color-highlight-blue: var(--highlight-blue);
@@ -97,6 +98,11 @@
      muted/50 over white comes to. Opaque, so the 2px ring around an avatar
      in that row can take the same colour and still hide what it overlaps. */
   --row-selected: oklch(0.985 0 0);
+  /* The grid lines of a document table (ticket rich-text/05): 3.1:1 on
+     white and 2.9:1 on the header row's muted fill (an achromatic OKLCH
+     lightness L has luminance L³), where --border (1.26:1) let the cells
+     run together. */
+  --table-border: oklch(0.66 0 0);
   /* The highlight palette (ADR-0009, decision 4): a highlight mark stores
      only the key, these are its colours. Contrast of the text drawn on
      them, WCAG 2 in sRGB: --foreground 14.4:1 or more (yellow 17.0, green
@@ -586,13 +592,19 @@
       @apply mb-5 overflow-x-auto;
     }
 
+    /* A reader's wrapper is a focusable region (DocumentTable), scrolled
+       with the arrow keys; focus shows like the code block's. */
+    & .tableWrapper:focus-visible {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
     & table {
       @apply w-full table-fixed border-collapse font-sans text-[15px] leading-normal;
     }
 
     & th,
     & td {
-      @apply relative border border-border px-2.5 py-1.5 text-left align-top;
+      @apply relative border border-table-border px-2.5 py-1.5 text-left align-top;
     }
 
     /* The header row: the muted fill and semibold text. text-left above
@@ -609,9 +621,12 @@
     }
 
     /* Cells selected together (a drag across cells, prosemirror-tables'
-       CellSelection): a tint over the cell, its text left as it is. */
+       CellSelection): a tint over the cell, its text left as it is, and a
+       2px frame inside it in foreground-600 (7.5:1 on white, 7.15:1 on the
+       header fill): the tint alone (1.2:1) is too faint to be the only
+       sign of the selection. */
     & .selectedCell::after {
-      @apply pointer-events-none absolute inset-0 bg-foreground/8 content-[""];
+      @apply pointer-events-none absolute inset-0 bg-foreground/8 ring-2 ring-foreground-600 ring-inset content-[""];
     }
 
     /* The edge to drag while the pointer is over it (prosemirror-tables'
@@ -631,8 +646,10 @@
       }
 
       & .selectedCell::after {
-        background: Highlight;
-        opacity: 0.3;
+        background: transparent;
+        box-shadow: none;
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
       }
 
       & .column-resize-handle {

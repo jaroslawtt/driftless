@@ -477,7 +477,7 @@ describe("DocumentEditorPage", () => {
       "Align center",
       "Align right",
       "Insert",
-      "Table",
+      "Table options",
     ]);
     // Курсор в названии: туда блоки не вставляются, Insert неактивна
     // (rich-text/01, «Решения»); Table — вне таблицы (rich-text/05);

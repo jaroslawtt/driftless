@@ -610,27 +610,42 @@ one width per spanned column: a whole number of pixels up to 2000,
 prosemirror-tables writes `[w, 0]` into a cell spanning a resized and an
 unresized column — never all zeros); Tiptap's fourth, `align`, is left out
 (alignment is the paragraphs' `textAlign`). Defaults are stored explicitly
-(`colspan: 1, rowspan: 1, colwidth: null`, as the editor writes them). In
-the editor a pasted cell's attributes are clamped in `parseHTML`
-(`normalizeTableSpan`, `normalizeColumnWidths`, `libs/helpers/`; a
-`colspan="99"` is 50, a `colwidth="99999"` or a `<col width>` of 5000
-is 2000) and its content is rebuilt as paragraphs (`getCellParagraphs`: a
+(`colspan: 1, rowspan: 1, colwidth: null`, as the editor writes them). **A
+row may have no cells** (stored without `content`, as ProseMirror writes
+it): prosemirror-tables leaves one when a rowspan from above covers all its
+columns (ADR-0009, «Уточнение 2026-10-05», which also records the `0`
+width). In the editor a pasted cell's attributes are clamped in
+`parseHTML` (`getPastedCellLayout`, `normalizeColumnWidths`,
+`libs/helpers/`: a colspan is cut to the columns the pasted table really
+has from the cell on, at most 50; a `colwidth="99999"` or a `<col width>`
+of 5000 is 2000; `<colgroup>` widths are taken by column, counting
+colspans to the left, rowspans from above and `<col span>`) and its content is rebuilt as paragraphs (`getCellParagraphs`: a
 `<p>` is kept, the text of any other block — list item, heading, `pre`, a
 nested table's cell — becomes a paragraph), so a Google Docs or Excel
 table saves without 422; after every transaction an `appendTransaction`
 brings every cell back into range (a drag can end between pixels or past
 2000px). `Table` is `resizable` (column edges drag while the editor is
 editable; a viewer gets no handles and no `columnResizing` plugin),
-`cellMinWidth` 80 and `renderWrapper: true`, so its `renderHTML` — and so
-the static render, `getHTML()` and a copied table — has the same
-`div.tableWrapper` and `<colgroup>` widths its node view draws: nothing
-moves at mount. Tab and Shift+Tab move between cells, Tab in the last cell
-adds a row (Tiptap's; a list item around the table does not take Tab).
-The toolbar's "Table" menu (`TableMenu`, `libs/components/table-menu/`, a
-shadcn `DropdownMenu`, the last toolbar control) has Insert row
-above/below, Insert column left/right, Delete row, Delete column, "Header
-row" (a `menuitemcheckbox` for the first row) and Delete table; its button
-is `aria-disabled` outside a table, an item is disabled where the command
+`cellMinWidth` 80 (`TABLE_COLUMN_WIDTH`, `libs/constants/`) and
+`renderWrapper: true`, so its `renderHTML` — and so the static render,
+`getHTML()` and a copied table — has the same `div.tableWrapper` and
+`<colgroup>` widths its node view draws: nothing moves at mount. A
+reader's wrapper (the viewer's node view, `DocumentTableView`, and
+`renderHTML`, which is the static render) is a focusable region
+(`tabindex="0"`, `role="region"`, "Table"), so a wide table scrolls with
+the arrow keys in Safari too; an editable editor's is not. Every `th` has
+`scope="col"` (the only header is the header row). Tab and Shift+Tab move
+between cells, Tab in the last cell adds a row (Tiptap's); Shift+Tab in
+the first cell of a table inside a list item stays put instead of lifting
+the item. The toolbar's "Table" button (named "Table options";
+`TableMenu`, `libs/components/table-menu/`, a shadcn `DropdownMenu`, the
+last toolbar control) has Insert row above/below, Insert column
+left/right, Delete row, Delete column, Wider column / Narrower column
+(40px steps within 80–2000px, written into every cell of the column as
+prosemirror-tables' drag does: the keyboard's way to resize,
+`table-column-width.helper.ts`), Reset column widths, "Header row" (a
+`menuitemcheckbox` for the first row) and Delete table; its button is
+`aria-disabled` (and drawn in `foreground-400`) outside a table, an item is disabled where the command
 would not apply (`editor.can()`; deleting the only row or column, which
 prosemirror-tables' `can()` does not catch, via `selectedRect`). No
 merge/split (decision 2). "Table" is a `DOCUMENT_INSERT_ITEMS` entry (3×3
@@ -643,8 +658,9 @@ checklist item; `sanitizeDocumentContent` runs each cell's paragraphs
 through `sanitizeParagraph`; the excerpt reads the cells row by row, left
 to right; `getDocumentTitle` finds no heading in a table. Styles in
 `globals.css`: the wrapper scrolls a table wider than the column
-sideways, cells framed with `border`, the header row `muted` and
-semibold, `.selectedCell` tinted, `.column-resize-handle` in
+sideways, cells framed with `table-border` (3.1:1 on white), the header
+row `muted` and semibold, `.selectedCell` tinted with a 2px
+`foreground-600` frame inside, `.column-resize-handle` in
 `foreground-600`; `isDocumentBlank` treats an empty table as written.
 
 Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor

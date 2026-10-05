@@ -198,18 +198,28 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
     case "table": {
       return {
         type: "table",
-        content: node.content.map((row) => ({
-          type: "tableRow",
-          content: row.content.map((cell) => ({
-            type: cell.type,
-            attrs: {
-              colspan: cell.attrs?.colspan ?? 1,
-              rowspan: cell.attrs?.rowspan ?? 1,
-              colwidth: cell.attrs?.colwidth ?? null,
-            },
-            content: cell.content.map(sanitizeParagraph),
-          })),
-        })),
+        // A row without cells (all its columns covered by a rowspan from
+        // above) is stored without `content`, as ProseMirror writes it.
+        content: node.content.map((row) => {
+          const cells = row.content ?? [];
+
+          return {
+            type: "tableRow",
+            ...(cells.length > 0
+              ? {
+                  content: cells.map((cell) => ({
+                    type: cell.type,
+                    attrs: {
+                      colspan: cell.attrs?.colspan ?? 1,
+                      rowspan: cell.attrs?.rowspan ?? 1,
+                      colwidth: cell.attrs?.colwidth ?? null,
+                    },
+                    content: cell.content.map(sanitizeParagraph),
+                  })),
+                }
+              : {}),
+          };
+        }),
       };
     }
 

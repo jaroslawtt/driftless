@@ -1045,6 +1045,39 @@ describe("PATCH /documents/:id", () => {
     expect((await storedRow(created.id))?.version).toBe(1);
   });
 
+  // prosemirror-tables keeps a row whose columns are all covered by a
+  // rowspan from above as a row without cells.
+  test("200: a table row without cells under a rowspan is stored", async () => {
+    const author = await signUp();
+    const created = await createDocument(author);
+    const table = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableCell",
+              attrs: { colspan: 1, rowspan: 2, colwidth: null },
+              content: [paragraph("Tall")],
+            },
+          ],
+        },
+        { type: "tableRow" },
+      ],
+    };
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${created.id}`,
+      token: author.token,
+      body: { title: "", content: doc(table), version: 1 },
+    });
+
+    expect(response.status).toBe(200);
+    expect((await storedRow(created.id))?.content).toEqual(doc(table));
+  });
+
   test("422: a list in a table cell", async () => {
     const author = await signUp();
     const created = await createDocument(author);

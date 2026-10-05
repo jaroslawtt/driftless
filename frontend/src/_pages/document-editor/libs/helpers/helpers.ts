@@ -21,3 +21,10 @@ export {
   normalizeColumnWidths,
   normalizeTableSpan,
 } from "./normalize-table-cell.helper";
+export { getPastedCellLayout } from "./get-pasted-cell-layout.helper";
+export {
+  canResizeColumn,
+  hasColumnWidths,
+  resetColumnWidths,
+  resizeColumn,
+} from "./table-column-width.helper";

@@ -162,10 +162,51 @@ describe("таблицы: схема содержимого", () => {
     );
   });
 
-  it("отклоняет пустую ячейку, пустую строку и пустую таблицу", () => {
+  it("отклоняет пустую ячейку и пустую таблицу", () => {
     expect(isAccepted(doc(table(row(cell("", { content: [] })))))).toBe(false);
-    expect(isAccepted(doc(table(row())))).toBe(false);
     expect(isAccepted(doc(table()))).toBe(false);
+  });
+
+  // prosemirror-tables оставляет строку без ячеек, если все её столбцы
+  // закрыты rowspan сверху (например, после удаления столбца её
+  // единственной ячейки). Её отказ давал бы 422 на каждом сохранении.
+  it("принимает строку без ячеек под rowspan: без content и с пустым content", () => {
+    const covering = table(
+      row(cell("A", { attrs: { colspan: 1, rowspan: 2, colwidth: null } })),
+      { type: "tableRow" },
+    );
+
+    expect(isAccepted(doc(covering))).toBe(true);
+    expect(isAccepted(doc(table(row(cell("A")), row())))).toBe(true);
+  });
+
+  it("sanitize хранит строку без ячеек без content, excerpt её пропускает", () => {
+    const stored = sanitize(
+      doc(
+        table(
+          row(cell("A", { attrs: { colspan: 1, rowspan: 2, colwidth: null } })),
+          row(),
+        ),
+      ),
+    );
+
+    expect(stored.content[0]).toEqual({
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableCell",
+              attrs: { colspan: 1, rowspan: 2, colwidth: null },
+              content: [paragraph(text("A"))],
+            },
+          ],
+        },
+        { type: "tableRow" },
+      ],
+    });
+    expect(getDocumentExcerpt(stored)).toBe("A");
   });
 
   it("отклоняет строку вне таблицы, ячейку вне строки и чужой узел в таблице", () => {
