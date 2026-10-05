@@ -1,4 +1,5 @@
 import { TEXT_ALIGNMENTS, type TextAlignment } from "@shared/index";
+import { type Node } from "@tiptap/pm/model";
 import { type Extensions, type JSONContent } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import { type FC, Fragment, type ReactNode } from "react";
@@ -128,6 +129,18 @@ const getTextAlignAttributes = (
   return alignment === undefined ? {} : { style: { textAlign: alignment } };
 };
 
+// The line break ProseMirror adds at the end of a line that would
+// otherwise have no height: an empty paragraph or heading, or one that ends
+// with a line break of its own (Shift+Enter), whose last line is empty. In
+// the editor such a line is one line tall; without this the static one is
+// 0 px (or a line shorter), and the page grows when the editor mounts.
+// ProseMirror's rule: the line's last child is not text.
+const getTrailingBreak = (node: Pick<Node, "lastChild">): ReactNode => {
+  return node.lastChild?.isText === true ? null : (
+    <br className="ProseMirror-trailingBreak" />
+  );
+};
+
 const HEADING_TAGS = { 1: "h1", 2: "h2", 3: "h3" } as const;
 
 const getHeadingTag = (node: TextBlockNode): "h1" | "h2" | "h3" => {
@@ -170,12 +183,14 @@ const render = (
               {...getTextAlignAttributes(node)}
             >
               {children}
+              {getTrailingBreak(node)}
             </Tag>
           );
         },
         paragraph: ({ node, parent, children }) => (
           <p {...getAttributes(node, parent)} {...getTextAlignAttributes(node)}>
             {children}
+            {getTrailingBreak(node)}
           </p>
         ),
       },

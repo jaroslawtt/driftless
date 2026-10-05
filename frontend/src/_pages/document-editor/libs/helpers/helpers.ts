@@ -1,3 +1,4 @@
+export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
 export { createAutosave } from "./create-autosave.helper";
 export {

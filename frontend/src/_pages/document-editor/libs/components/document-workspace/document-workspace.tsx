@@ -13,7 +13,11 @@ import {
   getDocumentExtensions,
   setEditedLabel,
 } from "../../extensions/extensions";
-import { countWords, isDocumentBlank } from "../../helpers/helpers";
+import {
+  addTrailingParagraph,
+  countWords,
+  isDocumentBlank,
+} from "../../helpers/helpers";
 import { DocumentBody } from "../document-body/document-body";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
 import { FormattingToolbar } from "../formatting-toolbar/formatting-toolbar";
@@ -101,20 +105,23 @@ const DocumentWorkspace: FC<Properties> = ({
   const [extensions] = useState(() => {
     return getDocumentExtensions(editedLabel, { isEditable });
   });
+  // With the empty last line the editor would add on its first transaction,
+  // for the editor and the static HTML alike (addTrailingParagraph).
+  const documentContent = addTrailingParagraph(content);
   // Read off the JSON with the same schema, so the server render and the
   // first frame show what the editor will show once it exists.
   const [initialSummary] = useState((): DocumentSummary => {
-    const document = Node.fromJSON(getSchema(extensions), content);
+    const document = Node.fromJSON(getSchema(extensions), documentContent);
 
     return {
       heading: getHeading(document),
-      wordCount: countWords(generateText(content, extensions)),
+      wordCount: countWords(generateText(documentContent, extensions)),
       isBlank: isDocumentBlank(document),
     };
   });
   const editor = useEditor({
     extensions,
-    content,
+    content: documentContent,
     editable: isEditable,
     immediatelyRender: false,
     autofocus: autofocus ? "start" : false,
@@ -177,7 +184,7 @@ const DocumentWorkspace: FC<Properties> = ({
             editor={editor}
             name={summary.heading ?? title}
             editedLabel={editedLabel}
-            content={content}
+            content={documentContent}
             extensions={extensions}
             hasPlaceholders={isEditable}
           />

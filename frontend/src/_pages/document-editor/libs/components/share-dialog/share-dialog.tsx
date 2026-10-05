@@ -161,7 +161,7 @@ type PanelProperties = {
   run: Run;
   announce: (text: string) => void;
   // Set by every load: the switch takes focus once the loaded panel is up.
-  focusOnMount: RefObject<boolean>;
+  focusOnMountRef: RefObject<boolean>;
 };
 
 // The loaded dialog: the link and the members, and every change to them.
@@ -178,7 +178,7 @@ const SharingPanel: FC<PanelProperties> = ({
   isSaving,
   run,
   announce,
-  focusOnMount,
+  focusOnMountRef,
 }) => {
   const [isResetOpen, setIsResetOpen] = useState(false);
   const [isTurnOffOpen, setIsTurnOffOpen] = useState(false);
@@ -197,11 +197,11 @@ const SharingPanel: FC<PanelProperties> = ({
   // Once the loaded panel is up — on opening, and after Try again — focus
   // goes to its first control.
   useEffect(() => {
-    if (focusOnMount.current) {
-      focusOnMount.current = false;
+    if (focusOnMountRef.current) {
+      focusOnMountRef.current = false;
       linkSwitch.current?.focus();
     }
-  }, [focusOnMount]);
+  }, [focusOnMountRef]);
 
   const setLink = (next: null | ShareLinkResponseDto): void => {
     updateSharing((current) => ({ ...current, link: next }));
@@ -591,7 +591,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
   // Each load counts up; an answer to an earlier load is dropped (the dialog
   // was closed and opened again while it was on its way).
   const loadCount = useRef(0);
-  const focusOnMount = useRef(false);
+  const focusOnMountRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
 
   const toMessage = (text: string): Message => {
@@ -672,7 +672,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         return;
       }
 
-      focusOnMount.current = true;
+      focusOnMountRef.current = true;
       setSharing({ status: "loading" });
 
       try {
@@ -761,7 +761,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
                 showNotice(text);
               }
             }}
-            focusOnMount={focusOnMount}
+            focusOnMountRef={focusOnMountRef}
           />
         ) : (
           <LoadState sharing={sharing} onRetry={load} />

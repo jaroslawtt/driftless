@@ -386,7 +386,13 @@ It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `StoredDocumentWorkspace` for the autosave (toolbar, text, word count share
 one editor, created with `immediatelyRender: false`; until it exists the text is
 `StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
-into the same styles, so the server HTML has the text and nothing shifts);
+into the same styles, so the server HTML has the text and nothing shifts:
+an empty line, or one ending in a line break, carries the
+`<br class="ProseMirror-trailingBreak">` ProseMirror adds, and the workspace
+hands both the static HTML and the editor the document with the empty last
+paragraph StarterKit's `TrailingNode` keeps after a final divider, callout,
+table, code block, list or heading (`addTrailingParagraph`), so neither the
+mount nor the first click adds a line, and that click is no edit to save);
 the extension list is
 `libs/extensions/get-document-extensions.ts`; the content is the document's
 Tiptap JSON from `GET /documents/:id` (`getDocument`,
@@ -415,7 +421,10 @@ the title as it is typed. While the text is blank (`isDocumentBlank`) the
 templates (`DOCUMENT_TEMPLATES`, Tiptap JSON loaded with `setContent`, never
 HTML) and the invite note show and the toolbar is inert and grey.
 `BlankDocumentTitle` turns a blank document's first line back into a title
-(after select-all and delete). "New document" links carry a fresh
+(after select-all and delete). `DocumentTitleEnter`: Enter at the start of a
+non-empty title adds the empty line under it and moves the caret there
+(ProseMirror's own Enter would put the line above, and the title would stop
+being the first line); in the middle or at the end it works as usual. "New document" links carry a fresh
 `?draft=<uuid>` (`getNewDocumentPath`, drawn by the server-rendered sidebar)
 and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
 page starts a new draft: a same-URL navigation would keep the client state.

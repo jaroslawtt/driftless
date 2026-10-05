@@ -671,7 +671,11 @@ describe("разделитель и callout: статичный рендер", (
 
     const staticHtml = container.querySelector(".document-content")?.innerHTML;
 
-    expect(staticHtml).toBe(current.getHTML());
+    // getHTML() — сериализатор, без br.ProseMirror-trailingBreak, который
+    // DOM редактора и статичный рендер ставят в пустую строку.
+    expect(
+      staticHtml?.replaceAll(/<br class=.ProseMirror-trailingBreak.>/g, ""),
+    ).toBe(current.getHTML());
     expect(staticHtml).toContain("<hr>");
     expect(staticHtml).toContain(
       `<aside ${attribute("data-type", "callout")} ${attribute("role", "note")} ${attribute("data-variant", "warning")} ${attribute("aria-label", "Warning")}>`,
