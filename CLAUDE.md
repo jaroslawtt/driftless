@@ -426,7 +426,15 @@ non-empty title adds the empty line under it and moves the caret there
 (ProseMirror's own Enter would put the line above, and the title would stop
 being the first line); a selection starting there is deleted as a range
 first (`tr.delete`, which keeps the title node; the rest of the last line
-joins it); in the middle or at the end it works as usual. "New document" links carry a fresh
+joins it); in the middle or at the end it works as usual.
+`DocumentTitleDelete` applies the same range deletion to Backspace, Delete
+and cut of such a selection (ProseMirror's `deleteSelection` removed the
+title with the blocks the range touched); the caret stays at the title's
+start. Only local input is replaced: the delete keys (and their
+Mod/Shift/macOS variants) are its own shortcuts above the core keymap, and
+cut is swapped in Tiptap's `dispatchTransaction` only for ProseMirror's
+`uiEvent: "cut"` transaction. Undo, redo, transactions with other meta (a
+collaboration plugin's) and a `deleteSelection` command pass untouched. "New document" links carry a fresh
 `?draft=<uuid>` (`getNewDocumentPath`, drawn by the server-rendered sidebar)
 and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
 page starts a new draft: a same-URL navigation would keep the client state.

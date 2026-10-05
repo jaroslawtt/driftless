@@ -18,6 +18,7 @@ import {
   DocumentTableRow,
 } from "./document-table.extension";
 import { DocumentTextAlign } from "./document-text-align.extension";
+import { DocumentTitleDelete } from "./document-title-delete.extension";
 import { DocumentTitleEnter } from "./document-title-enter.extension";
 import { EditedLabel } from "./edited-label.extension";
 import { SlashMenu } from "./slash-menu.extension";
@@ -40,7 +41,9 @@ import { SlashMenu } from "./slash-menu.extension";
 // title. globals.css draws the hint for the title and the line under it.
 // BlankDocumentTitle keeps a blank document's first line a title, so the
 // hint is there after select-all and delete too. DocumentTitleEnter keeps
-// the title the first line when Enter is pressed at its start.
+// the title the first line when Enter is pressed at its start, and
+// DocumentTitleDelete when Backspace, Delete or cut removes a selection
+// that starts there.
 //
 // The controls that change the document live only in an editable one:
 // isEditable adds the "/" menu (SlashMenu). They add no node or mark, so
@@ -84,6 +87,7 @@ const getDocumentExtensions = (
     }),
     BlankDocumentTitle,
     DocumentTitleEnter,
+    DocumentTitleDelete,
     ...editingExtensions,
   ];
 };
