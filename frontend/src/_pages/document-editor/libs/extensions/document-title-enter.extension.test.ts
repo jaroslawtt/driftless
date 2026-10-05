@@ -139,6 +139,111 @@ describe("Enter в начале названия", () => {
     expect(getCaret(current)).toEqual({ block: 1, offset: 0 });
   });
 
+  it("выделение от начала названия до середины абзаца: остаток строки — название, пустой абзац под ним", () => {
+    const current = createEditor(DOCUMENT);
+    const before = current.getJSON();
+    // 1..15: «Weekly plan» и «B» из «Body».
+    const bodyStart = (current.state.doc.firstChild?.nodeSize ?? 0) + 1;
+
+    current.commands.setTextSelection({ from: 1, to: bodyStart + 1 });
+
+    expect(press(current, "Enter")).toBe(true);
+    expect(describeBlocks(current)).toEqual(["heading:ody", "paragraph:"]);
+    expect(current.state.doc.firstChild?.attrs["level"]).toBe(1);
+    expect(getCaret(current)).toEqual({ block: 1, offset: 0 });
+
+    // Одна правка.
+    current.commands.undo();
+    expect(current.getJSON()).toEqual(before);
+  });
+
+  it("выделение от начала названия до конца документа: пустое название и строка под ним", () => {
+    const current = createEditor(DOCUMENT);
+
+    current.commands.setTextSelection({
+      from: 1,
+      to: current.state.doc.content.size - 1,
+    });
+
+    expect(press(current, "Enter")).toBe(true);
+    expect(describeBlocks(current)).toEqual(["heading:", "paragraph:"]);
+    expect(current.state.doc.firstChild?.attrs["level"]).toBe(1);
+    expect(getCaret(current)).toEqual({ block: 1, offset: 0 });
+  });
+
+  it("выделение от начала названия в пункт списка: название остаётся первым заголовком", () => {
+    const current = createEditor({
+      type: "doc",
+      content: [
+        heading("Weekly plan"),
+        {
+          type: "bulletList",
+          content: [
+            { type: "listItem", content: [paragraph("Point")] },
+            { type: "listItem", content: [paragraph("Next")] },
+          ],
+        },
+      ],
+    });
+    let pointEnd = 0;
+
+    current.state.doc.descendants((node, position) => {
+      if (node.isText && node.text === "Point") {
+        pointEnd = position + 2;
+      }
+    });
+    current.commands.setTextSelection({ from: 1, to: pointEnd });
+
+    expect(press(current, "Enter")).toBe(true);
+    // Остаток пункта («int») уходит в название, как остаток абзаца;
+    // последний пустой абзац — от TrailingNode после списка.
+    expect(describeBlocks(current)).toEqual([
+      "heading:int",
+      "paragraph:",
+      "bulletList:Next",
+      "paragraph:",
+    ]);
+    expect(current.state.doc.firstChild?.attrs["level"]).toBe(1);
+    expect(getCaret(current)).toEqual({ block: 1, offset: 0 });
+  });
+
+  it("выделение от начала названия в ячейку таблицы: название остаётся первым заголовком", () => {
+    const tableCell = (value: string): JSONContent => {
+      return {
+        type: "tableCell",
+        attrs: { colspan: 1, rowspan: 1, colwidth: null },
+        content: [paragraph(value)],
+      };
+    };
+    const current = createEditor({
+      type: "doc",
+      content: [
+        heading("Weekly plan"),
+        {
+          type: "table",
+          content: [
+            { type: "tableRow", content: [tableCell("A1"), tableCell("B1")] },
+            { type: "tableRow", content: [tableCell("A2"), tableCell("B2")] },
+          ],
+        },
+      ],
+    });
+    let cellText = 0;
+
+    current.state.doc.descendants((node, position) => {
+      if (node.isText && node.text === "A1") {
+        cellText = position + 1;
+      }
+    });
+    current.commands.setTextSelection({ from: 1, to: cellText });
+    press(current, "Enter");
+
+    expect(current.state.doc.firstChild?.type.name).toBe("heading");
+    expect(current.state.doc.firstChild?.attrs["level"]).toBe(1);
+    expect(current.state.doc.child(1).type.name).toBe("paragraph");
+    expect(getCaret(current)).toEqual({ block: 1, offset: 0 });
+  });
+
   it("в документе из одного названия абзац встаёт под ним", () => {
     const current = createEditor({ type: "doc", content: [heading("Solo")] });
 

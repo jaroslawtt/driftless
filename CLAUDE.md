@@ -424,7 +424,9 @@ HTML) and the invite note show and the toolbar is inert and grey.
 (after select-all and delete). `DocumentTitleEnter`: Enter at the start of a
 non-empty title adds the empty line under it and moves the caret there
 (ProseMirror's own Enter would put the line above, and the title would stop
-being the first line); in the middle or at the end it works as usual. "New document" links carry a fresh
+being the first line); a selection starting there is deleted as a range
+first (`tr.delete`, which keeps the title node; the rest of the last line
+joins it); in the middle or at the end it works as usual. "New document" links carry a fresh
 `?draft=<uuid>` (`getNewDocumentPath`, drawn by the server-rendered sidebar)
 and the page keys `DraftDocumentProvider` by it, so a click on a draft's own
 page starts a new draft: a same-URL navigation would keep the client state.
