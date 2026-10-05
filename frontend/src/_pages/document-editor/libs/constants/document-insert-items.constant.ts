@@ -98,6 +98,18 @@ const DOCUMENT_INSERT_ITEMS = [
       chain.toggleBlockquote(),
   },
   {
+    id: "code-block",
+    label: "Code block",
+    keywords: ["code", "snippet", "pre", "syntax"],
+    icon: "codeBlock",
+    // The line under the caret becomes a plain-text code block (its
+    // language is picked above the code). setCodeBlock, not the toggle,
+    // which would turn a code block back into a paragraph: in a code block
+    // editor.can() says no, as it does in a callout, a checklist item and
+    // a list item's first line, whose content does not allow one.
+    command: (chain: ChainedCommands): ChainedCommands => chain.setCodeBlock(),
+  },
+  {
     id: "horizontal-rule",
     label: "Divider",
     keywords: ["hr", "horizontal", "rule", "line", "separator"],

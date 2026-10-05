@@ -17,6 +17,9 @@ type Properties = {
   // The href of the link under the caret, or null when there is none.
   href: string | null;
   isActive: boolean;
+  // No link applies at the selection (it is all in a code block): the
+  // button is shown but marked aria-disabled, as without an editor.
+  isUnavailable?: boolean;
   className: string;
 };
 
@@ -48,14 +51,20 @@ const applyLink = (editor: Editor, href: string): void => {
 // http, https and mailto are accepted; anything else stays in the field with
 // an error, and nothing is applied. After Apply or Remove the caret goes
 // back into the document; Escape returns focus to the button.
-const LinkPopover: FC<Properties> = ({ editor, href, isActive, className }) => {
+const LinkPopover: FC<Properties> = ({
+  editor,
+  href,
+  isActive,
+  isUnavailable = false,
+  className,
+}) => {
   const [isOpen, setIsOpen] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const hasAppliedReference = useRef(false);
   const inputId = useId();
   const errorId = useId();
-  const isDisabled = editor === null;
+  const isDisabled = editor === null || isUnavailable;
 
   const handleOpenChange = (open: boolean): void => {
     if (open && isDisabled) {

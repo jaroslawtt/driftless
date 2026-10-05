@@ -86,6 +86,7 @@ const ALL_ITEMS = [
   "Numbered list",
   "Checklist",
   "Quote",
+  "Code block",
   "Divider",
   "Info callout",
   "Warning callout",
@@ -209,7 +210,7 @@ describe("Меню «/»", () => {
     expect(listbox).not.toContainElement(
       document.activeElement as HTMLElement | null,
     );
-    expect(screen.getByText("11 results")).toHaveAttribute(
+    expect(screen.getByText("12 results")).toHaveAttribute(
       "aria-live",
       "polite",
     );
@@ -355,6 +356,50 @@ describe("Меню «/»", () => {
       expect(editor.state.selection.$from.node(1).type.name).toBe("callout");
     },
   );
+
+  it("/code и Enter: строка становится пустым блоком кода plaintext, курсор в нём", async () => {
+    const { editor, textbox } = await renderWorkspace();
+    const listbox = await openMenu(editor, "code");
+
+    await waitFor(() => {
+      expect(getOptionLabels(listbox)).toEqual(["Code block"]);
+    });
+    fireEvent.keyDown(textbox, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("codeBlock");
+    });
+    expect(editor.state.doc.child(EMPTY_LINE).attrs["language"]).toBe(
+      "plaintext",
+    );
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("");
+    expect(editor.state.selection.$from.parent.type.name).toBe("codeBlock");
+  });
+
+  // Ветка codeBlock в isSlashMenuAllowed (slash-menu.extension.ts): в
+  // блоке кода «/» — символ кода, в начале строки и после пробела тоже.
+  it("«/» внутри блока кода меню не открывает и остаётся текстом кода", async () => {
+    const { editor } = await renderWorkspace();
+
+    act(() => {
+      editor
+        .chain()
+        .setTextSelection(getBlockPosition(editor, EMPTY_LINE))
+        .setCodeBlock({ language: "typescript" })
+        .run();
+    });
+    typeAt(editor, getBlockPosition(editor, EMPTY_LINE), "/");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    type(editor, "/ comment /");
+    await flush();
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(editor.state.doc.child(EMPTY_LINE).type.name).toBe("codeBlock");
+    expect(editor.state.doc.child(EMPTY_LINE).textContent).toBe("// comment /");
+  });
 
   it("клик мышью по пункту выбирает его", async () => {
     const { editor } = await renderWorkspace();
@@ -626,6 +671,8 @@ describe("Меню «/»", () => {
     expect(getOptionLabels(listbox)).not.toContain("Divider");
     expect(getOptionLabels(listbox)).not.toContain("Info callout");
     expect(getOptionLabels(listbox)).not.toContain("Warning callout");
+    // Блок кода — тоже не абзац.
+    expect(getOptionLabels(listbox)).not.toContain("Code block");
   });
 
   // Enter пункта чек-листа (разбить пункт) не должен опередить меню.

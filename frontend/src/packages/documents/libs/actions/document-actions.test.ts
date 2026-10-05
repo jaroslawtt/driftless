@@ -109,7 +109,10 @@ describe("documentCreateAction", () => {
 
     const result = await documentCreateAction({
       title: "Untitled",
-      content: { type: "doc", content: [{ type: "codeBlock" }] },
+      content: {
+        type: "doc",
+        content: [{ type: "codeBlock", attrs: { language: "cobol" } }],
+      },
     });
 
     expect(result).toEqual({ status: "invalid" });

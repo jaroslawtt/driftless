@@ -12,7 +12,7 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-serif: var(--font-serif);
-  --font-mono: var(--font-geist-mono);
+  --font-mono: var(--font-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -126,6 +126,22 @@
   --callout-info-border: oklch(0.623 0.214 259.815);
   --callout-warning: oklch(0.987 0.022 95.277);
   --callout-warning-border: oklch(0.62 0.17 54);
+  /* Syntax colours of a code block (ADR-0009, decision 4), for lowlight's
+     hljs-* classes; GitHub's light palette. Contrast of each on the
+     block's fill (--muted), WCAG 2 in sRGB: keyword 4.91:1, comment
+     5.61:1, title 6.73:1, built-in 6.77:1, tag and addition 6.78:1,
+     constant 6.96:1, deletion 9.63:1, string 11.74:1; the plain code text
+     (--primary) 16.4:1 and the language name (--foreground-600) 7.15:1.
+     Light theme only. */
+  --code-keyword: oklch(0.552 0.205 24.53);
+  --code-string: oklch(0.321 0.108 259.11);
+  --code-comment: oklch(0.495 0.022 250.78);
+  --code-constant: oklch(0.451 0.164 258.18);
+  --code-title: oklch(0.474 0.191 293.84);
+  --code-built-in: oklch(0.466 0.137 43.35);
+  --code-tag: oklch(0.439 0.118 148.07);
+  --code-addition: oklch(0.439 0.118 148.07);
+  --code-deletion: oklch(0.387 0.151 20.77);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -389,6 +405,123 @@
       }
     }
 
+    /* Code in a line of text: the monospace font a little smaller than
+       the text around it, on the muted fill. Its line height comes from
+       the paragraph, so the line does not grow. */
+    & :not(pre) > code {
+      @apply rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em];
+      box-decoration-break: clone;
+    }
+
+    /* A code block (DocumentCodeBlock): the block with the fill, a strip
+       with the language (the picker in an editable document, its name
+       for a reader and before the editor mounts) at a fixed height, then
+       the code. The lines never wrap: a long one scrolls sideways inside
+       the block, not the page. The same rules draw the editor's node view
+       and StaticDocumentContent's copy of it; highlighting adds only
+       colour. */
+    & .document-code-block {
+      @apply mb-5 rounded-md bg-muted;
+      print-color-adjust: exact;
+    }
+
+    & .document-code-block-toolbar {
+      @apply flex h-9 items-center px-1.5 font-sans whitespace-normal select-none;
+    }
+
+    & span.document-code-block-language {
+      @apply inline-flex h-7 items-center pr-2 pl-2.5 text-xs leading-none text-foreground-600;
+    }
+
+    & .document-code-block pre {
+      /* white-space: pre is inline on the pre (CodeBlockView): Tiptap's
+         unlayered .ProseMirror pre rule would beat it here. */
+      @apply overflow-x-auto px-4 pb-3 font-mono text-[13.5px] leading-[1.6] text-primary;
+      overflow-wrap: normal;
+      tab-size: 4;
+    }
+
+    & .document-code-block pre code {
+      font: inherit;
+    }
+
+    & .document-code-block.ProseMirror-selectednode {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
+    & .document-code-block .hljs-keyword,
+    & .document-code-block .hljs-doctag,
+    & .document-code-block .hljs-template-tag,
+    & .document-code-block .hljs-template-variable,
+    & .document-code-block .hljs-type,
+    & .document-code-block .hljs-variable.language_ {
+      color: var(--code-keyword);
+    }
+
+    & .document-code-block .hljs-string,
+    & .document-code-block .hljs-regexp,
+    & .document-code-block .hljs-meta .hljs-string {
+      color: var(--code-string);
+    }
+
+    & .document-code-block .hljs-comment,
+    & .document-code-block .hljs-code,
+    & .document-code-block .hljs-formula {
+      color: var(--code-comment);
+    }
+
+    & .document-code-block .hljs-attr,
+    & .document-code-block .hljs-attribute,
+    & .document-code-block .hljs-literal,
+    & .document-code-block .hljs-meta,
+    & .document-code-block .hljs-number,
+    & .document-code-block .hljs-operator,
+    & .document-code-block .hljs-variable,
+    & .document-code-block .hljs-selector-attr,
+    & .document-code-block .hljs-selector-class,
+    & .document-code-block .hljs-selector-id,
+    & .document-code-block .hljs-section,
+    & .document-code-block .hljs-bullet {
+      color: var(--code-constant);
+    }
+
+    & .document-code-block .hljs-title {
+      color: var(--code-title);
+    }
+
+    & .document-code-block .hljs-built_in,
+    & .document-code-block .hljs-symbol {
+      color: var(--code-built-in);
+    }
+
+    & .document-code-block .hljs-name,
+    & .document-code-block .hljs-quote,
+    & .document-code-block .hljs-selector-tag,
+    & .document-code-block .hljs-selector-pseudo {
+      color: var(--code-tag);
+    }
+
+    & .document-code-block .hljs-addition {
+      color: var(--code-addition);
+    }
+
+    & .document-code-block .hljs-deletion {
+      color: var(--code-deletion);
+    }
+
+    /* Forced colours drop the fill: a frame keeps the block, and the
+       syntax colours give way to the system's text colour by themselves. */
+    @media (forced-colors: active) {
+      & .document-code-block {
+        border: 1px solid CanvasText;
+      }
+
+      /* Code in a line loses its fill too; an outline keeps it apart. */
+      & :not(pre) > code {
+        outline: 1px solid CanvasText;
+      }
+    }
+
     & ul:not([data-type="taskList"]) {
       @apply mb-5 list-disc pl-5;
     }
@@ -433,6 +566,12 @@
     /* muted-foreground on a highlight is 3.45–4.07:1; foreground-600 keeps
        5.68:1 or more on every palette colour (figures at --highlight-*). */
     & ul[data-type="taskList"] > li[data-checked="true"] > div mark {
+      @apply text-foreground-600;
+    }
+
+    /* Likewise code on its muted fill: muted-foreground is 4.34:1 there,
+       foreground-600 7.15:1. */
+    & ul[data-type="taskList"] > li[data-checked="true"] > div code {
       @apply text-foreground-600;
     }
 

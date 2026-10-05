@@ -8,6 +8,8 @@ export {
 } from "./packages/auth/auth";
 export {
   CALLOUT_VARIANTS,
+  CODE_BLOCK_LANGUAGES,
+  type CodeBlockLanguage,
   DEFAULT_DOCUMENT_TITLE,
   DocumentAccess,
   type DocumentAccessValue,

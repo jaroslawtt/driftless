@@ -1,3 +1,4 @@
+import { DocumentNodeType } from "@shared/index";
 import { type EditorState, PluginKey } from "@tiptap/pm/state";
 import { type Editor, Extension } from "@tiptap/react";
 import {
@@ -42,21 +43,18 @@ type SuggestionUpdate = SuggestionProps<DocumentInsertItem, DocumentInsertItem>;
 
 const CLOSED: SlashMenuState = { isOpen: false };
 
-// The code block arrives with ADR-0009's code ticket; "/" is an ordinary
-// character inside it.
-const CODE_BLOCK = "codeBlock";
-
 const slashMenuKey = new PluginKey("slashMenu");
 
 const stores = new WeakMap<Editor, SlashMenuStore>();
 
-// "/" opens the menu anywhere except inside a code block and in the
-// document's title: its first line, while that line is a heading.
+// "/" opens the menu anywhere except inside a code block, where "/" is an
+// ordinary character of the code, and in the document's title: its first
+// line, while that line is a heading.
 const isSlashMenuAllowed = (state: EditorState, position: number): boolean => {
   const $position = state.doc.resolve(position);
 
   for (let depth = $position.depth; depth > 0; depth -= 1) {
-    if ($position.node(depth).type.name === CODE_BLOCK) {
+    if ($position.node(depth).type.name === DocumentNodeType.CODE_BLOCK) {
       return false;
     }
   }

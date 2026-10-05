@@ -111,8 +111,9 @@ describe("documentContentValidationSchema", () => {
   });
 
   it.each([
-    ["неизвестный узел", doc({ type: "codeBlock", content: [text("x")] })],
-    ["неизвестная метка", doc(paragraph(text("x", [{ type: "code" }])))],
+    // Картинки и подстрочный индекс вне эпика rich-text (ADR-0009, решение 2).
+    ["неизвестный узел", doc({ type: "image", attrs: { src: "x.png" } })],
+    ["неизвестная метка", doc(paragraph(text("x", [{ type: "subscript" }])))],
     ["заголовок 4 уровня", doc({ type: "heading", attrs: { level: 4 } })],
     ["лишний атрибут узла", doc({ type: "paragraph", attrs: { indent: 1 } })],
     [

@@ -346,7 +346,8 @@ Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
 `frontend/src/app/globals.css` via `@import "tailwindcss"` and an `@theme inline`
 block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
-`next/font` (`--font-serif` is Source Serif 4). Beyond the shadcn set it adds,
+`next/font` (`--font-serif` is Source Serif 4, `--font-mono` Geist Mono, for
+code in documents). Beyond the shadcn set it adds,
 light theme only, `foreground-700`, `foreground-600` (text) and
 `foreground-400` (icons only: 2.6:1 on white is too faint for text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
@@ -355,7 +356,10 @@ and `row-selected` (an opaque selected-row fill, so avatar rings can match
 it), the highlight palette `highlight-yellow`, `-green`, `-blue`,
 `-red`, `-purple` (ADR-0009), and the document callout's fills and frames
 `callout-info`, `callout-info-border`, `callout-warning`,
-`callout-warning-border`.
+`callout-warning-border`, and the code block's syntax colours
+`--code-keyword`, `-string`, `-comment`, `-constant`, `-title`,
+`-built-in`, `-tag`, `-addition`, `-deletion` (used as `var()` in
+`.document-content`, not as utilities).
 Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
@@ -371,8 +375,10 @@ The body of `/documents/[id]` is a **Tiptap v3** editor over ProseMirror
 `@tiptap/extension-list` (checklist), `@tiptap/extension-link` (extended as
 `DocumentLink`), `@tiptap/extensions` (its `Placeholder`: the "Untitled" and
 "Start writing" hints), `@tiptap/static-renderer` (the server-rendered
-text before the editor mounts) and `@tiptap/suggestion` (the "/" menu),
-all in `frontend` only and pinned to one
+text before the editor mounts), `@tiptap/suggestion` (the "/" menu) and
+`@tiptap/extension-code-block-lowlight` (the code block, with `lowlight`
+3.3.0 and `highlight.js` 11.11.2, a direct dependency because its grammars
+are imported by path), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
 It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
@@ -535,6 +541,60 @@ callout's text like a quote's and skips the divider, and
 both through their `renderHTML`; the colours are the theme tokens
 `callout-info`, `callout-info-border`, `callout-warning`,
 `callout-warning-border`.
+
+Code (ADR-0009, decisions 1, 3, 5 and 8; ticket rich-text/04, its
+«Решения»). Code in a line of text is StarterKit's `code` mark (the
+toolbar's "Code" button, Mod-E, `` `text` ``); ProseMirror keeps no other
+mark next to it, so `sanitizeDocumentContent` stores such a text with
+`code` alone. The code block is `DocumentCodeBlock`
+(`libs/extensions/document-code-block.extension.ts`, on
+`CodeBlockLowlight`; StarterKit's `codeBlock` stays off). **Its language
+is one of `CODE_BLOCK_LANGUAGES`** (shared: `plaintext`, `bash`, `css`,
+`diff`, `go`, `html`, `java`, `javascript`, `json`, `markdown`, `python`,
+`rust`, `sql`, `typescript`, `yaml`; `CodeBlockLanguage` derived from it)
+and is stored explicitly, `plaintext` for the default: unlike alignment,
+the default is written out (the ticket's decision 1). In the editor
+`getCodeBlockLanguage` (`libs/helpers/`) brings any language to the list —
+the name in any case, a common alias (`js`, `ts`, `py`, `sh`, `yml`, VS
+Code's `typescriptreact`, `shellscript`, …) or
+`plaintext` — in `parseHTML` (a `language-*` class on the `<code>` or the
+`<pre>`) and after every transaction (three backticks and a language name
+typed at the start of a line, a VS Code paste,
+`setCodeBlock({ language })`). `createLowlight` registers exactly those
+fifteen grammars from `highlight.js/lib/languages/` (`html` is
+highlight.js's `xml`; `satisfies Record<CodeBlockLanguage, LanguageFn>`),
+never `common` or `all`, so nothing is guessed. The node view
+(`CodeBlockView`, `libs/components/code-block-view/`, a React node view)
+draws a strip of fixed height over the code: a shadcn `Select` ("Code
+language: <name>", names in `CODE_BLOCK_LANGUAGE_LABELS`) while the editor
+is editable, the language's name as text for a viewer; events inside the
+strip are not ProseMirror's (`stopEvent`), and after a choice or Escape
+focus goes back to the code. Only the picker of the block holding the caret
+is in the tab order; Alt+F10 in the code focuses it
+(`CODE_BLOCK_LANGUAGE_SHORTCUT`); the editable `<pre>` is out of the tab
+order, a reader's `<pre>` is a focusable `role="region"` named "Code,
+<language>"; code is `spellcheck="false"` and `translate="no"`. Tab in a
+code block leaves the editor (no tab indentation, no focus trap). The
+toolbar's mark buttons, Highlight and Link are `aria-disabled` where
+`editor.can().toggleMark` refuses (inside a code block), and the
+block-type menu has "Code block". The language is normalized only in the
+ranges a transaction changed; Tiptap's lowlight plugin still re-highlights
+every code block on each change inside one (a known cost on huge blocks). `StaticDocumentContent` draws the same
+wrapper, strip and `pre > code.language-… > span` (plus ProseMirror's
+trailing `<br>` for an empty block or one ending in a line break), without
+colours: highlighting is editor decorations and changes only colour, so
+nothing moves at mount. `white-space: pre` is inline on the `<pre>`:
+Tiptap's own `.ProseMirror pre { white-space: pre-wrap }` is outside any
+cascade layer and would beat `globals.css`. The shared schema accepts
+`codeBlock` with optional `attrs.language` (list or `null`) and text
+without marks (`codeTextNode`; no `hardBreak`), anywhere a block may stand
+except a callout and a checklist item; `sanitizeDocumentContent` keeps the
+text verbatim (no `sanitizeParagraph`), the excerpt skips a code block
+whole and reads code in a line as text. "Code block" is a
+`DOCUMENT_INSERT_ITEMS` entry (`setCodeBlock`, not applicable in a code
+block, callout, checklist item or a list item's first line); "/" never
+opens inside a code block. `isDocumentBlank` counts only empty paragraphs
+and headings, so an empty code block ends a new document's blank state.
 
 Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
 pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s

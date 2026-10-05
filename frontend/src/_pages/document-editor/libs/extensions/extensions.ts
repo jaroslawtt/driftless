@@ -2,6 +2,7 @@ export { BlankDocumentTitle } from "./blank-document-title.extension";
 export { Callout } from "./callout.extension";
 export { ChecklistItem } from "./checklist-item.extension";
 export { DividerInputGuard } from "./divider-input-guard.extension";
+export { DocumentCodeBlock } from "./document-code-block.extension";
 export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";
