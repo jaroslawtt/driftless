@@ -47,6 +47,9 @@ const getDocumentExtensions = (
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
+      // Code is not for machine translation (the static render draws the
+      // same attribute through this renderHTML).
+      code: { HTMLAttributes: { translate: "no" } },
       codeBlock: false,
       link: false,
       orderedList: false,

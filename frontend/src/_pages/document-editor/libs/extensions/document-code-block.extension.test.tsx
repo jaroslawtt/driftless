@@ -558,3 +558,224 @@ describe("блок кода в редакторе и до маунта", () => {
     expect(current.state.doc.child(1).child(0).marks).toEqual([]);
   });
 });
+
+// Начало текста блока верхнего уровня с номером index.
+const startOfBlock = (current: Editor, index: number): number => {
+  let position = 0;
+
+  for (let child = 0; child < index; child += 1) {
+    position += current.state.doc.child(child).nodeSize;
+  }
+
+  return position + 1;
+};
+
+const TS_BLOCK = 2;
+const EMPTY_BLOCK = 3;
+const BASH_BLOCK = 4;
+
+describe("блок кода: клавиатура", () => {
+  // Каждый блок кода добавлял бы в порядок Tab свой элемент выбора: в
+  // порядке Tab только элемент блока, где стоит курсор.
+  it("в порядке Tab только элемент выбора блока с курсором", async () => {
+    const { current, textbox } = await renderWorkspace(true);
+    const tabIndexes = (): (null | string)[] =>
+      within(textbox)
+        .getAllByRole("combobox")
+        .map((picker) => picker.getAttribute("tabindex"));
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, 0));
+    });
+    await waitFor(() => {
+      expect(tabIndexes()).toEqual(["-1", "-1", "-1"]);
+    });
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, BASH_BLOCK) + 2);
+    });
+    await waitFor(() => {
+      expect(tabIndexes()).toEqual(["-1", "-1", "0"]);
+    });
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, EMPTY_BLOCK));
+    });
+    await waitFor(() => {
+      expect(tabIndexes()).toEqual(["-1", "0", "-1"]);
+    });
+    // Прокручиваемый <pre> редактора — не отдельная остановка Tab.
+    expect(
+      [...textbox.querySelectorAll("pre")].map((pre) =>
+        pre.getAttribute("tabindex"),
+      ),
+    ).toEqual(["-1", "-1", "-1"]);
+  });
+
+  it("Alt+F10 в коде переводит фокус на элемент выбора этого блока, Escape возвращает в код", async () => {
+    const { current, textbox } = await renderWorkspace(true);
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, TS_BLOCK) + 3);
+    });
+    fireEvent.keyDown(textbox, { key: "F10", altKey: true });
+
+    const picker = within(textbox).getByRole("combobox", {
+      name: "Code language: TypeScript",
+    });
+
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveAttribute(
+      "title",
+      "Change the language (Alt+F10 from the code)",
+    );
+
+    fireEvent.keyDown(picker, { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("listbox"), { key: "Escape" });
+
+    await waitFor(() => {
+      expect(textbox).toHaveFocus();
+    });
+    expect(current.state.selection.from).toBe(
+      startOfBlock(current, TS_BLOCK) + 3,
+    );
+
+    // Вне блока кода клавиша не занята.
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, 0));
+    });
+    fireEvent.keyDown(textbox, { key: "F10", altKey: true });
+    expect(textbox).toHaveFocus();
+  });
+
+  it("viewer: <pre> — именованная область в порядке Tab, без проверки орфографии и перевода", async () => {
+    const { textbox } = await renderWorkspace(false);
+    const regions = within(textbox).getAllByRole("region");
+
+    expect(regions.map((region) => region.getAttribute("aria-label"))).toEqual([
+      "Code, TypeScript",
+      "Code, Plain text",
+      "Code, Bash",
+    ]);
+    for (const region of regions) {
+      expect(region.tagName).toBe("PRE");
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(region).toHaveAttribute("spellcheck", "false");
+      expect(region).toHaveAttribute("translate", "no");
+    }
+  });
+
+  it("статичный рендер: те же атрибуты <pre>, код в строке — translate=no", () => {
+    const container = renderStatic();
+    const pres = [...container.querySelectorAll("pre")];
+
+    expect(pres.map((pre) => pre.getAttribute("aria-label"))).toEqual([
+      "Code, TypeScript",
+      "Code, Plain text",
+      "Code, Bash",
+    ]);
+    for (const pre of pres) {
+      expect(pre).toHaveAttribute("role", "region");
+      expect(pre).toHaveAttribute("tabindex", "0");
+      expect(pre).toHaveAttribute("spellcheck", "false");
+      expect(pre).toHaveAttribute("translate", "no");
+    }
+    expect(container.querySelector("p code")).toHaveAttribute(
+      "translate",
+      "no",
+    );
+  });
+});
+
+describe("toolbar в блоке кода", () => {
+  it("метки неактивны, меню типа блока называет блок кода", async () => {
+    const { current } = await renderWorkspace(true);
+    const toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    const marks = ["Bold", "Italic", "Underline", "Code", "Highlight", "Link"];
+    const disabledMarks = (): (null | string)[] =>
+      marks.map((name) =>
+        within(toolbar)
+          .getByRole("button", { name: new RegExp(`^${name}`) })
+          .getAttribute("aria-disabled"),
+      );
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, TS_BLOCK) + 1);
+    });
+
+    await waitFor(() => {
+      expect(disabledMarks()).toEqual(marks.map(() => "true"));
+    });
+    expect(
+      within(toolbar).getByRole("button", { name: "Block type: Code block" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Bold" }));
+    expect(current.state.doc.child(TS_BLOCK).textContent).toBe(
+      TYPESCRIPT_SOURCE,
+    );
+
+    act(() => {
+      current.commands.setTextSelection(startOfBlock(current, 1) + 1);
+    });
+
+    await waitFor(() => {
+      expect(disabledMarks()).toEqual(marks.map(() => null));
+    });
+  });
+});
+
+describe("блок кода: вставка из VS Code и область проверки языка", () => {
+  // Обработчик вставки CodeBlock берёт язык из vscode-editor-data.mode.
+  it.each([
+    ["typescriptreact", "typescript"],
+    ["shellscript", "bash"],
+    ["jsonc", "json"],
+    ["xml", "html"],
+    ["cobol", "plaintext"],
+  ])("mode %s → %s", (mode, language) => {
+    const current = createEditor("<p></p>");
+    const data: Record<string, string> = {
+      "text/plain": "x = 1",
+      "vscode-editor-data": JSON.stringify({ mode }),
+    };
+    const event = {
+      clipboardData: { getData: (type: string): string => data[type] ?? "" },
+    } as unknown as ClipboardEvent;
+
+    current.commands.setTextSelection(1);
+
+    const handled = current.view.someProp("handlePaste", (handler) => {
+      return handler(current.view, event, current.state.doc.slice(0, 0));
+    });
+
+    expect(handled).toBe(true);
+    expect(getLanguages(current)).toEqual([language]);
+  });
+
+  // Язык проверяется только у блоков, которых коснулось изменение: ввод в
+  // другом месте документа не обходит весь документ.
+  it("правка вне блока его не трогает, правка в блоке приводит язык", () => {
+    const current = createEditor({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [text("Intro")] },
+        {
+          type: "codeBlock",
+          attrs: { language: "cobol" },
+          content: [text("x")],
+        },
+      ],
+    });
+
+    current.chain().setTextSelection(2).insertContent("!").run();
+
+    expect(getLanguages(current)).toEqual(["cobol"]);
+
+    // Конец текста блока кода: абзац «Intro!» — позиции 0–8, блок с 8.
+    current.chain().setTextSelection(10).insertContent("y").run();
+
+    expect(current.state.doc.child(1).textContent).toBe("xy");
+    expect(getLanguages(current)).toEqual(["plaintext"]);
+  });
+});

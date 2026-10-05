@@ -435,6 +435,7 @@ describe("DocumentWorkspace", () => {
       ["Heading 1", "false"],
       ["Heading 2", "false"],
       ["Heading 3", "false"],
+      ["Code block", "false"],
     ]);
 
     // Отложенный на кадр focus() команды отключён: в браузере меню

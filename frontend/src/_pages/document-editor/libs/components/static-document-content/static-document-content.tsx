@@ -76,8 +76,17 @@ const StaticCodeBlock: FC<CodeBlockProperties> = ({ node, children }) => {
             {CODE_BLOCK_LANGUAGE_LABELS[language]}
           </span>
         </div>
-        {/* Inline like CodeBlockView's, which must beat Tiptap's CSS. */}
-        <pre style={{ whiteSpace: "pre" }}>
+        {/* Inline like CodeBlockView's, which must beat Tiptap's CSS. A
+            reader's code, as in a viewer's editor: a named, focusable
+            region, so a long line scrolls with the arrow keys. */}
+        <pre
+          style={{ whiteSpace: "pre" }}
+          spellCheck={false}
+          translate="no"
+          tabIndex={0}
+          role="region"
+          aria-label={`Code, ${CODE_BLOCK_LANGUAGE_LABELS[language]}`}
+        >
           <code className={`language-${language}`}>
             <span>
               {children}

@@ -2,12 +2,16 @@ import { CODE_BLOCK_LANGUAGES, type CodeBlockLanguage } from "@shared/index";
 
 const DEFAULT_LANGUAGE = CODE_BLOCK_LANGUAGES[0];
 
-// Other names the same languages go by: the short ones typed after "```"
-// and the ones other sites put in a pasted <code class="language-…">.
+// Other names the same languages go by: the short ones typed after "```",
+// the ones other sites put in a pasted <code class="language-…">, and VS
+// Code's language ids, which a paste from it carries (vscode-editor-data).
+// XML goes to "html": the HTML grammar is highlight.js's xml one.
 const LANGUAGE_ALIASES: ReadonlyMap<string, CodeBlockLanguage> = new Map([
   ["golang", "go"],
   ["htm", "html"],
+  ["javascriptreact", "javascript"],
   ["js", "javascript"],
+  ["jsonc", "json"],
   ["jsx", "javascript"],
   ["md", "markdown"],
   ["patch", "diff"],
@@ -16,10 +20,13 @@ const LANGUAGE_ALIASES: ReadonlyMap<string, CodeBlockLanguage> = new Map([
   ["rs", "rust"],
   ["sh", "bash"],
   ["shell", "bash"],
+  ["shellscript", "bash"],
   ["text", "plaintext"],
   ["ts", "typescript"],
   ["tsx", "typescript"],
   ["txt", "plaintext"],
+  ["typescriptreact", "typescript"],
+  ["xml", "html"],
   ["yml", "yaml"],
   ["zsh", "bash"],
 ]);

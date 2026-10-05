@@ -24,6 +24,9 @@ type Properties = {
   // Some of the selected text is highlighted, if not all of it: "Remove
   // highlight" applies then too.
   canRemove: boolean;
+  // No mark applies at the selection (it is all in a code block): the
+  // button is shown but marked aria-disabled, as without an editor.
+  isUnavailable?: boolean;
   className: string;
 };
 
@@ -39,11 +42,12 @@ const HighlightMenu: FC<Properties> = ({
   editor,
   color,
   canRemove,
+  isUnavailable = false,
   className,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const hasChosenReference = useRef(false);
-  const isDisabled = editor === null;
+  const isDisabled = editor === null || isUnavailable;
 
   return (
     <DropdownMenu

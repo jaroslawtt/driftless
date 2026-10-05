@@ -39,6 +39,10 @@ type ToolbarState = {
   hasHighlight: boolean;
   // The alignment of the blocks under the selection; null when they differ.
   textAlign: TextAlignment | null;
+  // Marks that cannot be applied to the selection: all of it is in a code
+  // block, which holds no marks. Their buttons are aria-disabled there
+  // rather than pressable and doing nothing.
+  unavailableMarks: string[];
 };
 
 const LETTER_TOOL_CLASS = cn(TOOLBAR_TOOL_CLASS, "w-[30px] px-0 text-[13px]");
@@ -185,11 +189,14 @@ const hasHighlight = (editor: Editor): boolean => {
     : editor.state.doc.rangeHasMark(from, to, type);
 };
 
+// Every mark a toolbar control applies.
+const MARK_NAMES = [...MARK_TOOLS.map(({ name }) => name), "highlight", "link"];
+
 const getBlockType = (editor: Editor): BlockType => {
-  const current = BLOCK_TYPES.find(({ level }) => {
+  const current = BLOCK_TYPES.find(({ node, level }) => {
     return level === null
-      ? editor.isActive("paragraph")
-      : editor.isActive("heading", { level });
+      ? editor.isActive(node)
+      : editor.isActive(node, { level });
   });
 
   return current?.value ?? "paragraph";
@@ -209,6 +216,9 @@ const getToolbarState = (editor: Editor): ToolbarState => {
       active.includes("highlight") && isHighlightColor(color) ? color : null,
     hasHighlight: hasHighlight(editor),
     textAlign: getTextAlign(editor),
+    unavailableMarks: MARK_NAMES.filter((name) => {
+      return !editor.can().toggleMark(name);
+    }),
   };
 };
 
@@ -277,6 +287,8 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
   const isDisabled = editor === null;
   const isActive = (name: string): boolean =>
     state?.active.includes(name) ?? false;
+  const isUnavailable = (name: string): boolean =>
+    state?.unavailableMarks.includes(name) ?? false;
 
   return (
     <Toolbar.Root
@@ -309,7 +321,7 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
           label={tool.label}
           hint={null}
           isPressed={isActive(tool.name)}
-          isDisabled={isDisabled}
+          isDisabled={isDisabled || isUnavailable(tool.name)}
           className={
             "icon" in tool
               ? ICON_TOOL_CLASS
@@ -332,6 +344,7 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         editor={editor}
         color={state?.highlightColor ?? null}
         canRemove={state?.hasHighlight ?? false}
+        isUnavailable={isUnavailable("highlight")}
         className={ICON_TOOL_CLASS}
       />
       <ToolbarDivider />
@@ -356,6 +369,7 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
         editor={editor}
         href={state?.linkHref ?? null}
         isActive={isActive("link")}
+        isUnavailable={isUnavailable("link")}
         className={ICON_TOOL_CLASS}
       />
       <ToolbarDivider />

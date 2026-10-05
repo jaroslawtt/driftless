@@ -29,10 +29,27 @@ const applyBlockType = (editor: Editor, value: BlockType): void => {
     return;
   }
 
-  if (type.level === null) {
-    editor.chain().focus().setParagraph().run();
-  } else {
-    editor.chain().focus().setHeading({ level: type.level }).run();
+  switch (type.node) {
+    case "paragraph": {
+      editor.chain().focus().setParagraph().run();
+      break;
+    }
+
+    case "heading": {
+      editor.chain().focus().setHeading({ level: type.level }).run();
+      break;
+    }
+
+    case "codeBlock": {
+      editor.chain().focus().setCodeBlock().run();
+      break;
+    }
+
+    default: {
+      const exhaustive: never = type;
+
+      return exhaustive;
+    }
   }
 };
 

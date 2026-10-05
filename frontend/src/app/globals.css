@@ -515,6 +515,11 @@
       & .document-code-block {
         border: 1px solid CanvasText;
       }
+
+      /* Code in a line loses its fill too; an outline keeps it apart. */
+      & :not(pre) > code {
+        outline: 1px solid CanvasText;
+      }
     }
 
     & ul:not([data-type="taskList"]) {

@@ -555,7 +555,8 @@ is one of `CODE_BLOCK_LANGUAGES`** (shared: `plaintext`, `bash`, `css`,
 and is stored explicitly, `plaintext` for the default: unlike alignment,
 the default is written out (the ticket's decision 1). In the editor
 `getCodeBlockLanguage` (`libs/helpers/`) brings any language to the list —
-the name in any case, a common alias (`js`, `ts`, `py`, `sh`, `yml`, …) or
+the name in any case, a common alias (`js`, `ts`, `py`, `sh`, `yml`, VS
+Code's `typescriptreact`, `shellscript`, …) or
 `plaintext` — in `parseHTML` (a `language-*` class on the `<code>` or the
 `<pre>`) and after every transaction (three backticks and a language name
 typed at the start of a line, a VS Code paste,
@@ -568,7 +569,17 @@ draws a strip of fixed height over the code: a shadcn `Select` ("Code
 language: <name>", names in `CODE_BLOCK_LANGUAGE_LABELS`) while the editor
 is editable, the language's name as text for a viewer; events inside the
 strip are not ProseMirror's (`stopEvent`), and after a choice or Escape
-focus goes back to the code. `StaticDocumentContent` draws the same
+focus goes back to the code. Only the picker of the block holding the caret
+is in the tab order; Alt+F10 in the code focuses it
+(`CODE_BLOCK_LANGUAGE_SHORTCUT`); the editable `<pre>` is out of the tab
+order, a reader's `<pre>` is a focusable `role="region"` named "Code,
+<language>"; code is `spellcheck="false"` and `translate="no"`. Tab in a
+code block leaves the editor (no tab indentation, no focus trap). The
+toolbar's mark buttons, Highlight and Link are `aria-disabled` where
+`editor.can().toggleMark` refuses (inside a code block), and the
+block-type menu has "Code block". The language is normalized only in the
+ranges a transaction changed; Tiptap's lowlight plugin still re-highlights
+every code block on each change inside one (a known cost on huge blocks). `StaticDocumentContent` draws the same
 wrapper, strip and `pre > code.language-… > span` (plus ProseMirror's
 trailing `<br>` for an empty block or one ending in a line break), without
 colours: highlighting is editor decorations and changes only colour, so

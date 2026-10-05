@@ -22,10 +22,14 @@ const sourceSerif = Source_Serif_4({
 // Code in documents (ADR-0009): the name globals.css already gave
 // --font-mono. Loaded here like the other two, so the static text before
 // the editor mounts and the editor set code in the same font and nothing
-// moves (ticket rich-text/04, «Решения»).
+// moves (ticket rich-text/04, «Решения»). Until it loads, a monospace
+// fallback keeps the columns: next/font's adjusted fallback is Arial-based,
+// so it is off.
 const geistMono = Geist_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
+  fallback: ["ui-monospace", "Menlo", "monospace"],
+  adjustFontFallback: false,
 });
 
 const metadata = {
