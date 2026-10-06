@@ -46,7 +46,7 @@
   правку shared-схемой, чинит структуру после слияния только добавлением узлов и пишет
   состояние Y.Doc в `documents.collaboration_state` (миграция 0006) вместе с `content`,
   `title`, `excerpt`. Frontend его ещё не вызывает.
-- В работе тикет `collaboration/02` (редактор на Yjs и статус соединения, PR #39). Ждёт
+- На ревью тикет `collaboration/02` (редактор на Yjs и статус соединения, PR #39). Ждёт
   merge PR #38: в main test «a change whose repair alone passes maxStateBytes…» падает
   примерно в 5% запусков (размер зависел от случайного client id), PR #38 его чинит.
 - Эпики `sharing` — 4 из 4, `rich-text` — 5 из 5. Эпик `auth-aside` — 4 из 5, `03` (контраст и
