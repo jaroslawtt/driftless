@@ -653,28 +653,38 @@ describe("YjsRoom: second review of PR #37", () => {
       ],
     };
     const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, LIST);
+    const initial = probe.room.getState().length;
     const writer = join(probe.room);
-    const emptied = edit(writer, (fragment) => {
+    // Empties the list and adds a paragraph, so the state with the change
+    // is larger than the room's first state (which the join's sync step 2
+    // is measured against).
+    const change = edit(writer, (fragment) => {
       (fragment.get(0) as Y.XmlElement).delete(0, 1);
+      appendParagraph(fragment, "x".repeat(200));
     });
-    // The state with the change and without the repair.
+    // The limit is the state with the change and without the repair: free
+    // of random client ids (the seed's is fixed, the change has one
+    // client). The repair, written with the room's random id, only adds
+    // items on top of it.
     const unrepaired = reread(probe.room);
 
-    Y.applyUpdate(unrepaired, emptied);
+    Y.applyUpdate(unrepaired, change);
 
-    probe.room.message(writer, updateMessage(emptied));
+    const limit = Y.encodeStateAsUpdate(unrepaired).length;
 
-    // One byte under the repaired state: the change alone fits, the repair
-    // (an empty item in the emptied list) is what passes it.
-    const limit = probe.room.getState().length - 1;
+    expect(initial).toBeLessThan(limit);
+
+    probe.room.message(writer, updateMessage(change));
 
     expect(writer.closes).toEqual([]);
-    expect(Y.encodeStateAsUpdate(unrepaired).length).toBeLessThanOrEqual(limit);
+    expect(probe.room.getState().length).toBeGreaterThan(limit);
 
     const { room } = createRoom({ maxStateBytes: limit }, LIST);
     const client = join(room);
 
-    room.message(client, updateMessage(emptied));
+    expect(client.closes).toEqual([]);
+
+    room.message(client, updateMessage(change));
 
     expect(client.closes).toEqual([4413]);
     expect(contentOf(reread(room))).toEqual(LIST);
