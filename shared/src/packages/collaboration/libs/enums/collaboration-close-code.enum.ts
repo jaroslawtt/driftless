@@ -6,19 +6,29 @@ const CollaborationCloseCode = {
   ROLE_CHANGED: 4000,
   // The process is stopping: reconnect with a new ticket.
   SERVER_RESTART: 1012,
+  // The stored document cannot be opened in a room (its state or content
+  // fails the content check): reconnecting would fail the same way.
+  CANNOT_OPEN: 4400,
   // The session was revoked or expired.
   SESSION_ENDED: 4401,
   // The member was removed from the document.
   ACCESS_REVOKED: 4403,
   // The document no longer exists.
   DOCUMENT_DELETED: 4404,
-  // The document is open in a room of another protocol.
+  // The document is open in a room of another protocol, or was saved by
+  // the old editor (PATCH) before the room's first write.
   PROTOCOL_CONFLICT: 4409,
+  // The document's Y.Doc state, or a message, a queue of messages or
+  // presence, grew past its limit.
+  DOCUMENT_TOO_LARGE: 4413,
   // A change failed the content check and was not applied, or a message
   // could not be read.
   INVALID_CHANGE: 4422,
   // The client's document schema differs from the server's.
   SCHEMA_MISMATCH: 4426,
+  // The connection sent more messages or bytes than the rate allows, or
+  // the user has too many connections open.
+  RATE_LIMITED: 4429,
 } as const;
 
 export { CollaborationCloseCode };

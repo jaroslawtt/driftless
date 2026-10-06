@@ -7,6 +7,7 @@ export {
   authSessionResponseValidationSchema,
 } from "./packages/auth/auth";
 export {
+  applyDocumentContentRepairs,
   COLLABORATION_FRAGMENT_NAME,
   CollaborationApiPath,
   CollaborationCloseCode,
@@ -17,7 +18,10 @@ export {
   collaborationTicketResponseValidationSchema,
   CollaborationYjsMessageType,
   documentContentToYXmlFragment,
+  type DocumentContentRepair,
+  getDocumentContentRepairs,
   getDocumentSchemaVersion,
+  repairDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "./packages/collaboration/collaboration";
 export {
