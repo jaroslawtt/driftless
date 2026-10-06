@@ -1,10 +1,21 @@
 import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
   documentContentValidationSchema,
   DocumentMarkType,
   DocumentNodeType,
+  sanitizeDocumentContent,
+  yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { Editor, type JSONContent } from "@tiptap/react";
+import {
+  prosemirrorJSONToYXmlFragment,
+  yXmlFragmentToProseMirrorRootNode,
+  yXmlFragmentToProsemirrorJSON,
+} from "@tiptap/y-tiptap";
 import { afterEach, describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { addTrailingParagraph } from "../helpers/helpers";
 import { getDocumentExtensions } from "./get-document-extensions";
 
 // Схема содержимого на сервере (shared) и набор расширений редактора должны
@@ -357,5 +368,122 @@ describe("схема редактора и схема содержимого sha
     ).getJSON();
 
     expect(getOrderedListStarts(json)).toEqual([2_147_483_647]);
+  });
+});
+
+// Совместная правка (ADR-0010, решение 6): сервер строит Y.XmlFragment из
+// JSON документа и читает JSON обратно helper'ами shared, без схемы
+// ProseMirror. Здесь их сверяют с самим y-tiptap и с настоящим редактором,
+// чтобы формат не разошёлся с тем, что пишет и читает Collaboration.
+describe("формат Yjs: helper'ы shared против y-tiptap", () => {
+  const newFragment = (): Y.XmlFragment => {
+    return new Y.Doc().getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+  };
+
+  // JSON, который пишет yXmlFragmentToProsemirrorJSON, без attrs: {} у
+  // меток — так его отдаёт yXmlFragmentToDocumentContent.
+  const withoutEmptyMarkAttrs = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map(withoutEmptyMarkAttrs);
+    }
+
+    if (typeof value !== "object" || value === null) {
+      return value;
+    }
+
+    const entries = Object.entries(value).map(([key, child]) => {
+      return [
+        key,
+        key === "marks" && Array.isArray(child)
+          ? child.map((mark: { attrs?: object; type: string }) =>
+              mark.attrs !== undefined && Object.keys(mark.attrs).length > 0
+                ? mark
+                : { type: mark.type },
+            )
+          : withoutEmptyMarkAttrs(child),
+      ];
+    });
+
+    return Object.fromEntries(entries);
+  };
+
+  it("documentContentToYXmlFragment пишет то же, что y-tiptap, и редактор читает тот же документ", () => {
+    const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
+    const json = current.getJSON();
+    const ours = newFragment();
+    const theirs = prosemirrorJSONToYXmlFragment(
+      current.schema,
+      json,
+      newFragment(),
+    );
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse(json),
+      ours,
+    );
+
+    expect(yXmlFragmentToProsemirrorJSON(ours)).toEqual(
+      yXmlFragmentToProsemirrorJSON(theirs),
+    );
+    // Так Collaboration строит документ редактора из Y.XmlFragment.
+    expect(
+      yXmlFragmentToProseMirrorRootNode(ours, current.schema).toJSON(),
+    ).toEqual(json);
+  });
+
+  it("документ, сохранённый до Yjs, открывается из фрагмента тем же, что и из JSON", () => {
+    // Сервер строит Y.Doc из content, который хранит backend: после
+    // sanitizeDocumentContent, со ссылкой только с href, и с пустым абзацем
+    // в конце, который иначе добавил бы TrailingNode каждого клиента.
+    const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
+    const withTrailingParagraph = addTrailingParagraph(
+      sanitizeDocumentContent(
+        documentContentValidationSchema.parse(current.getJSON()),
+      ),
+    );
+    const stored = documentContentValidationSchema.parse(withTrailingParagraph);
+    const fragment = newFragment();
+
+    current.commands.setContent(withTrailingParagraph);
+    documentContentToYXmlFragment(stored, fragment);
+
+    expect(
+      yXmlFragmentToProseMirrorRootNode(fragment, current.schema).toJSON(),
+    ).toEqual(current.getJSON());
+  });
+
+  it("yXmlFragmentToDocumentContent читает фрагмент y-tiptap; JSON проходит схему shared", () => {
+    const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
+    const json = current.getJSON();
+    const fragment = prosemirrorJSONToYXmlFragment(
+      current.schema,
+      json,
+      newFragment(),
+    );
+    const result = yXmlFragmentToDocumentContent(fragment);
+    const parsed = documentContentValidationSchema.safeParse(result);
+
+    expect(parsed.error?.issues).toBeUndefined();
+    expect(result).toEqual(
+      withoutEmptyMarkAttrs(yXmlFragmentToProsemirrorJSON(fragment)),
+    );
+    // Ссылка — со всеми пятью атрибутами Tiptap.
+    expect(JSON.stringify(result)).toContain(
+      JSON.stringify({
+        type: "link",
+        attrs: {
+          href: "https://example.com/",
+          target: "_blank",
+          rel: "noopener noreferrer nofollow",
+          class: null,
+          title: null,
+        },
+      }),
+    );
+    expect(
+      sanitizeDocumentContent(documentContentValidationSchema.parse(result)),
+    ).toEqual(
+      sanitizeDocumentContent(documentContentValidationSchema.parse(json)),
+    );
   });
 });

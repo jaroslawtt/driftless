@@ -21,9 +21,11 @@ import {
   DocumentNotFoundError,
   DocumentVersionConflictError,
 } from "./libs/exceptions/exceptions";
+import { type ILiveDocumentSource } from "./libs/interfaces/interfaces";
 import {
   type DocumentSharedSummaryObject,
   type DocumentSummaryObject,
+  type LiveDocumentObject,
 } from "./libs/types/types";
 import {
   type Database,
@@ -51,12 +53,17 @@ type AccessedDocument = {
   userId: string;
 };
 
+// `live` is the document's open collaboration room, when it holds changes
+// the row has not got yet: its content, title and last change win.
 const toDocumentResponse = (
   document: DocumentEntity,
   access: DocumentAccessValue,
+  live: LiveDocumentObject | null = null,
 ): DocumentResponseDto => {
-  const { content, createdAt, id, title, updatedAt, version } =
-    document.toObject();
+  const { content, createdAt, id, title, updatedAt, version } = {
+    ...document.toObject(),
+    ...live,
+  };
 
   return {
     id,
@@ -67,6 +74,12 @@ const toDocumentResponse = (
     updatedAt: updatedAt.toISOString(),
     access,
   };
+};
+
+// Until the collaboration barrel connects its room registry, no document is
+// open in a room.
+const NO_LIVE_DOCUMENTS: ILiveDocumentSource = {
+  findLive: () => null,
 };
 
 // A list row as the API sends it: ISO dates, the stored excerpt.
@@ -118,9 +131,20 @@ class DocumentService {
 
   private readonly documentRepository: Constructor["documentRepository"];
 
+  private liveDocuments: ILiveDocumentSource = NO_LIVE_DOCUMENTS;
+
   public constructor({ database, documentRepository }: Constructor) {
     this.database = database;
     this.documentRepository = documentRepository;
+  }
+
+  // Called once, by the collaboration barrel with its room registry
+  // (ADR-0010, decision 7): from then on `find` answers with an open room's
+  // content. A setter rather than a constructor argument because the
+  // registry is built from this package's repository, so documents never
+  // import collaboration.
+  public setLiveDocumentSource(source: ILiveDocumentSource): void {
+    this.liveDocuments = source;
   }
 
   public async create({
@@ -193,7 +217,13 @@ class DocumentService {
       throw new DocumentNotFoundError();
     }
 
-    return toDocumentResponse(found.document, found.access);
+    // Read after the access check: the room is per document, not per
+    // caller.
+    return toDocumentResponse(
+      found.document,
+      found.access,
+      this.liveDocuments.findLive(accessed.id),
+    );
   }
 
   public async update({

@@ -1,0 +1,598 @@
+import {
+  CollaborationCloseCode,
+  DEFAULT_DOCUMENT_TITLE,
+  getDocumentExcerpt,
+  getDocumentTitle,
+} from "@shared/index";
+import { CollaborationRoomUnreadableError } from "../../exceptions/exceptions";
+import {
+  type ICollaborationConnection,
+  type ICollaborationProtocol,
+  type ICollaborationRoom,
+} from "../../interfaces/interfaces";
+import {
+  type CollaborationRoomLimits,
+  type CollaborationRoomTiming,
+} from "../../types/types";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import {
+  type DocumentRepository,
+  type ILiveDocumentSource,
+  type LiveDocumentObject,
+} from "~/packages/documents/documents";
+
+type Timer = ReturnType<typeof setTimeout>;
+
+type Constructor = {
+  documentRepository: Pick<
+    DocumentRepository,
+    "findAccessibleCollaborationState" | "saveCollaborationState"
+  >;
+  limits: CollaborationRoomLimits;
+  protocols: readonly ICollaborationProtocol[];
+  timing: CollaborationRoomTiming;
+};
+
+type JoinParameters = {
+  documentId: string;
+  protocol: string;
+};
+
+type Pending = {
+  bytes: number;
+  messages: Uint8Array[];
+};
+
+// One document's room and everything the registry tracks around it.
+type RoomEntry = {
+  // The last change the room accepted, and the one the last write carried:
+  // while they differ, the room is ahead of the row.
+  changedAt: Date | null;
+  closeTimer: null | Timer;
+  connections: Set<ICollaborationConnection>;
+  documentId: string;
+  // When the oldest change not yet written was accepted (Date.now()).
+  firstUnsavedAt: null | number;
+  // The version the room was built from while the row has no state yet:
+  // the first write is conditional on it. null once a state is stored.
+  initialVersion: null | number;
+  isClosed: boolean;
+  isDirty: boolean;
+  opening: Promise<void>;
+  // Messages that came before the room was open, per connection, in order.
+  pending: Map<ICollaborationConnection, Pending>;
+  protocol: ICollaborationProtocol;
+  room: ICollaborationRoom | null;
+  saveTimer: null | Timer;
+  savedChangeAt: Date | null;
+  // Writes of one room run one after another.
+  saving: Promise<void>;
+};
+
+// Close code for a room that could not be opened for a reason of the
+// server's own (a database error): the client reconnects.
+const INTERNAL_ERROR_CLOSE_CODE = 1011;
+
+// The rooms of this process, one per document whatever the protocol
+// (ADR-0010, decision 2, «Уточнение 2026-10-06»). The registry opens a room
+// for a document's first connection, with one opening per document however
+// many connect at once, plans its writes (decision 5) — the first one only
+// after an accepted change, so opening a document writes nothing —, closes
+// it `closeDelay` after its last connection left, and answers GET
+// /documents/:id for an open room (decision 7). A connection to a document
+// open in another protocol is closed with PROTOCOL_CONFLICT.
+class CollaborationRoomRegistry implements ILiveDocumentSource {
+  private readonly closing = new Map<string, Promise<void>>();
+
+  private readonly connectionEntries = new Map<
+    ICollaborationConnection,
+    RoomEntry
+  >();
+
+  private readonly connectionsPerUser = new Map<string, number>();
+
+  private readonly documentRepository: Constructor["documentRepository"];
+
+  private readonly entries = new Map<string, RoomEntry>();
+
+  private isStopping = false;
+
+  private readonly limits: CollaborationRoomLimits;
+
+  private readonly protocols: ReadonlyMap<string, ICollaborationProtocol>;
+
+  private readonly timing: CollaborationRoomTiming;
+
+  public constructor({
+    documentRepository,
+    limits,
+    protocols,
+    timing,
+  }: Constructor) {
+    this.documentRepository = documentRepository;
+    this.limits = limits;
+    this.protocols = new Map(
+      protocols.map((protocol) => [protocol.name, protocol]),
+    );
+    this.timing = timing;
+  }
+
+  // Every room is written and closed, its connections with `code`: between
+  // tests, and through shutDown.
+  public async closeAll(
+    code: number = CollaborationCloseCode.SERVER_RESTART,
+  ): Promise<void> {
+    await Promise.all(
+      [...this.entries.values()].map((entry) => this.close(entry, code)),
+    );
+    await Promise.all(this.closing.values());
+  }
+
+  // The document as its room holds it, while the room has accepted a change
+  // its last write did not carry; null otherwise, and the row is current.
+  public findLive(documentId: string): LiveDocumentObject | null {
+    const entry = this.entries.get(documentId);
+
+    if (
+      entry === undefined ||
+      entry.room === null ||
+      entry.changedAt === null ||
+      entry.changedAt === entry.savedChangeAt
+    ) {
+      return null;
+    }
+
+    const content = entry.room.getContent();
+
+    return {
+      content,
+      title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
+      updatedAt: entry.changedAt,
+    };
+  }
+
+  // Whether a protocol of this name exists: the upgrade answers 404
+  // otherwise.
+  public hasProtocol(name: string): boolean {
+    return this.protocols.has(name);
+  }
+
+  // False once the process is stopping: the upgrade route refuses then.
+  public isAccepting(): boolean {
+    return !this.isStopping;
+  }
+
+  public join(
+    connection: ICollaborationConnection,
+    { documentId, protocol: name }: JoinParameters,
+  ): void {
+    const protocol = this.protocols.get(name);
+
+    if (this.isStopping) {
+      connection.close(CollaborationCloseCode.SERVER_RESTART);
+
+      return;
+    }
+
+    if (protocol === undefined) {
+      connection.close(INTERNAL_ERROR_CLOSE_CODE);
+
+      return;
+    }
+
+    const existing = this.entries.get(documentId);
+
+    if (existing !== undefined && existing.protocol !== protocol) {
+      connection.close(CollaborationCloseCode.PROTOCOL_CONFLICT);
+
+      return;
+    }
+
+    const userConnections = this.connectionsPerUser.get(connection.userId) ?? 0;
+
+    if (userConnections >= this.limits.maxConnectionsPerUser) {
+      connection.close(CollaborationCloseCode.RATE_LIMITED);
+
+      return;
+    }
+
+    this.connectionsPerUser.set(connection.userId, userConnections + 1);
+
+    const entry = existing ?? this.openEntry({ documentId, protocol });
+
+    if (entry.closeTimer !== null) {
+      clearTimeout(entry.closeTimer);
+      entry.closeTimer = null;
+    }
+
+    entry.connections.add(connection);
+    this.connectionEntries.set(connection, entry);
+
+    if (entry.room === null) {
+      entry.pending.set(connection, { bytes: 0, messages: [] });
+    } else {
+      entry.room.join(connection);
+    }
+  }
+
+  // The last connection's leave writes the room at once and plans its
+  // close.
+  public leave(connection: ICollaborationConnection): void {
+    const entry = this.connectionEntries.get(connection);
+
+    if (entry === undefined) {
+      return;
+    }
+
+    this.connectionEntries.delete(connection);
+    this.forgetConnection(connection);
+    entry.connections.delete(connection);
+    entry.pending.delete(connection);
+    entry.room?.leave(connection);
+
+    if (entry.isClosed || entry.connections.size > 0) {
+      return;
+    }
+
+    void this.flush(entry);
+    entry.closeTimer = setTimeout(() => {
+      if (entry.connections.size === 0) {
+        void this.close(entry);
+      }
+    }, this.timing.closeDelay);
+  }
+
+  public message(
+    connection: ICollaborationConnection,
+    message: Uint8Array,
+  ): void {
+    const entry = this.connectionEntries.get(connection);
+
+    if (entry === undefined) {
+      return;
+    }
+
+    if (entry.room !== null) {
+      entry.room.message(connection, message);
+
+      return;
+    }
+
+    const pending = entry.pending.get(connection);
+
+    if (pending === undefined) {
+      return;
+    }
+
+    pending.bytes += message.length;
+
+    if (pending.bytes > this.limits.maxPendingBytes) {
+      entry.pending.delete(connection);
+      connection.close(CollaborationCloseCode.DOCUMENT_TOO_LARGE);
+
+      return;
+    }
+
+    pending.messages.push(message);
+  }
+
+  // On SIGTERM and SIGINT: no new connection joins, then every room is
+  // written and its connections closed with SERVER_RESTART, so clients
+  // reconnect to the next process.
+  public async shutDown(): Promise<void> {
+    this.isStopping = true;
+    await this.closeAll(CollaborationCloseCode.SERVER_RESTART);
+  }
+
+  // Writes the room, if it has changes, and destroys it; its connections
+  // are closed with `code` first, so no change comes after the last write.
+  // A room closed for a conflict (`isDiscarded`) writes nothing.
+  private async close(
+    entry: RoomEntry,
+    code?: number,
+    isDiscarded = false,
+  ): Promise<void> {
+    if (entry.isClosed) {
+      return;
+    }
+
+    entry.isClosed = true;
+    this.forget(entry);
+
+    if (isDiscarded) {
+      entry.isDirty = false;
+    }
+
+    for (const connection of [...entry.connections]) {
+      if (code !== undefined) {
+        connection.close(code);
+      }
+    }
+
+    const closed = (async (): Promise<void> => {
+      await entry.opening;
+      await this.flush(entry);
+      entry.room?.destroy();
+    })();
+
+    this.closing.set(entry.documentId, closed);
+    await closed;
+
+    if (this.closing.get(entry.documentId) === closed) {
+      this.closing.delete(entry.documentId);
+    }
+  }
+
+  // The room could not open: every connection is closed with `code`, and a
+  // room already built (its presence timer included) is destroyed.
+  private fail(entry: RoomEntry, code: number): void {
+    entry.isClosed = true;
+    this.forget(entry);
+    entry.room?.destroy();
+    entry.room = null;
+
+    for (const connection of [...entry.connections]) {
+      connection.close(code);
+    }
+  }
+
+  private flush(entry: RoomEntry): Promise<void> {
+    entry.saving = entry.saving.then(() => this.save(entry));
+
+    return entry.saving;
+  }
+
+  private forget(entry: RoomEntry): void {
+    for (const timer of [entry.closeTimer, entry.saveTimer]) {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    }
+
+    entry.closeTimer = null;
+    entry.saveTimer = null;
+
+    if (this.entries.get(entry.documentId) === entry) {
+      this.entries.delete(entry.documentId);
+    }
+  }
+
+  private forgetConnection(connection: ICollaborationConnection): void {
+    const count = (this.connectionsPerUser.get(connection.userId) ?? 1) - 1;
+
+    if (count > 0) {
+      this.connectionsPerUser.set(connection.userId, count);
+    } else {
+      this.connectionsPerUser.delete(connection.userId);
+    }
+  }
+
+  private markChanged(entry: RoomEntry): void {
+    const now = Date.now();
+
+    entry.isDirty = true;
+    entry.changedAt = new Date(now);
+    entry.firstUnsavedAt ??= now;
+    this.planSave(entry);
+  }
+
+  // Opens the room with the access of its first connection. A connection
+  // whose user can no longer reach the document is closed alone with
+  // DOCUMENT_DELETED (no access reads as missing), and the next one tries.
+  private async open(entry: RoomEntry): Promise<void> {
+    try {
+      // A room of this document still closing writes first.
+      await this.closing.get(entry.documentId);
+
+      let room: ICollaborationRoom | null = null;
+
+      for (const candidate of entry.connections) {
+        room = await this.readRoom(entry, candidate.userId);
+
+        if (room !== null || entry.isClosed) {
+          break;
+        }
+
+        // Out of the room now; its leave, when the socket closes, still
+        // counts it off its user.
+        entry.pending.delete(candidate);
+        entry.connections.delete(candidate);
+        candidate.close(CollaborationCloseCode.DOCUMENT_DELETED);
+      }
+
+      if (room === null) {
+        this.fail(entry, CollaborationCloseCode.DOCUMENT_DELETED);
+
+        return;
+      }
+
+      if (entry.isClosed) {
+        room.destroy();
+
+        return;
+      }
+
+      entry.room = room;
+
+      for (const connection of entry.connections) {
+        room.join(connection);
+
+        for (const message of entry.pending.get(connection)?.messages ?? []) {
+          room.message(connection, message);
+        }
+      }
+
+      entry.pending.clear();
+    } catch (error: unknown) {
+      if (error instanceof CollaborationRoomUnreadableError) {
+        console.error("Collaboration room cannot open the stored document");
+        this.fail(entry, CollaborationCloseCode.CANNOT_OPEN);
+
+        return;
+      }
+
+      console.error("Collaboration room could not open", toSafeLogEntry(error));
+      this.fail(entry, INTERNAL_ERROR_CLOSE_CODE);
+    }
+  }
+
+  private openEntry({
+    documentId,
+    protocol,
+  }: {
+    documentId: string;
+    protocol: ICollaborationProtocol;
+  }): RoomEntry {
+    const entry: RoomEntry = {
+      changedAt: null,
+      closeTimer: null,
+      connections: new Set(),
+      documentId,
+      firstUnsavedAt: null,
+      initialVersion: null,
+      isClosed: false,
+      isDirty: false,
+      opening: Promise.resolve(),
+      pending: new Map(),
+      protocol,
+      room: null,
+      saveTimer: null,
+      savedChangeAt: null,
+      saving: Promise.resolve(),
+    };
+
+    this.entries.set(documentId, entry);
+    // After join has added the connection that opens it.
+    entry.opening = Promise.resolve().then(() => this.open(entry));
+
+    return entry;
+  }
+
+  // A write `saveDelay` after the last change, but no later than
+  // `saveMaxDelay` after the first unsaved one.
+  private planSave(entry: RoomEntry): void {
+    if (entry.isClosed) {
+      return;
+    }
+
+    if (entry.saveTimer !== null) {
+      clearTimeout(entry.saveTimer);
+    }
+
+    const deadline =
+      (entry.firstUnsavedAt ?? Date.now()) + this.timing.saveMaxDelay;
+    const delay = Math.max(
+      0,
+      Math.min(this.timing.saveDelay, deadline - Date.now()),
+    );
+
+    entry.saveTimer = setTimeout(() => {
+      entry.saveTimer = null;
+      void this.flush(entry);
+    }, delay);
+  }
+
+  // The room for the stored document, from its state or, for a document no
+  // room has written yet, from its content; null when the user cannot
+  // reach the document. Nothing is written: the Y.Doc built from content
+  // stays in memory until the first accepted change (getSeedClientId keeps
+  // a rebuild the same).
+  private async readRoom(
+    entry: RoomEntry,
+    userId: string,
+  ): Promise<ICollaborationRoom | null> {
+    const stored =
+      await this.documentRepository.findAccessibleCollaborationState({
+        id: entry.documentId,
+        userId,
+      });
+
+    if (stored === null) {
+      return null;
+    }
+
+    const room = entry.protocol.createRoom({
+      content: stored.content,
+      documentId: entry.documentId,
+      onChange: () => {
+        this.markChanged(entry);
+      },
+      state: stored.state,
+      version: stored.version,
+    });
+
+    entry.initialVersion = stored.state === null ? stored.version : null;
+
+    return room;
+  }
+
+  private async save(entry: RoomEntry): Promise<void> {
+    if (entry.saveTimer !== null) {
+      clearTimeout(entry.saveTimer);
+      entry.saveTimer = null;
+    }
+
+    const { changedAt, initialVersion, room } = entry;
+
+    if (!entry.isDirty || room === null || changedAt === null) {
+      return;
+    }
+
+    entry.isDirty = false;
+    entry.firstUnsavedAt = null;
+
+    const content = room.getContent();
+    const state = room.getState();
+
+    // The room refuses changes past the limit, so this only guards it.
+    if (state !== null && state.length > this.limits.maxStateBytes) {
+      console.error("Collaboration room state is past its limit");
+      void this.close(entry, CollaborationCloseCode.DOCUMENT_TOO_LARGE, true);
+
+      return;
+    }
+
+    try {
+      const result = await this.documentRepository.saveCollaborationState({
+        id: entry.documentId,
+        initialVersion,
+        state,
+        content,
+        excerpt: getDocumentExcerpt(content),
+        title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
+        updatedAt: changedAt,
+      });
+
+      // Not awaited below: close() waits for this write.
+      if (result === "missing") {
+        void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED);
+
+        return;
+      }
+
+      // The old editor saved the document after the room read it: its
+      // version wins, and the room, built from older content, closes
+      // unwritten. A Reload opens the saved document.
+      if (result === "conflict") {
+        void this.close(entry, CollaborationCloseCode.PROTOCOL_CONFLICT, true);
+
+        return;
+      }
+
+      entry.initialVersion = null;
+      entry.savedChangeAt = changedAt;
+    } catch (error: unknown) {
+      // The log line carries no document text (toSafeLogEntry). The changes
+      // stay in the room and the next write retries them.
+      console.error(
+        "Collaboration room could not write",
+        toSafeLogEntry(error),
+      );
+      entry.isDirty = true;
+      entry.firstUnsavedAt ??= Date.now();
+      this.planSave(entry);
+    }
+  }
+}
+
+export { CollaborationRoomRegistry };

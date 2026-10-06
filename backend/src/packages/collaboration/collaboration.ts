@@ -1,0 +1,76 @@
+import { getDocumentSchemaVersion } from "@shared/index";
+import { CollaborationTicketController } from "./collaboration-ticket.controller";
+import { CollaborationController } from "./collaboration.controller";
+import { CollaborationService } from "./collaboration.service";
+import {
+  COLLABORATION_RATE_LIMITS,
+  COLLABORATION_ROOM_LIMITS,
+  COLLABORATION_ROOM_TIMING,
+  COLLABORATION_TICKET_LIFETIME,
+  COLLABORATION_TICKETS_PER_USER,
+  YJS_ROOM_LIMITS,
+} from "./libs/constants/constants";
+import { CollaborationRoomRegistry } from "./libs/packages/room-registry/room-registry";
+import { CollaborationTicketStore } from "./libs/packages/ticket-store/ticket-store";
+import { createCollaborationWebsocket } from "./libs/packages/websocket/websocket";
+import { YjsProtocol } from "./libs/packages/yjs-protocol/yjs-protocol";
+import { config } from "~/libs/packages/config/config";
+import { database } from "~/libs/packages/database/database";
+import { token } from "~/libs/packages/token/token";
+import { sessionPlugin } from "~/packages/auth/auth";
+import {
+  DocumentRepository,
+  documentService,
+} from "~/packages/documents/documents";
+import { SessionRepository } from "~/packages/sessions/session.repository";
+
+// Real-time editing (ADR-0010): tickets, the websocket transport, the room
+// registry and the Yjs protocol. Collaboration depends on documents and
+// never the other way: the registry reaches DocumentService through the
+// setter below.
+const documentRepository = new DocumentRepository(database.client);
+
+const collaborationRooms = new CollaborationRoomRegistry({
+  documentRepository,
+  limits: COLLABORATION_ROOM_LIMITS,
+  protocols: [new YjsProtocol(YJS_ROOM_LIMITS)],
+  timing: COLLABORATION_ROOM_TIMING,
+});
+
+documentService.setLiveDocumentSource(collaborationRooms);
+
+const collaborationService = new CollaborationService({
+  documentRepository,
+  frontendOrigin: config.collaboration.frontendOrigin,
+  schemaVersion: getDocumentSchemaVersion(),
+  sessionRepository: new SessionRepository(database.client),
+  tickets: new CollaborationTicketStore({
+    lifetime: COLLABORATION_TICKET_LIFETIME,
+    maxPerUser: COLLABORATION_TICKETS_PER_USER,
+    token,
+  }),
+  token,
+});
+// Mounted under ApiPath.DOCUMENTS, next to the documents controller.
+const collaborationTicketController = new CollaborationTicketController({
+  collaborationService,
+  sessionPlugin,
+});
+// Mounted under ApiPath.COLLABORATION.
+const collaborationController = new CollaborationController({
+  collaborationService,
+  hasProtocol: (name) => collaborationRooms.hasProtocol(name),
+  isAccepting: () => collaborationRooms.isAccepting(),
+});
+// The `websocket` object of Bun.serve, exported by src/index.ts.
+const collaborationWebsocket = createCollaborationWebsocket({
+  rateLimits: COLLABORATION_RATE_LIMITS,
+  rooms: collaborationRooms,
+});
+
+export {
+  collaborationController,
+  collaborationRooms,
+  collaborationTicketController,
+  collaborationWebsocket,
+};

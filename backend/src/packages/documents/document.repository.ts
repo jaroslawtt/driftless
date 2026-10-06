@@ -3,7 +3,17 @@ import {
   type DocumentContent,
   DocumentRole,
 } from "@shared/index";
-import { and, count, desc, eq, exists, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  exists,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { userModel } from "../users/user.model";
@@ -32,9 +42,36 @@ type UpdateParameters = AccessedDocument & {
   version: number;
 };
 
+type CollaborationStateParameters = {
+  content: DocumentContent;
+  excerpt: string;
+  id: string;
+  // The version the room read, for its first write of a document with no
+  // state yet; null for every later write.
+  initialVersion: null | number;
+  // null for a protocol that keeps no state of its own.
+  state: null | Uint8Array;
+  title: string;
+  updatedAt: Date;
+};
+
 type ListParameters = {
   limit: number;
   offset: number;
+};
+
+// Every column a document answer needs, without collaboration_state: the
+// Y.Doc state (about as large as the content) is read only by the
+// collaboration room (findAccessibleCollaborationState).
+const documentColumns = {
+  id: documentModel.id,
+  ownerId: documentModel.ownerId,
+  title: documentModel.title,
+  excerpt: documentModel.excerpt,
+  content: documentModel.content,
+  version: documentModel.version,
+  createdAt: documentModel.createdAt,
+  updatedAt: documentModel.updatedAt,
 };
 
 // The caller's membership of the row's document, joined on
@@ -77,7 +114,7 @@ class DocumentRepository implements Pick<
     const [row] = await this.client
       .insert(documentModel)
       .values(document.toNewObject())
-      .returning();
+      .returning(documentColumns);
 
     if (!row) {
       throw new Error("Inserting a document returned no row.");
@@ -92,7 +129,10 @@ class DocumentRepository implements Pick<
     accessed: AccessedDocument,
   ): Promise<null | { access: DocumentAccessValue; document: DocumentEntity }> {
     const [row] = await this.client
-      .select({ document: documentModel, access: accessOf(accessed.userId) })
+      .select({
+        document: documentColumns,
+        access: accessOf(accessed.userId),
+      })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
       .where(accessibleBy(accessed))
@@ -104,6 +144,87 @@ class DocumentRepository implements Pick<
           document: DocumentEntity.initialize(row.document),
         }
       : null;
+  }
+
+  // What a collaboration room opens a document from (ADR-0010, decisions 5
+  // and 6): its content, its version and its Y.Doc state, null for a
+  // document no room has written yet. Scoped by access like every read.
+  public async findAccessibleCollaborationState(
+    accessed: AccessedDocument,
+  ): Promise<null | {
+    access: DocumentAccessValue;
+    content: DocumentContent;
+    state: null | Uint8Array;
+    version: number;
+  }> {
+    const [row] = await this.client
+      .select({
+        access: accessOf(accessed.userId),
+        content: documentModel.content,
+        state: documentModel.collaborationState,
+        version: documentModel.version,
+      })
+      .from(documentModel)
+      .leftJoin(documentMemberModel, membershipOf(accessed.userId))
+      .where(accessibleBy(accessed))
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  // One write of a collaboration room: the Y.Doc state and the content,
+  // title and excerpt derived from it, the version raised by one and
+  // updated_at the time of the room's last change, in one UPDATE. Not
+  // scoped by a caller: the room checked each connection's access when it
+  // joined. A room's first write of a document with no state yet carries
+  // the version the room read (`initialVersion`) and matches only while
+  // the row still has no state and that version: a PATCH from the old
+  // editor in between wins, and the answer is `conflict` (ADR-0010,
+  // «Уточнение 2026-10-06»). `missing`: the document no longer exists.
+  public async saveCollaborationState({
+    content,
+    excerpt,
+    id,
+    initialVersion,
+    state,
+    title,
+    updatedAt,
+  }: CollaborationStateParameters): Promise<"conflict" | "missing" | "saved"> {
+    const rows = await this.client
+      .update(documentModel)
+      .set({
+        collaborationState: state,
+        content,
+        excerpt,
+        title,
+        version: sql`${documentModel.version} + 1`,
+        updatedAt,
+      })
+      .where(
+        initialVersion === null
+          ? eq(documentModel.id, id)
+          : and(
+              eq(documentModel.id, id),
+              isNull(documentModel.collaborationState),
+              eq(documentModel.version, initialVersion),
+            ),
+      )
+      .returning({ id: documentModel.id });
+
+    if (rows.length > 0) {
+      return "saved";
+    }
+
+    if (initialVersion === null) {
+      return "missing";
+    }
+
+    const [row] = await this.client
+      .select({ id: documentModel.id })
+      .from(documentModel)
+      .where(eq(documentModel.id, id));
+
+    return row === undefined ? "missing" : "conflict";
   }
 
   // One page of an owner's documents, the most recently updated first. The
@@ -214,7 +335,10 @@ class DocumentRepository implements Pick<
   // version and matches nothing), and no read comes before the write. Only
   // the owner or an editor matches. Returns null when no row matched: a
   // missing or inaccessible id, a viewer, or a stale version; the caller
-  // tells them apart.
+  // tells them apart. A document with a collaboration state matches nothing
+  // either: its room owns the content, and a save from the old editor would
+  // overwrite it, so the caller answers a conflict (ADR-0010, decision 11,
+  // until PATCH goes in ticket collaboration/03).
   public async updateIfVersion({
     content,
     excerpt,
@@ -250,9 +374,10 @@ class DocumentRepository implements Pick<
             ),
           ),
           eq(documentModel.version, version),
+          isNull(documentModel.collaborationState),
         ),
       )
-      .returning();
+      .returning(documentColumns);
 
     return row ? DocumentEntity.initialize(row) : null;
   }

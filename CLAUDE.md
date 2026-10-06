@@ -18,7 +18,11 @@ session's user) and the `documents` controller (`POST /documents`,
 `GET /documents`, the caller's list, which the Documents screen and the
 editor sidebar call), the owner's sharing routes under
 `/documents/:id/…` and the `share-links` controller
-(`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`), the
+(`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
+and real-time editing (ADR-0010; `backend/src/packages/collaboration/`):
+`POST /documents/:id/collaboration-ticket` and the websocket endpoint
+`GET /collaboration/:protocol/:documentId`, which no frontend code calls
+yet (ticket collaboration/02 moves the editor onto it), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
@@ -51,7 +55,12 @@ schemas, validation messages; `packages/auth` — API paths,
 `packages/documents` — API paths, DTOs, the sharing contracts
 (`DocumentRole`, `DocumentAccess`, `DocumentListScope`, `ShareLinksApiPath`),
 the Tiptap content schema and the pure helpers `getLinkHref`, `sanitizeDocumentContent`, `getDocumentTitle`,
-`getDocumentExcerpt`). Tests run on two runners: vitest for `shared` and `frontend`
+`getDocumentExcerpt`); `packages/collaboration` — `CollaborationApiPath`,
+`CollaborationProtocol`, `CollaborationCloseCode`,
+`CollaborationYjsMessageType`, the ticket DTOs and schemas,
+`COLLABORATION_FRAGMENT_NAME` (`"default"`), `getDocumentSchemaVersion`
+and the schema-free Yjs converters `documentContentToYXmlFragment` /
+`yXmlFragmentToDocumentContent`, on `yjs` 13.6.33). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
@@ -66,7 +75,9 @@ service `postgres`, databases `driftless` and `driftless_test`), accessed from
 the backend through Drizzle ORM on the `postgres` driver (ADR-0005). The backend
 reads its environment through `backend/src/libs/packages/config/` (Zod-validated;
 a bad environment stops the server at startup) — copy `backend/.env.example` to
-`backend/.env`. The first table is `users` (`backend/src/packages/users/`:
+`backend/.env` (`PORT`, `DATABASE_URL`, `TEST_DATABASE_URL` and, since
+ADR-0010, `FRONTEND_ORIGIN`: the bare origin a websocket upgrade must come
+from, `http://localhost:3000` when not set). The first table is `users` (`backend/src/packages/users/`:
 model, entity, repository); the repository is the one place an email is
 trimmed and lowercased, and `UserEntity.toObject()` never carries the password
 hash (`toNewObject()` does, for the repository; `getPasswordHash()` serves the
@@ -163,6 +174,102 @@ replaced token is 404, and so is one not shaped like `generate()`'s output
 Deleting or regenerating a link stops new joins only: members keep access
 until the owner removes them. `HttpCode.FORBIDDEN` (403) exists for these
 answers.
+
+Real-time editing (ADR-0010 and its «Уточнение 2026-10-06»;
+`backend/src/packages/collaboration/`, ticket collaboration/01).
+`documents.collaboration_state` (`bytea`, nullable, migration 0006; a
+`customType` in `document.model.ts`, since drizzle-orm 0.45 has no bytea)
+holds `Y.encodeStateAsUpdate` of the document's Y.Doc; document answers
+and lists never select it (`documentColumns` in the repository). Three
+layers: transport and access (the controllers, `CollaborationService`, the
+Bun `websocket` handler), the room registry (`CollaborationRoomRegistry`,
+one room per document in this process) and the protocol
+(`ICollaborationProtocol` / `ICollaborationRoom`; only `YjsProtocol`
+exists, an OT branch would add its own). Limits and timings live in
+`libs/constants/collaboration-rule.constant.ts`. `POST
+/documents/:id/collaboration-ticket { schemaVersion }` (behind
+`sessionPlugin`, body ≤ 1 KiB: 413, bad body 422, no access 404 as
+everywhere) → `{ ticket, expiresAt, access }`
+(`collaborationTicketResponseValidationSchema`): 32 random bytes from the
+token package, kept in memory by SHA-256 with the user, document, session
+token hash and schema version, valid 30 s, single use, at most 20 live per
+user (a 21st drops that user's oldest; `CollaborationTicketStore`).
+`GET /collaboration/yjs/:documentId?ticket=` checks, before any upgrade,
+that the process is not stopping (503), the `Origin` against
+`FRONTEND_ORIGIN` (403), the protocol and id (404), the ticket — spent here
+whatever follows —, its document and its session, re-read by hash (401),
+and the access, re-read (404); then the route calls Bun's `server.upgrade`
+itself (`context.env` is the server; hono/bun's `upgradeWebSocket` takes
+no data type or headers) with typed `ws.data` holding the role from the
+database. A schema version unlike the server's `getDocumentSchemaVersion()`
+is upgraded and closed at once with 4426, so the client sees why; a plain
+GET without upgrade headers is 426. `src/index.ts` exports `websocket`
+(`collaborationWebsocket`: `maxPayloadLength` 2 MiB, Bun's backpressure
+limit closes a slow reader, text frames closed with 1003, and per
+connection 1000 messages / 4 MiB at once, 300 messages / 1 MiB a second,
+else 4429) next to `fetch` and `port`; on SIGTERM and SIGINT
+`collaborationRooms.shutDown()` stops new joins, writes every room and
+closes its connections with 1012 before the process exits (10 s at most).
+The registry closes a user's 21st connection with 4429 and a connection
+that sends more than 4 MiB while its room opens with 4413. The Yjs room
+speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
+4, an ack with the server's state vector after each accepted change; it
+sends its sync step 1 on join and answers only the first sync step 1 of a
+connection. Sync messages past 300 at once or 100 a second close the
+connection with 4429. A viewer's sync step 2 and updates are dropped
+unread. A writer's updates sent before its first sync step 2 wait for it
+(≤ 4 MiB, else 4413). Every other change goes to a trial copy of the
+Y.Doc first (`checkYjsDocument`). Refused with 4422 (rules no merge of
+valid edits breaks): updates waiting for missing structs or deletions,
+root types other than `"default"`, keys on the fragment itself,
+attributes on a Y.XmlText, JSON that fails
+`documentContentValidationSchema` once repaired, a link `getLinkHref`
+refuses; refused with 4413: a state past 4 MiB (deletions included;
+measured exactly on the trial copy after every change and its repair, not
+estimated from the update's bytes, since a deletion that splits a run grows
+the state up to about six times the update). Repaired instead (rules a merge breaks: child counts, the
+paragraph a list item or callout opens with, a cell's colwidth against
+its colspan): shared `getDocumentContentRepairs` /
+`repairDocumentContent` / `applyDocumentContentRepairs` only add — an
+emptied list gets an empty item, a task list an unchecked task, a table a
+row of one cell, a quote, callout, item, cell or the document an empty
+paragraph — or drop the colwidth, as a server Y update sent to every
+connection, the author included; they never delete what a client wrote.
+A refused change is neither applied nor sent; the copy is rebuilt (about
+10 ms per change on an 840 KB document). Presence goes to every other
+connection, not back to its author (≤ 64 KiB a message, else 4413; past
+60 at once or 30 a second only the latest waits for the next token, the
+rest are dropped; queries answered once per 5 s); an empty presence
+message every 10 s keeps y-websocket's 30 s watchdog quiet. Writes
+(`saveCollaborationState`: state, `content` after
+`sanitizeDocumentContent`, `title`, `excerpt`, `version + 1`,
+`updated_at` = the room's last change, in one UPDATE) come 2 s after the
+last change, at least every 10 s, at once when the last connection
+leaves, and when the room closes 30 s later; awareness writes nothing; a
+write that finds no row closes everyone with 4404; a failed one is logged
+(`toSafeLogEntry`) and retried. A document with no state gets its Y.Doc
+built from `content` (with an empty paragraph appended unless it ends with
+one, Yjs client id from the converter version `SEED_CONVERTER_VERSION`,
+the document and its version, so a rebuild gives the same structs; raise
+the converter version with any change to that conversion) and nothing is
+written until the first accepted change: that write is conditional on no
+state and the version the room read, and a PATCH in between wins (the
+room closes everyone with 4409 unwritten). One opening per document, so
+simultaneous first connections build one Y.Doc; a first connection that
+lost access is closed alone with 4404 and the next one opens the room; a
+stored document that fails the check closes with 4400. A second protocol
+for an open document would be closed with 4409. `GET /documents/:id`
+answers with an open room's content, title and last change time while the
+room holds a change not yet written (`ILiveDocumentSource`, connected by
+the collaboration barrel through `documentService.setLiveDocumentSource`;
+documents never import collaboration). Until ticket collaboration/03
+removes it, `PATCH` of a document that has a collaboration state matches
+nothing and answers the usual 409 with the stored version, so the old
+editor cannot overwrite a room. Tests run a real `Bun.serve` on port 0
+with y-websocket 3.1.0 clients (`collaboration.test.ts`), one room with
+clients carried by hand (`collaboration-yjs-room.test.ts`) and the
+registry with fake rooms (`collaboration-room-registry.test.ts`);
+`afterEach` calls `collaborationRooms.closeAll()`.
 
 On the frontend the token lives in one httpOnly cookie, `session` (`Secure`
 outside development, `SameSite=Lax`, `expires` from the backend's
@@ -381,7 +488,9 @@ text before the editor mounts), `@tiptap/suggestion` (the "/" menu) and
 are imported by path) and `@tiptap/extension-table` (tables, on
 `prosemirror-tables`), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
-It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
+`yjs`, `y-protocols` and `@tiptap/y-tiptap` are frontend devDependencies
+for now: `document-schema-sync.test.ts` checks the shared Yjs converters
+against y-tiptap and the real editor (ADR-0010, decision 6). It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
 `StoredDocumentWorkspace` for the autosave (toolbar, text, word count share
 one editor, created with `immediatelyRender: false`; until it exists the text is
