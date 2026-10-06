@@ -21,6 +21,14 @@ const environmentValidationSchema = z.object({
     .refine((value) => new URL(value).hostname !== "", {
       message: "must include a host",
     }),
+  // The frontend's origin, which a websocket upgrade's Origin header must
+  // equal (ADR-0010, decision 3). An origin and nothing else: no path, no
+  // query, no trailing slash, as browsers send the header.
+  FRONTEND_ORIGIN: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => new URL(value).origin === value, {
+      message: "must be an origin such as http://localhost:3000",
+    }),
 });
 
 export { environmentValidationSchema };

@@ -11,15 +11,18 @@ const documentController = new DocumentController({
   sessionPlugin,
 });
 
-export { documentController };
+export { documentController, documentService };
 export {
   DocumentNotFoundError,
   DocumentVersionConflictError,
 } from "./libs/exceptions/exceptions";
+export { type ILiveDocumentSource } from "./libs/interfaces/interfaces";
+export { DocumentRepository } from "./document.repository";
 export { DocumentEntity } from "./document.entity";
 export { backfillDocumentExcerpts } from "./libs/helpers/backfill-document-excerpts/backfill-document-excerpts.helper";
 export { type DocumentService } from "./document.service";
 export {
   type DocumentNewObject,
   type DocumentObject,
+  type LiveDocumentObject,
 } from "./libs/types/types";

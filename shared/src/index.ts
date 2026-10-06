@@ -7,6 +7,20 @@ export {
   authSessionResponseValidationSchema,
 } from "./packages/auth/auth";
 export {
+  COLLABORATION_FRAGMENT_NAME,
+  CollaborationApiPath,
+  CollaborationCloseCode,
+  CollaborationProtocol,
+  type CollaborationTicketRequestDto,
+  collaborationTicketRequestValidationSchema,
+  type CollaborationTicketResponseDto,
+  collaborationTicketResponseValidationSchema,
+  CollaborationYjsMessageType,
+  documentContentToYXmlFragment,
+  getDocumentSchemaVersion,
+  yXmlFragmentToDocumentContent,
+} from "./packages/collaboration/collaboration";
+export {
   CALLOUT_VARIANTS,
   CODE_BLOCK_LANGUAGES,
   type CodeBlockLanguage,

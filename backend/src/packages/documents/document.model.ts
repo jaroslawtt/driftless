@@ -2,6 +2,7 @@ import { type DocumentContent } from "@shared/index";
 import { sql } from "drizzle-orm";
 import {
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -13,6 +14,15 @@ import {
 // The model file, not the users barrel: drizzle-kit loads models in Node and
 // the barrel pulls in the database client, which reads Bun.env (ADR-0005).
 import { userModel } from "../users/user.model";
+
+// drizzle-orm 0.45 has no bytea column. The postgres driver reads bytea as
+// a Buffer (a Uint8Array) and writes one as bytea.
+const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => "bytea",
+  toDriver: (value) =>
+    Buffer.from(value.buffer, value.byteOffset, value.length),
+  fromDriver: (value) => new Uint8Array(value),
+});
 
 const documentModel = pgTable(
   "documents",
@@ -32,8 +42,15 @@ const documentModel = pgTable(
     // Tiptap JSON after sanitizeDocumentContent; DocumentRepository is the
     // only writer.
     content: jsonb("content").$type<DocumentContent>().notNull(),
-    // Raised by one on every saved update; PATCH brings the version it
-    // started from (ADR-0007, decision 3).
+    // The document's Y.Doc, Y.encodeStateAsUpdate of all of it, as the
+    // collaboration room writes it with content, title and excerpt derived
+    // from it (ADR-0010, decision 5). NULL until the document is first
+    // opened in a room, which builds the Y.Doc from `content`. Never read
+    // for a list or a document answer: only the room reads it.
+    collaborationState: bytea("collaboration_state"),
+    // Raised by one on every saved update and every write of the room;
+    // PATCH brings the version it started from (ADR-0007, decision 3) and
+    // gets a 409 once the document has a collaboration state.
     version: integer("version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

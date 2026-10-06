@@ -8,6 +8,8 @@ const HttpCode = {
   CONFLICT: 409,
   CONTENT_TOO_LARGE: 413,
   UNPROCESSABLE_ENTITY: 422,
+  // A plain GET to the websocket endpoint, without the upgrade headers.
+  UPGRADE_REQUIRED: 426,
   INTERNAL_SERVER_ERROR: 500,
 } as const;
 

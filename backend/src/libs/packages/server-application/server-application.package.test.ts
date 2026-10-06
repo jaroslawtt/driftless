@@ -18,6 +18,7 @@ const appThrowing = (handler: () => Promise<never>): Hono => {
   return new ServerApplication({
     controllers: {
       [ApiPath.AUTH]: { routes },
+      [ApiPath.COLLABORATION]: { routes: new Hono() },
       [ApiPath.DOCUMENTS]: { routes: new Hono() },
       [ApiPath.SHARE_LINKS]: { routes: new Hono() },
     },

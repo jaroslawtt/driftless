@@ -6,6 +6,9 @@ const DocumentsApiPath = {
   $ID_SHARE_LINK: "/:id/share-link",
   $ID_SHARE_LINK_REGENERATE: "/:id/share-link/regenerate",
   $ID_MEMBERS_$USER_ID: "/:id/members/:userId",
+  // A single-use pass to the document's websocket room (ADR-0010,
+  // decision 3), for its owner and members.
+  $ID_COLLABORATION_TICKET: "/:id/collaboration-ticket",
 } as const;
 
 export { DocumentsApiPath };
