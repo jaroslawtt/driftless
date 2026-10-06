@@ -1,0 +1,161 @@
+import { cookies } from "next/headers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { collaborationTicketAction } from "./collaboration-ticket.action";
+
+vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: vi.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT ${url}`);
+  }),
+}));
+
+const SESSION_TOKEN = "raw-session-token";
+const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+const TICKET = "collaboration-ticket-".padEnd(43, "t");
+const SCHEMA_VERSION = "1a2b3c4d";
+const API = "http://localhost:3001";
+const GENERIC = "Something went wrong. Please try again.";
+const ANSWER = {
+  ticket: TICKET,
+  expiresAt: "2026-10-06T10:00:30.000Z",
+  access: "editor",
+};
+
+const stubFetch = (status: number, body?: unknown): ReturnType<typeof vi.fn> => {
+  const fetchMock = vi.fn(() =>
+    Promise.resolve(
+      body === undefined
+        ? new Response(null, { status })
+        : Response.json(body, { status }),
+    ),
+  );
+
+  vi.stubGlobal("fetch", fetchMock);
+
+  return fetchMock;
+};
+
+const cookieStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
+
+beforeEach(() => {
+  vi.mocked(cookies).mockResolvedValue(
+    cookieStore as unknown as Awaited<ReturnType<typeof cookies>>,
+  );
+  cookieStore.get.mockImplementation((name: string) => {
+    return name === "session" ? { name, value: SESSION_TOKEN } : undefined;
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+describe("collaborationTicketAction", () => {
+  it("POST с сессией и версией схемы; в браузер — ticket, адрес и роль, без expiresAt", async () => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
+      {
+        status: "success",
+        data: {
+          ticket: TICKET,
+          url: "ws://localhost:3001/collaboration",
+          access: "editor",
+        },
+      },
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(url).toBe(`${API}/documents/${DOCUMENT_ID}/collaboration-ticket`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      schemaVersion: SCHEMA_VERSION,
+    });
+    expect(init.headers).toMatchObject({
+      authorization: `Bearer ${SESSION_TOKEN}`,
+    });
+  });
+
+  it("адрес — из COLLABORATION_URL: только origin ws: или wss:", async () => {
+    stubFetch(200, ANSWER);
+    vi.stubEnv("COLLABORATION_URL", "wss://collab.example.com");
+
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toMatchObject({
+      data: { url: "wss://collab.example.com/collaboration" },
+    });
+  });
+
+  it.each([
+    ["http:", "http://localhost:3001"],
+    ["с путём", "ws://localhost:3001/other"],
+    ["с query", "ws://localhost:3001/?a=1"],
+    ["не адрес", "localhost"],
+  ])(
+    "COLLABORATION_URL %s — ошибка, запроса нет",
+    async (_name, value) => {
+      const fetchMock = stubFetch(200, ANSWER);
+
+      vi.stubEnv("COLLABORATION_URL", value);
+
+      expect(
+        await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+      ).toEqual({ status: "error", message: GENERIC });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ответ не по схеме — ошибка", async () => {
+    stubFetch(200, { ...ANSWER, access: "admin" });
+
+    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
+      { status: "error", message: GENERIC },
+    );
+  });
+
+  it("404 — not-found", async () => {
+    stubFetch(404, { message: "Document not found" });
+
+    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
+      { status: "not-found" },
+    );
+  });
+
+  it("другая ошибка backend — его сообщение", async () => {
+    stubFetch(503, { message: "Service unavailable" });
+
+    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
+      { status: "error", message: "Service unavailable" },
+    );
+  });
+
+  it("401 — на /session-expired с документом в next", async () => {
+    stubFetch(401, { message: "Authentication required" });
+
+    await expect(
+      collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).rejects.toThrow(
+      `NEXT_REDIRECT /session-expired?next=%2Fdocuments%2F${DOCUMENT_ID}`,
+    );
+  });
+
+  it.each([
+    ["id не UUID", "../users", SCHEMA_VERSION],
+    ["id не строка", 42, SCHEMA_VERSION],
+    ["версия схемы пустая", DOCUMENT_ID, ""],
+    ["версия схемы с пробелом", DOCUMENT_ID, "a b"],
+    ["версия схемы не строка", DOCUMENT_ID, { toString: "x" }],
+  ])("%s — ошибка, запроса нет", async (_name, id, version) => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    expect(await collaborationTicketAction(id, version)).toEqual({
+      status: "error",
+      message: GENERIC,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

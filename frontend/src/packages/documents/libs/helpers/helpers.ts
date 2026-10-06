@@ -1,3 +1,4 @@
+export { getDocumentCollaborationTicketApiPath } from "./get-document-collaboration-ticket-api-path.helper";
 export { getDocumentApiPath } from "./get-document-api-path.helper";
 export { getDocumentSharingApiPath } from "./get-document-sharing-api-path.helper";
 export { requestDocumentSharing } from "./request-document-sharing.helper";

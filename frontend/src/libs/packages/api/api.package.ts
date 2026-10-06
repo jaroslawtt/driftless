@@ -1,4 +1,9 @@
+import { ApiPath } from "@shared/index";
+import { z } from "zod";
+
 const DEFAULT_API_BASE_URL = "http://localhost:3001";
+// The backend's websocket origin in development: the same server as the API.
+const DEFAULT_COLLABORATION_URL = "ws://localhost:3001";
 const GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again.";
 
 type HttpMethod = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
@@ -95,9 +100,52 @@ const requestApi = async (
   }
 };
 
+// COLLABORATION_URL: where the browser opens the collaboration websocket
+// (ADR-0010, decision 3) — a ws: or wss: URL with no path, query or
+// fragment, the backend's websocket origin. Read on the server only, like
+// API_BASE_URL, and handed to the browser with each ticket, so it is not
+// baked into the bundle at build. Unset, the dev backend.
+const collaborationUrlSchema = z
+  .url({ protocol: /^wss?$/ })
+  .refine((value) => {
+    // Zod runs the refinement after a failed format check too.
+    if (!URL.canParse(value)) {
+      return false;
+    }
+
+    const url = new URL(value);
+
+    return (
+      (url.pathname === "/" || url.pathname === "") &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  });
+
+/**
+ * The collaboration endpoint the browser connects to:
+ * `<COLLABORATION_URL>/collaboration`, to which the client adds
+ * `/<protocol>/<documentId>?ticket=…`. null when COLLABORATION_URL is not
+ * a websocket origin: the caller answers with its generic error rather
+ * than send the browser somewhere unchecked.
+ */
+const getCollaborationUrl = (): null | string => {
+  const raw = process.env["COLLABORATION_URL"] ?? DEFAULT_COLLABORATION_URL;
+  const parsed = collaborationUrlSchema.safeParse(raw);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const { protocol, host } = new URL(parsed.data);
+
+  return `${protocol}//${host}${ApiPath.COLLABORATION}`;
+};
+
 export {
   type ApiResponse,
   GENERIC_ERROR_MESSAGE,
+  getCollaborationUrl,
   requestApi,
   type RequestApiOptions,
 };

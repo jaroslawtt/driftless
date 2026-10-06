@@ -3,6 +3,7 @@
 // references, and types. The read that touches cookies lives behind its own
 // barrel, `api/api.ts`.
 export {
+  collaborationTicketAction,
   documentCreateAction,
   documentMemberDeleteAction,
   documentMemberUpdateAction,
@@ -14,6 +15,8 @@ export {
   shareLinkUpdateAction,
 } from "./libs/actions/actions";
 export {
+  type CollaborationTicket,
+  type CollaborationTicketActionResult,
   type DocumentCreateActionResult,
   type DocumentMemberActionResult,
   type DocumentSaveResponse,
