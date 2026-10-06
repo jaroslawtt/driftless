@@ -452,6 +452,38 @@ describe("формат Yjs: helper'ы shared против y-tiptap", () => {
     ).toEqual(current.getJSON());
   });
 
+  it("редактор с Collaboration над фрагментом сервера даёт тот же getJSON(), что редактор с setContent", () => {
+    const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
+    const stored = documentContentValidationSchema.parse(
+      addTrailingParagraph(
+        sanitizeDocumentContent(
+          documentContentValidationSchema.parse(current.getJSON()),
+        ),
+      ),
+    );
+    const doc = new Y.Doc();
+
+    current.commands.setContent(stored);
+    documentContentToYXmlFragment(
+      stored,
+      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    const collaborative = new Editor({
+      extensions: getDocumentExtensions("", {
+        isEditable: true,
+        collaboration: { document: doc },
+      }),
+    });
+
+    try {
+      expect(collaborative.getJSON()).toEqual(current.getJSON());
+    } finally {
+      collaborative.destroy();
+      doc.destroy();
+    }
+  });
+
   it("yXmlFragmentToDocumentContent читает фрагмент y-tiptap; JSON проходит схему shared", () => {
     const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
     const json = current.getJSON();

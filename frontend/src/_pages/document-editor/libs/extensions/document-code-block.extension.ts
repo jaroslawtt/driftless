@@ -21,7 +21,11 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { createLowlight } from "lowlight";
 import { CodeBlockView } from "../components/code-block-view/code-block-view";
 import { CODE_BLOCK_LANGUAGE_SHORTCUT } from "../constants/constants";
-import { getChangedRanges, getCodeBlockLanguage } from "../helpers/helpers";
+import {
+  getChangedRanges,
+  getCodeBlockLanguage,
+  hasRemoteChange,
+} from "../helpers/helpers";
 
 const DEFAULT_LANGUAGE = CODE_BLOCK_LANGUAGES[0];
 
@@ -159,7 +163,12 @@ const DocumentCodeBlock = CodeBlockLowlight.extend({
           oldState,
           newState,
         ): null | Transaction => {
-          if (!transactions.some((transaction) => transaction.docChanged)) {
+          // A received change is normalized by the client that made it
+          // (hasRemoteChange).
+          if (
+            !transactions.some((transaction) => transaction.docChanged) ||
+            hasRemoteChange(transactions)
+          ) {
             return null;
           }
 

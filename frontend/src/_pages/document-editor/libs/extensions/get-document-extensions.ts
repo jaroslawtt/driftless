@@ -1,10 +1,14 @@
+import { COLLABORATION_FRAGMENT_NAME } from "@shared/index";
+import { Collaboration } from "@tiptap/extension-collaboration";
 import { TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { type Doc } from "yjs";
 import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
+import { CollaborationTrailingNode } from "./collaboration-trailing-node.extension";
 import { ChecklistItem } from "./checklist-item.extension";
 import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentCodeBlock } from "./document-code-block.extension";
@@ -51,11 +55,31 @@ import { SlashMenu } from "./slash-menu.extension";
 // a viewer's editor (ADR-0008) and the server's render leave it out. The
 // code block's language picker is drawn by its node view, which asks
 // editor.isEditable itself and shows a reader the language's name instead.
+//
+// `collaboration` binds the editor to a Y.Doc (ADR-0010, decision 1): the
+// Collaboration extension over its COLLABORATION_FRAGMENT_NAME fragment,
+// with Yjs's undo (Mod-z, Mod-y, Shift-Mod-z: only this client's changes)
+// in place of StarterKit's undoRedo, and CollaborationTrailingNode in place
+// of its trailingNode (decision 13). It adds no node or mark either: the
+// static render and the summary use the list without it.
 const getDocumentExtensions = (
   editedLabel: string,
-  { isEditable = false }: { isEditable?: boolean } = {},
+  {
+    isEditable = false,
+    collaboration = null,
+  }: { isEditable?: boolean; collaboration?: null | { document: Doc } } = {},
 ): Extensions => {
   const editingExtensions = isEditable ? [SlashMenu] : [];
+  const collaborationExtensions =
+    collaboration === null
+      ? []
+      : [
+          Collaboration.configure({
+            document: collaboration.document,
+            field: COLLABORATION_FRAGMENT_NAME,
+          }),
+          CollaborationTrailingNode,
+        ];
 
   return [
     StarterKit.configure({
@@ -66,6 +90,9 @@ const getDocumentExtensions = (
       codeBlock: false,
       link: false,
       orderedList: false,
+      ...(collaboration === null
+        ? {}
+        : { undoRedo: false, trailingNode: false }),
     }),
     DocumentLink,
     DocumentHighlight,
@@ -89,6 +116,7 @@ const getDocumentExtensions = (
     DocumentTitleEnter,
     DocumentTitleDelete,
     ...editingExtensions,
+    ...collaborationExtensions,
   ];
 };
 

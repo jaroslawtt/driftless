@@ -10,6 +10,7 @@ export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
+export { hasRemoteChange } from "./has-remote-change.helper";
 export { isDividerAllowed } from "./is-divider-allowed.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";
 export { isHighlightColor } from "./is-highlight-color.helper";

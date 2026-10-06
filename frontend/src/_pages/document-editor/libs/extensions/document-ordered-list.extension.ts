@@ -1,6 +1,7 @@
 import { OrderedList } from "@tiptap/extension-list";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { type Attributes } from "@tiptap/react";
+import { hasRemoteChange } from "../helpers/helpers";
 
 // The list styles an <ol type="…"> may name, and the only ones the documents
 // API stores (documentContentValidationSchema).
@@ -79,7 +80,12 @@ const DocumentOrderedList = OrderedList.extend({
           _oldState,
           newState,
         ): null | Transaction => {
-          if (!transactions.some((transaction) => transaction.docChanged)) {
+          // A received change is normalized by the client that made it
+          // (hasRemoteChange).
+          if (
+            !transactions.some((transaction) => transaction.docChanged) ||
+            hasRemoteChange(transactions)
+          ) {
             return null;
           }
 

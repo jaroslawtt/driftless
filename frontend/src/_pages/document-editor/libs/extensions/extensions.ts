@@ -1,5 +1,6 @@
 export { BlankDocumentTitle } from "./blank-document-title.extension";
 export { Callout } from "./callout.extension";
+export { CollaborationTrailingNode } from "./collaboration-trailing-node.extension";
 export { ChecklistItem } from "./checklist-item.extension";
 export { DividerInputGuard } from "./divider-input-guard.extension";
 export { DocumentCodeBlock } from "./document-code-block.extension";
