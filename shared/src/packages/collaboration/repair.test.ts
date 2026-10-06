@@ -73,7 +73,10 @@ const CASES: { expected: unknown; input: unknown; name: string }[] = [
   },
   {
     name: "пустая цитата получает абзац, пустой список в ней — пункт",
-    input: doc({ type: "blockquote", content: [list()] }, { type: "blockquote", content: [] }),
+    input: doc(
+      { type: "blockquote", content: [list()] },
+      { type: "blockquote", content: [] },
+    ),
     expected: doc(
       { type: "blockquote", content: [list(item(paragraph()))] },
       { type: "blockquote", content: [paragraph()] },
@@ -210,8 +213,18 @@ describe("applyDocumentContentRepairs", () => {
 
     expect(
       applyDocumentContentRepairs(fragment, [
-        { insert: "listItem", nodeType: "bulletList", path: [1], type: "insert" },
-        { insert: "listItem", nodeType: "bulletList", path: [0], type: "insert" },
+        {
+          insert: "listItem",
+          nodeType: "bulletList",
+          path: [1],
+          type: "insert",
+        },
+        {
+          insert: "listItem",
+          nodeType: "bulletList",
+          path: [0],
+          type: "insert",
+        },
       ]),
     ).toBe(false);
     expect(yXmlFragmentToDocumentContent(fragment)).toEqual(before);

@@ -591,6 +591,39 @@ describe("YjsRoom: second review of PR #37", () => {
     expect(room.getState().length).toBeLessThanOrEqual(limit);
   });
 
+  test("one update of alternate deletions grows the state past four times its size: still 4413", () => {
+    const long: DocumentContent = {
+      type: "doc",
+      content: [paragraph("x".repeat(20_000))],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, long);
+    const before = probe.room.getState().length;
+    const writer = join(probe.room);
+    const deleted = edit(writer, (fragment) => {
+      const run = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+
+      for (let index = 19_999; index >= 0; index -= 2) {
+        run.delete(index, 1);
+      }
+    });
+
+    probe.room.message(writer, updateMessage(deleted));
+
+    const after = probe.room.getState().length;
+    // Between what four times the update allows and what it really makes.
+    const limit = after - 1;
+
+    expect(before + 4 * deleted.length).toBeLessThan(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, long);
+    const client = join(room);
+
+    room.message(client, updateMessage(deleted));
+
+    expect(client.closes).toEqual([4413]);
+    expect(room.getState().length).toBe(before);
+  });
+
   test("a burst of presence is coalesced, never refused: the latest state arrives", async () => {
     const { room } = createRoom();
     const author = join(room);

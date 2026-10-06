@@ -69,15 +69,6 @@ const REPAIR_ORIGIN = Symbol("collaboration-repair");
 
 const EMPTY_AWARENESS_UPDATE = new Uint8Array([0]);
 
-// How much an update may grow the encoded state, at most, as the size
-// estimate assumes it. Not a bound Yjs gives: a deletion in the middle of a
-// run splits a struct, and the state grows by more than the update (2000
-// point deletions: a 22 KB update, 41 KB of state). The estimate also gives
-// way to an exact measure every STATE_MEASURE_EVERY accepted updates.
-const STATE_GROWTH_FACTOR = 4;
-
-const STATE_MEASURE_EVERY = 50;
-
 // The document with an empty paragraph at its end when its last block is
 // something else, as StarterKit's TrailingNode (and addTrailingParagraph in
 // the frontend) keeps it. Stored in the Y.Doc itself: otherwise every
@@ -157,13 +148,6 @@ class YjsRoom implements ICollaborationRoom {
 
   private readonly doc = new Y.Doc();
 
-  // Bytes accepted since stateBytes was measured, and how many updates. The
-  // whole state is encoded again only when STATE_GROWTH_FACTOR times the
-  // bytes could pass the limit, or every STATE_MEASURE_EVERY updates.
-  private growth = 0;
-
-  private growthUpdates = 0;
-
   private readonly keepAlive: ReturnType<typeof setInterval>;
 
   private readonly limits: YjsRoomLimits;
@@ -171,8 +155,6 @@ class YjsRoom implements ICollaborationRoom {
   private readonly members = new Map<ICollaborationConnection, Member>();
 
   private readonly onChange: () => void;
-
-  private stateBytes: number;
 
   private trial: Y.Doc;
 
@@ -211,7 +193,6 @@ class YjsRoom implements ICollaborationRoom {
     }
 
     this.content = sanitizeDocumentContent(checked.content);
-    this.stateBytes = Y.encodeStateAsUpdate(this.doc).length;
     this.trial = copyDoc(this.doc);
     this.awareness = new awarenessProtocol.Awareness(this.doc);
     // The server has no presence of its own.
@@ -391,11 +372,11 @@ class YjsRoom implements ICollaborationRoom {
 
     try {
       Y.applyUpdate(this.trial, update);
+      accepted = this.checkTrial();
 
-      if (this.isOverStateLimit(update.length)) {
+      if (accepted !== null && this.isOverStateLimit()) {
+        accepted = null;
         closeCode = CollaborationCloseCode.DOCUMENT_TOO_LARGE;
-      } else {
-        accepted = this.checkTrial();
       }
     } catch {
       accepted = null;
@@ -432,7 +413,6 @@ class YjsRoom implements ICollaborationRoom {
 
     if (accepted.repair !== null) {
       Y.applyUpdate(this.doc, accepted.repair, REPAIR_ORIGIN);
-      this.growth += accepted.repair.length;
     }
 
     this.doc.off("update", markChanged);
@@ -563,33 +543,14 @@ class YjsRoom implements ICollaborationRoom {
     return null;
   }
 
-  // Whether the trial, with an update of `updateBytes` just applied, is past
-  // maxStateBytes. Measured exactly only when the estimate could be.
-  private isOverStateLimit(updateBytes: number): boolean {
-    const growth = this.growth + updateBytes;
-
-    if (
-      this.stateBytes + STATE_GROWTH_FACTOR * growth <=
-        this.limits.maxStateBytes &&
-      this.growthUpdates + 1 < STATE_MEASURE_EVERY
-    ) {
-      this.growth = growth;
-      this.growthUpdates += 1;
-
-      return false;
-    }
-
-    const exact = Y.encodeStateAsUpdate(this.trial).length;
-
-    if (exact > this.limits.maxStateBytes) {
-      return true;
-    }
-
-    this.stateBytes = exact;
-    this.growth = 0;
-    this.growthUpdates = 0;
-
-    return false;
+  // Whether the trial, with the change and its repair applied, is past
+  // maxStateBytes. Measured exactly, never estimated from the update: a
+  // deletion in the middle of a run splits a struct, and the state grows by
+  // more than the update says (alternate deletions in one run: about six
+  // times). The encoding costs about half the check every change already
+  // pays (checkYjsDocument converts and validates the whole document).
+  private isOverStateLimit(): boolean {
+    return Y.encodeStateAsUpdate(this.trial).length > this.limits.maxStateBytes;
   }
 
   // Presence within the connection's bucket is applied at once; past it,
@@ -607,7 +568,11 @@ class YjsRoom implements ICollaborationRoom {
   }): void {
     if (member.awarenessBucket.take(1)) {
       member.deferredAwareness = null;
-      awarenessProtocol.applyAwarenessUpdate(this.awareness, update, connection);
+      awarenessProtocol.applyAwarenessUpdate(
+        this.awareness,
+        update,
+        connection,
+      );
 
       return;
     }

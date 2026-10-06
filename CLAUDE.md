@@ -224,10 +224,10 @@ valid edits breaks): updates waiting for missing structs or deletions,
 root types other than `"default"`, keys on the fragment itself,
 attributes on a Y.XmlText, JSON that fails
 `documentContentValidationSchema` once repaired, a link `getLinkHref`
-refuses; refused with 4413: a state past 4 MiB (deletions included; the
-size is estimated as the last measure plus four times the bytes accepted
-since, and measured exactly when that could pass the limit or every 50
-updates). Repaired instead (rules a merge breaks: child counts, the
+refuses; refused with 4413: a state past 4 MiB (deletions included;
+measured exactly on the trial copy after every change and its repair, not
+estimated from the update's bytes, since a deletion that splits a run grows
+the state up to about six times the update). Repaired instead (rules a merge breaks: child counts, the
 paragraph a list item or callout opens with, a cell's colwidth against
 its colspan): shared `getDocumentContentRepairs` /
 `repairDocumentContent` / `applyDocumentContentRepairs` only add — an

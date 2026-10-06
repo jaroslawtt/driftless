@@ -33,17 +33,20 @@ const resolve = (
 
 // A repair node as y-tiptap would write it: an element per node, its
 // attributes set (numbers and booleans are all a repair node holds).
-const toYElement = ({ attrs = {}, content = [], type }: RepairNode) => {
+const toYElement = ({
+  attrs = {},
+  content = [],
+  type,
+}: RepairNode): Y.XmlElement => {
   const element = new Y.XmlElement(type);
 
   // Y.XmlElement types its attributes as strings unless told otherwise;
   // Yjs stores any value it can encode, as y-tiptap writes numbers and
   // booleans (see documentContentToYXmlFragment).
   for (const [key, value] of Object.entries(attrs)) {
-    (element as Y.XmlElement<Record<string, NonNullable<unknown>>>).setAttribute(
-      key,
-      value,
-    );
+    (
+      element as Y.XmlElement<Record<string, NonNullable<unknown>>>
+    ).setAttribute(key, value);
   }
 
   element.insert(0, content.map(toYElement));
@@ -80,7 +83,9 @@ const applyDocumentContentRepairs = (
     }
 
     if (repair.type === "insert") {
-      target.insert(0, [toYElement(getDocumentContentRepairNode(repair.insert))]);
+      target.insert(0, [
+        toYElement(getDocumentContentRepairNode(repair.insert)),
+      ]);
     } else if (target instanceof Y.XmlElement) {
       target.removeAttribute(repair.key);
     }
