@@ -1,6 +1,10 @@
 import * as Y from "yjs";
 import { DocumentNodeType } from "../../../../documents/documents";
 import { type DocumentContentRepair } from "../../types/types";
+import {
+  getDocumentContentRepairNode,
+  type RepairNode,
+} from "../get-document-content-repair-node/get-document-content-repair-node.helper";
 
 // The node at `path` when it is a Y.XmlElement of `nodeType` (the fragment
 // itself for the document), else null.
@@ -27,12 +31,32 @@ const resolve = (
   return actualType === nodeType ? node : null;
 };
 
+// A repair node as y-tiptap would write it: an element per node, its
+// attributes set (numbers and booleans are all a repair node holds).
+const toYElement = ({ attrs = {}, content = [], type }: RepairNode) => {
+  const element = new Y.XmlElement(type);
+
+  // Y.XmlElement types its attributes as strings unless told otherwise;
+  // Yjs stores any value it can encode, as y-tiptap writes numbers and
+  // booleans (see documentContentToYXmlFragment).
+  for (const [key, value] of Object.entries(attrs)) {
+    (element as Y.XmlElement<Record<string, NonNullable<unknown>>>).setAttribute(
+      key,
+      value,
+    );
+  }
+
+  element.insert(0, content.map(toYElement));
+
+  return element;
+};
+
 // Applies repairs from getDocumentContentRepairs to the Y.XmlFragment the
-// JSON was read from, as the smallest Y changes: a deletion of the empty
-// container, an empty paragraph inserted, one attribute removed. Returns
-// false, having applied none, when a path does not lead to the node the
-// repair names (a JSON index that does not match the fragment's); the
-// caller then refuses the change. Call it inside one transaction.
+// JSON was read from, as the smallest Y changes: a child inserted at a
+// container's start, one attribute removed. Returns false, having applied
+// none, when a path does not lead to the node the repair names (a JSON
+// index that does not match the fragment's); the caller then refuses the
+// change. Call it inside one transaction.
 const applyDocumentContentRepairs = (
   fragment: Y.XmlFragment,
   repairs: readonly DocumentContentRepair[],
@@ -55,42 +79,10 @@ const applyDocumentContentRepairs = (
       return false;
     }
 
-    switch (repair.type) {
-      case "delete": {
-        const parent = target.parent;
-        const index = repair.path.at(-1);
-
-        if (
-          !(
-            parent instanceof Y.XmlElement || parent instanceof Y.XmlFragment
-          ) ||
-          index === undefined
-        ) {
-          return false;
-        }
-
-        parent.delete(index, 1);
-        break;
-      }
-
-      case "insert-paragraph": {
-        target.insert(0, [new Y.XmlElement(DocumentNodeType.PARAGRAPH)]);
-        break;
-      }
-
-      case "remove-attribute": {
-        if (target instanceof Y.XmlElement) {
-          target.removeAttribute(repair.key);
-        }
-
-        break;
-      }
-
-      default: {
-        const exhaustive: never = repair;
-
-        return exhaustive;
-      }
+    if (repair.type === "insert") {
+      target.insert(0, [toYElement(getDocumentContentRepairNode(repair.insert))]);
+    } else if (target instanceof Y.XmlElement) {
+      target.removeAttribute(repair.key);
     }
   }
 

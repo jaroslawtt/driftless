@@ -963,7 +963,7 @@ describe("merges that break the structure are repaired, not refused", () => {
     return node as Y.XmlElement;
   };
 
-  test("two editors delete both items of a list: the list goes, nobody is closed", async () => {
+  test("two editors delete both items of a list: it keeps one empty item, nobody is closed", async () => {
     const { a, b, documentId, owner } = await raceDeletes({
       blocks: [
         heading("Plan"),
@@ -977,9 +977,18 @@ describe("merges that break the structure are repaired, not refused", () => {
       ],
       target: (doc) => childOf(doc, 1),
     });
+    // The list stays, with one empty item: nothing a client wrote is
+    // deleted by a repair.
     const expected = {
       type: "doc",
-      content: [heading("Plan"), { type: "paragraph" }],
+      content: [
+        heading("Plan"),
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [{ type: "paragraph" }] }],
+        },
+        { type: "paragraph" },
+      ],
     };
 
     expect([a.closes, b.closes]).toEqual([[], []]);
@@ -1083,7 +1092,8 @@ describe("limits of a connection", () => {
       socket.addEventListener("open", resolve);
     });
 
-    for (let index = 0; index < 400; index += 1) {
+    // Past the transport's 1000 at once.
+    for (let index = 0; index < 1500; index += 1) {
       socket.send(
         new Uint8Array([CollaborationYjsMessageType.QUERY_AWARENESS]),
       );

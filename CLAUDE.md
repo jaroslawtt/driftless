@@ -206,7 +206,7 @@ is upgraded and closed at once with 4426, so the client sees why; a plain
 GET without upgrade headers is 426. `src/index.ts` exports `websocket`
 (`collaborationWebsocket`: `maxPayloadLength` 2 MiB, Bun's backpressure
 limit closes a slow reader, text frames closed with 1003, and per
-connection 200 messages / 4 MiB at once, 50 messages / 1 MiB a second,
+connection 1000 messages / 4 MiB at once, 300 messages / 1 MiB a second,
 else 4429) next to `fetch` and `port`; on SIGTERM and SIGINT
 `collaborationRooms.shutDown()` stops new joins, writes every room and
 closes its connections with 1012 before the process exits (10 s at most).
@@ -214,54 +214,62 @@ The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
 speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
 4, an ack with the server's state vector after each accepted change; it
-sends sync step 1 on join and answers only a connection's first sync step
-
-1. A viewer's sync step 2 and updates are dropped unread. A writer's
-   updates sent before its first sync step 2 wait for it (≤ 4 MiB, else
-   4413). Every other change goes to a trial copy of the Y.Doc first
-   (`checkYjsDocument`). Refused with 4422 (rules no merge of valid edits
-   breaks): updates waiting for missing structs or deletions, root types other
-   than `"default"`, keys on the fragment itself, attributes on a Y.XmlText,
-   JSON that fails `documentContentValidationSchema` once repaired, a link
-   `getLinkHref` refuses; refused with 4413: a state past 4 MiB (deletions
-   included). Repaired instead (rules a merge breaks: child counts, the
-   paragraph a list item or callout opens with, a cell's colwidth against its
-   colspan): shared `getDocumentContentRepairs` / `repairDocumentContent` /
-   `applyDocumentContentRepairs` delete an emptied list, quote or table, insert
-   an empty paragraph, or drop the colwidth, as a server Y update sent to
-   every connection, the author included. A refused change is neither applied
-   nor sent; the copy is rebuilt (about 10 ms per change on an 840 KB
-   document). Presence goes to every other connection, not back to its
-   author (≤ 64 KiB a message, else 4413; queries answered once per 5 s); an
-   empty presence message every 10 s keeps y-websocket's 30 s watchdog
-   quiet. Writes (`saveCollaborationState`: state, `content` after
-   `sanitizeDocumentContent`, `title`, `excerpt`, `version + 1`, `updated_at`
-   = the room's last change, in one UPDATE) come 2 s after the last change,
-   at least every 10 s, at once when the last connection leaves, and when the
-   room closes 30 s later; awareness writes nothing; a write that finds no
-   row closes everyone with 4404; a failed one is logged (`toSafeLogEntry`)
-   and retried. A document with no state gets its Y.Doc built from `content`
-   (with an empty paragraph appended unless it ends with one, Yjs client id
-   from the document and version, so a rebuild gives the same structs) and
-   nothing is written until the first accepted change: that write is
-   conditional on no state and the version the room read, and a PATCH in
-   between wins (the room closes everyone with 4409 unwritten). One opening
-   per document, so simultaneous first connections build one Y.Doc; a first
-   connection that lost access is closed alone with 4404 and the next one
-   opens the room; a stored document that fails the check closes with 4400.
-   A second protocol for an open document would be closed with 4409.
-   `GET /documents/:id` answers with an open room's content, title and last
-   change time while the room holds a change not yet written
-   (`ILiveDocumentSource`, connected by the collaboration barrel through
-   `documentService.setLiveDocumentSource`; documents never import
-   collaboration). Until ticket collaboration/03 removes it, `PATCH` of a
-   document that has a collaboration state matches nothing and answers the
-   usual 409 with the stored version, so the old editor cannot overwrite a
-   room. Tests run a real `Bun.serve` on port 0 with y-websocket 3.1.0
-   clients (`collaboration.test.ts`), one room with clients carried by hand
-   (`collaboration-yjs-room.test.ts`) and the registry with fake rooms
-   (`collaboration-room-registry.test.ts`); `afterEach` calls
-   `collaborationRooms.closeAll()`.
+sends its sync step 1 on join and answers only the first sync step 1 of a
+connection. Sync messages past 300 at once or 100 a second close the
+connection with 4429. A viewer's sync step 2 and updates are dropped
+unread. A writer's updates sent before its first sync step 2 wait for it
+(≤ 4 MiB, else 4413). Every other change goes to a trial copy of the
+Y.Doc first (`checkYjsDocument`). Refused with 4422 (rules no merge of
+valid edits breaks): updates waiting for missing structs or deletions,
+root types other than `"default"`, keys on the fragment itself,
+attributes on a Y.XmlText, JSON that fails
+`documentContentValidationSchema` once repaired, a link `getLinkHref`
+refuses; refused with 4413: a state past 4 MiB (deletions included; the
+size is estimated as the last measure plus four times the bytes accepted
+since, and measured exactly when that could pass the limit or every 50
+updates). Repaired instead (rules a merge breaks: child counts, the
+paragraph a list item or callout opens with, a cell's colwidth against
+its colspan): shared `getDocumentContentRepairs` /
+`repairDocumentContent` / `applyDocumentContentRepairs` only add — an
+emptied list gets an empty item, a task list an unchecked task, a table a
+row of one cell, a quote, callout, item, cell or the document an empty
+paragraph — or drop the colwidth, as a server Y update sent to every
+connection, the author included; they never delete what a client wrote.
+A refused change is neither applied nor sent; the copy is rebuilt (about
+10 ms per change on an 840 KB document). Presence goes to every other
+connection, not back to its author (≤ 64 KiB a message, else 4413; past
+60 at once or 30 a second only the latest waits for the next token, the
+rest are dropped; queries answered once per 5 s); an empty presence
+message every 10 s keeps y-websocket's 30 s watchdog quiet. Writes
+(`saveCollaborationState`: state, `content` after
+`sanitizeDocumentContent`, `title`, `excerpt`, `version + 1`,
+`updated_at` = the room's last change, in one UPDATE) come 2 s after the
+last change, at least every 10 s, at once when the last connection
+leaves, and when the room closes 30 s later; awareness writes nothing; a
+write that finds no row closes everyone with 4404; a failed one is logged
+(`toSafeLogEntry`) and retried. A document with no state gets its Y.Doc
+built from `content` (with an empty paragraph appended unless it ends with
+one, Yjs client id from the converter version `SEED_CONVERTER_VERSION`,
+the document and its version, so a rebuild gives the same structs; raise
+the converter version with any change to that conversion) and nothing is
+written until the first accepted change: that write is conditional on no
+state and the version the room read, and a PATCH in between wins (the
+room closes everyone with 4409 unwritten). One opening per document, so
+simultaneous first connections build one Y.Doc; a first connection that
+lost access is closed alone with 4404 and the next one opens the room; a
+stored document that fails the check closes with 4400. A second protocol
+for an open document would be closed with 4409. `GET /documents/:id`
+answers with an open room's content, title and last change time while the
+room holds a change not yet written (`ILiveDocumentSource`, connected by
+the collaboration barrel through `documentService.setLiveDocumentSource`;
+documents never import collaboration). Until ticket collaboration/03
+removes it, `PATCH` of a document that has a collaboration state matches
+nothing and answers the usual 409 with the stored version, so the old
+editor cannot overwrite a room. Tests run a real `Bun.serve` on port 0
+with y-websocket 3.1.0 clients (`collaboration.test.ts`), one room with
+clients carried by hand (`collaboration-yjs-room.test.ts`) and the
+registry with fake rooms (`collaboration-room-registry.test.ts`);
+`afterEach` calls `collaborationRooms.closeAll()`.
 
 On the frontend the token lives in one httpOnly cookie, `session` (`Secure`
 outside development, `SameSite=Lax`, `expires` from the backend's

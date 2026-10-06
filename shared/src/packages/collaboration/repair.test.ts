@@ -57,14 +57,27 @@ const callout = (...content: unknown[]): Record<string, unknown> => {
 // делает починка.
 const CASES: { expected: unknown; input: unknown; name: string }[] = [
   {
-    name: "список без пунктов удаляется",
+    name: "список без пунктов получает пустой пункт",
     input: doc(paragraph("a"), list()),
-    expected: doc(paragraph("a")),
+    expected: doc(paragraph("a"), list(item(paragraph()))),
   },
   {
-    name: "цитата, где был только пустой список, удаляется вместе с ним; пустой документ получает абзац",
-    input: doc({ type: "blockquote", content: [list()] }),
-    expected: doc(paragraph()),
+    name: "чек-лист без пунктов получает неотмеченный пункт",
+    input: doc({ type: "taskList", content: [] }),
+    expected: doc({
+      type: "taskList",
+      content: [
+        { type: "taskItem", attrs: { checked: false }, content: [paragraph()] },
+      ],
+    }),
+  },
+  {
+    name: "пустая цитата получает абзац, пустой список в ней — пункт",
+    input: doc({ type: "blockquote", content: [list()] }, { type: "blockquote", content: [] }),
+    expected: doc(
+      { type: "blockquote", content: [list(item(paragraph()))] },
+      { type: "blockquote", content: [paragraph()] },
+    ),
   },
   {
     name: "пустой пункт получает абзац, пункт со списком первым — абзац перед ним",
@@ -97,9 +110,12 @@ const CASES: { expected: unknown; input: unknown; name: string }[] = [
     ),
   },
   {
-    name: "таблица без строк удаляется",
+    name: "таблица без строк получает строку из одной ячейки",
     input: doc(paragraph("a"), { type: "table", content: [] }),
-    expected: doc(paragraph("a")),
+    expected: doc(
+      paragraph("a"),
+      table(cell({ colspan: 1, rowspan: 1 }, paragraph())),
+    ),
   },
   {
     name: "пустой документ получает абзац",
@@ -194,10 +210,81 @@ describe("applyDocumentContentRepairs", () => {
 
     expect(
       applyDocumentContentRepairs(fragment, [
-        { nodeType: "bulletList", path: [1], type: "delete" },
-        { nodeType: "bulletList", path: [0], type: "delete" },
+        { insert: "listItem", nodeType: "bulletList", path: [1], type: "insert" },
+        { insert: "listItem", nodeType: "bulletList", path: [0], type: "insert" },
       ]),
     ).toBe(false);
     expect(yXmlFragmentToDocumentContent(fragment)).toEqual(before);
+  });
+});
+
+describe("починка ничего не удаляет", () => {
+  it("A и B удалили оба пункта, C в это же время дописал свой: пункт C остаётся", () => {
+    const docs = [new Y.Doc(), new Y.Doc(), new Y.Doc(), new Y.Doc()];
+    const [server, a, b, c] = docs;
+
+    if (!server || !a || !b || !c) {
+      throw new Error("Four Y.Docs expected.");
+    }
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse(
+        doc(list(item(paragraph("one")), item(paragraph("two")))),
+      ),
+      server.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    for (const client of [a, b, c]) {
+      Y.applyUpdate(client, Y.encodeStateAsUpdate(server));
+    }
+
+    const listOf = (target: Y.Doc): Y.XmlElement => {
+      return target
+        .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+        .get(0) as Y.XmlElement;
+    };
+    const updateOf = (target: Y.Doc, change: () => void): Uint8Array => {
+      const before = Y.encodeStateVector(target);
+
+      change();
+
+      return Y.encodeStateAsUpdate(target, before);
+    };
+    const fromA = updateOf(a, () => {
+      listOf(a).delete(0, 1);
+    });
+    const fromB = updateOf(b, () => {
+      listOf(b).delete(1, 1);
+    });
+    const fromC = updateOf(c, () => {
+      const typed = new Y.XmlElement("listItem");
+      const line = new Y.XmlElement("paragraph");
+
+      line.insert(0, [new Y.XmlText("typed by C")]);
+      typed.insert(0, [line]);
+      listOf(c).insert(2, [typed]);
+    });
+
+    // A and B reach the server first; it repairs; C's item comes after.
+    Y.applyUpdate(server, fromA);
+    Y.applyUpdate(server, fromB);
+
+    const fragment = server.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+    server.transact(() => {
+      applyDocumentContentRepairs(
+        fragment,
+        getDocumentContentRepairs(yXmlFragmentToDocumentContent(fragment)),
+      );
+    });
+    Y.applyUpdate(server, fromC);
+
+    const result = yXmlFragmentToDocumentContent(fragment);
+
+    expect(JSON.stringify(result)).toContain("typed by C");
+    expect(getDocumentContentRepairs(result)).toEqual([]);
+    expect(documentContentValidationSchema.safeParse(result).success).toBe(
+      true,
+    );
   });
 });

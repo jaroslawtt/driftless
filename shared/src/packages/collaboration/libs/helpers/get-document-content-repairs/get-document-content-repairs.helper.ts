@@ -1,32 +1,31 @@
 import { DocumentNodeType } from "../../../../documents/documents";
-import { type DocumentContentRepair } from "../../types/types";
+import {
+  type DocumentContentRepair,
+  type DocumentContentRepairInsert,
+} from "../../types/types";
 
 type JsonObject = Record<string, unknown>;
 
 // Containers that a merge of two valid edits can leave without a child: A
 // deletes the first item of a two-item list, B the second, and the merged
-// list has none. The content schema refuses them; the rules below give
-// each the smallest valid shape (ADR-0010, «Уточнение 2026-10-06»).
-
-// Removed when empty: the block means nothing without children.
-const DELETE_WHEN_EMPTY: ReadonlySet<string> = new Set([
-  DocumentNodeType.BLOCKQUOTE,
-  DocumentNodeType.BULLET_LIST,
-  DocumentNodeType.ORDERED_LIST,
-  DocumentNodeType.TASK_LIST,
-  DocumentNodeType.TABLE,
-]);
-
-// Given an empty paragraph when empty: the document itself, items and
-// cells (removing a cell would break the table's shape), callouts.
-const PARAGRAPH_WHEN_EMPTY: ReadonlySet<string> = new Set([
-  DocumentNodeType.DOC,
-  DocumentNodeType.LIST_ITEM,
-  DocumentNodeType.TASK_ITEM,
-  DocumentNodeType.TABLE_CELL,
-  DocumentNodeType.TABLE_HEADER,
-  DocumentNodeType.CALLOUT,
-]);
+// list has none. The content schema refuses them; each gets its smallest
+// valid child at its start (ADR-0010, «Уточнение 2026-10-06»). Nothing is
+// deleted: a third client's item typed into that list at the same time
+// still has its list when it arrives.
+const CHILD_WHEN_EMPTY: ReadonlyMap<string, DocumentContentRepairInsert> =
+  new Map([
+    [DocumentNodeType.DOC, "paragraph"],
+    [DocumentNodeType.BLOCKQUOTE, "paragraph"],
+    [DocumentNodeType.CALLOUT, "paragraph"],
+    [DocumentNodeType.LIST_ITEM, "paragraph"],
+    [DocumentNodeType.TASK_ITEM, "paragraph"],
+    [DocumentNodeType.TABLE_CELL, "paragraph"],
+    [DocumentNodeType.TABLE_HEADER, "paragraph"],
+    [DocumentNodeType.BULLET_LIST, "listItem"],
+    [DocumentNodeType.ORDERED_LIST, "listItem"],
+    [DocumentNodeType.TASK_LIST, "taskItem"],
+    [DocumentNodeType.TABLE, "tableRow"],
+  ]);
 
 // "paragraph block*": two inserts at the start, made at once, may put
 // another block first.
@@ -43,8 +42,7 @@ const TABLE_CELLS: ReadonlySet<string> = new Set([
 // Every node the walk descends into: the containers above and table rows,
 // which may be empty themselves but hold cells.
 const CONTAINERS: ReadonlySet<string> = new Set([
-  ...DELETE_WHEN_EMPTY,
-  ...PARAGRAPH_WHEN_EMPTY,
+  ...CHILD_WHEN_EMPTY.keys(),
   DocumentNodeType.TABLE_ROW,
 ]);
 
@@ -71,69 +69,55 @@ const hasMismatchedColumnWidth = (attrs: unknown): boolean => {
   return attrs["colwidth"].length !== colspan;
 };
 
-// Walks one node, children last to first, and returns whether the node
-// itself is deleted. Its repairs come after its children's, so every path
-// stays valid when the repairs are applied in order: a deletion moves only
-// later siblings, already repaired, and an insertion at a container's
-// start only its children, also already repaired.
+// Walks one node, children last to first, its own repairs after theirs, so
+// every path stays valid when the repairs are applied in order: an insert
+// at a container's start moves only that container's children, already
+// repaired.
 const walk = (
   node: unknown,
   path: number[],
   repairs: DocumentContentRepair[],
-): boolean => {
+): void => {
   if (!isJsonObject(node) || typeof node["type"] !== "string") {
-    return false;
+    return;
   }
 
   const nodeType = node["type"];
 
   if (!CONTAINERS.has(nodeType)) {
-    return false;
+    return;
   }
 
   const children = Array.isArray(node["content"]) ? node["content"] : [];
-  const remaining: unknown[] = [];
 
   for (let index = children.length - 1; index >= 0; index -= 1) {
-    const child: unknown = children[index];
-
-    if (!walk(child, [...path, index], repairs)) {
-      remaining.unshift(child);
-    }
+    walk(children[index], [...path, index], repairs);
   }
 
   if (TABLE_CELLS.has(nodeType) && hasMismatchedColumnWidth(node["attrs"])) {
     repairs.push({ key: "colwidth", nodeType, path, type: "remove-attribute" });
   }
 
-  if (remaining.length === 0) {
-    if (DELETE_WHEN_EMPTY.has(nodeType) && path.length > 0) {
-      repairs.push({ nodeType, path, type: "delete" });
+  const insert = CHILD_WHEN_EMPTY.get(nodeType);
 
-      return true;
-    }
+  if (children.length === 0 && insert !== undefined) {
+    repairs.push({ insert, nodeType, path, type: "insert" });
 
-    if (PARAGRAPH_WHEN_EMPTY.has(nodeType)) {
-      repairs.push({ nodeType, path, type: "insert-paragraph" });
-    }
-
-    return false;
+    return;
   }
 
-  if (STARTS_WITH_PARAGRAPH.has(nodeType) && !isParagraph(remaining[0])) {
-    repairs.push({ nodeType, path, type: "insert-paragraph" });
+  if (STARTS_WITH_PARAGRAPH.has(nodeType) && !isParagraph(children[0])) {
+    repairs.push({ insert: "paragraph", nodeType, path, type: "insert" });
   }
-
-  return false;
 };
 
 // The structural repairs a document's JSON needs before the content schema
-// accepts it, for the rules a merge of valid edits can break: child counts
-// and the paragraph a list item or callout opens with, and a table cell's
+// accepts it, for the rules a merge of valid edits can break: child counts,
+// the paragraph a list item or callout opens with, and a table cell's
 // column widths. Nothing else is repaired. Unknown nodes, marks and
 // attribute values, refused links and size are rules no merge breaks; they
-// stay for the schema to refuse. A repair only deletes a container left
-// with no child, inserts an empty paragraph, or drops a cell's colwidth.
+// stay for the schema to refuse. A repair only inserts the smallest valid
+// child at a container's start or drops a cell's colwidth.
 const getDocumentContentRepairs = (
   content: unknown,
 ): DocumentContentRepair[] => {

@@ -37,21 +37,32 @@ const COLLABORATION_ROOM_LIMITS: CollaborationRoomLimits = {
   maxStateBytes: MAX_STATE_BYTES,
 };
 
+// Rates (ADR-0010, «Уточнение 2026-10-06»; second review of PR #37). The
+// editor sends presence on every selection change, unthrottled: a mouse
+// selection 60–120 a second, a held Backspace about 60 (with as many
+// updates). Presence past 30 a second (60 at once) is coalesced to the
+// latest, never refused. Sync messages are what costs a check of the whole
+// document: 100 a second (300 at once) leaves room for key repeat; past it
+// the connection is closed with RATE_LIMITED.
 const YJS_ROOM_LIMITS: YjsRoomLimits = {
+  awarenessRate: { capacity: 60, rate: 30 },
   keepAliveInterval: 10_000,
   // A cursor, a selection and a name take well under a kilobyte.
   maxAwarenessBytes: 64 * 1024,
   maxQueuedBytes: 4 * MEBIBYTE,
   maxStateBytes: MAX_STATE_BYTES,
   queryAwarenessInterval: 5000,
+  syncRate: { capacity: 300, rate: 100 },
 };
 
-// Typing sends an update and a presence message per keystroke: 50 messages
-// a second sustained, 200 at once; 1 MiB a second, 4 MiB at once (two
-// messages of the 2 MiB maximum, a large paste or a first sync).
+// The transport's own guard, below any protocol: every message is decoded
+// before the room can drop it, so a connection is closed past 300 messages
+// a second (1000 at once), above the room's presence and sync rates
+// together; 1 MiB a second, 4 MiB at once (two messages of the 2 MiB
+// maximum, a large paste or a first sync).
 const COLLABORATION_RATE_LIMITS: CollaborationRateLimits = {
   bytes: { capacity: 4 * MEBIBYTE, rate: MEBIBYTE },
-  messages: { capacity: 200, rate: 50 },
+  messages: { capacity: 1000, rate: 300 },
 };
 
 export {

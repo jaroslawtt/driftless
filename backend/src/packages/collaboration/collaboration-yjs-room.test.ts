@@ -14,6 +14,10 @@ import * as Y from "yjs";
 import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import { type ICollaborationConnection } from "./libs/interfaces/interfaces";
 import {
+  getSeedClientId,
+  SEED_CONVERTER_VERSION,
+} from "./libs/packages/yjs-protocol/libs/helpers/helpers";
+import {
   type YjsRoomLimits,
   YjsRoom,
 } from "./libs/packages/yjs-protocol/yjs-protocol";
@@ -24,11 +28,13 @@ import {
 const DOCUMENT_ID = "00000000-0000-4000-8000-000000000002";
 
 const LIMITS: YjsRoomLimits = {
+  awarenessRate: { capacity: 10, rate: 20 },
   keepAliveInterval: 60_000,
   maxAwarenessBytes: 1024,
   maxQueuedBytes: 64 * 1024,
   maxStateBytes: 256 * 1024,
   queryAwarenessInterval: 5000,
+  syncRate: { capacity: 1000, rate: 100 },
 };
 
 const text = (value: string): { text: string; type: "text" } => {
@@ -435,7 +441,7 @@ describe("YjsRoom: merges that break the structure are repaired", () => {
     ],
   };
 
-  test("two items deleted at once: the empty list goes, nobody is closed, all converge", () => {
+  test("two items deleted at once: the list keeps an empty item, nobody is closed, all converge", () => {
     const { changes, room } = createRoom({}, LIST_CONTENT);
     const a = join(room);
     const b = join(room);
@@ -458,7 +464,14 @@ describe("YjsRoom: merges that break the structure are repaired", () => {
 
     const expected = {
       type: "doc",
-      content: [paragraph("Above"), { type: "paragraph" }],
+      content: [
+        paragraph("Above"),
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [{ type: "paragraph" }] }],
+        },
+        { type: "paragraph" },
+      ],
     };
 
     expect([a.closes, b.closes]).toEqual([[], []]);
@@ -516,5 +529,130 @@ describe("YjsRoom: building and opening", () => {
           LIMITS,
         ),
     ).toThrow(CollaborationRoomUnreadableError);
+  });
+});
+
+describe("YjsRoom: second review of PR #37", () => {
+  test("the seed id changes with the converter version, the document and the version", () => {
+    const base = { documentId: DOCUMENT_ID, version: 1 };
+    const id = getSeedClientId(base);
+
+    expect(getSeedClientId(base)).toBe(id);
+    expect(
+      getSeedClientId({ ...base, converterVersion: SEED_CONVERTER_VERSION }),
+    ).toBe(id);
+    expect(
+      getSeedClientId({
+        ...base,
+        converterVersion: SEED_CONVERTER_VERSION + 1,
+      }),
+    ).not.toBe(id);
+    expect(getSeedClientId({ ...base, version: 2 })).not.toBe(id);
+    expect(
+      getSeedClientId({ ...base, documentId: crypto.randomUUID() }),
+    ).not.toBe(id);
+  });
+
+  test("point deletions grow the state by more than their update: the limit still holds", () => {
+    // Measured on a room without a limit first. The seed is the same for
+    // the same content and version, so the same updates fit both rooms.
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER });
+    const writer = join(probe.room);
+    const inserted = edit(writer, (fragment) => {
+      appendParagraph(fragment, "x".repeat(4000));
+    });
+
+    probe.room.message(writer, updateMessage(inserted));
+
+    const afterInsert = probe.room.getState().length;
+    const deleted = edit(writer, (fragment) => {
+      const run = (fragment.get(1) as Y.XmlElement).get(0) as Y.XmlText;
+
+      for (let index = 3999; index >= 0; index -= 2) {
+        run.delete(index, 1);
+      }
+    });
+
+    probe.room.message(writer, updateMessage(deleted));
+
+    const afterDelete = probe.room.getState().length;
+    // What the old estimate (state + bytes of the updates) allowed.
+    const limit = afterInsert + deleted.length + 100;
+
+    expect(afterDelete).toBeGreaterThan(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit });
+    const client = join(room);
+
+    room.message(client, updateMessage(inserted));
+    room.message(client, updateMessage(deleted));
+
+    expect(client.closes).toEqual([4413]);
+    expect(room.getState().length).toBeLessThanOrEqual(limit);
+  });
+
+  test("a burst of presence is coalesced, never refused: the latest state arrives", async () => {
+    const { room } = createRoom();
+    const author = join(room);
+    const other = join(room);
+    const awareness = new awarenessProtocol.Awareness(author.doc);
+
+    for (let index = 0; index < 200; index += 1) {
+      awareness.setLocalState({ selection: index });
+
+      const encoder = encoding.createEncoder();
+
+      encoding.writeVarUint(encoder, CollaborationYjsMessageType.AWARENESS);
+      encoding.writeVarUint8Array(
+        encoder,
+        awarenessProtocol.encodeAwarenessUpdate(awareness, [
+          author.doc.clientID,
+        ]),
+      );
+      room.message(author, encoding.toUint8Array(encoder));
+    }
+
+    // At once: the bucket's capacity (10), not 200.
+    expect(other.inbox.length).toBe(LIMITS.awarenessRate.capacity);
+
+    await Bun.sleep(2000 / LIMITS.awarenessRate.rate);
+
+    const seen = new awarenessProtocol.Awareness(new Y.Doc());
+
+    for (const message of other.inbox.splice(0)) {
+      const decoder = decoding.createDecoder(message);
+
+      decoding.readVarUint(decoder);
+      awarenessProtocol.applyAwarenessUpdate(
+        seen,
+        decoding.readVarUint8Array(decoder),
+        "room",
+      );
+    }
+
+    expect(author.closes).toEqual([]);
+    expect(seen.getStates().get(author.doc.clientID)).toEqual({
+      selection: 199,
+    });
+    awareness.destroy();
+    seen.destroy();
+  });
+
+  test("a flood of sync messages is closed with 4429", () => {
+    const { room } = createRoom({ syncRate: { capacity: 20, rate: 1 } });
+    const client = join(room);
+
+    for (let index = 0; index < 30 && client.closes.length === 0; index += 1) {
+      room.message(
+        client,
+        updateMessage(
+          edit(client, (fragment) => {
+            appendParagraph(fragment, String(index));
+          }),
+        ),
+      );
+    }
+
+    expect(client.closes).toEqual([4429]);
   });
 });

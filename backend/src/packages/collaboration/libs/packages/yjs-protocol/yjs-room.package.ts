@@ -23,6 +23,7 @@ import {
   type ICollaborationConnection,
   type ICollaborationRoom,
 } from "../../interfaces/interfaces";
+import { TokenBucket } from "../websocket/websocket";
 import { checkYjsDocument, getSeedClientId } from "./libs/helpers/helpers";
 import { type YjsRoomLimits } from "./libs/types/types";
 
@@ -33,9 +34,14 @@ type AwarenessChanges = {
 };
 
 type Member = {
+  awarenessBucket: TokenBucket;
+  // The latest presence message past the bucket, applied when a token
+  // comes back; older ones are dropped.
+  awarenessTimer: null | ReturnType<typeof setTimeout>;
   // The awareness client ids this connection announced, removed for the
   // others when it leaves.
   clientIds: Set<number>;
+  deferredAwareness: null | Uint8Array;
   // Its one sync step 1 was answered: a second costs a whole-document
   // encoding again and is ignored.
   hasAskedState: boolean;
@@ -48,6 +54,7 @@ type Member = {
   queue: Uint8Array[];
   queuedBytes: number;
   role: DocumentAccessValue;
+  syncBucket: TokenBucket;
 };
 
 type AcceptedChange = {
@@ -61,6 +68,15 @@ type AcceptedChange = {
 const REPAIR_ORIGIN = Symbol("collaboration-repair");
 
 const EMPTY_AWARENESS_UPDATE = new Uint8Array([0]);
+
+// How much an update may grow the encoded state, at most, as the size
+// estimate assumes it. Not a bound Yjs gives: a deletion in the middle of a
+// run splits a struct, and the state grows by more than the update (2000
+// point deletions: a 22 KB update, 41 KB of state). The estimate also gives
+// way to an exact measure every STATE_MEASURE_EVERY accepted updates.
+const STATE_GROWTH_FACTOR = 4;
+
+const STATE_MEASURE_EVERY = 50;
 
 // The document with an empty paragraph at its end when its last block is
 // something else, as StarterKit's TrailingNode (and addTrailingParagraph in
@@ -141,10 +157,12 @@ class YjsRoom implements ICollaborationRoom {
 
   private readonly doc = new Y.Doc();
 
-  // Bytes accepted since stateBytes was measured: the state grows by at
-  // most the updates applied to it, so the whole state is encoded again
-  // only when the sum could pass the limit.
+  // Bytes accepted since stateBytes was measured, and how many updates. The
+  // whole state is encoded again only when STATE_GROWTH_FACTOR times the
+  // bytes could pass the limit, or every STATE_MEASURE_EVERY updates.
   private growth = 0;
+
+  private growthUpdates = 0;
 
   private readonly keepAlive: ReturnType<typeof setInterval>;
 
@@ -207,6 +225,11 @@ class YjsRoom implements ICollaborationRoom {
 
   public destroy(): void {
     clearInterval(this.keepAlive);
+
+    for (const member of this.members.values()) {
+      this.clearAwarenessTimer(member);
+    }
+
     this.awareness.destroy();
     this.doc.destroy();
     this.trial.destroy();
@@ -225,7 +248,10 @@ class YjsRoom implements ICollaborationRoom {
   // presence of everyone already here.
   public join(connection: ICollaborationConnection): void {
     this.members.set(connection, {
+      awarenessBucket: new TokenBucket(this.limits.awarenessRate),
+      awarenessTimer: null,
       clientIds: new Set(),
+      deferredAwareness: null,
       hasAskedState: false,
       hasSentState: false,
       isClosed: false,
@@ -233,6 +259,7 @@ class YjsRoom implements ICollaborationRoom {
       queue: [],
       queuedBytes: 0,
       role: connection.role,
+      syncBucket: new TokenBucket(this.limits.syncRate),
     });
 
     connection.send(
@@ -257,6 +284,10 @@ class YjsRoom implements ICollaborationRoom {
     const member = this.members.get(connection);
 
     this.members.delete(connection);
+
+    if (member !== undefined) {
+      this.clearAwarenessTimer(member);
+    }
 
     if (member !== undefined && member.clientIds.size > 0) {
       awarenessProtocol.removeAwarenessStates(
@@ -283,6 +314,11 @@ class YjsRoom implements ICollaborationRoom {
 
       switch (type) {
         case CollaborationYjsMessageType.SYNC: {
+          if (!member.syncBucket.take(1)) {
+            this.close(connection, CollaborationCloseCode.RATE_LIMITED);
+            break;
+          }
+
           this.readSync({ connection, decoder, member });
           break;
         }
@@ -295,11 +331,7 @@ class YjsRoom implements ICollaborationRoom {
             break;
           }
 
-          awarenessProtocol.applyAwarenessUpdate(
-            this.awareness,
-            update,
-            connection,
-          );
+          this.receiveAwareness({ connection, member, update });
           break;
         }
 
@@ -449,6 +481,15 @@ class YjsRoom implements ICollaborationRoom {
     return { content: repaired.content, repair };
   }
 
+  private clearAwarenessTimer(member: Member): void {
+    if (member.awarenessTimer !== null) {
+      clearTimeout(member.awarenessTimer);
+      member.awarenessTimer = null;
+    }
+
+    member.deferredAwareness = null;
+  }
+
   private close(connection: ICollaborationConnection, code: number): void {
     const member = this.members.get(connection);
 
@@ -525,11 +566,15 @@ class YjsRoom implements ICollaborationRoom {
   // Whether the trial, with an update of `updateBytes` just applied, is past
   // maxStateBytes. Measured exactly only when the estimate could be.
   private isOverStateLimit(updateBytes: number): boolean {
+    const growth = this.growth + updateBytes;
+
     if (
-      this.stateBytes + this.growth + updateBytes <=
-      this.limits.maxStateBytes
+      this.stateBytes + STATE_GROWTH_FACTOR * growth <=
+        this.limits.maxStateBytes &&
+      this.growthUpdates + 1 < STATE_MEASURE_EVERY
     ) {
-      this.growth += updateBytes;
+      this.growth = growth;
+      this.growthUpdates += 1;
 
       return false;
     }
@@ -542,8 +587,46 @@ class YjsRoom implements ICollaborationRoom {
 
     this.stateBytes = exact;
     this.growth = 0;
+    this.growthUpdates = 0;
 
     return false;
+  }
+
+  // Presence within the connection's bucket is applied at once; past it,
+  // only the latest message is kept and applied when a token comes back
+  // (1 / rate seconds), so a burst of selection changes ends with the last
+  // selection and costs at most `rate` broadcasts a second.
+  private receiveAwareness({
+    connection,
+    member,
+    update,
+  }: {
+    connection: ICollaborationConnection;
+    member: Member;
+    update: Uint8Array;
+  }): void {
+    if (member.awarenessBucket.take(1)) {
+      member.deferredAwareness = null;
+      awarenessProtocol.applyAwarenessUpdate(this.awareness, update, connection);
+
+      return;
+    }
+
+    member.deferredAwareness = update;
+
+    if (member.awarenessTimer !== null) {
+      return;
+    }
+
+    member.awarenessTimer = setTimeout(() => {
+      member.awarenessTimer = null;
+
+      const deferred = member.deferredAwareness;
+
+      if (deferred !== null && this.members.get(connection) === member) {
+        this.receiveAwareness({ connection, member, update: deferred });
+      }
+    }, 1000 / this.limits.awarenessRate.rate);
   }
 
   private readSync({

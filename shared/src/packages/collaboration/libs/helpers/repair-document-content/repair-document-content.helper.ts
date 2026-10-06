@@ -1,5 +1,5 @@
-import { DocumentNodeType } from "../../../../documents/documents";
 import { type DocumentContentRepair } from "../../types/types";
+import { getDocumentContentRepairNode } from "../get-document-content-repair-node/get-document-content-repair-node.helper";
 import { getDocumentContentRepairs } from "../get-document-content-repairs/get-document-content-repairs.helper";
 
 type JsonObject = Record<string, unknown>;
@@ -33,25 +33,14 @@ const resolve = (root: unknown, path: readonly number[]): JsonObject | null => {
 };
 
 const applyRepair = (root: unknown, repair: DocumentContentRepair): void => {
-  if (repair.type === "delete") {
-    const parent = resolve(root, repair.path.slice(0, -1));
-    const index = repair.path.at(-1);
-
-    if (parent !== null && index !== undefined) {
-      childrenOf(parent).splice(index, 1);
-    }
-
-    return;
-  }
-
   const target = resolve(root, repair.path);
 
   if (target === null) {
     return;
   }
 
-  if (repair.type === "insert-paragraph") {
-    childrenOf(target).unshift({ type: DocumentNodeType.PARAGRAPH });
+  if (repair.type === "insert") {
+    childrenOf(target).unshift(getDocumentContentRepairNode(repair.insert));
 
     return;
   }
