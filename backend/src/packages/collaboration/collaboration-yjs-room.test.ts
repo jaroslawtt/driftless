@@ -1,0 +1,520 @@
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  CollaborationYjsMessageType,
+  type DocumentAccessValue,
+  type DocumentContent,
+  yXmlFragmentToDocumentContent,
+} from "@shared/index";
+import { afterEach, describe, expect, test } from "bun:test";
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+import * as awarenessProtocol from "y-protocols/awareness";
+import * as syncProtocol from "y-protocols/sync";
+import * as Y from "yjs";
+import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
+import { type ICollaborationConnection } from "./libs/interfaces/interfaces";
+import {
+  type YjsRoomLimits,
+  YjsRoom,
+} from "./libs/packages/yjs-protocol/yjs-protocol";
+
+// One Yjs room without a socket (ADR-0010, «Уточнение 2026-10-06»): clients
+// are Y.Docs whose messages the test carries by hand.
+
+const DOCUMENT_ID = "00000000-0000-4000-8000-000000000002";
+
+const LIMITS: YjsRoomLimits = {
+  keepAliveInterval: 60_000,
+  maxAwarenessBytes: 1024,
+  maxQueuedBytes: 64 * 1024,
+  maxStateBytes: 256 * 1024,
+  queryAwarenessInterval: 5000,
+};
+
+const text = (value: string): { text: string; type: "text" } => {
+  return { type: "text", text: value };
+};
+
+const paragraph = (value: string) => {
+  return { type: "paragraph" as const, content: [text(value)] };
+};
+
+const CONTENT: DocumentContent = {
+  type: "doc",
+  content: [paragraph("Start")],
+};
+
+class Client implements ICollaborationConnection {
+  public readonly closes: number[] = [];
+
+  public readonly doc = new Y.Doc();
+
+  public readonly inbox: Uint8Array[] = [];
+
+  public readonly role: DocumentAccessValue;
+
+  public readonly userId = "user";
+
+  public constructor(role: DocumentAccessValue = "editor") {
+    this.role = role;
+  }
+
+  public close(code: number): void {
+    this.closes.push(code);
+  }
+
+  public send(message: Uint8Array): void {
+    this.inbox.push(message);
+  }
+}
+
+const rooms: YjsRoom[] = [];
+
+afterEach(() => {
+  for (const room of rooms.splice(0)) {
+    room.destroy();
+  }
+});
+
+const createRoom = (
+  limits: Partial<YjsRoomLimits> = {},
+  content: DocumentContent = CONTENT,
+): { changes: number[]; room: YjsRoom } => {
+  const changes: number[] = [];
+  const room = new YjsRoom(
+    {
+      content,
+      documentId: DOCUMENT_ID,
+      onChange: () => {
+        changes.push(Date.now());
+      },
+      state: null,
+      version: 1,
+    },
+    { ...LIMITS, ...limits },
+  );
+
+  rooms.push(room);
+
+  return { changes, room };
+};
+
+const syncMessage = (write: (encoder: encoding.Encoder) => void) => {
+  const encoder = encoding.createEncoder();
+
+  encoding.writeVarUint(encoder, CollaborationYjsMessageType.SYNC);
+  write(encoder);
+
+  return encoding.toUint8Array(encoder);
+};
+
+const updateMessage = (update: Uint8Array): Uint8Array => {
+  return syncMessage((encoder) => {
+    syncProtocol.writeUpdate(encoder, update);
+  });
+};
+
+const step2Message = (update: Uint8Array): Uint8Array => {
+  return syncMessage((encoder) => {
+    encoding.writeVarUint(encoder, syncProtocol.messageYjsSyncStep2);
+    encoding.writeVarUint8Array(encoder, update);
+  });
+};
+
+// The client applies every sync message the room sent it; the rest (acks,
+// presence) stay counted by type.
+const deliver = (client: Client): number[] => {
+  const types: number[] = [];
+
+  for (const message of client.inbox.splice(0)) {
+    const decoder = decoding.createDecoder(message);
+    const type = decoding.readVarUint(decoder);
+
+    types.push(type);
+
+    if (type === CollaborationYjsMessageType.SYNC) {
+      syncProtocol.readSyncMessage(
+        decoder,
+        encoding.createEncoder(),
+        client.doc,
+        "room",
+      );
+    }
+  }
+
+  return types;
+};
+
+// Joined, given the room's document, and its (empty) sync step 2 sent.
+const join = (room: YjsRoom, role?: DocumentAccessValue): Client => {
+  const client = new Client(role);
+
+  room.join(client);
+  Y.applyUpdate(client.doc, room.getState());
+  client.inbox.splice(0);
+  room.message(client, step2Message(Y.encodeStateAsUpdate(new Y.Doc())));
+  client.inbox.splice(0);
+
+  return client;
+};
+
+// The update a change of the client's document makes.
+const edit = (client: Client, change: (fragment: Y.XmlFragment) => void) => {
+  const updates: Uint8Array[] = [];
+  const collect = (update: Uint8Array): void => {
+    updates.push(update);
+  };
+
+  client.doc.on("update", collect);
+  client.doc.transact(() => {
+    change(client.doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME));
+  });
+  client.doc.off("update", collect);
+
+  return Y.mergeUpdates(updates);
+};
+
+const appendParagraph = (fragment: Y.XmlFragment, value: string): void => {
+  const element = new Y.XmlElement("paragraph");
+
+  element.insert(0, [new Y.XmlText(value)]);
+  fragment.insert(fragment.length, [element]);
+};
+
+// The room's document as a fresh Y.Doc.
+const reread = (room: YjsRoom): Y.Doc => {
+  const doc = new Y.Doc();
+
+  Y.applyUpdate(doc, room.getState());
+
+  return doc;
+};
+
+const contentOf = (doc: Y.Doc): unknown => {
+  return yXmlFragmentToDocumentContent(
+    doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+};
+
+describe("YjsRoom: what the content check cannot see is refused", () => {
+  test("an update waiting for structs the room lacks is closed with 4422", () => {
+    const { room } = createRoom();
+    const client = join(room);
+
+    edit(client, (fragment) => {
+      appendParagraph(fragment, "first");
+    });
+
+    const second = edit(client, (fragment) => {
+      appendParagraph(fragment, "second");
+    });
+
+    // Only the second: it builds on the first, which the room never got.
+    room.message(client, updateMessage(second));
+
+    expect(client.closes).toEqual([4422]);
+    expect(contentOf(reread(room))).toEqual({
+      type: "doc",
+      content: [paragraph("Start")],
+    });
+  });
+
+  test("attributes on a Y.XmlText are closed with 4422", () => {
+    const { room } = createRoom();
+    const client = join(room);
+    const update = edit(client, (fragment) => {
+      const element = new Y.XmlElement("paragraph");
+      const run = new Y.XmlText("x");
+
+      element.insert(0, [run]);
+      fragment.insert(fragment.length, [element]);
+      run.setAttribute("payload", "x".repeat(1000));
+    });
+
+    room.message(client, updateMessage(update));
+
+    expect(client.closes).toEqual([4422]);
+  });
+
+  test("a key on the document fragment itself or another root type is closed with 4422", () => {
+    for (const write of [
+      (doc: Y.Doc) => {
+        doc.getMap(COLLABORATION_FRAGMENT_NAME).set("hidden", "x");
+      },
+      (doc: Y.Doc) => {
+        doc.getMap("other").set("hidden", "x");
+      },
+    ]) {
+      const { room } = createRoom();
+      const client = new Client();
+      const updates: Uint8Array[] = [];
+
+      room.join(client);
+      room.message(client, step2Message(Y.encodeStateAsUpdate(new Y.Doc())));
+
+      const doc = new Y.Doc();
+
+      Y.applyUpdate(doc, room.getState());
+      doc.on("update", (update: Uint8Array) => {
+        updates.push(update);
+      });
+      write(doc);
+      room.message(client, updateMessage(Y.mergeUpdates(updates)));
+
+      expect(client.closes).toEqual([4422]);
+    }
+  });
+
+  test("a change past maxStateBytes is closed with 4413", () => {
+    const { room } = createRoom({ maxStateBytes: 4096 });
+    const client = join(room);
+    const update = edit(client, (fragment) => {
+      appendParagraph(fragment, "x".repeat(5000));
+    });
+
+    room.message(client, updateMessage(update));
+
+    expect(client.closes).toEqual([4413]);
+  });
+
+  test("deletions count toward the limit: insert and delete cycles end in 4413", () => {
+    const { room } = createRoom({ maxStateBytes: 1024 });
+    const closes: number[] = [];
+
+    // Each cycle from a new client, as reconnecting tabs are: deleted
+    // content of different clients leaves records that do not merge.
+    for (let cycle = 0; cycle < 500 && closes.length === 0; cycle += 1) {
+      const client = join(room);
+
+      for (const change of [
+        (fragment: Y.XmlFragment) => {
+          appendParagraph(fragment, `cycle ${String(cycle)}`);
+        },
+        (fragment: Y.XmlFragment) => {
+          fragment.delete(fragment.length - 1, 1);
+        },
+      ]) {
+        room.message(client, updateMessage(edit(client, change)));
+      }
+
+      closes.push(...client.closes);
+      room.leave(client);
+    }
+
+    expect(closes).toEqual([4413]);
+    expect(room.getState().length).toBeLessThanOrEqual(1024);
+    expect(contentOf(reread(room))).toEqual({
+      type: "doc",
+      content: [paragraph("Start")],
+    });
+  });
+});
+
+describe("YjsRoom: limits of one connection", () => {
+  test("updates sent before the first sync step 2 wait for it", () => {
+    const { room } = createRoom();
+    const client = new Client();
+
+    room.join(client);
+    Y.applyUpdate(client.doc, room.getState());
+
+    // Offline work, then typing on top of it, both before the step 2.
+    const offline = edit(client, (fragment) => {
+      appendParagraph(fragment, "offline");
+    });
+    const typed = edit(client, (fragment) => {
+      appendParagraph(fragment, "typed");
+    });
+
+    room.message(client, updateMessage(typed));
+    room.message(client, step2Message(offline));
+
+    expect(client.closes).toEqual([]);
+    expect(contentOf(reread(room))).toEqual({
+      type: "doc",
+      content: [paragraph("Start"), paragraph("offline"), paragraph("typed")],
+    });
+  });
+
+  test("updates held past maxQueuedBytes close with 4413", () => {
+    const { room } = createRoom({ maxQueuedBytes: 100 });
+    const client = new Client();
+
+    room.join(client);
+    room.message(
+      client,
+      updateMessage(
+        edit(client, (fragment) => {
+          appendParagraph(fragment, "x".repeat(200));
+        }),
+      ),
+    );
+
+    expect(client.closes).toEqual([4413]);
+  });
+
+  test("only the first sync step 1 is answered", () => {
+    const { room } = createRoom();
+    const client = join(room);
+    const step1 = syncMessage((encoder) => {
+      syncProtocol.writeSyncStep1(encoder, client.doc);
+    });
+
+    room.message(client, step1);
+    room.message(client, step1);
+
+    expect(client.inbox).toHaveLength(1);
+  });
+
+  test("a request for presence is answered at most once per interval", () => {
+    const { room } = createRoom();
+    const client = join(room);
+    const query = new Uint8Array([CollaborationYjsMessageType.QUERY_AWARENESS]);
+
+    room.message(client, query);
+    room.message(client, query);
+
+    expect(client.inbox).toHaveLength(1);
+  });
+
+  test("presence goes to the others, not back to its author; a large one closes with 4413", () => {
+    const { room } = createRoom();
+    const author = join(room);
+    const other = join(room);
+    const awareness = new awarenessProtocol.Awareness(author.doc);
+    const message = (state: Record<string, unknown>): Uint8Array => {
+      awareness.setLocalState(state);
+
+      const encoder = encoding.createEncoder();
+
+      encoding.writeVarUint(encoder, CollaborationYjsMessageType.AWARENESS);
+      encoding.writeVarUint8Array(
+        encoder,
+        awarenessProtocol.encodeAwarenessUpdate(awareness, [
+          author.doc.clientID,
+        ]),
+      );
+
+      return encoding.toUint8Array(encoder);
+    };
+
+    room.message(author, message({ cursor: 1 }));
+
+    expect(author.inbox).toHaveLength(0);
+    expect(deliver(other)).toEqual([CollaborationYjsMessageType.AWARENESS]);
+
+    room.message(author, message({ name: "x".repeat(2000) }));
+
+    expect(author.closes).toEqual([4413]);
+    awareness.destroy();
+  });
+
+  test("every connection gets an empty presence message each keep-alive interval", async () => {
+    const { room } = createRoom({ keepAliveInterval: 20 });
+    const client = join(room);
+
+    await Bun.sleep(50);
+
+    expect(deliver(client).length).toBeGreaterThanOrEqual(1);
+    expect(client.closes).toEqual([]);
+  });
+});
+
+describe("YjsRoom: merges that break the structure are repaired", () => {
+  const LIST_CONTENT: DocumentContent = {
+    type: "doc",
+    content: [
+      paragraph("Above"),
+      {
+        type: "bulletList",
+        content: [
+          { type: "listItem", content: [paragraph("one")] },
+          { type: "listItem", content: [paragraph("two")] },
+        ],
+      },
+    ],
+  };
+
+  test("two items deleted at once: the empty list goes, nobody is closed, all converge", () => {
+    const { changes, room } = createRoom({}, LIST_CONTENT);
+    const a = join(room);
+    const b = join(room);
+    const listOf = (doc: Y.Doc): Y.XmlElement => {
+      return doc
+        .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+        .get(1) as Y.XmlElement;
+    };
+    const fromA = edit(a, () => {
+      listOf(a.doc).delete(0, 1);
+    });
+    const fromB = edit(b, () => {
+      listOf(b.doc).delete(1, 1);
+    });
+
+    room.message(a, updateMessage(fromA));
+    room.message(b, updateMessage(fromB));
+    deliver(a);
+    deliver(b);
+
+    const expected = {
+      type: "doc",
+      content: [paragraph("Above"), { type: "paragraph" }],
+    };
+
+    expect([a.closes, b.closes]).toEqual([[], []]);
+    expect(contentOf(reread(room))).toEqual(expected);
+    expect(contentOf(a.doc)).toEqual(expected);
+    expect(contentOf(b.doc)).toEqual(expected);
+    const roomContent: unknown = room.getContent();
+
+    expect(roomContent).toEqual(expected);
+    expect(changes).toHaveLength(2);
+  });
+});
+
+describe("YjsRoom: building and opening", () => {
+  test("the same content and version build the same Y.Doc; another version does not", () => {
+    const build = (version: number): Uint8Array => {
+      const room = new YjsRoom(
+        {
+          content: CONTENT,
+          documentId: DOCUMENT_ID,
+          onChange: () => {},
+          state: null,
+          version,
+        },
+        LIMITS,
+      );
+      const state = room.getState();
+
+      room.destroy();
+
+      return state;
+    };
+
+    expect(build(1)).toEqual(build(1));
+    expect(build(2)).not.toEqual(build(1));
+  });
+
+  test("a stored state that fails the check cannot be opened", () => {
+    const doc = new Y.Doc();
+
+    doc
+      .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+      .insert(0, [new Y.XmlElement("script")]);
+
+    expect(
+      () =>
+        new YjsRoom(
+          {
+            content: CONTENT,
+            documentId: DOCUMENT_ID,
+            onChange: () => {},
+            state: Y.encodeStateAsUpdate(doc),
+            version: 1,
+          },
+          LIMITS,
+        ),
+    ).toThrow(CollaborationRoomUnreadableError);
+  });
+});

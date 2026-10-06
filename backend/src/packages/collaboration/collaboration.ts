@@ -3,8 +3,12 @@ import { CollaborationTicketController } from "./collaboration-ticket.controller
 import { CollaborationController } from "./collaboration.controller";
 import { CollaborationService } from "./collaboration.service";
 import {
+  COLLABORATION_RATE_LIMITS,
+  COLLABORATION_ROOM_LIMITS,
   COLLABORATION_ROOM_TIMING,
   COLLABORATION_TICKET_LIFETIME,
+  COLLABORATION_TICKETS_PER_USER,
+  YJS_ROOM_LIMITS,
 } from "./libs/constants/constants";
 import { CollaborationRoomRegistry } from "./libs/packages/room-registry/room-registry";
 import { CollaborationTicketStore } from "./libs/packages/ticket-store/ticket-store";
@@ -28,7 +32,8 @@ const documentRepository = new DocumentRepository(database.client);
 
 const collaborationRooms = new CollaborationRoomRegistry({
   documentRepository,
-  protocols: [new YjsProtocol()],
+  limits: COLLABORATION_ROOM_LIMITS,
+  protocols: [new YjsProtocol(YJS_ROOM_LIMITS)],
   timing: COLLABORATION_ROOM_TIMING,
 });
 
@@ -41,6 +46,7 @@ const collaborationService = new CollaborationService({
   sessionRepository: new SessionRepository(database.client),
   tickets: new CollaborationTicketStore({
     lifetime: COLLABORATION_TICKET_LIFETIME,
+    maxPerUser: COLLABORATION_TICKETS_PER_USER,
     token,
   }),
   token,
@@ -54,9 +60,11 @@ const collaborationTicketController = new CollaborationTicketController({
 const collaborationController = new CollaborationController({
   collaborationService,
   hasProtocol: (name) => collaborationRooms.hasProtocol(name),
+  isAccepting: () => collaborationRooms.isAccepting(),
 });
 // The `websocket` object of Bun.serve, exported by src/index.ts.
 const collaborationWebsocket = createCollaborationWebsocket({
+  rateLimits: COLLABORATION_RATE_LIMITS,
   rooms: collaborationRooms,
 });
 

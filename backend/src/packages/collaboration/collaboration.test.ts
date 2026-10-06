@@ -5,6 +5,7 @@ import {
   CollaborationProtocol,
   collaborationTicketResponseValidationSchema,
   CollaborationYjsMessageType,
+  documentContentValidationSchema,
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
@@ -19,15 +20,19 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
+import { Hono } from "hono";
 import * as decoding from "lib0/decoding";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { collaborationRooms, collaborationWebsocket } from "./collaboration";
+import { CollaborationController } from "./collaboration.controller";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
+import { DocumentRepository } from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
@@ -650,8 +655,8 @@ describe("a room's writes", () => {
     const a = await connect({ documentId, user: owner });
     const opened = await readRow(documentId);
 
-    // Opening wrote the first state and left the rest.
-    expect(opened.collaborationState).not.toBeNull();
+    // Opening writes nothing: the Y.Doc stays in memory until a change.
+    expect(opened.collaborationState).toBeNull();
     expect(opened.version).toBe(1);
 
     a.provider.awareness.setLocalStateField("cursor", 3);
@@ -667,6 +672,8 @@ describe("a room's writes", () => {
     const written = await readRow(documentId);
 
     expect(Date.now() - changedAt).toBeGreaterThanOrEqual(1900);
+    // updated_at is the change's time, not the write's.
+    expect(written.updatedAt.getTime()).toBeLessThan(changedAt + 1000);
     expect(written.title).toBe("Plan");
     expect(written.excerpt).toBe("First Second");
 
@@ -807,8 +814,41 @@ describe("the documents routes and an open room", () => {
   test("PATCH of a document that has a collaboration state is 409 with the stored version", async () => {
     const owner = await signUp();
     const documentId = await createDocument(owner);
+    const a = await connect({ documentId, user: owner });
 
-    await connect({ documentId, user: owner });
+    appendParagraph(a.doc, "Typed");
+    await waitFor(() => a.acks.length > 0);
+    a.provider.destroy();
+    await waitFor(async () => (await readRow(documentId)).version === 2);
+
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${documentId}`,
+      token: owner.token,
+      body: {
+        title: "",
+        version: 2,
+        content: { type: "doc", content: [paragraph("Old editor")] },
+      },
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      message: "The document was changed elsewhere",
+      version: 2,
+    });
+    expect(JSON.stringify((await readRow(documentId)).content)).not.toContain(
+      "Old editor",
+    );
+  });
+
+  test("a room only viewed writes nothing: the owner's PATCH still saves", async () => {
+    const owner = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+    await connect({ documentId, user: viewer });
 
     const response = await request({
       method: "PATCH",
@@ -821,13 +861,305 @@ describe("the documents routes and an open room", () => {
       },
     });
 
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      message: "The document was changed elsewhere",
-      version: 1,
+    expect(response.status).toBe(200);
+    expect((await readRow(documentId)).collaborationState).toBeNull();
+  });
+
+  test("a PATCH while the room has written nothing wins: the room's next change closes everyone with 4409", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const a = await connect({ documentId, user: owner });
+    const patched = await request({
+      method: "PATCH",
+      path: `/documents/${documentId}`,
+      token: owner.token,
+      body: {
+        title: "",
+        version: 1,
+        content: { type: "doc", content: [paragraph("Old editor")] },
+      },
     });
-    expect(JSON.stringify((await readRow(documentId)).content)).not.toContain(
-      "Old editor",
+
+    expect(patched.status).toBe(200);
+
+    appendParagraph(a.doc, "From the room");
+    await waitFor(() => a.closes.length > 0, 4000);
+
+    const row = await readRow(documentId);
+
+    expect(a.closes).toEqual([CollaborationCloseCode.PROTOCOL_CONFLICT]);
+    expect(row.version).toBe(2);
+    expect(row.collaborationState).toBeNull();
+    expect(JSON.stringify(row.content)).toContain("Old editor");
+    expect(JSON.stringify(row.content)).not.toContain("From the room");
+  });
+
+  test("a client that kept the Y.Doc of a room closed unwritten reconnects without doubling the text", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const kept = await connect({ documentId, user: owner });
+
+    kept.provider.destroy();
+    await collaborationRooms.closeAll();
+
+    // A new room builds the Y.Doc again; the client brings back the old one.
+    const back = await connect({ documentId, doc: kept.doc, user: owner });
+    const fresh = await connect({ documentId, user: owner });
+
+    appendParagraph(back.doc, "After");
+    await waitFor(() => textOf(fresh.doc).includes("After"));
+
+    const expected = {
+      type: "doc",
+      content: [heading("Plan"), paragraph("First"), paragraph("After")],
+    };
+
+    expect(contentOf(back.doc)).toEqual(expected);
+    expect(contentOf(fresh.doc)).toEqual(expected);
+  });
+});
+
+describe("merges that break the structure are repaired, not refused", () => {
+  const raceDeletes = async ({
+    blocks,
+    target,
+  }: {
+    blocks: unknown[];
+    // The element both clients delete children of, from the fragment.
+    target: (doc: Y.Doc) => Y.XmlElement;
+  }): Promise<{ a: Client; b: Client; documentId: string; owner: User }> => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner, blocks);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+
+    // In one tick, so neither has the other's deletion.
+    target(a.doc).delete(0, 1);
+    target(b.doc).delete(1, 1);
+
+    await waitFor(() => {
+      return (
+        a.acks.length > 0 &&
+        b.acks.length > 0 &&
+        textOf(a.doc) === textOf(b.doc) &&
+        documentContentValidationSchema.safeParse(contentOf(a.doc)).success
+      );
+    });
+
+    return { a, b, documentId, owner };
+  };
+
+  const childOf = (doc: Y.Doc, ...path: number[]): Y.XmlElement => {
+    let node: unknown = fragmentOf(doc);
+
+    for (const index of path) {
+      node = (node as Y.XmlElement).get(index);
+    }
+
+    return node as Y.XmlElement;
+  };
+
+  test("two editors delete both items of a list: the list goes, nobody is closed", async () => {
+    const { a, b, documentId, owner } = await raceDeletes({
+      blocks: [
+        heading("Plan"),
+        {
+          type: "bulletList",
+          content: [
+            { type: "listItem", content: [paragraph("one")] },
+            { type: "listItem", content: [paragraph("two")] },
+          ],
+        },
+      ],
+      target: (doc) => childOf(doc, 1),
+    });
+    const expected = {
+      type: "doc",
+      content: [heading("Plan"), { type: "paragraph" }],
+    };
+
+    expect([a.closes, b.closes]).toEqual([[], []]);
+    expect(contentOf(a.doc)).toEqual(expected);
+    expect(contentOf(b.doc)).toEqual(expected);
+
+    const live = await request({
+      method: "GET",
+      path: `/documents/${documentId}`,
+      token: owner.token,
+    });
+
+    expect(((await live.json()) as { content: unknown }).content).toEqual(
+      expected,
     );
+  });
+
+  test("two editors delete both paragraphs of a callout: it keeps an empty one", async () => {
+    const { a, b } = await raceDeletes({
+      blocks: [
+        heading("Plan"),
+        {
+          type: "callout",
+          attrs: { variant: "info" },
+          content: [paragraph("one"), paragraph("two")],
+        },
+        paragraph("Below"),
+      ],
+      target: (doc) => childOf(doc, 1),
+    });
+
+    expect([a.closes, b.closes]).toEqual([[], []]);
+    expect(contentOf(a.doc)).toEqual({
+      type: "doc",
+      content: [
+        heading("Plan"),
+        {
+          type: "callout",
+          attrs: { variant: "info" },
+          content: [{ type: "paragraph" }],
+        },
+        paragraph("Below"),
+      ],
+    });
+  });
+
+  test("two editors delete both paragraphs of a table cell: it keeps an empty one", async () => {
+    const cell = (...content: unknown[]): unknown => {
+      return {
+        type: "tableCell",
+        attrs: { colspan: 1, rowspan: 1, colwidth: null },
+        content,
+      };
+    };
+    const { a, b } = await raceDeletes({
+      blocks: [
+        heading("Plan"),
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                cell(paragraph("one"), paragraph("two")),
+                cell(paragraph("x")),
+              ],
+            },
+          ],
+        },
+        paragraph("Below"),
+      ],
+      target: (doc) => childOf(doc, 1, 0, 0),
+    });
+
+    expect([a.closes, b.closes]).toEqual([[], []]);
+    expect(JSON.stringify(contentOf(a.doc))).toContain(
+      JSON.stringify({
+        type: "tableCell",
+        attrs: { colspan: 1, rowspan: 1 },
+        content: [{ type: "paragraph" }],
+      }),
+    );
+  });
+});
+
+describe("limits of a connection", () => {
+  test("a connection that floods the room is closed with 4429", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const ticket = await issueTicket({ documentId, user: owner });
+    const socket = new OriginWebSocket(
+      `ws://localhost:${server.port}${upgradePath(documentId, ticket)}`,
+    );
+    const closed = new Promise<number>((resolve) => {
+      socket.addEventListener("close", (event) => {
+        resolve(event.code);
+      });
+    });
+
+    await new Promise((resolve) => {
+      socket.addEventListener("open", resolve);
+    });
+
+    for (let index = 0; index < 400; index += 1) {
+      socket.send(
+        new Uint8Array([CollaborationYjsMessageType.QUERY_AWARENESS]),
+      );
+    }
+
+    expect(await closed).toBe(CollaborationCloseCode.RATE_LIMITED);
+  });
+
+  test("while the process stops, the upgrade route answers 503", async () => {
+    const controller = new CollaborationController({
+      collaborationService: {
+        admit: async () => {
+          throw new Error("not reached");
+        },
+      },
+      hasProtocol: () => true,
+      isAccepting: () => false,
+    });
+    // Through the server application, whose onError answers HttpError.
+    const app = new ServerApplication({
+      controllers: {
+        [ApiPath.AUTH]: { routes: new Hono() },
+        [ApiPath.COLLABORATION]: controller,
+        [ApiPath.DOCUMENTS]: { routes: new Hono() },
+        [ApiPath.SHARE_LINKS]: { routes: new Hono() },
+      },
+      port: 0,
+    }).app;
+    const response = await app.request(upgradePath(crypto.randomUUID()));
+
+    expect(response.status).toBe(503);
+  });
+});
+
+describe("DocumentRepository.saveCollaborationState", () => {
+  test("a first write against a version the row no longer has is a conflict; a missing row is missing", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const repository = new DocumentRepository(database.client);
+    const write = {
+      content: { type: "doc" as const, content: [] },
+      excerpt: "",
+      state: new Uint8Array([0]),
+      title: "x",
+      updatedAt: new Date(),
+    };
+
+    expect(
+      await repository.saveCollaborationState({
+        ...write,
+        id: documentId,
+        initialVersion: 2,
+      }),
+    ).toBe("conflict");
+    expect(
+      await repository.saveCollaborationState({
+        ...write,
+        id: crypto.randomUUID(),
+        initialVersion: 1,
+      }),
+    ).toBe("missing");
+    expect((await readRow(documentId)).collaborationState).toBeNull();
+    expect(
+      await repository.saveCollaborationState({
+        ...write,
+        id: documentId,
+        initialVersion: 1,
+      }),
+    ).toBe("saved");
+    // A state now: the next first write could not match either.
+    expect(
+      await repository.saveCollaborationState({
+        ...write,
+        id: documentId,
+        initialVersion: 2,
+      }),
+    ).toBe("conflict");
   });
 });

@@ -1,5 +1,6 @@
 import { type DocumentAccessValue, type DocumentContent } from "@shared/index";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import {
   type CreateRoomParameters,
   type ICollaborationConnection,
@@ -8,11 +9,12 @@ import {
 } from "./libs/interfaces/interfaces";
 import { CollaborationRoomRegistry } from "./libs/packages/room-registry/room-registry";
 import { CollaborationTicketStore } from "./libs/packages/ticket-store/ticket-store";
+import { TokenBucket } from "./libs/packages/websocket/websocket";
 import { token } from "~/libs/packages/token/token";
 
-// The room registry and the ticket store without a database or a socket:
-// timings in milliseconds, a protocol whose rooms change on any message, a
-// repository in memory.
+// The room registry, the ticket store and the rate bucket without a
+// database or a socket: timings in milliseconds, a protocol whose rooms
+// change on any message, a repository in memory.
 
 const DOCUMENT_ID = "00000000-0000-4000-8000-000000000001";
 const CONTENT: DocumentContent = {
@@ -20,18 +22,27 @@ const CONTENT: DocumentContent = {
   content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }],
 };
 
-type Write = { content: DocumentContent; state: null | Uint8Array };
+type Write = {
+  content: DocumentContent;
+  initialVersion: null | number;
+  state: null | Uint8Array;
+  updatedAt: Date;
+};
 
 class FakeConnection implements ICollaborationConnection {
   public readonly closes: number[] = [];
 
   public readonly role: DocumentAccessValue = "editor";
 
-  public readonly userId = "user";
+  public readonly userId: string;
 
   private readonly onClose: (connection: FakeConnection) => void;
 
-  public constructor(onClose: (connection: FakeConnection) => void) {
+  public constructor(
+    userId: string,
+    onClose: (connection: FakeConnection) => void,
+  ) {
+    this.userId = userId;
     this.onClose = onClose;
   }
 
@@ -43,11 +54,18 @@ class FakeConnection implements ICollaborationConnection {
   public send(): void {}
 }
 
-const createProtocol = (name: string) => {
+const createProtocol = (
+  name: string,
+  { stateBytes = 1, unreadable = false } = {},
+) => {
   const created: CreateRoomParameters[] = [];
   const protocol: ICollaborationProtocol = {
     name,
     createRoom: (parameters): ICollaborationRoom => {
+      if (unreadable) {
+        throw new CollaborationRoomUnreadableError();
+      }
+
       created.push(parameters);
       let version = 0;
 
@@ -62,7 +80,7 @@ const createProtocol = (name: string) => {
             },
           ],
         }),
-        getState: () => new Uint8Array([version]),
+        getState: () => new Uint8Array(stateBytes).fill(version),
         join: () => {},
         leave: () => {},
         message: () => {
@@ -82,29 +100,33 @@ const createRepository = () => {
   const repository = {
     exists: true,
     failNext: false,
-    initialized: 0,
     reads: 0,
+    // Users who can no longer reach the document.
+    refused: new Set<string>(),
     state: null as null | Uint8Array,
+    version: 1,
     writes,
-    findAccessibleCollaborationState: async () => {
+    findAccessibleCollaborationState: async ({
+      userId,
+    }: {
+      id: string;
+      userId: string;
+    }) => {
       repository.reads += 1;
       await Bun.sleep(5);
 
-      return repository.exists
+      return repository.exists && !repository.refused.has(userId)
         ? {
             access: "owner" as const,
             content: CONTENT,
             state: repository.state,
+            version: repository.version,
           }
         : null;
     },
-    initCollaborationState: async ({ state }: { state: Uint8Array }) => {
-      repository.initialized += 1;
-      repository.state = state;
-
-      return true;
-    },
-    saveCollaborationState: async (write: Write & { id: string }) => {
+    saveCollaborationState: async (
+      write: Write & { id: string },
+    ): Promise<"conflict" | "missing" | "saved"> => {
       await Bun.sleep(1);
 
       if (repository.failNext) {
@@ -114,13 +136,22 @@ const createRepository = () => {
       }
 
       if (!repository.exists) {
-        return false;
+        return "missing";
+      }
+
+      if (
+        write.initialVersion !== null &&
+        (repository.state !== null ||
+          repository.version !== write.initialVersion)
+      ) {
+        return "conflict";
       }
 
       writes.push(write);
       repository.state = write.state;
+      repository.version += 1;
 
-      return true;
+      return "saved";
     },
   };
 
@@ -128,16 +159,27 @@ const createRepository = () => {
 };
 
 const TIMING = { closeDelay: 150, saveDelay: 60, saveMaxDelay: 150 };
+const LIMITS = {
+  maxConnectionsPerUser: 3,
+  maxPendingBytes: 100,
+  maxStateBytes: 64,
+};
+
+const registries: CollaborationRoomRegistry[] = [];
 
 const setUp = (protocols = [createProtocol("yjs")]) => {
   const repository = createRepository();
   const registry = new CollaborationRoomRegistry({
     documentRepository: repository,
+    limits: LIMITS,
     protocols: protocols.map(({ protocol }) => protocol),
     timing: TIMING,
   });
-  const connect = (protocol = "yjs"): FakeConnection => {
-    const connection = new FakeConnection((closed) => {
+  const connect = ({
+    protocol = "yjs",
+    userId = "user",
+  } = {}): FakeConnection => {
+    const connection = new FakeConnection(userId, (closed) => {
       registry.leave(closed);
     });
 
@@ -146,10 +188,10 @@ const setUp = (protocols = [createProtocol("yjs")]) => {
     return connection;
   };
 
+  registries.push(registry);
+
   return { connect, registry, repository };
 };
-
-const registries: CollaborationRoomRegistry[] = [];
 
 afterEach(async () => {
   await Promise.all(
@@ -157,34 +199,34 @@ afterEach(async () => {
   );
 });
 
-const track = <T extends { registry: CollaborationRoomRegistry }>(
-  value: T,
-): T => {
-  registries.push(value.registry);
-
-  return value;
+const change = (
+  registry: CollaborationRoomRegistry,
+  connection: FakeConnection,
+): void => {
+  registry.message(connection, new Uint8Array([1]));
 };
 
 describe("CollaborationRoomRegistry", () => {
-  test("two first connections open one room and build one state", async () => {
+  test("two first connections open one room; opening writes nothing", async () => {
     const yjs = createProtocol("yjs");
-    const { connect, registry, repository } = track(setUp([yjs]));
+    const { connect, registry, repository } = setUp([yjs]);
 
     connect();
-    connect();
+    connect({ userId: "other" });
     await Bun.sleep(30);
 
     expect(yjs.created).toHaveLength(1);
+    expect(yjs.created[0]?.version).toBe(1);
     expect(repository.reads).toBe(1);
-    expect(repository.initialized).toBe(1);
+    expect(repository.writes).toEqual([]);
     expect(registry.findLive(DOCUMENT_ID)).toBeNull();
   });
 
   test("messages that come while the room opens are handled once it is open", async () => {
-    const { connect, registry, repository } = track(setUp());
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     await Bun.sleep(30);
 
     expect(registry.findLive(DOCUMENT_ID)?.content).toEqual({
@@ -194,35 +236,77 @@ describe("CollaborationRoomRegistry", () => {
     expect(repository.writes).toHaveLength(0);
   });
 
-  test("a write follows saveDelay after the last change; findLive is null once written", async () => {
-    const { connect, registry, repository } = track(setUp());
+  test("a write follows saveDelay after the last change, with the change's time; findLive is null once written", async () => {
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     await Bun.sleep(30);
-    registry.message(connection, new Uint8Array([1]));
+
+    const changedAt = registry.findLive(DOCUMENT_ID)?.updatedAt;
+
+    change(registry, connection);
     await Bun.sleep(30);
 
     // 60 ms after the first change, but only 30 after the last.
     expect(repository.writes).toHaveLength(0);
 
+    const lastChangedAt = registry.findLive(DOCUMENT_ID)?.updatedAt;
+
     await Bun.sleep(60);
 
     expect(repository.writes).toHaveLength(1);
     expect(repository.writes[0]?.state).toEqual(new Uint8Array([2]));
+    expect(repository.writes[0]?.updatedAt).toBe(lastChangedAt ?? new Date());
+    expect(lastChangedAt).not.toBe(changedAt ?? new Date());
     expect(registry.findLive(DOCUMENT_ID)).toBeNull();
   });
 
+  test("the first write is conditional on the version read; later ones are not", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+
+    await Bun.sleep(20);
+    change(registry, connection);
+    registry.leave(connection);
+    await Bun.sleep(10);
+
+    const reconnected = connect();
+
+    change(registry, reconnected);
+    registry.leave(reconnected);
+    await Bun.sleep(10);
+
+    expect(repository.writes.map((write) => write.initialVersion)).toEqual([
+      1,
+      null,
+    ]);
+  });
+
+  test("a PATCH between the read and the first write wins: the room closes with 4409 unwritten", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+
+    await Bun.sleep(20);
+    // The old editor saved the document: a new version, still no state.
+    repository.version = 2;
+    change(registry, connection);
+    await Bun.sleep(TIMING.saveDelay + 30);
+
+    expect(connection.closes).toEqual([4409]);
+    expect(repository.writes).toEqual([]);
+  });
+
   test("continuous changes are written at least every saveMaxDelay", async () => {
-    const { connect, registry, repository } = track(setUp());
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
 
     // A change every 30 ms for 240 ms: the 60 ms pause never comes.
     for (let index = 0; index < 8; index += 1) {
-      registry.message(connection, new Uint8Array([1]));
+      change(registry, connection);
       await Bun.sleep(30);
     }
 
@@ -231,11 +315,11 @@ describe("CollaborationRoomRegistry", () => {
 
   test("the last leave writes at once; the room closes closeDelay later", async () => {
     const yjs = createProtocol("yjs");
-    const { connect, registry, repository } = track(setUp([yjs]));
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
     await Bun.sleep(20);
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     registry.leave(connection);
     await Bun.sleep(10);
 
@@ -252,7 +336,7 @@ describe("CollaborationRoomRegistry", () => {
 
   test("a connection back before closeDelay keeps the room", async () => {
     const yjs = createProtocol("yjs");
-    const { connect, registry } = track(setUp([yjs]));
+    const { connect, registry } = setUp([yjs]);
 
     registry.leave(connect());
     await Bun.sleep(TIMING.closeDelay / 2);
@@ -262,32 +346,28 @@ describe("CollaborationRoomRegistry", () => {
     expect(yjs.created).toHaveLength(1);
   });
 
-  test("a document open in another protocol closes the connection with 4409", async () => {
-    const { connect } = track(
-      setUp([createProtocol("yjs"), createProtocol("ot")]),
-    );
+  test("a document open in another protocol closes the connection with 4409", () => {
+    const { connect } = setUp([createProtocol("yjs"), createProtocol("ot")]);
 
-    connect("yjs");
+    connect({ protocol: "yjs" });
 
-    const other = connect("ot");
-
-    expect(other.closes).toEqual([4409]);
+    expect(connect({ protocol: "ot" }).closes).toEqual([4409]);
   });
 
   test("a write that finds no row closes every connection with 4404", async () => {
-    const { connect, registry, repository } = track(setUp());
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
     repository.exists = false;
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     await Bun.sleep(TIMING.saveDelay + 30);
 
     expect(connection.closes).toEqual([4404]);
   });
 
   test("a document gone before the room opens closes with 4404", async () => {
-    const { connect, repository } = track(setUp());
+    const { connect, repository } = setUp();
 
     repository.exists = false;
 
@@ -298,14 +378,78 @@ describe("CollaborationRoomRegistry", () => {
     expect(connection.closes).toEqual([4404]);
   });
 
+  test("a first connection that lost access is closed alone; the next one opens the room", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, repository } = setUp([yjs]);
+
+    repository.refused.add("removed");
+
+    const removed = connect({ userId: "removed" });
+    const member = connect({ userId: "member" });
+
+    await Bun.sleep(30);
+
+    expect(removed.closes).toEqual([4404]);
+    expect(member.closes).toEqual([]);
+    expect(yjs.created).toHaveLength(1);
+  });
+
+  test("a stored document the protocol cannot open closes with CANNOT_OPEN", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const { connect } = setUp([createProtocol("yjs", { unreadable: true })]);
+    const connection = connect();
+
+    await Bun.sleep(20);
+
+    expect(connection.closes).toEqual([4400]);
+    consoleError.mockRestore();
+  });
+
+  test("a state past maxStateBytes is not written: the room closes with 4413", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const { connect, registry, repository } = setUp([
+      createProtocol("yjs", { stateBytes: LIMITS.maxStateBytes + 1 }),
+    ]);
+    const connection = connect();
+
+    await Bun.sleep(20);
+    change(registry, connection);
+    registry.leave(connection);
+    await Bun.sleep(20);
+
+    expect(repository.writes).toEqual([]);
+    consoleError.mockRestore();
+  });
+
+  test("a user past maxConnectionsPerUser is closed with 4429; a closed one frees a place", () => {
+    const { connect, registry } = setUp();
+    const open = [connect(), connect(), connect()];
+
+    expect(connect().closes).toEqual([4429]);
+    expect(connect({ userId: "other" }).closes).toEqual([]);
+
+    registry.leave(open[0] ?? connect());
+
+    expect(connect().closes).toEqual([]);
+  });
+
+  test("bytes past maxPendingBytes while the room opens close with 4413", () => {
+    const { connect, registry } = setUp();
+    const connection = connect();
+
+    registry.message(connection, new Uint8Array(LIMITS.maxPendingBytes + 1));
+
+    expect(connection.closes).toEqual([4413]);
+  });
+
   test("a failed write is retried and logged without the document", async () => {
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    const { connect, registry, repository } = track(setUp());
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
     repository.failNext = true;
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     await Bun.sleep(TIMING.saveDelay * 2 + 40);
 
     expect(repository.writes).toHaveLength(1);
@@ -314,15 +458,30 @@ describe("CollaborationRoomRegistry", () => {
   });
 
   test("closeAll writes every room and closes its connections with 1012", async () => {
-    const { connect, registry, repository } = track(setUp());
+    const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
-    registry.message(connection, new Uint8Array([1]));
+    change(registry, connection);
     await registry.closeAll();
 
     expect(connection.closes).toEqual([1012]);
     expect(repository.writes).toHaveLength(1);
+    expect(registry.isAccepting()).toBe(true);
+  });
+
+  test("shutDown stops new joins, then writes and closes every room", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+
+    await Bun.sleep(20);
+    change(registry, connection);
+    await registry.shutDown();
+
+    expect(connection.closes).toEqual([1012]);
+    expect(repository.writes).toHaveLength(1);
+    expect(registry.isAccepting()).toBe(false);
+    expect(connect().closes).toEqual([1012]);
   });
 });
 
@@ -335,7 +494,11 @@ describe("CollaborationTicketStore", () => {
   };
 
   test("a ticket is redeemed once", () => {
-    const store = new CollaborationTicketStore({ lifetime: 30_000, token });
+    const store = new CollaborationTicketStore({
+      lifetime: 30_000,
+      maxPerUser: 20,
+      token,
+    });
     const { ticket } = store.issue(grant);
 
     expect(store.redeem(ticket)).toEqual(grant);
@@ -347,15 +510,61 @@ describe("CollaborationTicketStore", () => {
     let now = 1000;
     const store = new CollaborationTicketStore({
       lifetime: 30_000,
+      maxPerUser: 20,
       now: () => now,
       token,
     });
     const { expiresAt, ticket } = store.issue(grant);
+    const later = store.issue({ ...grant, userId: "other" });
 
     expect(expiresAt).toEqual(new Date(31_000));
 
     now = 31_000;
+    // This issue sweeps the expired ones before it.
+    store.issue({ ...grant, userId: "third" });
 
     expect(store.redeem(ticket)).toBeNull();
+    expect(store.redeem(later.ticket)).toBeNull();
+  });
+
+  test("past maxPerUser a user's oldest ticket goes; other users keep theirs", () => {
+    const store = new CollaborationTicketStore({
+      lifetime: 30_000,
+      maxPerUser: 2,
+      token,
+    });
+    const first = store.issue(grant);
+    const other = store.issue({ ...grant, userId: "other" });
+    const second = store.issue(grant);
+    const third = store.issue(grant);
+
+    expect(store.redeem(first.ticket)).toBeNull();
+    expect(store.redeem(second.ticket)).toEqual(grant);
+    expect(store.redeem(third.ticket)).toEqual(grant);
+    expect(store.redeem(other.ticket)).toEqual({ ...grant, userId: "other" });
+  });
+});
+
+describe("TokenBucket", () => {
+  test("spends up to its capacity and refills at its rate", () => {
+    let now = 0;
+    const bucket = new TokenBucket({ capacity: 3, now: () => now, rate: 2 });
+
+    expect([bucket.take(1), bucket.take(1), bucket.take(1)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect(bucket.take(1)).toBe(false);
+
+    now = 500;
+
+    expect(bucket.take(1)).toBe(true);
+    expect(bucket.take(1)).toBe(false);
+
+    now = 10_000;
+
+    expect(bucket.take(4)).toBe(false);
+    expect(bucket.take(3)).toBe(true);
   });
 });

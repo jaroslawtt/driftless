@@ -83,8 +83,17 @@ describe("config parse", () => {
     expectPort(parse({ DATABASE_URL, FRONTEND_ORIGIN, PORT: "65535" }), 65_535);
   });
 
-  test("rejects an environment without FRONTEND_ORIGIN", () => {
-    expectRejected(parse({ DATABASE_URL }), "FRONTEND_ORIGIN");
+  test("defaults FRONTEND_ORIGIN to the dev frontend when it is not set or empty", () => {
+    for (const environment of [
+      { DATABASE_URL },
+      { DATABASE_URL, FRONTEND_ORIGIN: "" },
+    ]) {
+      const result = parse(environment);
+
+      expect(result.success && result.config.collaboration).toEqual({
+        frontendOrigin: "http://localhost:3000",
+      });
+    }
   });
 
   test("rejects a FRONTEND_ORIGIN that is not a bare http(s) origin", () => {

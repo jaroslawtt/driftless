@@ -1,4 +1,5 @@
 import {
+  applyDocumentContentRepairs,
   COLLABORATION_FRAGMENT_NAME,
   CollaborationCloseCode,
   CollaborationYjsMessageType,
@@ -6,23 +7,24 @@ import {
   type DocumentAccessValue,
   type DocumentContent,
   type DocumentContentPayload,
+  type DocumentContentRepair,
   documentContentToYXmlFragment,
-  documentContentValidationSchema,
   DocumentNodeType,
-  getLinkHref,
   sanitizeDocumentContent,
-  yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
+import { CollaborationRoomUnreadableError } from "../../exceptions/exceptions";
 import {
   type CreateRoomParameters,
   type ICollaborationConnection,
   type ICollaborationRoom,
 } from "../../interfaces/interfaces";
+import { checkYjsDocument, getSeedClientId } from "./libs/helpers/helpers";
+import { type YjsRoomLimits } from "./libs/types/types";
 
 type AwarenessChanges = {
   added: number[];
@@ -34,8 +36,31 @@ type Member = {
   // The awareness client ids this connection announced, removed for the
   // others when it leaves.
   clientIds: Set<number>;
+  // Its one sync step 1 was answered: a second costs a whole-document
+  // encoding again and is ignored.
+  hasAskedState: boolean;
+  // Its first sync step 2 (all it has that the room lacks) came. Updates
+  // before it are held: they may build on that state, and applied first
+  // they would wait for missing structs.
+  hasSentState: boolean;
+  isClosed: boolean;
+  lastAwarenessQueryAt: number;
+  queue: Uint8Array[];
+  queuedBytes: number;
   role: DocumentAccessValue;
 };
+
+type AcceptedChange = {
+  content: DocumentContentPayload;
+  // The server's repair, as a Y update, or null when none was needed.
+  repair: null | Uint8Array;
+};
+
+// The origin of the server's own repairs: not a connection, so every
+// connection gets them, the author of the change included.
+const REPAIR_ORIGIN = Symbol("collaboration-repair");
+
+const EMPTY_AWARENESS_UPDATE = new Uint8Array([0]);
 
 // The document with an empty paragraph at its end when its last block is
 // something else, as StarterKit's TrailingNode (and addTrailingParagraph in
@@ -54,57 +79,8 @@ const withTrailingParagraph = (content: DocumentContent): DocumentContent => {
       };
 };
 
-const hasRefusedLink = (value: unknown): boolean => {
-  const stack = [value];
-
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
-    if (typeof node !== "object" || node === null) {
-      continue;
-    }
-
-    if (
-      "type" in node &&
-      node.type === "link" &&
-      "attrs" in node &&
-      typeof node.attrs === "object" &&
-      node.attrs !== null
-    ) {
-      const href = "href" in node.attrs ? node.attrs.href : null;
-
-      if (typeof href !== "string" || getLinkHref(href) === null) {
-        return true;
-      }
-    }
-
-    stack.push(...Object.values(node));
-  }
-
-  return false;
-};
-
-// The checked content of a Y.Doc, or null when it fails the check a PATCH
-// gets and more (ADR-0010, decision 8): only the document fragment, every
-// node and attribute the shared schema allows, and no link getLinkHref
-// refuses. sanitizeDocumentContent would only drop such a link; here the
-// change carrying it is refused.
-const readCheckedContent = (doc: Y.Doc): DocumentContentPayload | null => {
-  for (const name of doc.share.keys()) {
-    if (name !== COLLABORATION_FRAGMENT_NAME) {
-      return null;
-    }
-  }
-
-  const result = documentContentValidationSchema.safeParse(
-    yXmlFragmentToDocumentContent(
-      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
-    ),
-  );
-
-  if (!result.success || hasRefusedLink(result.data)) {
-    return null;
-  }
-
-  return result.data;
+const getRandomClientId = (): number => {
+  return crypto.getRandomValues(new Uint32Array(1))[0] ?? 1;
 };
 
 const copyDoc = (doc: Y.Doc): Y.Doc => {
@@ -123,14 +99,41 @@ const encodeMessage = (write: (encoder: encoding.Encoder) => void) => {
   return encoding.toUint8Array(encoder);
 };
 
+// The repairs applied to `doc` in one transaction, as the Y update they
+// made; null when a repair does not fit the document.
+const applyRepairs = (
+  doc: Y.Doc,
+  repairs: readonly DocumentContentRepair[],
+): null | Uint8Array => {
+  const updates: Uint8Array[] = [];
+  const collect = (update: Uint8Array): void => {
+    updates.push(update);
+  };
+  let isApplied = false;
+
+  doc.on("update", collect);
+  doc.transact(() => {
+    isApplied = applyDocumentContentRepairs(
+      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      repairs,
+    );
+  }, REPAIR_ORIGIN);
+  doc.off("update", collect);
+
+  return isApplied ? Y.mergeUpdates(updates) : null;
+};
+
 // One document's room in y-websocket's format (ADR-0010, decisions 2, 4 and
-// 8). The room holds the document's Y.Doc and a trial copy kept equal to
-// it. A change from an owner or an editor is applied to the copy first and
-// the result checked; only a change that passes reaches the Y.Doc, the other
-// connections and, as an ack with the server's state vector, its author. A
-// change that fails is dropped, the copy is rebuilt from the Y.Doc and the
-// author is closed with INVALID_CHANGE. A viewer's changes are dropped
-// unread; a viewer still asks for what it lacks and has presence.
+// 8, «Уточнение 2026-10-06»). The room holds the document's Y.Doc and a
+// trial copy kept equal to it. A change from an owner or an editor goes to
+// the copy first and is checked (checkYjsDocument). One that breaks a rule
+// no merge breaks is dropped, the copy rebuilt from the Y.Doc, and its
+// author closed with INVALID_CHANGE (DOCUMENT_TOO_LARGE past the state
+// limit). One that passes reaches the Y.Doc, the other connections and, as
+// an ack with the server's state vector, its author; when the merge left
+// the structure invalid, the server's repair follows as its own Y update to
+// everyone. A viewer's changes are dropped unread; a viewer still asks for
+// what it lacks and has presence.
 class YjsRoom implements ICollaborationRoom {
   private readonly awareness: awarenessProtocol.Awareness;
 
@@ -138,42 +141,72 @@ class YjsRoom implements ICollaborationRoom {
 
   private readonly doc = new Y.Doc();
 
+  // Bytes accepted since stateBytes was measured: the state grows by at
+  // most the updates applied to it, so the whole state is encoded again
+  // only when the sum could pass the limit.
+  private growth = 0;
+
+  private readonly keepAlive: ReturnType<typeof setInterval>;
+
+  private readonly limits: YjsRoomLimits;
+
   private readonly members = new Map<ICollaborationConnection, Member>();
 
   private readonly onChange: () => void;
 
+  private stateBytes: number;
+
   private trial: Y.Doc;
 
-  public constructor({ content, onChange, state }: CreateRoomParameters) {
+  public constructor(
+    { content, documentId, onChange, state, version }: CreateRoomParameters,
+    limits: YjsRoomLimits,
+  ) {
+    this.limits = limits;
     this.onChange = onChange;
 
     if (state === null) {
+      // The same structs every time this content is built (getSeedClientId);
+      // the room's own later changes get an id of their own.
+      this.doc.clientID = getSeedClientId({ documentId, version });
       documentContentToYXmlFragment(
         withTrailingParagraph(content),
         this.doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
       );
+      this.doc.clientID = getRandomClientId();
     } else {
       Y.applyUpdate(this.doc, state);
     }
 
-    const checked = readCheckedContent(this.doc);
+    // A stored state is as the room checked and repaired it, so repairs
+    // here are not expected; applied anyway, they cost nothing.
+    const checked = checkYjsDocument(this.doc);
 
-    if (checked === null) {
+    if (
+      checked === null ||
+      (checked.repairs.length > 0 &&
+        applyRepairs(this.doc, checked.repairs) === null)
+    ) {
       this.doc.destroy();
 
-      throw new Error("The stored document fails the content check.");
+      throw new CollaborationRoomUnreadableError();
     }
 
-    this.content = sanitizeDocumentContent(checked);
+    this.content = sanitizeDocumentContent(checked.content);
+    this.stateBytes = Y.encodeStateAsUpdate(this.doc).length;
     this.trial = copyDoc(this.doc);
     this.awareness = new awarenessProtocol.Awareness(this.doc);
     // The server has no presence of its own.
     this.awareness.setLocalState(null);
     this.awareness.on("update", this.handleAwarenessUpdate);
     this.doc.on("update", this.handleDocumentUpdate);
+    this.keepAlive = setInterval(() => {
+      this.broadcast(this.encodeAwarenessMessage(EMPTY_AWARENESS_UPDATE));
+    }, limits.keepAliveInterval);
   }
 
   public destroy(): void {
+    clearInterval(this.keepAlive);
     this.awareness.destroy();
     this.doc.destroy();
     this.trial.destroy();
@@ -193,6 +226,12 @@ class YjsRoom implements ICollaborationRoom {
   public join(connection: ICollaborationConnection): void {
     this.members.set(connection, {
       clientIds: new Set(),
+      hasAskedState: false,
+      hasSentState: false,
+      isClosed: false,
+      lastAwarenessQueryAt: Number.NEGATIVE_INFINITY,
+      queue: [],
+      queuedBytes: 0,
       role: connection.role,
     });
 
@@ -206,7 +245,11 @@ class YjsRoom implements ICollaborationRoom {
     const clientIds = [...this.awareness.getStates().keys()];
 
     if (clientIds.length > 0) {
-      connection.send(this.encodeAwareness(clientIds));
+      connection.send(
+        this.encodeAwarenessMessage(
+          awarenessProtocol.encodeAwarenessUpdate(this.awareness, clientIds),
+        ),
+      );
     }
   }
 
@@ -230,7 +273,7 @@ class YjsRoom implements ICollaborationRoom {
   ): void {
     const member = this.members.get(connection);
 
-    if (member === undefined) {
+    if (member === undefined || member.isClosed) {
       return;
     }
 
@@ -240,23 +283,45 @@ class YjsRoom implements ICollaborationRoom {
 
       switch (type) {
         case CollaborationYjsMessageType.SYNC: {
-          this.readSync({ connection, decoder, role: member.role });
+          this.readSync({ connection, decoder, member });
           break;
         }
 
         case CollaborationYjsMessageType.AWARENESS: {
+          const update = decoding.readVarUint8Array(decoder);
+
+          if (update.length > this.limits.maxAwarenessBytes) {
+            this.close(connection, CollaborationCloseCode.DOCUMENT_TOO_LARGE);
+            break;
+          }
+
           awarenessProtocol.applyAwarenessUpdate(
             this.awareness,
-            decoding.readVarUint8Array(decoder),
+            update,
             connection,
           );
           break;
         }
 
         case CollaborationYjsMessageType.QUERY_AWARENESS: {
-          connection.send(
-            this.encodeAwareness([...this.awareness.getStates().keys()]),
-          );
+          const now = Date.now();
+
+          // Each answer encodes everyone's presence: at most one per
+          // interval, the rest ignored.
+          if (
+            now - member.lastAwarenessQueryAt >=
+            this.limits.queryAwarenessInterval
+          ) {
+            member.lastAwarenessQueryAt = now;
+            connection.send(
+              this.encodeAwarenessMessage(
+                awarenessProtocol.encodeAwarenessUpdate(this.awareness, [
+                  ...this.awareness.getStates().keys(),
+                ]),
+              ),
+            );
+          }
+
           break;
         }
 
@@ -268,7 +333,7 @@ class YjsRoom implements ICollaborationRoom {
       }
     } catch {
       // A message that cannot be read (cut short, a wrong varuint).
-      connection.close(CollaborationCloseCode.INVALID_CHANGE);
+      this.close(connection, CollaborationCloseCode.INVALID_CHANGE);
     }
   }
 
@@ -283,24 +348,43 @@ class YjsRoom implements ICollaborationRoom {
     }
   }
 
+  // The change checked on the trial copy, the copy repaired when the merge
+  // calls for it; null when refused (the copy is then rebuilt).
+  private acceptOnTrial(
+    connection: ICollaborationConnection,
+    update: Uint8Array,
+  ): AcceptedChange | null {
+    let closeCode: number = CollaborationCloseCode.INVALID_CHANGE;
+    let accepted: AcceptedChange | null = null;
+
+    try {
+      Y.applyUpdate(this.trial, update);
+
+      if (this.isOverStateLimit(update.length)) {
+        closeCode = CollaborationCloseCode.DOCUMENT_TOO_LARGE;
+      } else {
+        accepted = this.checkTrial();
+      }
+    } catch {
+      accepted = null;
+    }
+
+    if (accepted === null) {
+      this.trial.destroy();
+      this.trial = copyDoc(this.doc);
+      this.close(connection, closeCode);
+    }
+
+    return accepted;
+  }
+
   private applyChecked(
     connection: ICollaborationConnection,
     update: Uint8Array,
   ): void {
-    let checked: DocumentContentPayload | null = null;
+    const accepted = this.acceptOnTrial(connection, update);
 
-    try {
-      Y.applyUpdate(this.trial, update);
-      checked = readCheckedContent(this.trial);
-    } catch {
-      checked = null;
-    }
-
-    if (checked === null) {
-      this.trial.destroy();
-      this.trial = copyDoc(this.doc);
-      connection.close(CollaborationCloseCode.INVALID_CHANGE);
-
+    if (accepted === null) {
       return;
     }
 
@@ -311,8 +395,14 @@ class YjsRoom implements ICollaborationRoom {
 
     this.doc.on("update", markChanged);
     // The connection is the origin: handleDocumentUpdate sends the change
-    // to everyone but its author.
+    // to everyone but its author. The repair, from the server, goes to all.
     Y.applyUpdate(this.doc, update, connection);
+
+    if (accepted.repair !== null) {
+      Y.applyUpdate(this.doc, accepted.repair, REPAIR_ORIGIN);
+      this.growth += accepted.repair.length;
+    }
+
     this.doc.off("update", markChanged);
 
     connection.send(
@@ -323,7 +413,7 @@ class YjsRoom implements ICollaborationRoom {
     );
 
     if (isChanged) {
-      this.content = sanitizeDocumentContent(checked);
+      this.content = sanitizeDocumentContent(accepted.content);
       this.onChange();
     }
   }
@@ -339,26 +429,54 @@ class YjsRoom implements ICollaborationRoom {
     }
   }
 
-  private encodeAwareness(clientIds: number[]): Uint8Array {
+  private checkTrial(): AcceptedChange | null {
+    const checked = checkYjsDocument(this.trial);
+
+    if (checked === null || checked.repairs.length === 0) {
+      return checked === null
+        ? null
+        : { content: checked.content, repair: null };
+    }
+
+    const repair = applyRepairs(this.trial, checked.repairs);
+    // Checked again after the repair: it must leave nothing to repair.
+    const repaired = repair === null ? null : checkYjsDocument(this.trial);
+
+    if (repair === null || repaired === null || repaired.repairs.length > 0) {
+      return null;
+    }
+
+    return { content: repaired.content, repair };
+  }
+
+  private close(connection: ICollaborationConnection, code: number): void {
+    const member = this.members.get(connection);
+
+    if (member !== undefined) {
+      member.isClosed = true;
+      member.queue = [];
+    }
+
+    connection.close(code);
+  }
+
+  private encodeAwarenessMessage(update: Uint8Array): Uint8Array {
     return encodeMessage((encoder) => {
       encoding.writeVarUint(encoder, CollaborationYjsMessageType.AWARENESS);
-      encoding.writeVarUint8Array(
-        encoder,
-        awarenessProtocol.encodeAwarenessUpdate(this.awareness, clientIds),
-      );
+      encoding.writeVarUint8Array(encoder, update);
     });
   }
 
-  // Presence goes to every connection, its author included: y-websocket
-  // closes a connection that received nothing for 30 s, and a client
-  // renews its presence every 15 s, so the echo keeps a lone client's
-  // connection open (ADR-0010; checking clientID and `user` is ticket
-  // collaboration/04).
+  // Presence goes to every other connection (checking clientID and `user`
+  // is ticket collaboration/04). Its author already has it; the keep-alive
+  // keeps a lone client's connection open.
   private readonly handleAwarenessUpdate = (
     { added, removed, updated }: AwarenessChanges,
     origin: unknown,
   ): void => {
-    const member = this.findMember(origin);
+    const connection = this.findConnection(origin);
+    const member =
+      connection === null ? undefined : this.members.get(connection);
 
     if (member !== undefined) {
       for (const clientId of added) {
@@ -370,7 +488,16 @@ class YjsRoom implements ICollaborationRoom {
       }
     }
 
-    this.broadcast(this.encodeAwareness([...added, ...updated, ...removed]));
+    this.broadcast(
+      this.encodeAwarenessMessage(
+        awarenessProtocol.encodeAwarenessUpdate(this.awareness, [
+          ...added,
+          ...updated,
+          ...removed,
+        ]),
+      ),
+      connection,
+    );
   };
 
   private readonly handleDocumentUpdate = (
@@ -395,26 +522,49 @@ class YjsRoom implements ICollaborationRoom {
     return null;
   }
 
-  private findMember(origin: unknown): Member | undefined {
-    const connection = this.findConnection(origin);
+  // Whether the trial, with an update of `updateBytes` just applied, is past
+  // maxStateBytes. Measured exactly only when the estimate could be.
+  private isOverStateLimit(updateBytes: number): boolean {
+    if (
+      this.stateBytes + this.growth + updateBytes <=
+      this.limits.maxStateBytes
+    ) {
+      this.growth += updateBytes;
 
-    return connection === null ? undefined : this.members.get(connection);
+      return false;
+    }
+
+    const exact = Y.encodeStateAsUpdate(this.trial).length;
+
+    if (exact > this.limits.maxStateBytes) {
+      return true;
+    }
+
+    this.stateBytes = exact;
+    this.growth = 0;
+
+    return false;
   }
 
   private readSync({
     connection,
     decoder,
-    role,
+    member,
   }: {
     connection: ICollaborationConnection;
     decoder: decoding.Decoder;
-    role: DocumentAccessValue;
+    member: Member;
   }): void {
     const syncType = decoding.readVarUint(decoder);
 
     if (syncType === syncProtocol.messageYjsSyncStep1) {
       const stateVector = decoding.readVarUint8Array(decoder);
 
+      if (member.hasAskedState) {
+        return;
+      }
+
+      member.hasAskedState = true;
       connection.send(
         encodeMessage((encoder) => {
           encoding.writeVarUint(encoder, CollaborationYjsMessageType.SYNC);
@@ -436,11 +586,42 @@ class YjsRoom implements ICollaborationRoom {
 
     // A viewer's editor is read-only (ADR-0008), so its changes come only
     // from a changed client: dropped, neither applied nor sent on.
-    if (role === DocumentAccess.VIEWER) {
+    if (member.role === DocumentAccess.VIEWER) {
       return;
     }
 
+    if (member.hasSentState) {
+      this.applyChecked(connection, update);
+
+      return;
+    }
+
+    if (syncType === syncProtocol.messageYjsUpdate) {
+      member.queuedBytes += update.length;
+
+      if (member.queuedBytes > this.limits.maxQueuedBytes) {
+        this.close(connection, CollaborationCloseCode.DOCUMENT_TOO_LARGE);
+
+        return;
+      }
+
+      member.queue.push(update);
+
+      return;
+    }
+
+    member.hasSentState = true;
     this.applyChecked(connection, update);
+
+    for (const queued of member.queue.splice(0)) {
+      if (member.isClosed) {
+        break;
+      }
+
+      this.applyChecked(connection, queued);
+    }
+
+    member.queuedBytes = 0;
   }
 }
 

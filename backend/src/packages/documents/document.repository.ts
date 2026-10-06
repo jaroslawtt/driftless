@@ -46,9 +46,13 @@ type CollaborationStateParameters = {
   content: DocumentContent;
   excerpt: string;
   id: string;
+  // The version the room read, for its first write of a document with no
+  // state yet; null for every later write.
+  initialVersion: null | number;
   // null for a protocol that keeps no state of its own.
   state: null | Uint8Array;
   title: string;
+  updatedAt: Date;
 };
 
 type ListParameters = {
@@ -143,20 +147,22 @@ class DocumentRepository implements Pick<
   }
 
   // What a collaboration room opens a document from (ADR-0010, decisions 5
-  // and 6): its content and its Y.Doc state, null for a document never
-  // opened in a room. Scoped by access like every read.
+  // and 6): its content, its version and its Y.Doc state, null for a
+  // document no room has written yet. Scoped by access like every read.
   public async findAccessibleCollaborationState(
     accessed: AccessedDocument,
   ): Promise<null | {
     access: DocumentAccessValue;
     content: DocumentContent;
     state: null | Uint8Array;
+    version: number;
   }> {
     const [row] = await this.client
       .select({
         access: accessOf(accessed.userId),
         content: documentModel.content,
         state: documentModel.collaborationState,
+        version: documentModel.version,
       })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
@@ -166,41 +172,24 @@ class DocumentRepository implements Pick<
     return row ?? null;
   }
 
-  // The first Y.Doc state of a document saved before Yjs, which the room
-  // built from its content. Only while there is none; the content, the
-  // version and updated_at stay, since opening a document is not an edit.
-  // Returns false when no row matched: the document is gone, or already has
-  // a state.
-  public async initCollaborationState({
-    id,
-    state,
-  }: {
-    id: string;
-    state: Uint8Array;
-  }): Promise<boolean> {
-    const rows = await this.client
-      .update(documentModel)
-      .set({ collaborationState: state })
-      .where(
-        and(eq(documentModel.id, id), isNull(documentModel.collaborationState)),
-      )
-      .returning({ id: documentModel.id });
-
-    return rows.length > 0;
-  }
-
   // One write of a collaboration room: the Y.Doc state and the content,
-  // title and excerpt derived from it, the version raised by one, in one
-  // UPDATE. Not scoped by a caller: the room checked each connection's
-  // access when it joined. Returns false when the document no longer
-  // exists.
+  // title and excerpt derived from it, the version raised by one and
+  // updated_at the time of the room's last change, in one UPDATE. Not
+  // scoped by a caller: the room checked each connection's access when it
+  // joined. A room's first write of a document with no state yet carries
+  // the version the room read (`initialVersion`) and matches only while
+  // the row still has no state and that version: a PATCH from the old
+  // editor in between wins, and the answer is `conflict` (ADR-0010,
+  // «Уточнение 2026-10-06»). `missing`: the document no longer exists.
   public async saveCollaborationState({
     content,
     excerpt,
     id,
+    initialVersion,
     state,
     title,
-  }: CollaborationStateParameters): Promise<boolean> {
+    updatedAt,
+  }: CollaborationStateParameters): Promise<"conflict" | "missing" | "saved"> {
     const rows = await this.client
       .update(documentModel)
       .set({
@@ -209,12 +198,33 @@ class DocumentRepository implements Pick<
         excerpt,
         title,
         version: sql`${documentModel.version} + 1`,
-        updatedAt: sql`now()`,
+        updatedAt,
       })
-      .where(eq(documentModel.id, id))
+      .where(
+        initialVersion === null
+          ? eq(documentModel.id, id)
+          : and(
+              eq(documentModel.id, id),
+              isNull(documentModel.collaborationState),
+              eq(documentModel.version, initialVersion),
+            ),
+      )
       .returning({ id: documentModel.id });
 
-    return rows.length > 0;
+    if (rows.length > 0) {
+      return "saved";
+    }
+
+    if (initialVersion === null) {
+      return "missing";
+    }
+
+    const [row] = await this.client
+      .select({ id: documentModel.id })
+      .from(documentModel)
+      .where(eq(documentModel.id, id));
+
+    return row === undefined ? "missing" : "conflict";
   }
 
   // One page of an owner's documents, the most recently updated first. The

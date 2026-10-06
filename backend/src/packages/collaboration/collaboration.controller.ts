@@ -12,6 +12,8 @@ type Constructor = {
   collaborationService: Pick<CollaborationService, "admit">;
   // Whether the path's protocol exists (the room registry's protocols).
   hasProtocol: (name: string) => boolean;
+  // False once the process is stopping (the room registry's shutDown).
+  isAccepting: () => boolean;
 };
 
 type UpgradeServer = Pick<Server<CollaborationConnectionData>, "upgrade">;
@@ -55,10 +57,21 @@ const REFUSALS = {
 class CollaborationController {
   public routes = new Hono();
 
-  public constructor({ collaborationService, hasProtocol }: Constructor) {
+  public constructor({
+    collaborationService,
+    hasProtocol,
+    isAccepting,
+  }: Constructor) {
     this.routes.get(
       CollaborationApiPath.$PROTOCOL_$DOCUMENT_ID,
       async (context) => {
+        if (!isAccepting()) {
+          throw new HttpError({
+            message: CollaborationErrorMessage.SHUTTING_DOWN,
+            status: HttpCode.SERVICE_UNAVAILABLE,
+          });
+        }
+
         const protocol = context.req.param("protocol");
         const documentId = documentIdSchema.safeParse(
           context.req.param("documentId"),

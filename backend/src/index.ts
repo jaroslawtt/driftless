@@ -5,7 +5,8 @@ import {
 } from "~/packages/collaboration/collaboration";
 
 // Rooms hold changes the database has not got yet (up to 10 s of typing):
-// on SIGTERM, and on SIGINT (Ctrl+C of the dev server), every room is
+// on SIGTERM, and on SIGINT (Ctrl+C of the dev server), the registry stops
+// taking connections (the upgrade route answers 503), then every room is
 // written and its connections closed with 1012 before the process exits
 // (ADR-0010, decision 5). A write that hangs does not keep the process
 // alive past SHUTDOWN_TIMEOUT.
@@ -16,7 +17,7 @@ const shutDown = (): void => {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT).unref();
 
-  void collaborationRooms.closeAll().finally(() => {
+  void collaborationRooms.shutDown().finally(() => {
     process.exit(0);
   });
 };

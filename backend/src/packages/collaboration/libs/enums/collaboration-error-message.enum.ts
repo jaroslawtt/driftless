@@ -5,6 +5,7 @@
 const CollaborationErrorMessage = {
   FORBIDDEN_ORIGIN: "Origin not allowed",
   INVALID_TICKET: "Invalid or expired ticket",
+  SHUTTING_DOWN: "The server is restarting",
   UPGRADE_REQUIRED: "Websocket upgrade required",
 } as const;
 
