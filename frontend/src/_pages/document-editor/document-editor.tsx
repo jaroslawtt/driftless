@@ -60,11 +60,12 @@ const getRecentDocuments = async (
 
 // One document in the editor, loaded from GET /documents/:id. The page
 // itself is a server component: it draws the text as static HTML until the
-// editor mounts (DocumentWorkspace), and the labels — "Edited … ago",
-// "Created …" — from the document's dates. Edits are saved as they happen
-// by DocumentSaveProvider, which also feeds the save state in the top bar
-// and the version in the status bar. The document's `access` (ADR-0008)
-// goes to the provider too: a viewer reads without toolbar or autosave, an
+// editor mounts (CollaborativeDocumentWorkspace, after the first sync with
+// the document's room), and the labels — "Edited … ago", "Created …" —
+// from the document's dates. Edits go to the room as they happen through
+// DocumentSaveProvider's connection (ADR-0010), which also feeds the
+// connection's status in the top bar. The document's `access` (ADR-0008)
+// goes to the provider too: a viewer reads live without toolbar, an
 // editor edits, the owner also gets Share. The signed-in user is the one
 // avatar in the top bar. The sidebar lists the user's own recent documents
 // (GET /documents); a shared document open here is not among them and is
