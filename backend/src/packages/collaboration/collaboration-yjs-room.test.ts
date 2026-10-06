@@ -624,6 +624,62 @@ describe("YjsRoom: second review of PR #37", () => {
     expect(room.getState().length).toBe(before);
   });
 
+  test("a change both invalid and past maxStateBytes is closed with 4422: the check comes first", () => {
+    const { room } = createRoom({ maxStateBytes: 4096 });
+    const client = join(room);
+    const update = edit(client, (fragment) => {
+      const element = new Y.XmlElement("paragraph");
+      const run = new Y.XmlText("x".repeat(5000));
+
+      element.insert(0, [run]);
+      fragment.insert(fragment.length, [element]);
+      run.setAttribute("payload", "x");
+    });
+
+    room.message(client, updateMessage(update));
+
+    expect(client.closes).toEqual([4422]);
+  });
+
+  test("a change whose repair alone passes maxStateBytes is closed with 4413", () => {
+    const LIST: DocumentContent = {
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [paragraph("one")] }],
+        },
+        paragraph("Below"),
+      ],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, LIST);
+    const writer = join(probe.room);
+    const emptied = edit(writer, (fragment) => {
+      (fragment.get(0) as Y.XmlElement).delete(0, 1);
+    });
+    // The state with the change and without the repair.
+    const unrepaired = reread(probe.room);
+
+    Y.applyUpdate(unrepaired, emptied);
+
+    probe.room.message(writer, updateMessage(emptied));
+
+    // One byte under the repaired state: the change alone fits, the repair
+    // (an empty item in the emptied list) is what passes it.
+    const limit = probe.room.getState().length - 1;
+
+    expect(writer.closes).toEqual([]);
+    expect(Y.encodeStateAsUpdate(unrepaired).length).toBeLessThanOrEqual(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, LIST);
+    const client = join(room);
+
+    room.message(client, updateMessage(emptied));
+
+    expect(client.closes).toEqual([4413]);
+    expect(contentOf(reread(room))).toEqual(LIST);
+  });
+
   test("a burst of presence is coalesced, never refused: the latest state arrives", async () => {
     const { room } = createRoom();
     const author = join(room);
