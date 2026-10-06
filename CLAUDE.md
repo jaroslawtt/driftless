@@ -809,20 +809,31 @@ single-use ticket from the server action `collaborationTicketAction`
 ticket, url, access }` or `not-found`) and opens
 `<url>/yjs/<documentId>?ticket=…`. `url` comes from `COLLABORATION_URL`,
 a server-side variable next to `API_BASE_URL` (`getCollaborationUrl`,
-`libs/packages/api/`: a `ws:` or `wss:` origin, else the action answers
-its generic error), so it is not baked into the bundle. The library never
+`libs/packages/api/`: a `ws:` or `wss:` origin, `wss:` only under
+`NODE_ENV=production`, else the action answers its generic error and the
+server logs the bad value once), so it is not baked into the bundle.
+`createCollaborationConnection` and `hasRemoteChange` are imported from
+their own files, not the helpers barrel, which the server-rendered page
+reads. The library never
 reconnects by itself (`shouldReconnect` false, every close turns
 `shouldConnect` off); the connection waits 100 ms doubling to 2.5 s
 between attempts and starts over after a sync. Close codes
-(`CollaborationCloseCode`): 4000, 1012, 4401 and any code outside
-4400–4499 reconnect (4401's next ticket request redirects to
+(`CollaborationCloseCode`): 4000, 1012, 4401, a close by the provider's own 30 s
+watchdog and any code outside 4400–4499 reconnect (4401's next ticket request redirects to
 `/session-expired`); 4400, 4403, 4404, 4409, 4413, 4422, 4426, 4429, any
-other 44xx, a ticket answered `not-found` and the editor's
-`contentError` (`enableContentCheck`) are final: a message and Reload
+other 44xx, a ticket answered `not-found`, a ticket with another role
+whose `router.refresh()` did not redraw the page within 5 s
+(`access-changed`) and the editor's `contentError` (`enableContentCheck`;
+y-tiptap itself deletes an element it cannot build, so only what its
+`createChecked` lets through reaches it, such as `code` with another mark)
+are final: a message and Reload
 (`reloadWithoutPrompt`), the editor read-only, no new attempt. The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
-`provider.messageHandlers`) carries the server's state vector: "Saved"
-when this tab's state vector is not ahead of it, else "Saving…". **A
+`provider.messageHandlers`) carries the server's state vector and goes to
+the change's author only: "Saved" when no client id this tab made changes
+under is ahead of it, else "Saving…" (other clients' ids are not compared:
+their changes reach this tab without an ack). A viewer never waits: its
+changes are never acknowledged. **A
 reconnection never sends this tab's Y.Doc to a rebuilt room**: the
 connection remembers every client id it saw in the server's state vectors
 (sync step 1, acks), and if the server's sync step 1 lacks one, it does
@@ -842,12 +853,17 @@ client. `getDocumentExtensions(…, { collaboration })` swaps StarterKit's
 Mod-y, Shift-Mod-z, only this tab's changes) and
 `CollaborationTrailingNode`, and adds `CollaborationReadOnly`, which
 drops a local document change while the editor is read-only (a command
-in a viewer's editor would otherwise reach the Y.Doc). Every
+in a viewer's editor would otherwise reach the Y.Doc). It does not stop
+y-tiptap, which deletes from the Y.Doc an element ProseMirror cannot build
+(a list emptied by two concurrent deletions): the server drops a viewer's
+update, so that viewer's Y.Doc then differs from the room's until Reload. Every
 `appendTransaction` of ours — `BlankDocumentTitle`, the ordered list,
 code block and table normalizers, prosemirror-tables' `fixTables` (wrapped
 in `DocumentTable`) and `CollaborationTrailingNode` — skips a batch
 holding a transaction from the Y.Doc (`hasRemoteChange`, on
-`isChangeOrigin`; ADR-0010, decision 13). The top bar's status:
+`isChangeOrigin`; ADR-0010, decision 13). y-tiptap does not write a fix
+appended to a received change into the Y.Doc, so such a fix would leave the
+editor's document different from the Y.Doc. The top bar's status:
 "Connecting…" until the first sync (after 5 s without one, "Offline"),
 "Saving…", "Saved", "Offline — changes will sync when you reconnect"
 (an alert, with "Saved" announced when it ends) and the final messages;

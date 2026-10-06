@@ -409,6 +409,51 @@ describe("нормализаторы не трогают удалённую tran
     expect(ada.sent).toEqual([]);
   });
 
+  it("таблица со строкой короче остальных: fixTables не чинит её у получателя, документ редактора равен Y.Doc", () => {
+    const [ada, alan] = createClients(WITH_BODY);
+    const cell = (value: string): Y.XmlElement => {
+      const element = new Y.XmlElement("tableCell");
+      const line = new Y.XmlElement("paragraph");
+
+      line.insert(0, [new Y.XmlText(value)]);
+      element.setAttribute("colspan", 1 as unknown as string);
+      element.setAttribute("rowspan", 1 as unknown as string);
+      element.insert(0, [line]);
+
+      return element;
+    };
+    const row = (...cells: Y.XmlElement[]): Y.XmlElement => {
+      const element = new Y.XmlElement("tableRow");
+
+      element.insert(0, cells);
+
+      return element;
+    };
+
+    editFragment(ada, (fragment) => {
+      const table = new Y.XmlElement("table");
+
+      // Как после одновременных «добавить столбец» и «добавить строку».
+      table.insert(0, [row(cell("A1"), cell("B1")), row(cell("A2"))]);
+      fragment.insert(2, [table]);
+    });
+    ada.sent.length = 0;
+    deliver();
+
+    // Починка fixTables, добавленная к удалённой transaction, в Y.Doc не
+    // ушла бы (y-tiptap не пишет пачку с удалённой правкой), а документ
+    // редактора разошёлся бы с Y.Doc: у получателя строка так и короче.
+    for (const client of [ada, alan]) {
+      const table = client.editor.state.doc.child(2);
+
+      expect(table.type.name).toBe("table");
+      expect(table.child(1).childCount).toBe(1);
+    }
+
+    expect(alan.sent).toEqual([]);
+    expect(ada.sent).toEqual([]);
+  });
+
   it("BlankDocumentTitle на удалённом «выделить всё и удалить» не создаёт update у получателя", () => {
     const [ada, alan] = createClients(WITH_BODY);
 

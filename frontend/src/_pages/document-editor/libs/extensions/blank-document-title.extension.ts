@@ -1,6 +1,7 @@
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Extension } from "@tiptap/react";
-import { hasRemoteChange, isDocumentBlank } from "../helpers/helpers";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
+import { isDocumentBlank } from "../helpers/helpers";
 
 // A blank document always starts with an empty title. Select-all and delete
 // leaves ProseMirror's default document, one empty paragraph, which has no

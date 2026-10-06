@@ -16,10 +16,10 @@ import { isInTable, tableEditingKey } from "@tiptap/pm/tables";
 import { type EditorView } from "@tiptap/pm/view";
 import { type Attributes } from "@tiptap/react";
 import { TABLE_COLUMN_WIDTH } from "../constants/constants";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 import {
   getChangedRanges,
   getPastedCellLayout,
-  hasRemoteChange,
   normalizeColumnWidths,
   normalizeTableSpan,
 } from "../helpers/helpers";

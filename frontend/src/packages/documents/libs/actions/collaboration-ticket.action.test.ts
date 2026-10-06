@@ -109,6 +109,44 @@ describe("collaborationTicketAction", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("в production COLLABORATION_URL только wss:; ws: — ошибка, запроса нет", async () => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("COLLABORATION_URL", "ws://collab.example.com");
+
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "error", message: GENERIC });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    vi.stubEnv("COLLABORATION_URL", "wss://collab.example.com");
+
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toMatchObject({
+      data: { url: "wss://collab.example.com/collaboration" },
+    });
+  });
+
+  it("негодный COLLABORATION_URL пишется в лог сервера один раз, а не молча", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    stubFetch(200, ANSWER);
+    vi.stubEnv("COLLABORATION_URL", "http://not-a-websocket.example.com");
+
+    await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION);
+    await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION);
+
+    expect(consoleError).toHaveBeenCalledOnce();
+    expect(String(consoleError.mock.calls[0]?.[0])).toContain(
+      "COLLABORATION_URL",
+    );
+    consoleError.mockRestore();
+  });
+
   it("ответ не по схеме — ошибка", async () => {
     stubFetch(200, { ...ANSWER, access: "admin" });
 

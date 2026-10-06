@@ -10,6 +10,7 @@ const isCollaborationFinal = (status: CollaborationStatus): boolean => {
     case "saving": {
       return false;
     }
+    case "access-changed":
     case "access-revoked":
     case "cannot-open":
     case "closed":

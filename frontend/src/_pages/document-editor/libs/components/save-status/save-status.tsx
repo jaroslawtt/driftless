@@ -28,6 +28,7 @@ const COLLABORATION_LABEL = {
   saving: "Saving…",
   saved: "Saved",
   offline: "Offline — changes will sync when you reconnect",
+  "access-changed": "Your access to this document changed.",
   "access-revoked": "You no longer have access to this document.",
   unavailable: "This document is no longer available to you.",
   deleted: "This document was deleted.",

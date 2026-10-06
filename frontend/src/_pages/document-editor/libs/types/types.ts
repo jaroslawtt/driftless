@@ -57,8 +57,9 @@ type AutosaveOutcome = Extract<
 // editor's content check (contentError), a ticket refused with 404, or a
 // room rebuilt from the stored JSON while this tab was away
 // (reloaded-elsewhere: sending this tab's Y.Doc to it would double the
-// text). Each has its message and Reload; none reconnects by itself.
+// text), or a role change the page did not redraw for (access-changed). Each has its message and Reload; none reconnects by itself.
 type CollaborationFinalStatus =
+  | "access-changed"
   | "access-revoked"
   | "cannot-open"
   | "closed"

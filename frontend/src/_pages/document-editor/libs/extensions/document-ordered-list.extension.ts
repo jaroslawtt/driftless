@@ -1,7 +1,7 @@
 import { OrderedList } from "@tiptap/extension-list";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { type Attributes } from "@tiptap/react";
-import { hasRemoteChange } from "../helpers/helpers";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 
 // The list styles an <ol type="…"> may name, and the only ones the documents
 // API stores (documentContentValidationSchema).

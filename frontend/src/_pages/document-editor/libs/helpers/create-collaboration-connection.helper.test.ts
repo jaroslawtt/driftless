@@ -85,6 +85,28 @@ class Room {
     }
   }
 
+  // Правка другого клиента: комната применяет её и рассылает остальным, без
+  // ack (ack получает только автор).
+  public relay(socket: FakeSocket, change: (doc: Y.Doc) => void): void {
+    const other = new Y.Doc();
+
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(this.doc));
+
+    const before = Y.encodeStateVector(this.doc);
+
+    change(other);
+
+    const update = Y.encodeStateAsUpdate(other, before);
+
+    Y.applyUpdate(this.doc, update);
+    socket.queue(
+      encode((encoder) => {
+        encoding.writeVarUint(encoder, CollaborationYjsMessageType.SYNC);
+        syncProtocol.writeUpdate(encoder, update);
+      }),
+    );
+  }
+
   public ack(socket: FakeSocket): void {
     socket.queue(
       encode((encoder) => {
@@ -230,11 +252,13 @@ let clientDoc = new Y.Doc();
 
 const getStatus = (): string | undefined => states.at(-1)?.status;
 
-const start = (): CollaborationConnection => {
+const start = (
+  pageAccess: "editor" | "owner" | "viewer" = "editor",
+): CollaborationConnection => {
   connection = createCollaborationConnection({
     documentId: DOCUMENT_ID,
     document: clientDoc,
-    access: "editor",
+    access: pageAccess,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -526,5 +550,129 @@ describe("createCollaborationConnection", () => {
     expect(socket.lastAwareness?.get(clientDoc.clientID)).toMatchObject({
       cursor: 100,
     });
+  });
+  it("чужая правка от сервера (без ack) — Saved, неподтверждённых правок нет", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    FakeSocket.room!.relay(socket, (doc) => {
+      const line = doc.getXmlFragment("default").get(0);
+
+      if (line instanceof Y.XmlElement) {
+        const text = line.get(0);
+
+        if (text instanceof Y.XmlText) {
+          text.insert(0, "Theirs ");
+        }
+      }
+    });
+    socket.deliver();
+
+    expect(getText(clientDoc)).toBe("<paragraph>Theirs Hello</paragraph>");
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+      hasChanged: true,
+    });
+  });
+
+  it("viewer: даже изменённый локально Y.Doc не даёт Saving… и неподтверждённых правок", async () => {
+    access = "viewer";
+    start("viewer");
+    await openSocket();
+    FakeSocket.room!.isAcking = false;
+    // Так y-tiptap удаляет у viewer'а элемент, который ProseMirror не
+    // строит: сервер такое обновление viewer'а отбрасывает.
+    typeInClient("?");
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+  });
+
+  it("закрытие сторожем provider'а (30 s без сообщений) — ровно один новый сокет, с новым ticket", async () => {
+    const current = start();
+    const first = await openSocket();
+
+    // lib0 читает время через Date.now, взятый при импорте, и поддельные
+    // таймеры его не двигают: «последнее сообщение» сдвигается в прошлое
+    // вручную, а интервал сторожа (3 s) — поддельный.
+    current.provider.wsLastMessageReceived = 0;
+    // Новый ticket идёт дольше, чем пауза y-websocket (200 ms): его
+    // собственный setupWS успел бы открыть сокет со старым ticket.
+    getTicket.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({
+              status: "success",
+              data: { ticket: "T2", url: URL_BASE, access: "editor" },
+            });
+          }, 500);
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(getLastSocket()).not.toBe(first);
+    expect(getLastSocket().url).toBe(
+      `${URL_BASE}/yjs/${DOCUMENT_ID}?ticket=T2`,
+    );
+  });
+
+  it("паузы между попытками: 100, 200, 400 … 2500 ms; после синхронизации снова 100", async () => {
+    ticketResult = (): CollaborationTicketActionResult => ({
+      status: "error",
+      message: "Down",
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const delays = [100, 200, 400, 800, 1600, 2500, 2500];
+
+    for (const [index, delay] of delays.entries()) {
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(getTicket).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(getTicket).toHaveBeenCalledTimes(index + 2);
+    }
+
+    ticketResult = null;
+    await vi.advanceTimersByTimeAsync(2500);
+
+    const socket = getLastSocket();
+
+    socket.open();
+    socket.deliver();
+    expect(getStatus()).toBe("saved");
+
+    const calls = getTicket.mock.calls.length;
+
+    socket.serverClose(1006);
+    await vi.advanceTimersByTimeAsync(99);
+    expect(getTicket).toHaveBeenCalledTimes(calls);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getTicket).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("ticket с другой ролью, а страница так и не пересобралась — через 5 s access-changed с Reload", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    access = "viewer";
+    socket.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onAccessChange).toHaveBeenCalledTimes(1);
+    expect(getStatus()).not.toBe("access-changed");
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(getStatus()).toBe("access-changed");
+    expect(FakeSocket.instances).toEqual([socket]);
   });
 });

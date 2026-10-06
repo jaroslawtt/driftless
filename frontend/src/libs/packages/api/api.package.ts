@@ -102,7 +102,8 @@ const requestApi = async (
 
 // COLLABORATION_URL: where the browser opens the collaboration websocket
 // (ADR-0010, decision 3) — a ws: or wss: URL with no path, query or
-// fragment, the backend's websocket origin. Read on the server only, like
+// fragment, the backend's websocket origin; wss: only in production, where
+// the page itself is served over https. Read on the server only, like
 // API_BASE_URL, and handed to the browser with each ticket, so it is not
 // baked into the bundle at build. Unset, the dev backend.
 const collaborationUrlSchema = z.url({ protocol: /^wss?$/ }).refine((value) => {
@@ -116,22 +117,35 @@ const collaborationUrlSchema = z.url({ protocol: /^wss?$/ }).refine((value) => {
   return (
     (url.pathname === "/" || url.pathname === "") &&
     url.search === "" &&
-    url.hash === ""
+    url.hash === "" &&
+    (process.env.NODE_ENV !== "production" || url.protocol === "wss:")
   );
 });
+
+// The last COLLABORATION_URL reported as unusable: each bad value is logged
+// once, not on every ticket.
+let reportedCollaborationUrl: null | string = null;
 
 /**
  * The collaboration endpoint the browser connects to:
  * `<COLLABORATION_URL>/collaboration`, to which the client adds
  * `/<protocol>/<documentId>?ticket=…`. null when COLLABORATION_URL is not
- * a websocket origin: the caller answers with its generic error rather
- * than send the browser somewhere unchecked.
+ * a websocket origin (logged on the server once per value): the caller
+ * answers with its generic error rather than send the browser somewhere
+ * unchecked, and the page stays Offline.
  */
 const getCollaborationUrl = (): null | string => {
   const raw = process.env["COLLABORATION_URL"] ?? DEFAULT_COLLABORATION_URL;
   const parsed = collaborationUrlSchema.safeParse(raw);
 
   if (!parsed.success) {
+    if (reportedCollaborationUrl !== raw) {
+      reportedCollaborationUrl = raw;
+      console.error(
+        "COLLABORATION_URL is not a websocket origin (ws: or wss:, wss: in production, no path): live editing cannot connect.",
+      );
+    }
+
     return null;
   }
 

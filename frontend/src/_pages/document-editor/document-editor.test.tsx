@@ -21,6 +21,7 @@ import {
   it,
   vi,
 } from "vitest";
+import * as Y from "yjs";
 import {
   DocumentEditorPage,
   generateDocumentEditorMetadata,
@@ -29,9 +30,9 @@ import {
 import { WEEKLY_PLAN_CONTENT } from "./libs/constants/constants";
 import {
   type CollaborationConnection,
-  createCollaborationConnection,
-  reloadPage,
-} from "./libs/helpers/helpers";
+  type createCollaborationConnection,
+} from "./libs/helpers/create-collaboration-connection.helper";
+import { reloadPage } from "./libs/helpers/helpers";
 import { type CollaborationConnectionState } from "./libs/types/types";
 import NewDocumentRoute from "~/app/documents/new/page";
 import {
@@ -97,7 +98,7 @@ vi.mock("./libs/helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
 // подделка: connect() сразу «синхронизирует» Y.Doc страницы с комнатой, в
 // которой лежит content из GET /documents/:id (как его строит сервер), а
 // тест сам двигает состояние соединения (emit).
-type FakeConnection = CollaborationConnection & {
+type FakeConnection = Omit<CollaborationConnection, "provider"> & {
   options: Parameters<typeof createCollaborationConnection>[0];
   emit: (patch: Partial<CollaborationConnectionState>) => void;
 };
@@ -594,6 +595,7 @@ describe("DocumentEditorPage", () => {
     expect(screen.getByText("71 words")).toBeVisible();
     // Без версии: она считает записи комнаты, а не чьи-то сохранения.
     expect(screen.getByText("Created 14 Jan")).toBeVisible();
+    expect(screen.queryByText(/version/)).toBeNull();
   });
 
   it("сайдбар: последние документы из GET /documents, открытый — текущий", async () => {
@@ -2194,6 +2196,14 @@ describe("совместная правка (ADR-0010)", () => {
     ["too-large", "This document is too large to save."],
     ["reloaded-elsewhere", "This document was reloaded elsewhere."],
     ["unavailable", "This document is no longer available to you."],
+    ["cannot-open", "This document can't be opened for editing."],
+    ["protocol-conflict", "This document was changed elsewhere."],
+    [
+      "rate-limited",
+      "Too many changes at once. Your latest edits may not be saved.",
+    ],
+    ["closed", "The connection to this document was closed."],
+    ["access-changed", "Your access to this document changed."],
   ] as const)(
     "%s — сообщение, Reload без вопроса, редактор только для чтения",
     async (status, message) => {
@@ -2248,6 +2258,29 @@ describe("совместная правка (ADR-0010)", () => {
     );
     expect(getSaveAlert()).toHaveTextContent(
       "This document has content this page can't show.",
+    );
+    expect(editor.isEditable).toBe(false);
+  });
+
+  it("удалённая правка, которую схема редактора не держит, останавливает соединение (enableContentCheck)", async () => {
+    const { editor } = await renderSignedIn().then(findEditor);
+    const { document: doc } = getConnection().options;
+    const block = new Y.XmlElement("paragraph");
+    const text = new Y.XmlText();
+
+    // Код и жирный на одном тексте: ProseMirror держит рядом с code никакую
+    // другую метку. Узел y-tiptap строит (createChecked меток не сводит),
+    // а doc.check() отвергает набор меток.
+    text.insert(0, "Mixed", { code: {}, bold: {} });
+    block.insert(0, [text]);
+    act(() => {
+      doc.transact(() => {
+        doc.getXmlFragment("default").insert(1, [block]);
+      }, "server");
+    });
+
+    expect(getConnection().fail).toHaveBeenCalledExactlyOnceWith(
+      "content-error",
     );
     expect(editor.isEditable).toBe(false);
   });

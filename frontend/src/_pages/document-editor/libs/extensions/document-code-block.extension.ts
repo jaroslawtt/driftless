@@ -21,11 +21,8 @@ import yaml from "highlight.js/lib/languages/yaml";
 import { createLowlight } from "lowlight";
 import { CodeBlockView } from "../components/code-block-view/code-block-view";
 import { CODE_BLOCK_LANGUAGE_SHORTCUT } from "../constants/constants";
-import {
-  getChangedRanges,
-  getCodeBlockLanguage,
-  hasRemoteChange,
-} from "../helpers/helpers";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
+import { getChangedRanges, getCodeBlockLanguage } from "../helpers/helpers";
 
 const DEFAULT_LANGUAGE = CODE_BLOCK_LANGUAGES[0];
 

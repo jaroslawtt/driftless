@@ -2,6 +2,7 @@ import {
   CollaborationCloseCode,
   CollaborationProtocol,
   CollaborationYjsMessageType,
+  DocumentAccess,
   type DocumentAccessValue,
   getDocumentSchemaVersion,
 } from "@shared/index";
@@ -28,6 +29,9 @@ const FIRST_SYNC_TIMEOUT = 5000;
 // every keystroke would otherwise send one message per key (ticket 04 puts
 // the cursor in presence).
 const AWARENESS_INTERVAL = 100;
+// How long a role change may take to redraw the page before the status
+// offers Reload instead.
+const ACCESS_CHANGE_TIMEOUT = 5000;
 // What a websocket close that is not one of ours means: try again.
 const RECONNECT = "reconnect";
 
@@ -51,6 +55,9 @@ type Options = {
 type CollaborationConnection = {
   // This tab's presence in the room (the cursor, from ticket 04).
   awareness: Awareness;
+  // The y-websocket provider itself: CollaborationCaret (ticket 04) takes
+  // it, and tests reach its watchdog through it.
+  provider: WebsocketProvider;
   // Starts the first attempt.
   connect: () => void;
   // Stops syncing for good with this status: the editor's content check
@@ -104,14 +111,17 @@ const getCloseOutcome = (code: number): CloseOutcome => {
   }
 };
 
-// Whether `local` holds a change `remote` lacks: a client whose clock is
-// ahead of the server's.
+// Whether `local` holds a change of one of `clients` that `remote` lacks.
+// Only this tab's own client ids count: the server acknowledges a change to
+// its author alone, and sends everyone else just the change, so another
+// client's clock in `remote` lags behind what this tab already holds.
 const isAhead = (
   local: Map<number, number>,
   remote: Map<number, number>,
+  clients: ReadonlySet<number>,
 ): boolean => {
-  for (const [client, clock] of local) {
-    if ((remote.get(client) ?? 0) < clock) {
+  for (const client of clients) {
+    if ((remote.get(client) ?? 0) < (local.get(client) ?? 0)) {
       return true;
     }
   }
@@ -162,6 +172,9 @@ const createCollaborationConnection = ({
   });
   const schemaVersion = getDocumentSchemaVersion();
   const knownClientIds = new Set<number>();
+  // The client ids this tab's own changes were made under (Yjs may change
+  // its id mid-session if another client uses the same one).
+  const ownClientIds = new Set<number>();
   let serverState = new Map<number, number>();
   let finalStatus: CollaborationFinalStatus | null = null;
   let isStarted = false;
@@ -172,12 +185,21 @@ const createCollaborationConnection = ({
   let failedAttempts = 0;
   let retryTimer: null | ReturnType<typeof setTimeout> = null;
   let firstSyncTimer: null | ReturnType<typeof setTimeout> = null;
+  let accessChangeTimer: null | ReturnType<typeof setTimeout> = null;
   let lastState: CollaborationConnectionState | null = null;
 
+  // A viewer's changes are never acknowledged (the server drops them), and
+  // a viewer makes none of its own: only y-tiptap may touch its Y.Doc (an
+  // element ProseMirror cannot build). It never waits for the server.
   const hasUnconfirmedChanges = (): boolean => {
     return (
       isSynced &&
-      isAhead(Y.decodeStateVector(Y.encodeStateVector(document)), serverState)
+      access !== DocumentAccess.VIEWER &&
+      isAhead(
+        Y.decodeStateVector(Y.encodeStateVector(document)),
+        serverState,
+        ownClientIds,
+      )
     );
   };
 
@@ -274,6 +296,14 @@ const createCollaborationConnection = ({
         if (result.data.access !== access) {
           stop();
           onAccessChange();
+          // The page is drawn again with the new role and this connection
+          // destroyed with it; if that does not happen (the refresh failed,
+          // or brought the old role back), the page says so and offers
+          // Reload rather than sit there without a connection.
+          accessChangeTimer = setTimeout(() => {
+            accessChangeTimer = null;
+            finish("access-changed");
+          }, ACCESS_CHANGE_TIMEOUT);
 
           return;
         }
@@ -387,7 +417,12 @@ const createCollaborationConnection = ({
   });
   provider.on("status", emit);
 
-  const onDocumentUpdate = (): void => {
+  const onDocumentUpdate = (_update: Uint8Array, origin: unknown): void => {
+    // Everything the provider applies came from the server.
+    if (origin !== provider) {
+      ownClientIds.add(document.clientID);
+    }
+
     // The first sync fills the Y.Doc before the provider calls it synced.
     if (isSynced) {
       hasChanged = true;
@@ -453,6 +488,7 @@ const createCollaborationConnection = ({
 
   return {
     awareness,
+    provider,
     connect: (): void => {
       if (isStarted || isStopped) {
         return;
@@ -470,6 +506,10 @@ const createCollaborationConnection = ({
     fail: finish,
     destroy: (): void => {
       stop();
+
+      if (accessChangeTimer !== null) {
+        clearTimeout(accessChangeTimer);
+      }
 
       if (awarenessTimer !== null) {
         clearTimeout(awarenessTimer);

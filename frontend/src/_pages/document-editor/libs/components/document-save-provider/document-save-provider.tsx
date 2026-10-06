@@ -16,9 +16,8 @@ import { Doc } from "yjs";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
-  createDocumentSaver,
-  reloadPage,
-} from "../../helpers/helpers";
+} from "../../helpers/create-collaboration-connection.helper";
+import { createDocumentSaver, reloadPage } from "../../helpers/helpers";
 import {
   type AutosaveStatus,
   type CollaborationConnectionState,
