@@ -1,7 +1,7 @@
 # 01 — Websocket-сервер, ticket, комнаты Yjs и хранение состояния
 
 Type: task
-Status: claimed — 2026-10-06
+Status: done — 2026-10-06, PR #37
 Blocked by: —
 Source: [ADR-0010](../../../docs/adr/0010-real-time-collaboration-crdt.md), решения 1–10
 
