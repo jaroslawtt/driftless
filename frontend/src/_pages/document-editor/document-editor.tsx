@@ -3,13 +3,13 @@ import { type Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
 import {
+  CollaborativeDocumentWorkspace,
   DocumentSaveProvider,
   DraftDocumentProvider,
   DraftDocumentTitle,
   EditorTopBar,
   NewDocumentWorkspace,
   RecentDocumentsNav,
-  StoredDocumentWorkspace,
 } from "./libs/components/components";
 import { RECENT_DOCUMENTS_LIMIT } from "./libs/constants/constants";
 import { getDocumentLabels } from "./libs/helpers/helpers";
@@ -126,7 +126,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
               { name: shortName, initials, tone: AvatarTone.DARK },
             ]}
           />
-          <StoredDocumentWorkspace
+          <CollaborativeDocumentWorkspace
             title={document.title}
             editedLabel={editedLabel}
             createdLabel={createdLabel}

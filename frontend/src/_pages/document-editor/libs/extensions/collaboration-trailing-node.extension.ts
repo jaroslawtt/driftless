@@ -1,5 +1,5 @@
 import { skipTrailingNodeMeta } from "@tiptap/extensions";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Extension } from "@tiptap/react";
 import { hasRemoteChange } from "../helpers/helpers";
 
@@ -20,7 +20,11 @@ const CollaborationTrailingNode = Extension.create({
     return [
       new Plugin({
         key: new PluginKey(this.name),
-        appendTransaction: (transactions, _oldState, newState) => {
+        appendTransaction: (
+          transactions,
+          _oldState,
+          newState,
+        ): null | Transaction => {
           const { doc, schema, tr } = newState;
           const paragraph = schema.nodes["paragraph"];
 

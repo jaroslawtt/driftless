@@ -8,8 +8,9 @@ import { type Doc } from "yjs";
 import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
-import { CollaborationTrailingNode } from "./collaboration-trailing-node.extension";
 import { ChecklistItem } from "./checklist-item.extension";
+import { CollaborationReadOnly } from "./collaboration-read-only.extension";
+import { CollaborationTrailingNode } from "./collaboration-trailing-node.extension";
 import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentCodeBlock } from "./document-code-block.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
@@ -60,8 +61,9 @@ import { SlashMenu } from "./slash-menu.extension";
 // Collaboration extension over its COLLABORATION_FRAGMENT_NAME fragment,
 // with Yjs's undo (Mod-z, Mod-y, Shift-Mod-z: only this client's changes)
 // in place of StarterKit's undoRedo, and CollaborationTrailingNode in place
-// of its trailingNode (decision 13). It adds no node or mark either: the
-// static render and the summary use the list without it.
+// of its trailingNode (decision 13), and CollaborationReadOnly, which keeps
+// a read-only editor from writing to the Y.Doc. It adds no node or mark
+// either: the static render and the summary use the list without it.
 const getDocumentExtensions = (
   editedLabel: string,
   {
@@ -79,6 +81,7 @@ const getDocumentExtensions = (
             field: COLLABORATION_FRAGMENT_NAME,
           }),
           CollaborationTrailingNode,
+          CollaborationReadOnly,
         ];
 
   return [

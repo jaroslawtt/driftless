@@ -31,6 +31,11 @@ beforeAll(() => {
 
 // Сохранение здесь не проверяется (его проверяет document-editor.test.tsx):
 // действия, которые ходят в backend, подменены.
+// DocumentSaveProvider берёт роутер (router.refresh при смене роли).
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({ refresh: vi.fn() })),
+}));
+
 vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(),
   documentUpdateAction: vi.fn(),

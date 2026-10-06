@@ -1,0 +1,530 @@
+import {
+  CollaborationCloseCode,
+  CollaborationYjsMessageType,
+  getDocumentSchemaVersion,
+} from "@shared/index";
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyAwarenessUpdate, Awareness } from "y-protocols/awareness";
+import * as syncProtocol from "y-protocols/sync";
+import * as Y from "yjs";
+import { type CollaborationConnectionState } from "../types/types";
+import {
+  type CollaborationConnection,
+  createCollaborationConnection,
+} from "./create-collaboration-connection.helper";
+import { type CollaborationTicketActionResult } from "~/packages/documents/documents";
+
+// jsdom не открывает websocket: FakeSocket — то, что видит провайдер, а
+// Room — сервер комнаты в памяти (y-protocols, как backend): sync step 1
+// при входе, ответ на sync step 1 клиента, ack со своим state vector после
+// каждой принятой правки. Сообщения сервера копятся в очереди и доходят до
+// клиента по deliver(), в том порядке, в котором их отправил бы backend:
+// его sync step 1 уходит при входе, раньше ответа на step 1 клиента.
+
+const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+const URL_BASE = "ws://localhost:3001/collaboration";
+
+const encode = (write: (encoder: encoding.Encoder) => void): Uint8Array => {
+  const encoder = encoding.createEncoder();
+
+  write(encoder);
+
+  return encoding.toUint8Array(encoder);
+};
+
+class Room {
+  public readonly doc: Y.Doc;
+
+  // Обновления от клиентов, которые комната приняла.
+  public readonly received: Uint8Array[] = [];
+
+  public isAcking = true;
+
+  public constructor(doc: Y.Doc) {
+    this.doc = doc;
+  }
+
+  public join(socket: FakeSocket): void {
+    socket.queue(
+      encode((encoder) => {
+        encoding.writeVarUint(encoder, CollaborationYjsMessageType.SYNC);
+        syncProtocol.writeSyncStep1(encoder, this.doc);
+      }),
+    );
+  }
+
+  public receive(socket: FakeSocket, message: Uint8Array): void {
+    const decoder = decoding.createDecoder(message);
+    const type = decoding.readVarUint(decoder);
+
+    if (type !== CollaborationYjsMessageType.SYNC) {
+      return;
+    }
+
+    const syncType = decoding.readVarUint(decoder);
+    const payload = decoding.readVarUint8Array(decoder);
+
+    if (syncType === syncProtocol.messageYjsSyncStep1) {
+      socket.queue(
+        encode((encoder) => {
+          encoding.writeVarUint(encoder, CollaborationYjsMessageType.SYNC);
+          syncProtocol.writeSyncStep2(encoder, this.doc, payload);
+        }),
+      );
+
+      return;
+    }
+
+    this.received.push(payload);
+    Y.applyUpdate(this.doc, payload);
+
+    if (this.isAcking) {
+      this.ack(socket);
+    }
+  }
+
+  public ack(socket: FakeSocket): void {
+    socket.queue(
+      encode((encoder) => {
+        encoding.writeVarUint(encoder, CollaborationYjsMessageType.ACK);
+        encoding.writeVarUint8Array(encoder, Y.encodeStateVector(this.doc));
+      }),
+    );
+  }
+}
+
+class FakeSocket {
+  public static readonly OPEN = 1;
+
+  public static instances: FakeSocket[] = [];
+
+  public static room: null | Room = null;
+
+  public readonly OPEN = 1;
+
+  public binaryType = "blob";
+
+  public readyState = 0;
+
+  public readonly url: string;
+
+  public onclose: ((event: { code: number; reason: string }) => void) | null =
+    null;
+
+  public onerror: ((event: unknown) => void) | null = null;
+
+  public onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
+
+  public onopen: (() => void) | null = null;
+
+  // Присутствие из последнего awareness-сообщения клиента.
+  public lastAwareness: Map<number, Record<string, unknown>> | null = null;
+
+  // Сообщения клиента: [тип, тип sync] каждого.
+  public readonly sent: number[][] = [];
+
+  private readonly inbox: Uint8Array[] = [];
+
+  public constructor(url: string) {
+    this.url = url;
+    FakeSocket.instances.push(this);
+  }
+
+  public close(): void {
+    this.readyState = 3;
+  }
+
+  // Сервер принял соединение: вход в комнату, потом open у клиента.
+  public open(): void {
+    this.readyState = 1;
+    FakeSocket.room?.join(this);
+    this.onopen?.();
+  }
+
+  public queue(message: Uint8Array): void {
+    this.inbox.push(message);
+  }
+
+  public deliver(): void {
+    while (this.inbox.length > 0) {
+      const message = this.inbox.shift();
+
+      if (message !== undefined) {
+        this.onmessage?.({ data: message.slice().buffer });
+      }
+    }
+  }
+
+  public send(data: ArrayBuffer | Uint8Array): void {
+    const message = new Uint8Array(data);
+    const decoder = decoding.createDecoder(message);
+    const type = decoding.readVarUint(decoder);
+
+    if (type === CollaborationYjsMessageType.AWARENESS) {
+      const update = decoding.readVarUint8Array(decoder);
+      const remote = new Awareness(new Y.Doc());
+
+      remote.setLocalState(null);
+      applyAwarenessUpdate(remote, update, null);
+      this.lastAwareness = remote.getStates();
+    }
+
+    this.sent.push(
+      type === CollaborationYjsMessageType.SYNC
+        ? [type, decoding.readVarUint(decoder)]
+        : [type],
+    );
+    FakeSocket.room?.receive(this, message);
+  }
+
+  public serverClose(code: number): void {
+    this.readyState = 3;
+    this.onclose?.({ code, reason: "" });
+  }
+}
+
+const getLastSocket = (): FakeSocket => {
+  const socket = FakeSocket.instances.at(-1);
+
+  if (socket === undefined) {
+    throw new Error("Сокета нет");
+  }
+
+  return socket;
+};
+
+// Комната с документом «Hello»: клиент Y.Doc сервера — свой у каждой
+// сборки, как у комнаты, построенной из JSON заново.
+const createRoomDoc = (): Y.Doc => {
+  const doc = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+
+  paragraph.insert(0, [new Y.XmlText("Hello")]);
+  doc.getXmlFragment("default").insert(0, [paragraph]);
+
+  return doc;
+};
+
+const getText = (doc: Y.Doc): string => {
+  return doc.getXmlFragment("default").toString();
+};
+
+let tickets = 0;
+let access: "editor" | "owner" | "viewer" = "editor";
+let ticketResult: (() => CollaborationTicketActionResult) | null = null;
+const getTicket = vi.fn(
+  (): Promise<CollaborationTicketActionResult> =>
+    Promise.resolve(
+      ticketResult?.() ?? {
+        status: "success",
+        data: { ticket: `T${String((tickets += 1))}`, url: URL_BASE, access },
+      },
+    ),
+);
+const onAccessChange = vi.fn();
+let states: CollaborationConnectionState[] = [];
+let connection: CollaborationConnection | null = null;
+let clientDoc = new Y.Doc();
+
+const getStatus = (): string | undefined => states.at(-1)?.status;
+
+const start = (): CollaborationConnection => {
+  connection = createCollaborationConnection({
+    documentId: DOCUMENT_ID,
+    document: clientDoc,
+    access: "editor",
+    getTicket,
+    onStateChange: (state) => {
+      states.push(state);
+    },
+    onAccessChange,
+    WebSocketPolyfill: FakeSocket as unknown as typeof WebSocket,
+  });
+  connection.connect();
+
+  return connection;
+};
+
+// Ticket запрошен, сокет создан и принят сервером, сообщения доставлены.
+const openSocket = async (): Promise<FakeSocket> => {
+  await vi.advanceTimersByTimeAsync(0);
+
+  const socket = getLastSocket();
+
+  socket.open();
+  socket.deliver();
+
+  return socket;
+};
+
+const typeInClient = (text: string): void => {
+  const paragraph = clientDoc.getXmlFragment("default").get(0);
+
+  if (!(paragraph instanceof Y.XmlElement)) {
+    throw new Error("Нет абзаца");
+  }
+
+  const line = paragraph.get(0);
+
+  if (!(line instanceof Y.XmlText)) {
+    throw new Error("Нет текста");
+  }
+
+  line.insert(line.length, text);
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  FakeSocket.instances = [];
+  FakeSocket.room = new Room(createRoomDoc());
+  tickets = 0;
+  access = "editor";
+  ticketResult = null;
+  states = [];
+  clientDoc = new Y.Doc();
+});
+
+afterEach(() => {
+  connection?.destroy();
+  connection = null;
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+describe("createCollaborationConnection", () => {
+  it("ticket с версией схемы, адрес /yjs/<id>?ticket=…; после синхронизации — Saved", async () => {
+    start();
+
+    expect(getStatus()).toBe("connecting");
+
+    const socket = await openSocket();
+
+    expect(getTicket).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      getDocumentSchemaVersion(),
+    );
+    expect(socket.url).toBe(`${URL_BASE}/yjs/${DOCUMENT_ID}?ticket=T1`);
+    expect(socket.binaryType).toBe("arraybuffer");
+    expect(getText(clientDoc)).toBe("<paragraph>Hello</paragraph>");
+    expect(states.at(-1)).toEqual({
+      status: "saved",
+      isSynced: true,
+      hasUnconfirmedChanges: false,
+      hasChanged: false,
+    });
+  });
+
+  it("правка без ack — Saving…, ack сервера — Saved", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    FakeSocket.room!.isAcking = false;
+    typeInClient(" world");
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saving",
+      hasUnconfirmedChanges: true,
+      hasChanged: true,
+    });
+
+    FakeSocket.room!.ack(socket);
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+    expect(getText(FakeSocket.room!.doc)).toBe(
+      "<paragraph>Hello world</paragraph>",
+    );
+  });
+
+  it("обрыв — Offline; каждая попытка берёт новый ticket; правка без связи доходит после", async () => {
+    start();
+
+    const first = await openSocket();
+
+    first.serverClose(1006);
+    typeInClient("!");
+
+    expect(states.at(-1)).toMatchObject({
+      status: "offline",
+      hasUnconfirmedChanges: true,
+    });
+
+    await vi.advanceTimersByTimeAsync(200);
+
+    const second = getLastSocket();
+
+    expect(second).not.toBe(first);
+    expect(second.url).toBe(`${URL_BASE}/yjs/${DOCUMENT_ID}?ticket=T2`);
+
+    second.open();
+    second.deliver();
+
+    expect(getStatus()).toBe("saved");
+    expect(getText(FakeSocket.room!.doc)).toBe("<paragraph>Hello!</paragraph>");
+  });
+
+  it.each([
+    [CollaborationCloseCode.ROLE_CHANGED],
+    [CollaborationCloseCode.SERVER_RESTART],
+    [CollaborationCloseCode.SESSION_ENDED],
+  ])("код %i — новая попытка с новым ticket", async (code) => {
+    start();
+
+    const socket = await openSocket();
+
+    socket.serverClose(code);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(getLastSocket()).not.toBe(socket);
+  });
+
+  it.each([
+    [CollaborationCloseCode.CANNOT_OPEN, "cannot-open"],
+    [CollaborationCloseCode.ACCESS_REVOKED, "access-revoked"],
+    [CollaborationCloseCode.DOCUMENT_DELETED, "deleted"],
+    [CollaborationCloseCode.PROTOCOL_CONFLICT, "protocol-conflict"],
+    [CollaborationCloseCode.DOCUMENT_TOO_LARGE, "too-large"],
+    [CollaborationCloseCode.INVALID_CHANGE, "invalid-change"],
+    [CollaborationCloseCode.SCHEMA_MISMATCH, "schema-mismatch"],
+    [CollaborationCloseCode.RATE_LIMITED, "rate-limited"],
+    [4499, "closed"],
+  ])(
+    "код %i — конечное состояние %s, новых попыток нет",
+    async (code, status) => {
+      start();
+
+      const socket = await openSocket();
+
+      socket.serverClose(code);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(getStatus()).toBe(status);
+      expect(getTicket).toHaveBeenCalledTimes(1);
+      expect(FakeSocket.instances).toEqual([socket]);
+    },
+  );
+
+  it("ticket с другой ролью — onAccessChange, соединения нет", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    access = "viewer";
+    socket.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    expect(onAccessChange).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.instances).toEqual([socket]);
+  });
+
+  it("ticket — 404: unavailable; ошибка action — новая попытка", async () => {
+    ticketResult = (): CollaborationTicketActionResult => ({
+      status: "error",
+      message: "Down",
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(FakeSocket.instances).toEqual([]);
+
+    ticketResult = (): CollaborationTicketActionResult => ({
+      status: "not-found",
+    });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(getStatus()).toBe("unavailable");
+  });
+
+  it("первая синхронизация дольше 5 s — Offline поверх статичного текста", async () => {
+    ticketResult = (): CollaborationTicketActionResult => ({
+      status: "error",
+      message: "Down",
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(4999);
+
+    expect(getStatus()).toBe("connecting");
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(states.at(-1)).toMatchObject({ status: "offline", isSynced: false });
+  });
+
+  it("комната пересобрана из JSON: клиент не шлёт свой Y.Doc и останавливается", async () => {
+    start();
+
+    const first = await openSocket();
+
+    first.serverClose(1006);
+    typeInClient("!");
+    // Та же «Hello», но построенная заново: другие структуры.
+    FakeSocket.room = new Room(createRoomDoc());
+    await vi.advanceTimersByTimeAsync(200);
+
+    const second = getLastSocket();
+
+    second.open();
+    second.deliver();
+
+    expect(getStatus()).toBe("reloaded-elsewhere");
+    // Только sync step 1 при открытии: ни step 2, ни update.
+    expect(
+      second.sent.filter(([type]) => type === CollaborationYjsMessageType.SYNC),
+    ).toEqual([
+      [CollaborationYjsMessageType.SYNC, syncProtocol.messageYjsSyncStep1],
+    ]);
+    expect(FakeSocket.room.received).toEqual([]);
+    expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
+    expect(getText(clientDoc)).toBe("<paragraph>Hello!</paragraph>");
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it("fail(content-error) — конечное состояние, соединение закрыто", async () => {
+    const current = start();
+
+    await openSocket();
+    current.fail("content-error");
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStatus()).toBe("content-error");
+    expect(getTicket).toHaveBeenCalledTimes(1);
+  });
+
+  it("присутствие уходит не чаще 10 раз в секунду, последнее состояние доходит", async () => {
+    const current = start();
+    const socket = await openSocket();
+    const getAwarenessMessages = (): number[][] => {
+      return socket.sent.filter(
+        ([type]) => type === CollaborationYjsMessageType.AWARENESS,
+      );
+    };
+    const before = getAwarenessMessages().length;
+
+    // Курсор двигается каждые 10 ms в течение секунды.
+    for (let step = 1; step <= 100; step += 1) {
+      current.awareness.setLocalStateField("cursor", step);
+      await vi.advanceTimersByTimeAsync(10);
+    }
+
+    await vi.advanceTimersByTimeAsync(100);
+
+    const sent = getAwarenessMessages().length - before;
+
+    expect(sent).toBeGreaterThanOrEqual(9);
+    expect(sent).toBeLessThanOrEqual(11);
+    expect(socket.lastAwareness?.get(clientDoc.clientID)).toMatchObject({
+      cursor: 100,
+    });
+  });
+});

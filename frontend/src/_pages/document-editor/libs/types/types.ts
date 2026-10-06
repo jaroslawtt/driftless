@@ -52,9 +52,57 @@ type AutosaveOutcome = Extract<
   "conflict" | "error" | "forbidden" | "invalid" | "saved" | "too-large"
 >;
 
+// Why a collaborative document stopped syncing for good (ADR-0010,
+// decisions 8 and 9): a close code the server ends the connection with, the
+// editor's content check (contentError), a ticket refused with 404, or a
+// room rebuilt from the stored JSON while this tab was away
+// (reloaded-elsewhere: sending this tab's Y.Doc to it would double the
+// text). Each has its message and Reload; none reconnects by itself.
+type CollaborationFinalStatus =
+  | "access-revoked"
+  | "cannot-open"
+  | "closed"
+  | "content-error"
+  | "deleted"
+  | "invalid-change"
+  | "protocol-conflict"
+  | "rate-limited"
+  | "reloaded-elsewhere"
+  | "schema-mismatch"
+  | "too-large"
+  | "unavailable";
+
+// Where a collaborative document's connection stands (ADR-0010, decision
+// 11). connecting: not synced with the room yet since the page opened;
+// saving: synced, with changes of this tab the server has not acknowledged;
+// saved: synced, everything acknowledged; offline: the connection dropped,
+// or the first one has not come up for a while, and attempts go on.
+type CollaborationStatus =
+  | "connecting"
+  | "offline"
+  | "saved"
+  | "saving"
+  | CollaborationFinalStatus;
+
+// What the page reads off the connection.
+type CollaborationConnectionState = {
+  status: CollaborationStatus;
+  // The first sync with the room is done: the editor may mount on the
+  // Y.Doc (ADR-0010, decision 7). Stays true after a drop.
+  isSynced: boolean;
+  // The Y.Doc holds changes of this tab the server has not acknowledged:
+  // closing the tab would lose them (beforeunload).
+  hasUnconfirmedChanges: boolean;
+  // The document changed after the first sync, here or elsewhere.
+  hasChanged: boolean;
+};
+
 export {
   type AutosaveOutcome,
   type AutosaveStatus,
+  type CollaborationConnectionState,
+  type CollaborationFinalStatus,
+  type CollaborationStatus,
   type BlockType,
   type DocumentInsertItem,
   type DocumentTemplate,

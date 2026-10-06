@@ -454,16 +454,15 @@ describe("формат Yjs: helper'ы shared против y-tiptap", () => {
 
   it("редактор с Collaboration над фрагментом сервера даёт тот же getJSON(), что редактор с setContent", () => {
     const current = createEditor(EVERY_BLOCK_AND_MARK_HTML);
-    const stored = documentContentValidationSchema.parse(
-      addTrailingParagraph(
-        sanitizeDocumentContent(
-          documentContentValidationSchema.parse(current.getJSON()),
-        ),
+    const withTrailingParagraph = addTrailingParagraph(
+      sanitizeDocumentContent(
+        documentContentValidationSchema.parse(current.getJSON()),
       ),
     );
+    const stored = documentContentValidationSchema.parse(withTrailingParagraph);
     const doc = new Y.Doc();
 
-    current.commands.setContent(stored);
+    current.commands.setContent(withTrailingParagraph);
     documentContentToYXmlFragment(
       stored,
       doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),

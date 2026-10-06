@@ -354,7 +354,11 @@ const DocumentTable = Table.extend({
         ? plugin
         : new Plugin({
             ...plugin.spec,
-            appendTransaction: (transactions, oldState, newState) => {
+            appendTransaction: (
+              transactions,
+              oldState,
+              newState,
+            ): null | Transaction | undefined => {
               return hasRemoteChange(transactions)
                 ? null
                 : appendTransaction(transactions, oldState, newState);

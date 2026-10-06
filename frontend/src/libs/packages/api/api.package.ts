@@ -105,22 +105,20 @@ const requestApi = async (
 // fragment, the backend's websocket origin. Read on the server only, like
 // API_BASE_URL, and handed to the browser with each ticket, so it is not
 // baked into the bundle at build. Unset, the dev backend.
-const collaborationUrlSchema = z
-  .url({ protocol: /^wss?$/ })
-  .refine((value) => {
-    // Zod runs the refinement after a failed format check too.
-    if (!URL.canParse(value)) {
-      return false;
-    }
+const collaborationUrlSchema = z.url({ protocol: /^wss?$/ }).refine((value) => {
+  // Zod runs the refinement after a failed format check too.
+  if (!URL.canParse(value)) {
+    return false;
+  }
 
-    const url = new URL(value);
+  const url = new URL(value);
 
-    return (
-      (url.pathname === "/" || url.pathname === "") &&
-      url.search === "" &&
-      url.hash === ""
-    );
-  });
+  return (
+    (url.pathname === "/" || url.pathname === "") &&
+    url.search === "" &&
+    url.hash === ""
+  );
+});
 
 /**
  * The collaboration endpoint the browser connects to:

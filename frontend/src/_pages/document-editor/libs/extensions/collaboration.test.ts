@@ -337,9 +337,12 @@ describe("два редактора над одной комнатой", () => {
         "paragraph:Tail",
       ]);
       expect(
-        client.doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME).toString(),
+        client.doc
+          .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+          .toString()
+          .replaceAll(String.fromCharCode(34), "'"),
       ).toBe(
-        '<heading level="1">Weekly plan</heading><paragraph>Tail</paragraph>',
+        "<heading level='1'>Weekly plan</heading><paragraph>Tail</paragraph>",
       );
     }
   });
@@ -385,7 +388,10 @@ describe("нормализаторы не трогают удалённую tran
   };
 
   it.each([
-    ["нумерованный список со start: NaN", (): Y.XmlElement => listWith(Number.NaN)],
+    [
+      "нумерованный список со start: NaN",
+      (): Y.XmlElement => listWith(Number.NaN),
+    ],
     ["блок кода с чужим языком", (): Y.XmlElement => codeBlockWith("cobol")],
     ["таблица с colspan 99", (): Y.XmlElement => tableWith(99)],
   ])("%s не создаёт локального update", (_name, create) => {
@@ -423,10 +429,7 @@ describe("нормализаторы не трогают удалённую tran
     deliver();
 
     for (const client of [ada, alan]) {
-      expect(describeBlocks(client.editor)).toEqual([
-        "heading:",
-        "paragraph:",
-      ]);
+      expect(describeBlocks(client.editor)).toEqual(["heading:", "paragraph:"]);
     }
 
     expect(alan.sent).toEqual([]);
@@ -467,5 +470,27 @@ describe("viewer", () => {
     expect(describeBlocks(viewer.editor)).toEqual(describeBlocks(ada.editor));
     expect(viewer.editor.isEditable).toBe(false);
     expect(viewer.sent).toEqual([]);
+  });
+
+  it("команда в редакторе только для чтения не меняет ни документ, ни Y.Doc", () => {
+    const state = getSeedState(WITH_BODY);
+    const viewer = createClient(state, { isEditable: false });
+    const before = describeBlocks(viewer.editor);
+
+    viewer.editor.commands.insertContentAt(1, "X");
+    viewer.editor.chain().selectAll().deleteSelection().run();
+
+    expect(describeBlocks(viewer.editor)).toEqual(before);
+    expect(viewer.sent).toEqual([]);
+  });
+
+  it("редактор, ставший только для чтения (конечное состояние), перестаёт писать в Y.Doc", () => {
+    const [ada] = createClients(WITH_BODY);
+
+    ada.editor.setEditable(false);
+    ada.editor.commands.insertContentAt(1, "X");
+
+    expect(describeBlocks(ada.editor)[0]).toBe("heading:Weekly plan");
+    expect(ada.sent).toEqual([]);
   });
 });

@@ -1,7 +1,11 @@
 "use client";
 import { DocumentAccess } from "@shared/index";
 import { type FC, useState } from "react";
-import { type AutosaveStatus } from "../../types/types";
+import { isCollaborationFinal } from "../../helpers/helpers";
+import {
+  type AutosaveStatus,
+  type CollaborationStatus,
+} from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { Button } from "~/libs/components/ui/ui";
 
@@ -17,6 +21,27 @@ const STATUS_LABEL = {
   forbidden:
     "You no longer have access to edit this document. Your edits here aren't saved.",
 } as const satisfies Record<AutosaveStatus, string>;
+
+// A stored document's connection (ADR-0010, decisions 9 and 11).
+const COLLABORATION_LABEL = {
+  connecting: "Connecting…",
+  saving: "Saving…",
+  saved: "Saved",
+  offline: "Offline — changes will sync when you reconnect",
+  "access-revoked": "You no longer have access to this document.",
+  unavailable: "This document is no longer available to you.",
+  deleted: "This document was deleted.",
+  "cannot-open": "This document can't be opened for editing.",
+  "protocol-conflict": "This document was changed elsewhere.",
+  "too-large": "This document is too large to save.",
+  "invalid-change": "This change couldn't be saved.",
+  "schema-mismatch": "A new version is available.",
+  "rate-limited":
+    "Too many changes at once. Your latest edits may not be saved.",
+  "content-error": "This document has content this page can't show.",
+  "reloaded-elsewhere": "This document was reloaded elsewhere.",
+  closed: "The connection to this document was closed.",
+} as const satisfies Record<CollaborationStatus, string>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
@@ -35,15 +60,24 @@ const isProblem = (status: AutosaveStatus): boolean => {
   );
 };
 
-// What the screen reader hears besides problems: "Saved" once, when a save
-// goes through after a failed one, so the user learns the problem is over.
+// What the screen reader hears besides problems: "Saved" once, when the
+// document is saved again after a problem that a later save ends (a failed
+// save, a dropped connection), so the user learns the problem is over.
 type Announcement = {
-  status: AutosaveStatus;
+  status: string;
   hasFailed: boolean;
   text: string;
 };
 
-const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
+const useRecoveryAnnouncement = ({
+  status,
+  isFailed,
+  isSaved,
+}: {
+  status: string;
+  isFailed: boolean;
+  isSaved: boolean;
+}): string => {
   const [announcement, setAnnouncement] = useState<Announcement>({
     status,
     hasFailed: false,
@@ -53,10 +87,7 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
   // Adjusted while rendering, not in an effect: the announcement follows the
   // status it is derived from within the same render.
   if (announcement.status !== status) {
-    const isRecovered = status === "saved" && announcement.hasFailed;
-    // A conflict or a lost right to edit is not a failure that a later save
-    // ends: saving stops.
-    const isFailed = isProblem(status) && !isFinal(status);
+    const isRecovered = isSaved && announcement.hasFailed;
 
     setAnnouncement({
       status,
@@ -70,6 +101,99 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
   }
 
   return announcement.text;
+};
+
+type StatusViewProperties = {
+  // Progress to show, not announce.
+  progress: string;
+  // A problem to announce (alert), or "".
+  problem: string;
+  announcement: string;
+  onRetry: (() => void) | null;
+  onReload: (() => void) | null;
+};
+
+const StatusView: FC<StatusViewProperties> = ({
+  progress,
+  problem,
+  announcement,
+  onRetry,
+  onReload,
+}) => {
+  return (
+    <div className="flex items-center gap-2">
+      {/* One of the two is empty; the alert stays in the page either way. */}
+      <span className="text-[12.5px] text-muted-foreground">
+        {progress}
+        <span role="alert">{problem}</span>
+      </span>
+      <span role="status" className="sr-only">
+        {announcement}
+      </span>
+      {onRetry !== null && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={onRetry}
+        >
+          Retry
+        </Button>
+      )}
+      {onReload !== null && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={onReload}
+        >
+          Reload
+        </Button>
+      )}
+    </div>
+  );
+};
+
+type ConnectionStatusProperties = {
+  status: CollaborationStatus;
+  isViewer: boolean;
+  onReload: () => void;
+};
+
+// Where a stored document's connection stands: "Connecting…" until the
+// first sync, "Saving…" while the server has not acknowledged a change of
+// this tab, "Saved", "Offline — changes will sync when you reconnect"
+// while attempts go on, and a refusal for good — each with its message and
+// Reload, which starts over from the room's state. Offline and the
+// refusals are problems (alert); "Saved" after Offline is announced once.
+// A viewer has no progress to show (ViewOnlyBadge stands here), only a
+// refusal.
+const ConnectionStatus: FC<ConnectionStatusProperties> = ({
+  status,
+  isViewer,
+  onReload,
+}) => {
+  const isFinal = isCollaborationFinal(status);
+  const isProblemStatus = isFinal || status === "offline";
+  const announcement = useRecoveryAnnouncement({
+    status,
+    isFailed: status === "offline",
+    isSaved: status === "saved",
+  });
+
+  if (isViewer && !isFinal) {
+    return null;
+  }
+
+  return (
+    <StatusView
+      progress={isProblemStatus ? "" : COLLABORATION_LABEL[status]}
+      problem={isProblemStatus ? COLLABORATION_LABEL[status] : ""}
+      announcement={isViewer ? "" : announcement}
+      onRetry={null}
+      onReload={isFinal ? onReload : null}
+    />
+  );
 };
 
 // Where saving stands, in the top bar: "Saving…" from the first edit until
@@ -96,52 +220,52 @@ const useRecoveryAnnouncement = (status: AutosaveStatus): string => {
 // choice to drop those edits (reloadWithoutPrompt).
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
-// instead.
+// instead. On a stored document, which syncs live rather than saves, the
+// connection's status stands here (ConnectionStatus).
 const SaveStatus: FC = () => {
-  const { status, document, access, retry, reloadWithoutPrompt } =
-    useDocumentSave();
-  const announcement = useRecoveryAnnouncement(status);
+  const {
+    status,
+    document,
+    access,
+    collaboration,
+    retry,
+    reloadWithoutPrompt,
+  } = useDocumentSave();
   const hasProblem = isProblem(status);
+  const announcement = useRecoveryAnnouncement({
+    status,
+    // A conflict or a lost right to edit is not a failure that a later save
+    // ends: saving stops.
+    isFailed: hasProblem && !isFinal(status),
+    isSaved: status === "saved",
+  });
   const progress =
     hasProblem || (status === "idle" && document === null)
       ? ""
       : STATUS_LABEL[status];
+
+  if (collaboration !== null) {
+    return (
+      <ConnectionStatus
+        status={collaboration.status}
+        isViewer={access === DocumentAccess.VIEWER}
+        onReload={reloadWithoutPrompt}
+      />
+    );
+  }
 
   if (access === DocumentAccess.VIEWER) {
     return null;
   }
 
   return (
-    <div className="flex items-center gap-2">
-      {/* One of the two is empty; the alert stays in the page either way. */}
-      <span className="text-[12.5px] text-muted-foreground">
-        {progress}
-        <span role="alert">{hasProblem ? STATUS_LABEL[status] : ""}</span>
-      </span>
-      <span role="status" className="sr-only">
-        {announcement}
-      </span>
-      {status === "error" && (
-        <Button
-          type="button"
-          variant="outline"
-          className={ACTION_CLASS}
-          onClick={retry}
-        >
-          Retry
-        </Button>
-      )}
-      {isFinal(status) && (
-        <Button
-          type="button"
-          variant="outline"
-          className={ACTION_CLASS}
-          onClick={reloadWithoutPrompt}
-        >
-          Reload
-        </Button>
-      )}
-    </div>
+    <StatusView
+      progress={progress}
+      problem={hasProblem ? STATUS_LABEL[status] : ""}
+      announcement={announcement}
+      onRetry={status === "error" ? retry : null}
+      onReload={isFinal(status) ? reloadWithoutPrompt : null}
+    />
   );
 };
 

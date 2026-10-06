@@ -21,7 +21,10 @@ const ANSWER = {
   access: "editor",
 };
 
-const stubFetch = (status: number, body?: unknown): ReturnType<typeof vi.fn> => {
+const stubFetch = (
+  status: number,
+  body?: unknown,
+): ReturnType<typeof vi.fn> => {
   const fetchMock = vi.fn(() =>
     Promise.resolve(
       body === undefined
@@ -56,16 +59,16 @@ describe("collaborationTicketAction", () => {
   it("POST с сессией и версией схемы; в браузер — ticket, адрес и роль, без expiresAt", async () => {
     const fetchMock = stubFetch(200, ANSWER);
 
-    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
-      {
-        status: "success",
-        data: {
-          ticket: TICKET,
-          url: "ws://localhost:3001/collaboration",
-          access: "editor",
-        },
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({
+      status: "success",
+      data: {
+        ticket: TICKET,
+        url: "ws://localhost:3001/collaboration",
+        access: "editor",
       },
-    );
+    });
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 
@@ -95,42 +98,39 @@ describe("collaborationTicketAction", () => {
     ["с путём", "ws://localhost:3001/other"],
     ["с query", "ws://localhost:3001/?a=1"],
     ["не адрес", "localhost"],
-  ])(
-    "COLLABORATION_URL %s — ошибка, запроса нет",
-    async (_name, value) => {
-      const fetchMock = stubFetch(200, ANSWER);
+  ])("COLLABORATION_URL %s — ошибка, запроса нет", async (_name, value) => {
+    const fetchMock = stubFetch(200, ANSWER);
 
-      vi.stubEnv("COLLABORATION_URL", value);
+    vi.stubEnv("COLLABORATION_URL", value);
 
-      expect(
-        await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
-      ).toEqual({ status: "error", message: GENERIC });
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "error", message: GENERIC });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it("ответ не по схеме — ошибка", async () => {
     stubFetch(200, { ...ANSWER, access: "admin" });
 
-    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
-      { status: "error", message: GENERIC },
-    );
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "error", message: GENERIC });
   });
 
   it("404 — not-found", async () => {
     stubFetch(404, { message: "Document not found" });
 
-    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
-      { status: "not-found" },
-    );
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "not-found" });
   });
 
   it("другая ошибка backend — его сообщение", async () => {
     stubFetch(503, { message: "Service unavailable" });
 
-    expect(await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION)).toEqual(
-      { status: "error", message: "Service unavailable" },
-    );
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "error", message: "Service unavailable" });
   });
 
   it("401 — на /session-expired с документом в next", async () => {
