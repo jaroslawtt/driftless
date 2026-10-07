@@ -13,5 +13,4 @@ export {
   type DocumentSharingMember,
   type ShareLinkActionResult,
 } from "./document-sharing.type";
-export { type DocumentUpdateActionResult } from "./document-update-action-result.type";
 export { type ShareLinkJoinActionState } from "./share-link-join-action-state.type";

@@ -284,7 +284,7 @@ describe("CollaborationRoomRegistry", () => {
     ]);
   });
 
-  test("a PATCH between the read and the first write wins: the room closes with 4409 unwritten", async () => {
+  test("another write between the read and the first write wins: the room closes with 4409 unwritten", async () => {
     const { connect, registry, repository } = setUp();
     const connection = connect();
 

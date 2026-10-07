@@ -1,14 +1,14 @@
-import {
-  COLLABORATION_FRAGMENT_NAME,
-  type DocumentContentPayload,
-  type DocumentContentRepair,
-  documentContentValidationSchema,
-  getDocumentContentRepairs,
-  getLinkHref,
-  repairDocumentContent,
-  yXmlFragmentToDocumentContent,
-} from "@shared/index";
 import * as Y from "yjs";
+import {
+  type DocumentContentPayload,
+  documentContentValidationSchema,
+  getLinkHref,
+} from "../../../../documents/documents";
+import { COLLABORATION_FRAGMENT_NAME } from "../../constants/constants";
+import { type DocumentContentRepair } from "../../types/types";
+import { getDocumentContentRepairs } from "../get-document-content-repairs/get-document-content-repairs.helper";
+import { repairDocumentContent } from "../repair-document-content/repair-document-content.helper";
+import { yXmlFragmentToDocumentContent } from "../y-xml-fragment-to-document-content/y-xml-fragment-to-document-content.helper";
 
 type CheckedDocument = {
   // The content once `repairs` are applied: valid, not yet sanitized.

@@ -5,33 +5,28 @@ import {
   type DocumentSharedListResponseDto,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,
-  documentUpdateValidationSchema,
   DocumentValidationRule,
-  type DocumentVersionConflictResponseDto,
 } from "@shared/index";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type DocumentService } from "./document.service";
 import {
-  DocumentForbiddenError,
   DocumentNotFoundError,
-  DocumentVersionConflictError,
+  DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
 import { DocumentsApiPath, HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
 
 type Constructor = {
-  documentService: Pick<
-    DocumentService,
-    "create" | "find" | "findAll" | "update"
-  >;
+  documentService: Pick<DocumentService, "create" | "find" | "findAll">;
   sessionPlugin: SessionPlugin;
 };
 
-// Room for the title and JSON escaping around content that itself may take
-// CONTENT_MAX_BYTES. A larger body is refused before it is read or parsed.
+// Room for the base64 state of POST /documents, up to
+// DocumentValidationRule.STATE_MAX_LENGTH characters. A larger body is
+// refused before it is read or parsed.
 const BODY_MAX_BYTES = DocumentValidationRule.CONTENT_MAX_BYTES * 2;
 
 // A malformed id cannot name a document; it gets the same 404 as a missing
@@ -58,20 +53,19 @@ const readId = (id: string): string => {
   return result.data;
 };
 
-// The service's domain errors become the answers ADR-0007 and ADR-0008 fix:
-// a missing document or one the caller has no access to is one 404, a
-// viewer's save a 403. The stale version's 409 carries more than
-// `{ message }` and is answered by the route itself.
+// The service's domain errors become the answers ADR-0007, ADR-0008 and
+// ADR-0010 fix: a missing document or one the caller has no access to is
+// one 404, a new document's state that is not a valid document a 422.
 const toHttpError = (error: unknown): unknown => {
   if (error instanceof DocumentNotFoundError) {
     return notFound(error);
   }
 
-  if (error instanceof DocumentForbiddenError) {
+  if (error instanceof DocumentStateInvalidError) {
     return new HttpError({
       cause: error,
-      message: DocumentErrorMessage.FORBIDDEN,
-      status: HttpCode.FORBIDDEN,
+      message: DocumentErrorMessage.INVALID_PAYLOAD,
+      status: HttpCode.UNPROCESSABLE_ENTITY,
     });
   }
 
@@ -109,10 +103,14 @@ class DocumentController {
           );
         }
 
-        const document = await documentService.create({
-          ownerId: context.get("user").id,
-          payload: result.data,
-        });
+        const document = await documentService
+          .create({
+            ownerId: context.get("user").id,
+            payload: result.data,
+          })
+          .catch((error: unknown) => {
+            throw toHttpError(error);
+          });
 
         return context.json(
           document satisfies DocumentResponseDto,
@@ -164,48 +162,6 @@ class DocumentController {
 
       return context.json(document satisfies DocumentResponseDto);
     });
-
-    this.routes.patch(
-      DocumentsApiPath.$ID,
-      sessionPlugin,
-      limitBody,
-      async (context) => {
-        const id = readId(context.req.param("id"));
-        const payload = await context.req.json().catch(() => null);
-        const result = documentUpdateValidationSchema.safeParse(payload);
-
-        if (!result.success) {
-          return context.json(
-            { message: DocumentErrorMessage.INVALID_PAYLOAD },
-            HttpCode.UNPROCESSABLE_ENTITY,
-          );
-        }
-
-        try {
-          const document = await documentService.update({
-            id,
-            userId: context.get("user").id,
-            payload: result.data,
-          });
-
-          return context.json(document satisfies DocumentResponseDto);
-        } catch (error: unknown) {
-          // The 409 carries more than `{ message }`, so it is answered here
-          // rather than through HttpError.
-          if (error instanceof DocumentVersionConflictError) {
-            return context.json(
-              {
-                message: DocumentErrorMessage.VERSION_CONFLICT,
-                version: error.currentVersion,
-              } satisfies DocumentVersionConflictResponseDto,
-              HttpCode.CONFLICT,
-            );
-          }
-
-          throw toHttpError(error);
-        }
-      },
-    );
   }
 }
 

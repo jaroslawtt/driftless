@@ -48,8 +48,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("~/packages/documents/documents", () => ({
-  documentCreateAction: vi.fn(),
-  documentUpdateAction: vi.fn(),
+  // Первая правка нового документа создаёт его сразу (ADR-0010); здесь
+  // создание не проверяется, и ответ не приходит.
+  documentCreateAction: vi.fn(() => new Promise(() => undefined)),
 }));
 
 afterEach(() => {

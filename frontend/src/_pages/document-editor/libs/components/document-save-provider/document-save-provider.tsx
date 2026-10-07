@@ -1,5 +1,11 @@
 "use client";
-import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type DocumentAccessValue,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
+  encodeCollaborationState,
+} from "@shared/index";
 import { type Editor } from "@tiptap/react";
 import { useRouter } from "next/navigation";
 import {
@@ -7,54 +13,63 @@ import {
   type FC,
   type PropsWithChildren,
   use,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Doc } from "yjs";
+import { Doc, encodeStateAsUpdate } from "yjs";
+import { NEW_DOCUMENT } from "../../constants/constants";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
-import { createDocumentSaver, reloadPage } from "../../helpers/helpers";
+import { reloadPage } from "../../helpers/helpers";
 import {
-  type AutosaveStatus,
   type CollaborationConnectionState,
+  type DraftSaveStatus,
   type StoredDocument,
 } from "../../types/types";
 import { AppRoute } from "~/libs/enums/enums";
-import { collaborationTicketAction } from "~/packages/documents/documents";
+import { getDocumentPath } from "~/libs/helpers/helpers";
+import {
+  collaborationTicketAction,
+  type DocumentCreateActionResult,
+  documentCreateAction,
+} from "~/packages/documents/documents";
 
-// A stored document's live editing (ADR-0010): its Y.Doc and where the
-// connection to the room stands.
-type DocumentCollaboration = CollaborationConnectionState & {
-  document: Doc;
+type DocumentSave = {
+  // Where creating the new document stands (/documents/new); idle on a
+  // stored document and once the new one exists.
+  draftStatus: DraftSaveStatus;
+  // null while the new document has not been created yet.
+  document: null | StoredDocument;
+  // The page opened as /documents/new: this page creates the document.
+  isNew: boolean;
+  // What the signed-in user may do with the document (ADR-0008): a viewer
+  // reads, an editor edits, the owner also shares.
+  access: DocumentAccessValue;
+  // The document's Y.Doc (ADR-0010): a stored document's, empty until the
+  // first sync fills it; the new document's, built from NEW_DOCUMENT, which
+  // the editor works on from the start.
+  yDocument: Doc;
+  // Where the connection to the document's room stands; null until there
+  // is a document to connect to (on /documents/new, until the first edit
+  // created it).
+  collaboration: CollaborationConnectionState | null;
   // The editor's content check refused a remote change (contentError): the
   // document stops syncing for good.
   reportContentError: () => void;
-};
-
-type DocumentSave = {
-  // The draft's autosave; idle on a stored document, which syncs instead.
-  status: AutosaveStatus;
-  // null while the new document has not been created yet.
-  document: null | StoredDocument;
-  // What the signed-in user may do with the document (ADR-0008): a viewer
-  // reads, an editor saves, the owner also shares.
-  access: DocumentAccessValue;
-  // null on /documents/new, whose draft saves through the autosave.
-  collaboration: DocumentCollaboration | null;
-  // Told about every edit, with the editor to read the document from.
+  // Told about every edit, with the editor: Retry puts focus back in it.
   onEdit: (editor: Editor) => void;
-  // Sends the failed save again ("Couldn't save" → Retry) and puts focus
-  // back in the text: the Retry button goes away as the save starts.
+  // Sends the failed create again ("Couldn't save" → Retry) and puts focus
+  // back in the text: the Retry button goes away as the request starts.
   retry: () => void;
   // Loads the page again without the browser's "Leave site?" (the status's
-  // Reload after a conflict, a lost right to edit or a connection refused
-  // for good): pressing it is the user's choice to drop the edits that
-  // cannot be saved.
+  // Reload after a connection refused for good): pressing it is the user's
+  // choice to drop the edits that cannot be saved.
   reloadWithoutPrompt: () => void;
 };
 
@@ -68,8 +83,6 @@ type Properties = PropsWithChildren<{
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
 
-const ignoreEdit = (): void => undefined;
-
 const CONNECTING: CollaborationConnectionState = {
   status: "connecting",
   isSynced: false,
@@ -77,101 +90,89 @@ const CONNECTING: CollaborationConnectionState = {
   hasChanged: false,
 };
 
-// Whether closing or reloading the tab should ask first (beforeunload): an
-// edit is not saved yet — it waits for the pause, is being sent, failed, or
-// can no longer be saved from this page (conflict, forbidden), where the
-// text in the editor is the only copy left and the user may want to copy it
-// out before leaving.
-const isLeaveGuarded = (status: AutosaveStatus): boolean => {
-  switch (status) {
-    case "pending":
-    case "saving":
-    case "error":
-    case "invalid":
-    case "too-large":
-    case "conflict":
-    case "forbidden": {
-      return true;
-    }
-    case "idle":
-    case "saved": {
-      return false;
-    }
-    default: {
-      const exhaustive: never = status;
+const NEW_DOCUMENT_CONTENT = documentContentValidationSchema.parse(
+  NEW_DOCUMENT.content,
+);
 
-      return exhaustive;
-    }
+// The Y.Doc a page starts with: empty for a stored document, which the
+// first sync fills from the room; the blank new document otherwise, built
+// here, in this tab, so that the state its first edit sends (POST
+// /documents) and the room later built from it share its structs.
+const createDocument = (isNew: boolean): Doc => {
+  const document = new Doc();
+
+  if (isNew) {
+    documentContentToYXmlFragment(
+      NEW_DOCUMENT_CONTENT,
+      document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
   }
+
+  return document;
 };
 
-// The page's autosave (ADR-0007; how and when it saves: createDocumentSaver
-// and createAutosave), in a context around the whole editor page: the
-// workspace reports edits, the top bar shows where saving stands and the
-// status bar the version, and they sit in different server-rendered parts
-// of the page.
+// The page's document and its saving (ADR-0010), in a context around the
+// whole editor page: the workspace edits the Y.Doc, the top bar shows
+// where saving stands, and they sit in different server-rendered parts of
+// the page.
 //
-// Leaving the page — closing the tab, switching away from it, or moving to
-// another page of the app — sends whatever is not saved yet, without
-// waiting for the pause. A closing tab may not let the request finish:
-// that attempt is best effort. While something is not saved yet — an edit
-// waits for the pause, a save is in flight, the last one failed, or it hit
-// a change saved elsewhere or a lost right to edit — closing or reloading
-// the tab asks first (beforeunload). The status's own Reload button, the
-// way out of a conflict, does not: the user chose to drop those edits
-// (reloadWithoutPrompt).
+// A stored document is edited live in its room. The provider holds its
+// Y.Doc and the connection (createCollaborationConnection, a ticket from
+// collaborationTicketAction before every attempt), for a viewer too, whose
+// Y.Doc only receives. A ticket that brings another role refreshes the
+// page, which keys this provider by the role and so starts it over.
 //
-// A viewer's page saves nothing (ADR-0008): no saver is created, edits are
-// ignored, and leaving the page sends nothing. The editor is read-only for
-// a viewer anyway; this keeps a stray transaction from becoming a request
-// the backend would refuse with a 403.
+// The new document (/documents/new) is edited on a local Y.Doc with no
+// connection. Its first change, a template included, creates the document
+// at once: POST /documents (documentCreateAction) with the whole Y.Doc as
+// it is then; the server derives the content, title and excerpt from it.
+// Changes made while the request is out stay in the Y.Doc. Once the answer
+// is back the address moves to /documents/<id> with history.replaceState —
+// Next's App Router picks up the new URL without a navigation, so the
+// editor, text and caret stay, where router.replace would render the [id]
+// page in its place — and the same Y.Doc connects to the room, whose sync
+// sends what the request did not carry. A failed create is not retried by
+// itself: the next change or Retry sends it again, and leaving the page
+// for another of the app (unmount) sends it once more, best effort.
 //
-// A stored document has no autosave: it is edited live in its room
-// (ADR-0010). The provider holds its Y.Doc and the connection
-// (createCollaborationConnection, a ticket from collaborationTicketAction
-// before every attempt), for a viewer too, whose Y.Doc only receives.
-// Closing the tab asks first while the server has not acknowledged every
-// change of this tab. A ticket that brings another role refreshes the page,
-// which keys this provider by the role and so starts it over.
+// Closing or reloading the tab asks first (beforeunload) while a change of
+// this tab is not on the server: the create has not succeeded, or the room
+// has not acknowledged it. The status's Reload does not ask: the user
+// chose to drop those changes (reloadWithoutPrompt).
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
   children,
 }) => {
   const router = useRouter();
-  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  const isNew = initialDocument === null;
+  const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
-  const [yDocument] = useState(() => {
-    return initialDocument === null ? null : new Doc();
-  });
+  const [yDocument] = useState(() => createDocument(isNew));
   // This tab's unconfirmed changes belong with the Y.Doc, not with one
   // connection: a connection created again on the same Y.Doc must still
-  // count them (createPendingChanges).
+  // count them (createPendingChanges), and the new document counts its
+  // changes before any connection exists.
   const [pendingChanges] = useState(createPendingChanges);
   const [connectionState, setConnectionState] = useState(CONNECTING);
   const connection = useRef<CollaborationConnection | null>(null);
-  const [saver] = useState(() => {
-    return access === DocumentAccess.VIEWER || initialDocument !== null
-      ? null
-      : createDocumentSaver({
-          document: initialDocument,
-          onStatusChange: setStatus,
-          onSaved: setDocument,
-        });
-  });
+  const editor = useRef<Editor | null>(null);
+  const isCreating = useRef(false);
+  const isMounted = useRef(false);
+  const createdId = useRef(initialDocument?.id ?? null);
   // Set right before reloadWithoutPrompt reloads: the beforeunload that
   // reload fires lets the page go.
   const isReloadRequested = useRef(false);
-  const isDraft = initialDocument === null;
+
   useEffect(() => {
     // A draft page shown at a document's address: the browser went back to
     // an entry whose URL this page itself replaced after creating the
     // document, and the router brought back the draft it remembered. That
     // blank draft is not the document; loading the address shows it.
     const isDraftAtDocumentAddress =
-      isDraft &&
+      isNew &&
       window.location.pathname.startsWith(
         AppRoute.DOCUMENT.replace(":id", ""),
       ) &&
@@ -180,12 +181,91 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (isDraftAtDocumentAddress) {
       reloadPage();
     }
-  }, [isDraft]);
+  }, [isNew]);
 
-  const documentId = initialDocument?.id ?? null;
+  // Sends the new document as the Y.Doc holds it now. One request at a
+  // time; the changes it carries are confirmed by its answer.
+  const create = useCallback(async (): Promise<void> => {
+    if (isCreating.current || createdId.current !== null) {
+      return;
+    }
+
+    isCreating.current = true;
+    setDraftStatus("saving");
+
+    const carried = pendingChanges.made;
+    let result: DocumentCreateActionResult;
+
+    try {
+      result = await documentCreateAction({
+        state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
+      });
+    } catch {
+      // The action could not be reached (the Next server is down).
+      result = { status: "error", message: "" };
+    }
+
+    isCreating.current = false;
+
+    if (result.status !== "success") {
+      setDraftStatus(result.status);
+
+      return;
+    }
+
+    createdId.current = result.data.id;
+    pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
+
+    // An answer that comes back after the page was left must not move the
+    // address of the page the user went to.
+    if (isMounted.current) {
+      window.history.replaceState(null, "", getDocumentPath(result.data.id));
+    }
+
+    setDocument({ id: result.data.id, version: result.data.version });
+    setDraftStatus("idle");
+  }, [pendingChanges, yDocument]);
 
   useEffect(() => {
-    if (yDocument === null || documentId === null) {
+    if (!isNew) {
+      return;
+    }
+
+    isMounted.current = true;
+
+    // Until a connection exists, this tab's changes are counted here; the
+    // connection counts them from then on. The first change creates the
+    // document; after a failure, the next change tries again.
+    const onDocumentUpdate = (): void => {
+      if (connection.current !== null) {
+        return;
+      }
+
+      pendingChanges.made += 1;
+      void create();
+    };
+
+    yDocument.on("update", onDocumentUpdate);
+
+    return (): void => {
+      isMounted.current = false;
+      yDocument.off("update", onDocumentUpdate);
+
+      // Leaving for another page of the app after a failed create: one
+      // more try, best effort.
+      if (
+        createdId.current === null &&
+        pendingChanges.made > pendingChanges.confirmed
+      ) {
+        void create();
+      }
+    };
+  }, [isNew, yDocument, pendingChanges, create]);
+
+  const documentId = document?.id ?? null;
+
+  useEffect(() => {
+    if (documentId === null) {
       return;
     }
 
@@ -211,9 +291,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [yDocument, pendingChanges, documentId, access, router]);
 
   const isGuarded =
-    yDocument === null
-      ? isLeaveGuarded(status)
-      : connectionState.hasUnconfirmedChanges;
+    draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;
 
   useEffect(() => {
     if (!isGuarded) {
@@ -239,59 +317,30 @@ const DocumentSaveProvider: FC<Properties> = ({
     };
   }, [isGuarded]);
 
-  useEffect(() => {
-    if (saver === null) {
-      return;
-    }
-
-    const onVisibilityChange = (): void => {
-      if (window.document.visibilityState === "hidden") {
-        saver.flush();
-      }
-    };
-
-    saver.setMounted(true);
-    window.addEventListener("pagehide", saver.flush);
-    window.document.addEventListener("visibilitychange", onVisibilityChange);
-
-    return (): void => {
-      window.removeEventListener("pagehide", saver.flush);
-      window.document.removeEventListener(
-        "visibilitychange",
-        onVisibilityChange,
-      );
-      // Moving to another page of the app unmounts this one.
-      saver.setMounted(false);
-      saver.flush();
-    };
-  }, [saver]);
-
   const value = useMemo(
     (): DocumentSave => ({
-      status,
+      draftStatus,
       document,
+      isNew,
       access,
-      collaboration:
-        yDocument === null
-          ? null
-          : {
-              ...connectionState,
-              document: yDocument,
-              reportContentError: (): void => {
-                connection.current?.fail("content-error");
-              },
-            },
-      onEdit: saver === null ? ignoreEdit : saver.onEdit,
+      yDocument,
+      collaboration: document === null ? null : connectionState,
+      reportContentError: (): void => {
+        connection.current?.fail("content-error");
+      },
+      onEdit: (next): void => {
+        editor.current = next;
+      },
       retry: (): void => {
-        saver?.flush();
-        saver?.focusEditor();
+        void create();
+        editor.current?.commands.focus();
       },
       reloadWithoutPrompt: (): void => {
         isReloadRequested.current = true;
         reloadPage();
       },
     }),
-    [status, document, access, saver, yDocument, connectionState],
+    [draftStatus, document, isNew, access, yDocument, connectionState, create],
   );
 
   return <DocumentSaveContext value={value}>{children}</DocumentSaveContext>;
@@ -307,4 +356,4 @@ const useDocumentSave = (): DocumentSave => {
   return save;
 };
 
-export { type DocumentCollaboration, DocumentSaveProvider, useDocumentSave };
+export { DocumentSaveProvider, useDocumentSave };

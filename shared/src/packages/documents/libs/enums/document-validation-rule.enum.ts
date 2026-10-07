@@ -8,6 +8,12 @@ const DocumentValidationRule = {
   // GET /documents: `pageSize` when the query has none, and its largest value.
   PAGE_SIZE_DEFAULT: 8,
   PAGE_SIZE_MAX: 50,
+  // POST /documents: the new document's Y.Doc state in base64, in
+  // characters. 1.5 MiB of base64 is 1.125 MiB of state: a Y.Doc holding
+  // content up to CONTENT_MAX_BYTES is about as large as its JSON (ADR-0010:
+  // 838 KB of JSON, 801 KB of state), with room to spare, and the body still
+  // fits the 2 MiB limit of the documents routes.
+  STATE_MAX_LENGTH: 1_572_864,
   // A table cell's colspan and rowspan: whole numbers from 1 to this
   // (ADR-0009, decision 3). The editor brings a pasted larger span down to it.
   TABLE_CELL_SPAN_MAX: 50,

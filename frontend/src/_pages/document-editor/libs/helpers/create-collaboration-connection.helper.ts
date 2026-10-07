@@ -196,9 +196,11 @@ const createCollaborationConnection = ({
   // A viewer's changes are never acknowledged (the server drops them), and
   // a viewer makes none of its own: only y-tiptap may touch its Y.Doc (an
   // element ProseMirror cannot build). It never waits for the server.
+  // Before the first sync too: the new document's Y.Doc may hold changes
+  // made while POST /documents was out, which only this connection's sync
+  // will send.
   const hasUnconfirmedChanges = (): boolean => {
     return (
-      isSynced &&
       access !== DocumentAccess.VIEWER &&
       pendingChanges.made > pendingChanges.confirmed
     );

@@ -10,10 +10,10 @@ import { type DocumentCreateActionResult } from "../types/types";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import { requestApiWithSession } from "~/libs/packages/session/session";
 
-// Creates a document from the new document's first edit (ADR-0007, decision
-// 5): POST /documents with the session's Authorization header, which the
-// session package adds on the Next server, so the token never reaches the
-// browser. Anyone can call a server action with any argument, so the payload
+// Creates a document from the new document's first edit (ADR-0010, decision
+// 6): POST /documents with the editor's Y.Doc as base64 state and the
+// session's Authorization header, which the session package adds on the
+// Next server, so the token never reaches the browser. Anyone can call a server action with any argument, so the payload
 // is checked against the shared schema before it is sent, and the answer
 // before it is passed on. A 401 redirects to /session-expired inside
 // requestApiWithSession; a 413 or a 422, and a payload the schema refuses,
@@ -26,7 +26,7 @@ const documentCreateAction = async (
   const request = documentCreateValidationSchema.safeParse(payload);
 
   if (!request.success) {
-    return toRejectedPayloadFailure(payload.content);
+    return toRejectedPayloadFailure(payload.state);
   }
 
   const result = await requestApiWithSession(ApiPath.DOCUMENTS, {

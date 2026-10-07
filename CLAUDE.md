@@ -13,16 +13,19 @@ Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
-session's user) and the `documents` controller (`POST /documents`,
-`GET /documents/:id`, `PATCH /documents/:id`, which the editor calls, and
-`GET /documents`, the caller's list, which the Documents screen and the
-editor sidebar call), the owner's sharing routes under
+session's user) and the `documents` controller (`POST /documents`, which
+the new document's first edit calls with its Y.Doc state,
+`GET /documents/:id`, and `GET /documents`, the caller's list, which the
+Documents screen and the editor sidebar call; a document changes only
+through its collaboration room, there is no `PATCH`), the owner's sharing
+routes under
 `/documents/:id/…` and the `share-links` controller
 (`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
 and real-time editing (ADR-0010; `backend/src/packages/collaboration/`):
 `POST /documents/:id/collaboration-ticket` and the websocket endpoint
 `GET /collaboration/:protocol/:documentId`, which the editor of
-`/documents/[id]` connects to (ticket collaboration/02), the
+`/documents/[id]` and the created `/documents/new` connect to (tickets
+collaboration/02 and 03), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
@@ -46,8 +49,8 @@ the owner; its sidebar's "Recent" lists the user's 5 most
 recently edited documents, the open one marked (if that list fails, only
 the open document or draft — the editor still opens); and `/documents/new` — a
 blank document the
-sidebar's "New document" opens, the same editor with templates, created by
-its first edit) and
+sidebar's "New document" opens, the same editor with templates on a local
+Y.Doc, created by its first edit and then edited live like any other) and
 `shared`
 holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
@@ -60,7 +63,9 @@ the Tiptap content schema and the pure helpers `getLinkHref`, `sanitizeDocumentC
 `CollaborationYjsMessageType`, the ticket DTOs and schemas,
 `COLLABORATION_FRAGMENT_NAME` (`"default"`), `getDocumentSchemaVersion`
 and the schema-free Yjs converters `documentContentToYXmlFragment` /
-`yXmlFragmentToDocumentContent`, on `yjs` 13.6.33). Tests run on two runners: vitest for `shared` and `frontend`
+`yXmlFragmentToDocumentContent`, the check of a Y.Doc
+`checkYjsDocument` (the room's and `POST /documents`') and the base64 pair
+`encodeCollaborationState` / `decodeCollaborationState`, on `yjs` 13.6.33). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
 Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
 
@@ -98,9 +103,10 @@ never reaches the browser.
 The third table is `documents` (`backend/src/packages/documents/`: model,
 entity, repository, service, controller; ADR-0007): `owner_id` (cascades on
 user delete), `title`, `excerpt` (text, default `''`), `content` (Tiptap
-JSON in `jsonb`), `version` (from 1),
-timestamps, index `(owner_id, updated_at desc)`. All four routes sit behind
-`sessionPlugin`, the writing ones also behind a 2 MiB body limit (413).
+JSON in `jsonb`), `collaboration_state` (below), `version` (from 1; it
+counts the room's writes, no longer a guard against overwriting),
+timestamps, index `(owner_id, updated_at desc)`. All three routes sit behind
+`sessionPlugin`, `POST` also behind a 2 MiB body limit (413).
 `GET /documents?page=&pageSize=&scope=` (page from 1, default 1; pageSize
 1–50, default 8; scope `owned` or `shared`, absent means `owned`; anything
 else, `1e1`, `""` and a repeated `page`, `pageSize` or `scope` included, is
@@ -115,32 +121,37 @@ role; `documentSharedListResponseValidationSchema`). The list query
 selects only those columns, never `content`, and the page and `total` are
 read in one read-only REPEATABLE READ transaction
 (`database.transaction(callback, config)`). `excerpt` is written with the
-content on POST and PATCH by `getDocumentExcerpt` (shared): the plain text
+content on POST and by every room write, by `getDocumentExcerpt` (shared): the plain text
 after the first heading (the title), on one line, cut at 160 code points on
 a grapheme boundary with "…". Documents saved before migration 0004 have
 `''` until `pnpm --filter @driftless/backend db:backfill-excerpts` (a
 one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
-`updated_at`) fills them. `POST` answers 201 with the
-document at version 1; `GET /documents/:id` 200; each document answer
-carries the caller's `access`: `"owner" | "editor" | "viewer"`.
-`PATCH { title, content, version }` is one conditional
-`UPDATE … WHERE id AND (owner_id OR an editor's membership) AND version`
-that raises the version, so two saves from one version — the owner's and
-an editor's too — get one 200 and one 409 `{ message, version }` with the
-stored version; a viewer's save is 403 `{ message }` whatever the version.
-Every query is scoped by access, owner or member (ADR-0008): a document
-the caller has no access to, a missing id and a malformed one all get the
-same 404 `{ message: "Document not found" }` (the service's
-`DocumentNotFoundError`; `DocumentForbiddenError` is the 403,
-`DocumentVersionConflictError` the 409). Before
-a write, `documentContentValidationSchema` (shared) checks the content —
-only the nodes and marks `getDocumentExtensions` enables, their attributes,
-ProseMirror's parent/child rules, nesting depth and 1 MiB serialized — or the
-answer is 422; then `sanitizeDocumentContent` rebuilds it, dropping any link
-mark whose href `getLinkHref` refuses and every link attribute but `href`,
-and `getDocumentTitle` takes the title from the first heading, else the
-request's `title`, else "Untitled". A new editor extension needs a matching
-change to that schema, or saves that use it get 422.
+`updated_at`) fills them. `POST /documents { state }` (ADR-0010, decision
+6; `documentCreateValidationSchema`: `state` is the new document's
+`Y.encodeStateAsUpdate` in standard base64, 1 to
+`DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, nothing
+else in the body) answers 201 with the document at version 1;
+`GET /documents/:id` 200; each document answer carries the caller's
+`access`: `"owner" | "editor" | "viewer"`. Every query is scoped by access,
+owner or member (ADR-0008): a document the caller has no access to, a
+missing id and a malformed one all get the same 404
+`{ message: "Document not found" }` (the service's
+`DocumentNotFoundError`). The service decodes the state into a Y.Doc
+(`readDocumentState`, `libs/helpers/`) and checks it as a room checks a
+change (`checkYjsDocument`, shared): bytes Yjs cannot read, missing
+structs, data the JSON does not show, a node, mark or attribute
+`documentContentValidationSchema` refuses (only what
+`getDocumentExtensions` enables, ProseMirror's parent/child rules, nesting
+depth, 1 MiB serialized) and a link `getLinkHref` refuses (refused whole,
+not stripped) are 422 `{ message: "Invalid document payload" }`
+(`DocumentStateInvalidError`); a structure a merge could break (an empty
+document) is repaired by addition. Then `sanitizeDocumentContent` rebuilds
+the content (every link attribute but `href` dropped),
+`getDocumentTitle` takes the title from the first heading, else
+"Untitled", and one INSERT stores content, title, excerpt and the Y.Doc
+as `collaboration_state`, so the room opens from the client's own structs
+and never rebuilds them from the JSON. A new editor extension needs a
+matching change to that schema, or documents that use it get 422.
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under
@@ -179,7 +190,9 @@ Real-time editing (ADR-0010 and its «Уточнение 2026-10-06»;
 `backend/src/packages/collaboration/`, ticket collaboration/01).
 `documents.collaboration_state` (`bytea`, nullable, migration 0006; a
 `customType` in `document.model.ts`, since drizzle-orm 0.45 has no bytea)
-holds `Y.encodeStateAsUpdate` of the document's Y.Doc; document answers
+holds `Y.encodeStateAsUpdate` of the document's Y.Doc (written by `POST
+/documents` and by the room; NULL only for documents saved before Yjs, until
+their room's first write); document answers
 and lists never select it (`documentColumns` in the repository). Three
 layers: transport and access (the controllers, `CollaborationService`, the
 Bun `websocket` handler), the room registry (`CollaborationRoomRegistry`,
@@ -253,8 +266,8 @@ one, Yjs client id from the converter version `SEED_CONVERTER_VERSION`,
 the document and its version, so a rebuild gives the same structs; raise
 the converter version with any change to that conversion) and nothing is
 written until the first accepted change: that write is conditional on no
-state and the version the room read, and a PATCH in between wins (the
-room closes everyone with 4409 unwritten). One opening per document, so
+state and the version the room read, and any other write in between wins
+(the room closes everyone with 4409 unwritten). One opening per document, so
 simultaneous first connections build one Y.Doc; a first connection that
 lost access is closed alone with 4404 and the next one opens the room; a
 stored document that fails the check closes with 4400. A second protocol
@@ -262,10 +275,7 @@ for an open document would be closed with 4409. `GET /documents/:id`
 answers with an open room's content, title and last change time while the
 room holds a change not yet written (`ILiveDocumentSource`, connected by
 the collaboration barrel through `documentService.setLiveDocumentSource`;
-documents never import collaboration). Until ticket collaboration/03
-removes it, `PATCH` of a document that has a collaboration state matches
-nothing and answers the usual 409 with the stored version, so the old
-editor cannot overwrite a room. Tests run a real `Bun.serve` on port 0
+documents never import collaboration). Tests run a real `Bun.serve` on port 0
 with y-websocket 3.1.0 clients (`collaboration.test.ts`), one room with
 clients carried by hand (`collaboration-yjs-room.test.ts`) and the
 registry with fake rooms (`collaboration-room-registry.test.ts`);
@@ -881,45 +891,45 @@ queue), `create-collaboration-connection.helper.test.ts` (a fake
 websocket and an in-memory room on y-protocols), the page tests with a
 fake connection.
 
-Saving (ADR-0007). On `/documents/new` only (ticket collaboration/03
-moves it onto the room): `DocumentSaveProvider` owns the autosave: `createAutosave` (plain timers, no React) saves 1 s
-after the last edit, keeps one request in flight and sends edits made during
-it next, stops for good on a 409 and does not retry an error by itself.
-Saves go through the server actions `documentCreateAction` /
-`documentUpdateAction` (`frontend/src/packages/documents/`), which check the
-payload and the answer with the shared Zod schemas and add the session
-through `requestApiWithSession` (401 → `/session-expired`); the browser gets
-only `{ id, version, createdAt, updatedAt }`, or `{ status: "conflict" }` for
-a 409. Each save sends `editor.getJSON()` whole with the fallback title
-"Untitled" (the backend takes the first heading) and the version of the last
-answer, copied to plain objects first (`toPlainDocumentContent`, a
-`structuredClone`): ProseMirror's node and mark `attrs` have a null
-prototype, React sends such an object to a server action as a temporary
-reference, and the server would get a function where the schema wants
-`attrs` (422 for any heading, list, task or link; jsdom tests of
-paragraph-only text did not see it). On `/documents/new` the first edit, a template included, is a POST,
-then `history.replaceState` moves the URL to `/documents/<id>`: the App
-Router syncs the URL without a navigation, so the page, the editor and the
-caret stay (`router.replace` would render the `[id]` page and start the
-editor over). `pagehide`, `visibilitychange` to hidden and unmount send
-unsaved edits at once (best effort). The top bar's `SaveStatus` is a
-`role="status"` region — "Saving…", "Saved", "Couldn't save" + Retry,
-"Someone else changed this document" + Reload (a full reload; the 409 comes
-from another tab or another person with edit access), "You no longer have
-access to edit this document" + Reload, no Retry (a 403 or 404 on an
-update, `forbidden` from `documentUpdateAction` only: the owner lowered the
-role or removed the member mid-session; saving stops for good, like a
-conflict; a create answered 403/404 stays "Couldn't save" + Retry).
-While an edit is unsaved (pending, saving, "Couldn't save", 413, 422,
-conflict, `forbidden`) closing or reloading the tab asks first
-(`beforeunload`): after a conflict the editor holds the only copy of those
-edits. The status's Reload goes through without the browser's "Leave
-site?": it calls the provider's `reloadWithoutPrompt`, which sets a flag that lets
-one `beforeunload` through (then clears it, so a reload stopped midway
-still asks on the next close), then reloads.
-`DraftBadge`
-shows "Draft" until the document exists; the draft's status bar shows
-"Created … · version N". Server actions accept bodies up to 2 MB
+Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
+«Решения»). There is no autosave, no `PATCH` and no 409 any more. On
+`/documents/new` `DocumentSaveProvider` builds the page's Y.Doc from
+`NEW_DOCUMENT` (`documentContentToYXmlFragment`) and
+`NewDocumentWorkspace` binds the editor to it from the start
+(`collaboration: { document, onContentError }`, so undo is Yjs's there
+too). The first change of the Y.Doc, a template included, calls the
+server action `documentCreateAction({ state })` at once, no pause:
+`encodeCollaborationState(Y.encodeStateAsUpdate(doc))`; the action checks
+the payload and the answer with the shared Zod schemas and adds the
+session through `requestApiWithSession` (401 → `/session-expired`); the
+browser gets only `{ id, version, createdAt, updatedAt }`. One request at
+a time; changes made while it is out stay in the Y.Doc. Until a
+connection exists the provider counts this tab's changes in
+`pendingChanges` itself, and the answer confirms those the request
+carried. Then `history.replaceState` moves the URL to `/documents/<id>`
+(the App Router syncs the URL without a navigation, so the page, the
+editor and the caret stay; `router.replace` would render the `[id]` page
+and start the editor over; an answer that comes back after the page was
+left moves nothing), and the same Y.Doc connects to the room: its sync
+step 2 carries what the request did not, and closing the tab asks until
+that is acknowledged (`hasUnconfirmedChanges` counts before the first
+sync too). A failed create is not retried by itself: the next change or
+Retry sends the whole Y.Doc again, and unmounting after a failure sends
+it once more (best effort). The top bar's `SaveStatus` is a
+`role="status"` region; before the document exists it shows nothing,
+"Saving…", "Couldn't save" + Retry, "This document is too large to
+save" (413, or a state over the limit refused before sending) or "This
+document can't be saved" (422), and closing the tab asks while one of
+those four stands. Once the document exists it is the connection's status,
+with "Saving…" in place of "Connecting…" until the first sync on the
+page that created it. A connection refused for good makes the editor
+read-only, as on a stored document. The status's Reload goes through
+without the browser's "Leave site?": it calls the provider's
+`reloadWithoutPrompt`, which sets a flag that lets one `beforeunload`
+through (then clears it, so a reload stopped midway still asks on the
+next close), then reloads. `DraftBadge` shows "Draft" until the document
+exists; the draft's status bar then shows "Created just now", no
+version. Server actions accept bodies up to 2 MB
 (`experimental.serverActions.bodySizeLimit` in `next.config.ts`), matching
 the backend's limit. `document-schema-sync.test.ts` builds a real editor and
 checks that its node and mark types equal `DocumentNodeType` /

@@ -5,8 +5,13 @@ import {
   CollaborationProtocol,
   collaborationTicketResponseValidationSchema,
   CollaborationYjsMessageType,
+  documentContentToYXmlFragment,
   documentContentValidationSchema,
+  encodeCollaborationState,
+  getDocumentExcerpt,
   getDocumentSchemaVersion,
+  getDocumentTitle,
+  sanitizeDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { type Server } from "bun";
@@ -32,7 +37,10 @@ import { serverApp } from "~/libs/packages/server-application/server-application
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { DocumentRepository } from "~/packages/documents/documents";
+import {
+  DocumentEntity,
+  DocumentRepository,
+} from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
@@ -117,7 +125,7 @@ const request = async ({
 }: {
   body?: unknown;
   headers?: Record<string, string>;
-  method: "GET" | "PATCH" | "POST";
+  method: "GET" | "POST";
   path: string;
   token?: string;
 }): Promise<Response> => {
@@ -166,15 +174,37 @@ const paragraph = (text: string): unknown => {
   return { type: "paragraph", content: [{ type: "text", text }] };
 };
 
+// A document as it was saved before Yjs: content and no collaboration
+// state, so the room builds its Y.Doc from the JSON (ADR-0010, decision 6).
+// POST /documents now always stores a state (postDocument); such rows exist
+// from before.
 const createDocument = async (
   owner: User,
   content: unknown[] = [heading("Plan"), paragraph("First")],
 ): Promise<string> => {
+  const parsed = sanitizeDocumentContent(
+    documentContentValidationSchema.parse({ type: "doc", content }),
+  );
+  const document = await new DocumentRepository(database.client).create(
+    DocumentEntity.initializeNew({
+      content: parsed,
+      excerpt: getDocumentExcerpt(parsed),
+      ownerId: owner.id,
+      title: getDocumentTitle({ content: parsed, fallback: "Untitled" }),
+    }),
+  );
+
+  return document.toObject().id;
+};
+
+// The new document's editor: a Y.Doc of its own, as /documents/new builds
+// it, and POST /documents with its state.
+const postDocument = async (owner: User, doc: Y.Doc): Promise<string> => {
   const response = await request({
     method: "POST",
     path: "/documents",
     token: owner.token,
-    body: { title: "", content: { type: "doc", content } },
+    body: { state: encodeCollaborationState(Y.encodeStateAsUpdate(doc)) },
   });
 
   expect(response.status).toBe(201);
@@ -722,7 +752,7 @@ describe("a room's writes", () => {
 });
 
 describe("opening a document saved before Yjs", () => {
-  test("a document from POST /documents opens with the same text", async () => {
+  test("a document saved before Yjs opens with the same text", async () => {
     const owner = await signUp();
     const documentId = await createDocument(owner);
     const a = await connect({ documentId, user: owner });
@@ -779,6 +809,87 @@ describe("opening a document saved before Yjs", () => {
   });
 });
 
+// ADR-0010, decision 6: /documents/new builds its own Y.Doc and posts its
+// state; the room opens from that state, never from the JSON.
+describe("a document created from a Y.Doc state", () => {
+  const editorDoc = (): Y.Doc => {
+    const doc = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse({
+        type: "doc",
+        content: [heading("Plan"), paragraph("First")],
+      }),
+      fragmentOf(doc),
+    );
+
+    return doc;
+  };
+
+  test("the room opens from the stored state: the same text and the editor's structs, nothing written", async () => {
+    const owner = await signUp();
+    const editor = editorDoc();
+    const documentId = await postDocument(owner, editor);
+    const before = await readRow(documentId);
+    const a = await connect({ documentId, user: owner });
+
+    expect(before.collaborationState).not.toBeNull();
+    expect(contentOf(a.doc)).toEqual({
+      type: "doc",
+      content: [heading("Plan"), paragraph("First")],
+    });
+    // Built from the posted Y.Doc, not from the JSON: the editor's client
+    // id is the room's only author.
+    expect([...Y.decodeStateVector(Y.encodeStateVector(a.doc)).keys()]).toEqual(
+      [editor.clientID],
+    );
+
+    await collaborationRooms.closeAll();
+
+    const after = await readRow(documentId);
+
+    expect(after.version).toBe(1);
+    expect(after.collaborationState).toEqual(before.collaborationState);
+  });
+
+  test("changes made while POST was out reach the room when the same Y.Doc connects, without doubling the text", async () => {
+    const owner = await signUp();
+    const editor = editorDoc();
+    const documentId = await postDocument(owner, editor);
+
+    // Typed after the state was sent, before the connection.
+    appendParagraph(editor, "While creating");
+
+    const a = await connect({ documentId, doc: editor, user: owner });
+    const other = await connect({ documentId, user: owner });
+
+    await waitFor(() => textOf(other.doc).includes("While creating"));
+
+    const expected = {
+      type: "doc",
+      content: [
+        heading("Plan"),
+        paragraph("First"),
+        paragraph("While creating"),
+      ],
+    };
+
+    expect(contentOf(a.doc)).toEqual(expected);
+    expect(contentOf(other.doc)).toEqual(expected);
+
+    // The room's write is not a first write: no version condition.
+    a.provider.destroy();
+    other.provider.destroy();
+    await waitFor(async () => (await readRow(documentId)).version === 2);
+
+    const row = await readRow(documentId);
+    const storedContent: unknown = row.content;
+
+    expect(storedContent).toEqual(expected);
+    expect(row.excerpt).toBe("First While creating");
+  });
+});
+
 describe("the documents routes and an open room", () => {
   test("GET /documents/:id answers with the room's text before it is written", async () => {
     const owner = await signUp();
@@ -811,76 +922,39 @@ describe("the documents routes and an open room", () => {
     );
   });
 
-  test("PATCH of a document that has a collaboration state is 409 with the stored version", async () => {
-    const owner = await signUp();
-    const documentId = await createDocument(owner);
-    const a = await connect({ documentId, user: owner });
-
-    appendParagraph(a.doc, "Typed");
-    await waitFor(() => a.acks.length > 0);
-    a.provider.destroy();
-    await waitFor(async () => (await readRow(documentId)).version === 2);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${documentId}`,
-      token: owner.token,
-      body: {
-        title: "",
-        version: 2,
-        content: { type: "doc", content: [paragraph("Old editor")] },
-      },
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      message: "The document was changed elsewhere",
-      version: 2,
-    });
-    expect(JSON.stringify((await readRow(documentId)).content)).not.toContain(
-      "Old editor",
-    );
-  });
-
-  test("a room only viewed writes nothing: the owner's PATCH still saves", async () => {
+  test("a room only viewed writes nothing: the row keeps no state and its version", async () => {
     const owner = await signUp();
     const viewer = await signUp();
     const documentId = await createDocument(owner);
 
     await addMember({ documentId, role: "viewer", user: viewer });
-    await connect({ documentId, user: viewer });
 
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${documentId}`,
-      token: owner.token,
-      body: {
-        title: "",
-        version: 1,
-        content: { type: "doc", content: [paragraph("Old editor")] },
-      },
-    });
+    const watching = await connect({ documentId, user: viewer });
 
-    expect(response.status).toBe(200);
-    expect((await readRow(documentId)).collaborationState).toBeNull();
+    watching.provider.destroy();
+    await collaborationRooms.closeAll();
+
+    const row = await readRow(documentId);
+
+    expect(row.collaborationState).toBeNull();
+    expect(row.version).toBe(1);
   });
 
-  test("a PATCH while the room has written nothing wins: the room's next change closes everyone with 4409", async () => {
+  // Nothing in the app writes such a row any more (PATCH is gone); the
+  // conditional first write still guards the stored text.
+  test("another write while the room has written nothing wins: the room's next change closes everyone with 4409", async () => {
     const owner = await signUp();
     const documentId = await createDocument(owner);
     const a = await connect({ documentId, user: owner });
-    const patched = await request({
-      method: "PATCH",
-      path: `/documents/${documentId}`,
-      token: owner.token,
-      body: {
-        title: "",
-        version: 1,
-        content: { type: "doc", content: [paragraph("Old editor")] },
-      },
-    });
 
-    expect(patched.status).toBe(200);
+    await database.client
+      .update(documentModel)
+      .set({
+        content: { type: "doc", content: [{ type: "paragraph" }] },
+        title: "Elsewhere",
+        version: 2,
+      })
+      .where(eq(documentModel.id, documentId));
 
     appendParagraph(a.doc, "From the room");
     await waitFor(() => a.closes.length > 0, 4000);
@@ -890,7 +964,7 @@ describe("the documents routes and an open room", () => {
     expect(a.closes).toEqual([CollaborationCloseCode.PROTOCOL_CONFLICT]);
     expect(row.version).toBe(2);
     expect(row.collaborationState).toBeNull();
-    expect(JSON.stringify(row.content)).toContain("Old editor");
+    expect(row.title).toBe("Elsewhere");
     expect(JSON.stringify(row.content)).not.toContain("From the room");
   });
 

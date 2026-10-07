@@ -817,6 +817,44 @@ describe("createCollaborationConnection", () => {
     });
   });
 
+  // Новый документ (collaboration/03): комната начинается с состояния,
+  // ушедшего в POST /documents, а правка, сделанная, пока запрос шёл, есть
+  // только в Y.Doc вкладки. Страница посчитала обе и подтвердила первую
+  // ответом POST.
+  it("новый документ: правка, сделанная до соединения, неподтверждена ещё до синхронизации и доходит с ней", async () => {
+    clientDoc = createRoomDoc();
+
+    const posted = new Y.Doc();
+
+    Y.applyUpdate(posted, Y.encodeStateAsUpdate(clientDoc));
+    FakeSocket.room = new Room(posted);
+    typeInClient(" world");
+    pendingChanges.made = 2;
+    pendingChanges.confirmed = 1;
+    access = "owner";
+
+    start("owner");
+
+    // Закрытие вкладки спрашивает уже сейчас: правку несёт только эта
+    // вкладка.
+    expect(states.at(-1)).toMatchObject({
+      status: "connecting",
+      hasUnconfirmedChanges: true,
+    });
+
+    const socket = await openSocket();
+
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+    expect(getText(FakeSocket.room.doc)).toBe(
+      "<paragraph>Hello world</paragraph>",
+    );
+  });
+
   it("destroy до истечения 5 s после смены роли — access-changed не наступает", async () => {
     const current = start();
     const socket = await openSocket();

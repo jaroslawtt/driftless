@@ -1,4 +1,9 @@
 export { applyDocumentContentRepairs } from "./apply-document-content-repairs/apply-document-content-repairs.helper";
+export { checkYjsDocument } from "./check-yjs-document/check-yjs-document.helper";
+export {
+  decodeCollaborationState,
+  encodeCollaborationState,
+} from "./encode-collaboration-state/encode-collaboration-state.helper";
 export { documentContentToYXmlFragment } from "./document-content-to-y-xml-fragment/document-content-to-y-xml-fragment.helper";
 export { getDocumentContentRepairs } from "./get-document-content-repairs/get-document-content-repairs.helper";
 export { getDocumentSchemaVersion } from "./get-document-schema-version/get-document-schema-version.helper";

@@ -3,24 +3,21 @@ import { DocumentAccess } from "@shared/index";
 import { type FC, useState } from "react";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import {
-  type AutosaveStatus,
   type CollaborationStatus,
+  type DraftSaveStatus,
 } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { Button } from "~/libs/components/ui/ui";
 
-const STATUS_LABEL = {
-  idle: "Saved",
-  pending: "Saving…",
+// The new document before it exists (ADR-0010, decision 6): idle shows
+// nothing, the Draft badge says it.
+const DRAFT_LABEL = {
+  idle: "",
   saving: "Saving…",
-  saved: "Saved",
   error: "Couldn't save",
   "too-large": "This document is too large to save",
   invalid: "This document can't be saved",
-  conflict: "Someone else changed this document. Your edits here aren't saved.",
-  forbidden:
-    "You no longer have access to edit this document. Your edits here aren't saved.",
-} as const satisfies Record<AutosaveStatus, string>;
+} as const satisfies Record<DraftSaveStatus, string>;
 
 // A stored document's connection (ADR-0010, decisions 9 and 11).
 const COLLABORATION_LABEL = {
@@ -46,19 +43,9 @@ const COLLABORATION_LABEL = {
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
-// Saving has stopped for good: the way forward is loading the page again.
-const isFinal = (status: AutosaveStatus): boolean => {
-  return status === "conflict" || status === "forbidden";
-};
-
 // Statuses that are a problem to report, not progress to show.
-const isProblem = (status: AutosaveStatus): boolean => {
-  return (
-    isFinal(status) ||
-    status === "error" ||
-    status === "invalid" ||
-    status === "too-large"
-  );
+const isDraftProblem = (status: DraftSaveStatus): boolean => {
+  return status === "error" || status === "invalid" || status === "too-large";
 };
 
 // What the screen reader hears besides problems: "Saved" once, when the
@@ -94,7 +81,7 @@ const useRecoveryAnnouncement = ({
       status,
       hasFailed: isFailed || (announcement.hasFailed && !isRecovered),
       text: isRecovered
-        ? STATUS_LABEL.saved
+        ? COLLABORATION_LABEL.saved
         : isFailed
           ? ""
           : announcement.text,
@@ -197,14 +184,15 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   );
 };
 
-// Where saving stands, in the top bar: "Saving…" from the first edit until
-// the save is back, "Saved", "Couldn't save" with Retry, why the backend
-// refused the document (too large, cannot be stored), and, when someone else
-// — another person or another tab — saved first, that message with Reload;
-// Reload too when the owner took away the right to edit while the page was
-// open (403, 404), with no Retry: the same save would be refused again.
-// A new document that has not been created yet shows nothing: the Draft
-// badge says it.
+// Where saving stands, in the top bar. On a stored document, and on the
+// new one once it exists, the connection's status (ConnectionStatus); the
+// page that created the document says "Saving…" rather than
+// "Connecting…" until the first sync, since its latest changes go with
+// that sync. Before the new document exists: nothing until the first
+// change (the Draft badge says it), "Saving…" while POST /documents is
+// out, "Couldn't save" with Retry, and why the backend refused the
+// document (too large, cannot be stored), where the same request would
+// fail again.
 //
 // Progress is shown, not announced: a screen reader would hear "Saving…"
 // and "Saved" after every pause in typing. Problems go to an alert region,
@@ -212,60 +200,48 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // "Saved" that ends a problem to a status region of its own. The buttons
 // sit outside both, so they are not read out with every change.
 //
-// Retry sends the failed save again and puts the caret back in the text:
-// the button goes away as the save starts, and focus would fall to the
-// page. Reload loads the page again, the other save's text with it; until
-// then this tab's text stays in the editor, unsaved, so it can still be
+// Retry sends the create again and puts the caret back in the text: the
+// button goes away as the request starts, and focus would fall to the
+// page. Reload, after a connection refused for good, loads the page
+// again; until then the text stays in the editor, so it can still be
 // copied, and closing or reloading the tab asks first (beforeunload,
 // DocumentSaveProvider). Reload itself does not ask: pressing it is the
-// choice to drop those edits (reloadWithoutPrompt).
+// choice to drop those changes (reloadWithoutPrompt).
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
-// instead. On a stored document, which syncs live rather than saves, the
-// connection's status stands here (ConnectionStatus).
+// instead, and only a refusal for good shows.
 const SaveStatus: FC = () => {
   const {
-    status,
-    document,
+    draftStatus,
+    isNew,
     access,
     collaboration,
     retry,
     reloadWithoutPrompt,
   } = useDocumentSave();
-  const hasProblem = isProblem(status);
-  const announcement = useRecoveryAnnouncement({
-    status,
-    // A conflict or a lost right to edit is not a failure that a later save
-    // ends: saving stops.
-    isFailed: hasProblem && !isFinal(status),
-    isSaved: status === "saved",
-  });
-  const progress =
-    hasProblem || (status === "idle" && document === null)
-      ? ""
-      : STATUS_LABEL[status];
+  const hasProblem = isDraftProblem(draftStatus);
 
   if (collaboration !== null) {
     return (
       <ConnectionStatus
-        status={collaboration.status}
+        status={
+          isNew && collaboration.status === "connecting"
+            ? "saving"
+            : collaboration.status
+        }
         isViewer={access === DocumentAccess.VIEWER}
         onReload={reloadWithoutPrompt}
       />
     );
   }
 
-  if (access === DocumentAccess.VIEWER) {
-    return null;
-  }
-
   return (
     <StatusView
-      progress={progress}
-      problem={hasProblem ? STATUS_LABEL[status] : ""}
-      announcement={announcement}
-      onRetry={status === "error" ? retry : null}
-      onReload={isFinal(status) ? reloadWithoutPrompt : null}
+      progress={hasProblem ? "" : DRAFT_LABEL[draftStatus]}
+      problem={hasProblem ? DRAFT_LABEL[draftStatus] : ""}
+      announcement=""
+      onRetry={draftStatus === "error" ? retry : null}
+      onReload={null}
     />
   );
 };

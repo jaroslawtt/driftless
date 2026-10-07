@@ -1,13 +1,17 @@
 import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
   documentMemberResponseValidationSchema,
-  documentResponseValidationSchema,
   documentSharedListResponseValidationSchema,
   documentSharingResponseValidationSchema,
+  encodeCollaborationState,
   shareLinkJoinResponseValidationSchema,
   shareLinkResponseValidationSchema,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import * as Y from "yjs";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -25,7 +29,6 @@ const FORBIDDEN_BODY = {
 const SHARE_LINK_NOT_FOUND_BODY = { message: "Share link not found" };
 const MEMBER_NOT_FOUND_BODY = { message: "Member not found" };
 const UNAUTHORIZED_BODY = { message: "Authentication required" };
-const CONFLICT_MESSAGE = "The document was changed elsewhere";
 const INVALID_PAYLOAD_BODY = { message: "Invalid document payload" };
 
 // Every new answer must pass the shared schema the frontend will read it with.
@@ -134,6 +137,19 @@ const content = (title: string, text = "x"): unknown => {
   };
 };
 
+// The new document's Y.Doc holding `value`, as POST /documents takes it
+// (ADR-0010, decision 6).
+const stateOf = (value: unknown): string => {
+  const doc = new Y.Doc();
+
+  documentContentToYXmlFragment(
+    documentContentValidationSchema.parse(value),
+    doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+
+  return encodeCollaborationState(Y.encodeStateAsUpdate(doc));
+};
+
 const createDocument = async (
   owner: User,
   title = "Plan",
@@ -142,7 +158,7 @@ const createDocument = async (
     method: "POST",
     path: "/documents",
     token: owner.token,
-    body: { title: "", content: content(title) },
+    body: { state: stateOf(content(title)) },
   });
   expect(response.status).toBe(201);
 
@@ -337,115 +353,6 @@ describe("GET /documents/:id with sharing", () => {
     const response = await getDocument(viewer, document.id);
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual(NOT_FOUND_BODY);
-  });
-});
-
-describe("PATCH /documents/:id with sharing", () => {
-  const save = async (
-    user: User,
-    id: string,
-    version: number,
-    title = "Renamed",
-  ): Promise<Response> => {
-    return await request({
-      method: "PATCH",
-      path: `/documents/${id}`,
-      token: user.token,
-      body: { title: "", content: content(title), version },
-    });
-  };
-
-  test("an editor saves: 200 and the version rises", async () => {
-    const { document, editor } = await sharedDocument();
-
-    const response = await save(editor, document.id, 1);
-    const body = (await response.json()) as DocumentBody;
-
-    expect(response.status).toBe(200);
-    expect(body).toMatchObject({
-      id: document.id,
-      title: "Renamed",
-      version: 2,
-      access: "editor",
-    });
-    const [row] = await database.client
-      .select()
-      .from(documentModel)
-      .where(eq(documentModel.id, document.id));
-    expect(row?.version).toBe(2);
-    expect(row?.title).toBe("Renamed");
-  });
-
-  test("a viewer gets 403 and nothing is written, with a current or stale version", async () => {
-    const { document, viewer } = await sharedDocument();
-
-    for (const version of [1, 7]) {
-      const response = await save(viewer, document.id, version);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual(FORBIDDEN_BODY);
-    }
-
-    const [row] = await database.client
-      .select()
-      .from(documentModel)
-      .where(eq(documentModel.id, document.id));
-    expect(row?.version).toBe(1);
-    expect(row?.title).toBe("Plan");
-  });
-
-  test("an editor with a stale version gets 409 with the stored version, not 403", async () => {
-    const { document, editor, owner } = await sharedDocument();
-    expect((await save(owner, document.id, 1, "By owner")).status).toBe(200);
-
-    const response = await save(editor, document.id, 1, "By editor");
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      message: CONFLICT_MESSAGE,
-      version: 2,
-    });
-    const [row] = await database.client
-      .select()
-      .from(documentModel)
-      .where(eq(documentModel.id, document.id));
-    expect(row?.title).toBe("By owner");
-  });
-
-  test("the owner's save answers access owner", async () => {
-    const { document, owner } = await sharedDocument();
-
-    const response = await save(owner, document.id, 1);
-    const body: unknown = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(body).toMatchObject({ version: 2, access: "owner" });
-    expectSchema(documentResponseValidationSchema, body);
-  });
-
-  test("a stranger gets 404", async () => {
-    const { document, stranger } = await sharedDocument();
-
-    const response = await save(stranger, document.id, 1);
-
-    expect(response.status).toBe(404);
-    expect(await response.json()).toEqual(NOT_FOUND_BODY);
-  });
-
-  test("the owner and an editor from one version: exactly one 200 and one 409", async () => {
-    const { document, editor, owner } = await sharedDocument();
-
-    const responses = await Promise.all([
-      save(owner, document.id, 1, "By owner"),
-      save(editor, document.id, 1, "By editor"),
-    ]);
-    const statuses = responses.map((response) => response.status).sort();
-
-    expect(statuses).toEqual([200, 409]);
-    const conflict = responses.find((response) => response.status === 409);
-    expect(await conflict?.json()).toEqual({
-      message: CONFLICT_MESSAGE,
-      version: 2,
-    });
   });
 });
 
