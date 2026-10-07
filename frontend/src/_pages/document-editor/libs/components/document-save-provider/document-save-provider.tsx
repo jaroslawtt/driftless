@@ -275,22 +275,39 @@ const DocumentSaveProvider: FC<Properties> = ({
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
 
-    // An answer that comes back after the page was left must not move the
-    // address of the page the user went to; the changes made while it was
-    // out are sent from here, since no page will connect.
-    if (isMounted.current) {
-      window.history.replaceState(null, "", getDocumentPath(result.data.id));
-    } else if (pendingChanges.made > carried) {
-      sendAfterLeaving({
-        access: DocumentAccess.OWNER,
-        document: yDocument,
-        documentId: result.data.id,
-        pendingChanges,
-      });
-    }
+    const created = { id: result.data.id, version: result.data.version };
 
-    setDocument({ id: result.data.id, version: result.data.version });
-    setDraftStatus("idle");
+    // Our workaround for Next 16.2.9; check it again when Next is upgraded
+    // (ticket collaboration/03, «Решения»). This code runs in the microtask
+    // right after the server action's promise resolves, while Next's router
+    // action queue still holds the create action itself. A
+    // history.replaceState at that moment makes Next restore the router
+    // state, and an action dispatched in that window — the room's ticket,
+    // which the connection asks for as soon as `document` is set — starts
+    // from the old state, posts to /documents/new and puts that address
+    // back. One macrotask later Next has finished with the create action:
+    // the address moves first, then the page connects.
+    setTimeout(() => {
+      // An answer that comes back after the page was left must not move the
+      // address of the page the user went to; the changes made while it was
+      // out are sent from here, since no page will connect.
+      if (!isMounted.current) {
+        if (pendingChanges.made > carried) {
+          sendAfterLeaving({
+            access: DocumentAccess.OWNER,
+            document: yDocument,
+            documentId: created.id,
+            pendingChanges,
+          });
+        }
+
+        return;
+      }
+
+      window.history.replaceState(null, "", getDocumentPath(created.id));
+      setDocument(created);
+      setDraftStatus("idle");
+    }, 0);
   }, [pendingChanges, yDocument]);
 
   useEffect(() => {

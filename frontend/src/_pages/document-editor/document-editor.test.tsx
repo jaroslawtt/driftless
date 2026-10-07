@@ -35,7 +35,7 @@ import {
 import { WEEKLY_PLAN_CONTENT } from "./libs/constants/constants";
 import {
   type CollaborationConnection,
-  type createCollaborationConnection,
+  createCollaborationConnection,
 } from "./libs/helpers/create-collaboration-connection.helper";
 import { reloadPage } from "./libs/helpers/helpers";
 import { type CollaborationConnectionState } from "./libs/types/types";
@@ -1251,6 +1251,54 @@ describe("создание нового документа", () => {
     );
   });
 
+  // Обход Next 16.2.9 (collaboration/03, «Решения»): replaceState в
+  // микрозадаче сразу за ответом server action запускал restore, пока
+  // очередь действий Next ещё держала само создание, и следующее действие
+  // (ticket) начиналось со старого адреса /documents/new. Адрес меняется
+  // через одну макрозадачу после ответа, и только потом страница
+  // подключается к комнате.
+  it("адрес меняется только через макрозадачу после ответа POST, и до этого ни одного ticket", async () => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+    const replaceState = vi.spyOn(window.history, "replaceState");
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    await settle();
+    replaceState.mockClear();
+
+    // Ответ пришёл, микрозадачи за ним выполнены — макрозадачи ещё не было.
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(createCollaborationConnection).not.toHaveBeenCalled();
+    expect(screen.getByText("Draft")).toBeVisible();
+
+    await settle();
+
+    expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+      null,
+      "",
+      `/documents/${CREATED_ID}`,
+    );
+    expect(createCollaborationConnection).toHaveBeenCalledOnce();
+    expect(getConnection().connect).toHaveBeenCalledOnce();
+    // Соединение (и его ticket) — после смены адреса.
+    expect(replaceState.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(createCollaborationConnection).mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
   it("правка во время POST остаётся в Y.Doc и уходит в комнату с подключением, не в POST", async () => {
     const pending = createDeferred<DocumentCreateActionResult>();
 
@@ -1278,6 +1326,8 @@ describe("создание нового документа", () => {
       });
       await pending.promise;
     });
+    // Адрес и соединение — через макрозадачу после ответа.
+    await settle();
 
     const connection = getConnection();
 
@@ -1472,6 +1522,8 @@ describe("создание нового документа", () => {
       });
       await pending.promise;
     });
+    // Адрес и соединение — через макрозадачу после ответа.
+    await settle();
 
     expect(window.location.pathname).toBe("/");
 
@@ -1523,6 +1575,8 @@ describe("создание нового документа", () => {
       });
       await pending.promise;
     });
+    // Адрес и соединение — через макрозадачу после ответа.
+    await settle();
 
     expect(documentCreateAction).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe("/");
