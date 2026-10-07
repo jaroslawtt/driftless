@@ -1,5 +1,6 @@
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Extension } from "@tiptap/react";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 import { isDocumentBlank } from "../helpers/helpers";
 
 // A blank document always starts with an empty title. Select-all and delete
@@ -13,7 +14,9 @@ import { isDocumentBlank } from "../helpers/helpers";
 // transaction with the one that caused it.
 //
 // It acts only on a blank document, so a title turned into a paragraph on
-// purpose in a document with text is left alone.
+// purpose in a document with text is left alone, and only on this editor's
+// own edits (hasRemoteChange): a blank document received from another
+// client already comes with the title that client's editor restored.
 const BlankDocumentTitle = Extension.create({
   name: "blankDocumentTitle",
 
@@ -29,6 +32,7 @@ const BlankDocumentTitle = Extension.create({
 
           if (
             !transactions.some((transaction) => transaction.docChanged) ||
+            hasRemoteChange(transactions) ||
             firstBlock === null ||
             heading === undefined ||
             paragraph === undefined ||

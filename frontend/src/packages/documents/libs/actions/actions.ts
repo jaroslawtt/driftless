@@ -1,3 +1,4 @@
+export { collaborationTicketAction } from "./collaboration-ticket.action";
 export { documentCreateAction } from "./document-create.action";
 export { documentMemberDeleteAction } from "./document-member-delete.action";
 export { documentMemberUpdateAction } from "./document-member-update.action";

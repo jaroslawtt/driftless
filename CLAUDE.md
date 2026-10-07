@@ -21,8 +21,8 @@ editor sidebar call), the owner's sharing routes under
 (`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
 and real-time editing (ADR-0010; `backend/src/packages/collaboration/`):
 `POST /documents/:id/collaboration-ticket` and the websocket endpoint
-`GET /collaboration/:protocol/:documentId`, which no frontend code calls
-yet (ticket collaboration/02 moves the editor onto it), the
+`GET /collaboration/:protocol/:documentId`, which the editor of
+`/documents/[id]` connects to (ticket collaboration/02), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
@@ -41,7 +41,7 @@ sidebar shows the count only on the current tab's item, from that list's
 `total`, so the screen makes one list request; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
-autosaves every edit, read-only for a viewer, with Share and its dialog for
+edits it live with everyone who has it open (ADR-0010), read-only for a viewer, with Share and its dialog for
 the owner; its sidebar's "Recent" lists the user's 5 most
 recently edited documents, the open one marked (if that list fails, only
 the open document or draft — the editor still opens); and `/documents/new` — a
@@ -406,7 +406,9 @@ The backend listens on **3001** (`PORT` overrides it), the frontend on **3000**,
 so both run side by side. The frontend reaches the backend through
 `API_BASE_URL` (see `frontend/.env.example`), read server-side only — server
 actions call the API, so the URL never reaches the browser and there is no CORS
-setup.
+setup. The browser opens one websocket itself, the collaboration endpoint at
+`COLLABORATION_URL` (default `ws://localhost:3001`), handed over with each
+ticket.
 
 The backend has no compile step — Bun executes `.ts` directly and its tsconfig
 is `noEmit`. To type-check it, run `tsc --noEmit -p backend`.
@@ -488,11 +490,13 @@ text before the editor mounts), `@tiptap/suggestion` (the "/" menu) and
 are imported by path) and `@tiptap/extension-table` (tables, on
 `prosemirror-tables`), all in `frontend` only and pinned to one
 version — Tiptap releases every package together, so upgrade them together.
-`yjs`, `y-protocols` and `@tiptap/y-tiptap` are frontend devDependencies
-for now: `document-schema-sync.test.ts` checks the shared Yjs converters
-against y-tiptap and the real editor (ADR-0010, decision 6). It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
+The live editing (ADR-0010, decision 1) adds, pinned the same way: `yjs`
+13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (only its client
+`WebsocketProvider`), `@tiptap/y-tiptap` 3.0.9,
+`@tiptap/extension-collaboration` 3.31.3 and `lib0` 0.2.119 (imported for
+`lib0/decoding`); `yjs` is one version in all three packages. It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
-`StoredDocumentWorkspace` for the autosave (toolbar, text, word count share
+`CollaborativeDocumentWorkspace` for the live editing (toolbar, text, word count share
 one editor, created with `immediatelyRender: false`; until it exists the text is
 `StaticDocumentContent`, the same JSON rendered by `@tiptap/static-renderer`
 into the same styles, so the server HTML has the text and nothing shifts:
@@ -791,8 +795,94 @@ row `muted` and semibold, `.selectedCell` tinted with a 2px
 `foreground-600` frame inside, `.column-resize-handle` in
 `foreground-600`; `isDocumentBlank` treats an empty table as written.
 
-Saving (ADR-0007). `DocumentSaveProvider` (a context around both editor
-pages) owns the autosave: `createAutosave` (plain timers, no React) saves 1 s
+Live editing (ADR-0010; ticket collaboration/02, its «Решения»).
+`/documents/[id]` has no autosave: the document is edited in its room on
+the backend. `DocumentSaveProvider` creates the page's `Y.Doc` and, in an
+effect, the connection (`createCollaborationConnection`,
+`libs/helpers/`, plain TS around y-websocket's `WebsocketProvider` with
+`connect: false` and `disableBc: true`). Before every attempt it takes a
+single-use ticket from the server action `collaborationTicketAction`
+(`frontend/src/packages/documents/`: the id checked as a UUID, `POST
+/documents/:id/collaboration-ticket` with the schema version from
+`getDocumentSchemaVersion`, the answer checked with the shared schema, a
+401 to `/session-expired?next=/documents/<id>`; the browser gets `{
+ticket, url, access }` or `not-found`) and opens
+`<url>/yjs/<documentId>?ticket=…`. `url` comes from `COLLABORATION_URL`,
+a server-side variable next to `API_BASE_URL` (`getCollaborationUrl`,
+`libs/packages/api/`: a `ws:` or `wss:` origin, `wss:` only under
+`NODE_ENV=production`, else the action answers its generic error and the
+server logs the bad value once), so it is not baked into the bundle.
+`createCollaborationConnection` and `hasRemoteChange` are imported from
+their own files, not the helpers barrel, which the server-rendered page
+reads. The library never
+reconnects by itself (`shouldReconnect` false, every close turns
+`shouldConnect` off); the connection waits 100 ms doubling to 2.5 s
+between attempts and starts over after a sync. Close codes
+(`CollaborationCloseCode`): 4000, 1012, 4401, a close by the provider's own 30 s
+watchdog and any code outside 4400–4499 reconnect (4401's next ticket request redirects to
+`/session-expired`); 4400, 4403, 4404, 4409, 4413, 4422, 4426, 4429, any
+other 44xx, a ticket answered `not-found`, a ticket with another role
+whose `router.refresh()` did not redraw the page within 5 s
+(`access-changed`) and the editor's `contentError` (`enableContentCheck`;
+y-tiptap itself deletes an element it cannot build, so only what its
+`createChecked` lets through reaches it, such as `code` with another mark)
+are final: a message and Reload
+(`reloadWithoutPrompt`), the editor read-only, no new attempt. The ack
+(`CollaborationYjsMessageType.ACK`, a handler in
+`provider.messageHandlers`) goes to the change's author only, once per
+accepted message. "Saving…" while this tab has changes no ack has covered,
+else "Saved": the page keeps counts next to its Y.Doc
+(`createPendingChanges`: updates made, updates confirmed), the connection
+notes how many were made when each update or sync step 2 left and an ack
+confirms the oldest note. Counted by updates, not state vectors: a deletion
+leaves the state vector as it was. A viewer never waits: its changes are
+never acknowledged. **A
+reconnection never sends this tab's Y.Doc to a rebuilt room**: the
+connection remembers every client id it saw in the server's state vectors
+(sync step 1, acks), and if the server's sync step 1 lacks one, it does
+not answer (no sync step 2) and stops with "This document was reloaded
+elsewhere" + Reload; a room built again from the stored JSON has other
+structs, and merging the old Y.Doc into it would double the text. A
+server crash that lost a room's unwritten changes looks the same and
+needs Reload too. Presence leaves the tab at most ten times a second (the
+provider's awareness listener is replaced by a throttled one; nothing
+sets a cursor yet). `CollaborativeDocumentWorkspace` shows
+`PendingDocumentWorkspace` — the same frame and static HTML, no editor —
+until the first sync, then mounts `DocumentWorkspace` with `collaboration:
+{ document, onContentError }` (no `content`): an editor bound to the
+still empty Y.Doc would write its own empty paragraph into it for every
+client. `getDocumentExtensions(…, { collaboration })` swaps StarterKit's
+`undoRedo` and `trailingNode` for `Collaboration` (Yjs undo: Mod-z,
+Mod-y, Shift-Mod-z, only this tab's changes) and
+`CollaborationTrailingNode`, and adds `CollaborationReadOnly`, which
+drops a local document change while the editor is read-only (a command
+in a viewer's editor would otherwise reach the Y.Doc). It does not stop
+y-tiptap, which deletes from the Y.Doc an element ProseMirror cannot build
+(a list emptied by two concurrent deletions): the server drops a viewer's
+update, so that viewer's Y.Doc then differs from the room's until Reload. Every
+`appendTransaction` of ours — `BlankDocumentTitle`, the ordered list,
+code block and table normalizers, prosemirror-tables' `fixTables` (wrapped
+in `DocumentTable`) and `CollaborationTrailingNode` — skips a batch
+holding a transaction from the Y.Doc (`hasRemoteChange`, on
+`isChangeOrigin`; ADR-0010, decision 13). y-tiptap does not write a fix
+appended to a received change into the Y.Doc, so such a fix would leave the
+editor's document different from the Y.Doc. The top bar's status:
+"Connecting…" until the first sync (after 5 s without one, "Offline"),
+"Saving…", "Saved", "Offline — changes will sync when you reconnect"
+(an alert, with "Saved" announced when it ends) and the final messages;
+a viewer sees "View only" and only a final message. Closing the tab asks
+while the server has not acknowledged a change of this tab. "Edited just
+now" replaces the page's label once the Y.Doc changed after the sync; the
+status bar shows no version (it counts the room's writes). A ticket that
+brings another role calls `router.refresh()`: the page keys the provider
+by `<id>:<access>`, so the editor starts over with the new role. Tests:
+`collaboration.test.ts` (two editors over two Y.Docs and an in-memory
+queue), `create-collaboration-connection.helper.test.ts` (a fake
+websocket and an in-memory room on y-protocols), the page tests with a
+fake connection.
+
+Saving (ADR-0007). On `/documents/new` only (ticket collaboration/03
+moves it onto the room): `DocumentSaveProvider` owns the autosave: `createAutosave` (plain timers, no React) saves 1 s
 after the last edit, keeps one request in flight and sends edits made during
 it next, stops for good on a 409 and does not retry an error by itself.
 Saves go through the server actions `documentCreateAction` /
@@ -828,7 +918,7 @@ site?": it calls the provider's `reloadWithoutPrompt`, which sets a flag that le
 one `beforeunload` through (then clears it, so a reload stopped midway
 still asks on the next close), then reloads.
 `DraftBadge`
-shows "Draft" until the document exists; the status bar shows
+shows "Draft" until the document exists; the draft's status bar shows
 "Created … · version N". Server actions accept bodies up to 2 MB
 (`experimental.serverActions.bodySizeLimit` in `next.config.ts`), matching
 the backend's limit. `document-schema-sync.test.ts` builds a real editor and
@@ -841,13 +931,12 @@ Roles in the editor (ADR-0008; ticket sharing/03, its «Решения»). The p
 passes the document's `access` to `DocumentSaveProvider`, which carries it
 in its context (`/documents/new` passes `owner`), and keys the provider by
 `<id>:<access>`, so a soft navigation that brings another role recreates
-the saver and the editor. A `viewer` gets a
+the connection and the editor. A `viewer` gets a
 read-only editor (`DocumentWorkspace`'s `isEditable`: Tiptap `editable:
 false`, `aria-readonly`, no formatting toolbar, no "Untitled" / "Start
 writing" hints, before mount either), "View only" (`ViewOnlyBadge`) where
-`SaveStatus` would be, and no autosave at all: the provider creates no
-saver, so no edit, `pagehide`, `visibilitychange` or unmount sends a
-request. An `editor` works as the owner does, without Share. The owner's
+`SaveStatus` would be, and sends no change: its connection only receives
+(the server drops a viewer's updates anyway). An `editor` works as the owner does, without Share. The owner's
 Share button (`ShareDialog`, shadcn `Dialog`; on `/documents/new` it
 appears once the first edit created the document) opens the sharing
 dialog: it loads `GET /documents/:id/sharing` on every opening, "Anyone

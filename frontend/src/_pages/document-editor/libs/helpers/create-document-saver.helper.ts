@@ -16,15 +16,6 @@ import {
 // The pause after the last edit before the document is saved.
 const AUTOSAVE_DELAY = 1000;
 
-// The version each document's last save in this tab left, by id. It outlives
-// the page: Back and Forward bring a page back from the router's in-memory
-// cache with the content and version it was first rendered with, and a save
-// from there would send an old version and be refused as a change saved
-// elsewhere (409). DocumentSaveProvider compares it with the version it was
-// given.
-// A full load starts it empty, and the page it loads is fresh.
-const savedVersions = new Map<string, number>();
-
 type Options = {
   // null on /documents/new: the first save creates the document.
   document: null | StoredDocument;
@@ -90,7 +81,6 @@ const createDocumentSaver = ({
     }
 
     current = { id: result.data.id, version: result.data.version };
-    savedVersions.set(current.id, current.version);
     onSaved(current);
 
     if (sent === null && isMounted) {
@@ -121,4 +111,4 @@ const createDocumentSaver = ({
   };
 };
 
-export { createDocumentSaver, savedVersions };
+export { createDocumentSaver };

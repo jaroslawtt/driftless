@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { type Editor } from "@tiptap/react";
+import { type Editor, type JSONContent } from "@tiptap/react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { type ReactNode } from "react";
@@ -21,13 +21,19 @@ import {
   it,
   vi,
 } from "vitest";
+import * as Y from "yjs";
 import {
   DocumentEditorPage,
   generateDocumentEditorMetadata,
   NewDocumentEditorPage,
 } from "./document-editor";
 import { WEEKLY_PLAN_CONTENT } from "./libs/constants/constants";
-import { reloadPage, savedVersions } from "./libs/helpers/helpers";
+import {
+  type CollaborationConnection,
+  type createCollaborationConnection,
+} from "./libs/helpers/create-collaboration-connection.helper";
+import { reloadPage } from "./libs/helpers/helpers";
+import { type CollaborationConnectionState } from "./libs/types/types";
 import NewDocumentRoute from "~/app/documents/new/page";
 import {
   documentCreateAction,
@@ -39,7 +45,11 @@ import {
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+// Один объект на все вызовы, как у настоящего роутера.
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => router),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT ${url}`);
   }),
@@ -64,6 +74,8 @@ vi.mock("~/packages/users/users", () => ({
 // Действия сохранения проверяются в своём тесте (document-actions.test.ts);
 // здесь — когда и с чем автосохранение их зовёт и что показывает в ответ.
 vi.mock("~/packages/documents/documents", () => ({
+  // Ticket берёт соединение, здесь подменённое.
+  collaborationTicketAction: vi.fn(),
   documentCreateAction: vi.fn(),
   documentUpdateAction: vi.fn(),
   // Диалог Share проверяется в share-dialog.test.tsx; здесь — что он
@@ -80,6 +92,88 @@ vi.mock("~/packages/documents/documents", () => ({
 
 // jsdom не перезагружает страницу, а location.reload не подменить шпионом.
 vi.mock("./libs/helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
+
+// Соединение с комнатой проверяется в своём тесте
+// (create-collaboration-connection.helper.test.ts); здесь вместо него —
+// подделка: connect() сразу «синхронизирует» Y.Doc страницы с комнатой, в
+// которой лежит content из GET /documents/:id (как его строит сервер), а
+// тест сам двигает состояние соединения (emit).
+type FakeConnection = Omit<CollaborationConnection, "provider"> & {
+  options: Parameters<typeof createCollaborationConnection>[0];
+  emit: (patch: Partial<CollaborationConnectionState>) => void;
+};
+
+const room = vi.hoisted(() => ({
+  isAutoSync: true,
+  // Документ комнаты; null — WEEKLY_PLAN_CONTENT, как в GET по умолчанию.
+  content: null as JSONContent | null,
+  connections: [] as FakeConnection[],
+}));
+
+vi.mock("./libs/helpers/create-collaboration-connection.helper", async () => {
+  const shared = await import("@shared/index");
+  const { addTrailingParagraph } =
+    await import("./libs/helpers/add-trailing-paragraph.helper");
+  const { WEEKLY_PLAN_CONTENT: content } =
+    await import("./libs/constants/constants");
+  const { Awareness } = await import("y-protocols/awareness");
+
+  return {
+    createPendingChanges: () => ({ made: 0, confirmed: 0 }),
+    createCollaborationConnection: vi.fn(
+      (options: FakeConnection["options"]): FakeConnection => {
+        let state: CollaborationConnectionState = {
+          status: "connecting",
+          isSynced: false,
+          hasUnconfirmedChanges: false,
+          hasChanged: false,
+        };
+        const emit = (patch: Partial<CollaborationConnectionState>): void => {
+          state = { ...state, ...patch };
+          options.onStateChange(state);
+        };
+        const connection: FakeConnection = {
+          options,
+          emit,
+          awareness: new Awareness(options.document),
+          connect: vi.fn(() => {
+            if (!room.isAutoSync) {
+              return;
+            }
+
+            shared.documentContentToYXmlFragment(
+              shared.documentContentValidationSchema.parse(
+                addTrailingParagraph(room.content ?? content),
+              ),
+              options.document.getXmlFragment(
+                shared.COLLABORATION_FRAGMENT_NAME,
+              ),
+            );
+            emit({ status: "saved", isSynced: true });
+          }),
+          fail: vi.fn((status) => {
+            emit({ status });
+          }),
+          destroy: vi.fn(),
+        };
+
+        room.connections.push(connection);
+
+        return connection;
+      },
+    ),
+  };
+});
+
+const getConnection = (): FakeConnection => {
+  const connection = room.connections.at(-1);
+
+  if (connection === undefined) {
+    throw new Error("Соединения нет");
+  }
+
+  return connection;
+};
 
 const TOKEN = "raw-session-token";
 
@@ -264,8 +358,9 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   vi.unstubAllGlobals();
   vi.clearAllMocks();
-  // Версии, сохранённые во вкладке, живут в модуле, как в браузере.
-  savedVersions.clear();
+  room.isAutoSync = true;
+  room.content = null;
+  room.connections = [];
   // Создание документа меняет адрес страницы; следующий тест начинает с /.
   window.history.replaceState(null, "", "/");
 });
@@ -499,7 +594,9 @@ describe("DocumentEditorPage", () => {
     expect(column).not.toHaveClass("pt-14");
 
     expect(screen.getByText("71 words")).toBeVisible();
-    expect(screen.getByText("Created 14 Jan · version 4")).toBeVisible();
+    // Без версии: она считает записи комнаты, а не чьи-то сохранения.
+    expect(screen.getByText("Created 14 Jan")).toBeVisible();
+    expect(screen.queryByText(/version/)).toBeNull();
   });
 
   it("сайдбар: последние документы из GET /documents, открытый — текущий", async () => {
@@ -1008,21 +1105,35 @@ describe("NewDocumentEditorPage", () => {
 // Пауза автосохранения после последней правки.
 const AUTOSAVE_DELAY = 1000;
 
-const renderStoredDocument = async (): Promise<{
-  editor: Editor;
-  textbox: HTMLElement;
-}> => {
-  stubBackend();
-  render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
-
-  return findEditor();
-};
-
 // Таймеры подменяются, когда редактор уже создан: findByRole ждёт его на
 // настоящих. Подменяются только setTimeout и clearTimeout — ими пользуется
 // автосохранение.
 const useAutosaveTimers = (): void => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+};
+
+// Черновик (/documents/new), который первая правка уже создала: дальше он
+// сохраняется автосохранением, PATCH'ем. Документ на своей странице правится
+// в комнате (ADR-0010) и автосохранения не имеет. Создание отвечает
+// DOCUMENT_ID версии 4, как документ из GET.
+const renderSavedDraft = async (): Promise<{
+  editor: Editor;
+  textbox: HTMLElement;
+}> => {
+  vi.mocked(documentCreateAction).mockResolvedValueOnce({
+    status: "success",
+    data: getSaveResponse(DOCUMENT_ID, 4),
+  });
+
+  const { editor, textbox } = await renderNewDocument();
+
+  useAutosaveTimers();
+  type(editor, "Weekly plan");
+  await advance(AUTOSAVE_DELAY);
+  vi.useRealTimers();
+  vi.mocked(documentCreateAction).mockClear();
+
+  return { editor, textbox };
 };
 
 // Время вперёд и ответы server actions, которые к этому моменту готовы.
@@ -1083,7 +1194,7 @@ const findNonPlainObjects = (value: unknown, path = "payload"): string[] => {
 
 describe("автосохранение", () => {
   it("без правок ничего не отправляется", async () => {
-    await renderStoredDocument();
+    await renderSavedDraft();
     useAutosaveTimers();
 
     await advance(5 * AUTOSAVE_DELAY);
@@ -1094,7 +1205,7 @@ describe("автосохранение", () => {
   });
 
   it("правка: через паузу PATCH с текстом и версией, Saving… → Saved, версия из ответа", async () => {
-    const { editor, textbox } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "Draft: ");
@@ -1114,13 +1225,7 @@ describe("автосохранение", () => {
     // «Saving…» и «Saved» видны, но не объявляются после каждой паузы.
     expect(getSaveAnnouncement()).toBeEmptyDOMElement();
     expect(getSaveAlert()).toBeEmptyDOMElement();
-    expect(screen.getByText("Created 14 Jan · version 5")).toBeVisible();
-    // «Edited 2 minutes ago» со страницы сменилось: документ правили сейчас.
-    expect(within(textbox).getByText("Edited just now")).toBeVisible();
-    expect(within(textbox).queryByText("Edited 2 minutes ago")).toBeNull();
-    expect(
-      screen.getByRole("article", { name: /Weekly plan$/ }),
-    ).toHaveAccessibleDescription("Edited just now");
+    expect(screen.getByText("Created just now · version 5")).toBeVisible();
 
     // Следующая правка — с версией из ответа.
     type(editor, "x");
@@ -1130,11 +1235,11 @@ describe("автосохранение", () => {
       DOCUMENT_ID,
       expect.objectContaining({ version: 5 }),
     );
-    expect(screen.getByText("Created 14 Jan · version 6")).toBeVisible();
+    expect(screen.getByText("Created just now · version 6")).toBeVisible();
   });
 
   it("пауза объединяет правки в одно сохранение", async () => {
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "One ");
@@ -1149,7 +1254,7 @@ describe("автосохранение", () => {
     await advance(1);
 
     expect(documentUpdateAction).toHaveBeenCalledOnce();
-    expect(editor.getText()).toMatch(/^One two three Weekly plan/);
+    expect(editor.getText()).toMatch(/^Weekly planOne two three /);
     expect(vi.mocked(documentUpdateAction).mock.calls[0]?.[1].content).toEqual(
       editor.getJSON(),
     );
@@ -1160,7 +1265,7 @@ describe("автосохранение", () => {
 
     vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
 
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "One ");
@@ -1197,7 +1302,7 @@ describe("автосохранение", () => {
       status: "conflict",
     });
 
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "Mine: ");
@@ -1217,7 +1322,7 @@ describe("автосохранение", () => {
     await advance(0);
 
     expect(documentUpdateAction).toHaveBeenCalledOnce();
-    expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
+    expect(editor.getText()).toMatch(/^Weekly planMine: more /);
     expect(getSaveStatus()).toHaveTextContent(
       "Someone else changed this document. Your edits here aren't saved.",
     );
@@ -1239,7 +1344,7 @@ describe("автосохранение", () => {
     async (_case, fail) => {
       vi.mocked(documentUpdateAction).mockImplementationOnce(fail);
 
-      const { editor, textbox } = await renderStoredDocument();
+      const { editor, textbox } = await renderSavedDraft();
 
       useAutosaveTimers();
       type(editor, "Mine: ");
@@ -1290,7 +1395,7 @@ describe("автосохранение", () => {
     async (_code, status, message) => {
       vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
 
-      const { editor } = await renderStoredDocument();
+      const { editor } = await renderSavedDraft();
 
       useAutosaveTimers();
       type(editor, "Mine: ");
@@ -1314,7 +1419,7 @@ describe("автосохранение", () => {
   );
 
   it("уход со страницы (pagehide) отправляет правку, не дожидаясь паузы", async () => {
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "Mine: ");
@@ -1333,7 +1438,7 @@ describe("автосохранение", () => {
       message: "Something went wrong",
     });
 
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "Mine: ");
@@ -1363,7 +1468,7 @@ describe("автосохранение", () => {
   });
 
   it("вкладка скрыта (visibilitychange → hidden) — правка уходит, не дожидаясь паузы", async () => {
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
     let visibility: DocumentVisibilityState = "visible";
 
     Object.defineProperty(document, "visibilityState", {
@@ -1401,7 +1506,7 @@ describe("автосохранение", () => {
 
     vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
 
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     type(editor, "One ");
@@ -1580,56 +1685,6 @@ describe("автосохранение", () => {
   // версией первого рендера. PATCH оттуда ушёл бы со старой версией, и
   // собственное сохранение вкладки вернулось бы 409 «Someone else changed
   // this document».
-  it("Back/Forward: страница со старой версией перезагружается, PATCH со старой версией не уходит", async () => {
-    const { editor } = await renderStoredDocument();
-
-    useAutosaveTimers();
-    type(editor, "Mine: ");
-    await advance(AUTOSAVE_DELAY);
-
-    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-      expect.objectContaining({ version: 4 }),
-    );
-    expect(reloadPage).not.toHaveBeenCalled();
-
-    // Уход на другую страницу и Back: роутер отдаёт ту же страницу с версией 4,
-    // хотя вкладка уже сохранила версию 5.
-    cleanup();
-    vi.useRealTimers();
-    vi.mocked(documentUpdateAction).mockClear();
-
-    const { editor: cached } = await renderStoredDocument();
-
-    expect(reloadPage).toHaveBeenCalledOnce();
-
-    useAutosaveTimers();
-    type(cached, "More ");
-    await advance(5 * AUTOSAVE_DELAY);
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
-    await advance(0);
-
-    expect(documentUpdateAction).not.toHaveBeenCalled();
-  });
-
-  it("страница с версией, которую вкладка сохранила последней, не перезагружается", async () => {
-    savedVersions.set(DOCUMENT_ID, 4);
-
-    const { editor } = await renderStoredDocument();
-
-    useAutosaveTimers();
-    type(editor, "Mine: ");
-    await advance(AUTOSAVE_DELAY);
-
-    expect(reloadPage).not.toHaveBeenCalled();
-    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-      expect.objectContaining({ version: 4 }),
-    );
-  });
-
   // Back на запись, адрес которой черновик сам заменил после создания:
   // роутер отдаёт пустой черновик по адресу документа.
   it("Back: черновик по адресу /documents/<id> перезагружается, на /documents/new — нет", async () => {
@@ -1659,7 +1714,7 @@ describe("автосохранение", () => {
 
     vi.mocked(documentUpdateAction).mockReturnValueOnce(first.promise);
 
-    const { editor } = await renderStoredDocument();
+    const { editor } = await renderSavedDraft();
 
     useAutosaveTimers();
     expect(isLeavingStopped()).toBe(false);
@@ -1702,7 +1757,7 @@ describe("автосохранение", () => {
     async (_code, status, message) => {
       vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
 
-      const { editor } = await renderStoredDocument();
+      const { editor } = await renderSavedDraft();
 
       useAutosaveTimers();
       type(editor, "Mine: ");
@@ -1735,7 +1790,7 @@ describe("автосохранение", () => {
     async (_code, status) => {
       vi.mocked(documentUpdateAction).mockResolvedValueOnce({ status });
 
-      const { editor } = await renderStoredDocument();
+      const { editor } = await renderSavedDraft();
 
       useAutosaveTimers();
       type(editor, "Mine: ");
@@ -1779,8 +1834,9 @@ const EMPTY_TITLE_CONTENT = {
 
 const renderWithAccess = async (
   access: "editor" | "owner" | "viewer",
-  content: unknown = WEEKLY_PLAN_CONTENT,
+  content: JSONContent = WEEKLY_PLAN_CONTENT,
 ): Promise<{ editor: Editor; textbox: HTMLElement }> => {
+  room.content = content;
   // Чужой документ не среди собственных последних документов пользователя.
   stubBackend(
     { ...getBackendDocument(), content, access },
@@ -1807,7 +1863,7 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(within(banner).queryByRole("alert")).toBeNull();
     expect(within(banner).queryByText("Saved")).toBeNull();
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
-    expect(screen.getByText("Created 14 Jan · version 4")).toBeVisible();
+    expect(screen.getByText("Created 14 Jan")).toBeVisible();
 
     // Сайдбар: открытого документа нет среди своих — он сверху и отмечен.
     const links = getRecentLinks();
@@ -1819,14 +1875,17 @@ describe("роль в редакторе (ADR-0008)", () => {
     );
   });
 
-  it("viewer: правка командой редактора, уход и размонтирование не шлют ничего", async () => {
+  it("viewer: команда редактора не меняет ни текст, ни Y.Doc; уход и размонтирование не шлют ничего", async () => {
     const { editor } = await renderWithAccess("viewer");
+    const fragment = getConnection().options.document.getXmlFragment("default");
+    const before = fragment.toString();
 
     useAutosaveTimers();
+    // Команды Tiptap работают и в режиме чтения; с Collaboration правка
+    // ушла бы в Y.Doc и на сервер — CollaborationReadOnly её отбрасывает.
     type(editor, "Mine: ");
-    // Команды Tiptap работают и в режиме чтения: правка дошла до onUpdate,
-    // и только автосохранение её не отправляет.
-    expect(editor.getText()).toMatch(/^Mine: Weekly plan/);
+    expect(editor.getText()).toMatch(/^Weekly plan/);
+    expect(fragment.toString()).toBe(before);
 
     await advance(5 * AUTOSAVE_DELAY);
     act(() => {
@@ -1859,7 +1918,7 @@ describe("роль в редакторе (ADR-0008)", () => {
     ).toEqual(["Untitled", "Start writing"]);
   });
 
-  it("editor: панель и автосохранение как у владельца, Share нет", async () => {
+  it("editor: панель и правка в комнате, как у владельца, Share нет", async () => {
     const { editor, textbox } = await renderWithAccess("editor");
 
     expect(textbox).toHaveAttribute("contenteditable", "true");
@@ -1868,17 +1927,19 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
     expect(screen.queryByText("View only")).toBeNull();
     expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(getConnection().options).toMatchObject({
+      documentId: DOCUMENT_ID,
+      access: "editor",
+    });
 
     useAutosaveTimers();
     type(editor, "Theirs: ");
-    await advance(AUTOSAVE_DELAY);
+    await advance(5 * AUTOSAVE_DELAY);
 
-    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID, {
-      title: "Untitled",
-      content: editor.getJSON(),
-      version: 4,
-    });
-    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(
+      getConnection().options.document.getXmlFragment("default").toString(),
+    ).toContain("Theirs: ");
+    expect(documentUpdateAction).not.toHaveBeenCalled();
   });
 
   it("owner: Share открывает диалог, который грузит состояние доступа", async () => {
@@ -1931,7 +1992,7 @@ describe("роль в редакторе (ADR-0008)", () => {
     return findEditor();
   };
 
-  it("смена роли viewer → editor на той же странице: панель есть, правка сохраняется", async () => {
+  it("смена роли viewer → editor на той же странице: новое соединение, панель есть, правка уходит в Y.Doc", async () => {
     stubBackend(
       { ...getBackendDocument(), access: "viewer" },
       getRecentList({ withCurrent: false }),
@@ -1944,20 +2005,22 @@ describe("роль в редакторе (ADR-0008)", () => {
     await findEditor();
     expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
 
+    const viewerConnection = getConnection();
     const { editor, textbox } = await rerenderWithAccess(rerender, "editor");
 
+    expect(viewerConnection.destroy).toHaveBeenCalledOnce();
+    expect(getConnection()).not.toBe(viewerConnection);
+    expect(getConnection().options.access).toBe("editor");
     expect(textbox).toHaveAttribute("contenteditable", "true");
     expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
     expect(screen.queryByText("View only")).toBeNull();
 
-    useAutosaveTimers();
     type(editor, "Now mine: ");
-    await advance(AUTOSAVE_DELAY);
 
-    expect(documentUpdateAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-      expect.objectContaining({ version: 4 }),
-    );
+    expect(
+      getConnection().options.document.getXmlFragment("default").toString(),
+    ).toContain("Now mine: ");
+    expect(documentUpdateAction).not.toHaveBeenCalled();
   });
 
   it("смена роли editor → viewer на той же странице: только чтение, правка не уходит", async () => {
@@ -1974,44 +2037,43 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
 
     const { editor, textbox } = await rerenderWithAccess(rerender, "viewer");
+    const fragment = getConnection().options.document.getXmlFragment("default");
+    const before = fragment.toString();
 
+    expect(getConnection().options.access).toBe("viewer");
     expect(textbox).toHaveAttribute("contenteditable", "false");
     expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
     expect(screen.getByText("View only")).toBeVisible();
 
-    useAutosaveTimers();
     type(editor, "Not saved: ");
-    await advance(5 * AUTOSAVE_DELAY);
 
+    expect(fragment.toString()).toBe(before);
     expect(documentUpdateAction).not.toHaveBeenCalled();
   });
 
-  it("права на правку отняли во время работы: своё сообщение и Reload, без Retry, сохранение остановлено", async () => {
-    vi.mocked(documentUpdateAction).mockResolvedValueOnce({
-      status: "forbidden",
+  it("участника удалили во время работы (4403): своё сообщение и Reload, без Retry, редактор только для чтения", async () => {
+    const { editor, textbox } = await renderWithAccess("editor");
+
+    act(() => {
+      getConnection().emit({ status: "access-revoked" });
     });
 
-    const { editor } = await renderWithAccess("editor");
-
-    useAutosaveTimers();
-    type(editor, "Mine: ");
-    await advance(AUTOSAVE_DELAY);
-
     expect(getSaveAlert()).toHaveTextContent(
-      "You no longer have access to edit this document. Your edits here aren't saved.",
+      "You no longer have access to this document.",
     );
     expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(editor.isEditable).toBe(false);
+    expect(textbox).toHaveAttribute("aria-readonly", "true");
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+  });
 
-    type(editor, "more ");
-    await advance(5 * AUTOSAVE_DELAY);
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
-    await advance(0);
+  it("ticket принёс другую роль — страница перерисовывается (router.refresh)", async () => {
+    await renderWithAccess("editor");
 
-    expect(documentUpdateAction).toHaveBeenCalledOnce();
-    expect(editor.getText()).toMatch(/^Mine: more Weekly plan/);
+    getConnection().options.onAccessChange();
+
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   // documentCreateAction отдаёт 403/404 на POST как обычную ошибку: у
@@ -2031,5 +2093,206 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(getSaveAlert()).toHaveTextContent("Couldn't save");
     expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+});
+
+describe("совместная правка (ADR-0010)", () => {
+  const isLeavingStopped = (): boolean => {
+    const event = new Event("beforeunload", { cancelable: true });
+
+    window.dispatchEvent(event);
+
+    return event.defaultPrevented;
+  };
+
+  it("до первой синхронизации — статичный текст и Connecting…; после — редактор на Y.Doc с тем же текстом", async () => {
+    room.isAutoSync = false;
+    stubBackend();
+    render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    const connection = getConnection();
+
+    expect(connection.connect).toHaveBeenCalledOnce();
+    expect(getSaveStatus()).toHaveTextContent("Connecting…");
+    expect(screen.queryByRole("textbox", { name: "Document text" })).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Weekly plan" }),
+    ).toBeVisible();
+    expect(screen.getByText("71 words")).toBeVisible();
+    // Панель уже на месте, неактивная, как до маунта редактора.
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+
+    room.isAutoSync = true;
+    act(() => {
+      connection.connect();
+    });
+
+    const { editor } = await findEditor();
+
+    expect(editor.getText()).toMatch(/^Weekly plan/);
+    expect(screen.getByText("71 words")).toBeVisible();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("правка уходит в Y.Doc, а не в PATCH; Saving… пока сервер не подтвердил, потом Saved и «Edited just now»", async () => {
+    const { editor, textbox } = await renderSignedIn().then(findEditor);
+    const connection = getConnection();
+
+    type(editor, "Live: ");
+
+    expect(
+      connection.options.document.getXmlFragment("default").toString(),
+    ).toContain("Live: ");
+
+    act(() => {
+      connection.emit({
+        status: "saving",
+        hasUnconfirmedChanges: true,
+        hasChanged: true,
+      });
+    });
+
+    expect(getSaveStatus()).toHaveTextContent("Saving…");
+    expect(within(textbox).getByText("Edited just now")).toBeVisible();
+    expect(isLeavingStopped()).toBe(true);
+
+    act(() => {
+      connection.emit({ status: "saved", hasUnconfirmedChanges: false });
+    });
+
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+    expect(getSaveAnnouncement()).toBeEmptyDOMElement();
+    expect(isLeavingStopped()).toBe(false);
+    expect(documentUpdateAction).not.toHaveBeenCalled();
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("Offline — проблема в alert, редактор работает; Saved после неё объявляется", async () => {
+    const { editor } = await renderSignedIn().then(findEditor);
+
+    act(() => {
+      getConnection().emit({ status: "offline", hasUnconfirmedChanges: true });
+    });
+
+    expect(getSaveAlert()).toHaveTextContent(
+      "Offline — changes will sync when you reconnect",
+    );
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(editor.isEditable).toBe(true);
+    expect(isLeavingStopped()).toBe(true);
+
+    act(() => {
+      getConnection().emit({ status: "saved", hasUnconfirmedChanges: false });
+    });
+
+    expect(getSaveAlert()).toBeEmptyDOMElement();
+    expect(getSaveAnnouncement()).toHaveTextContent("Saved");
+  });
+
+  it.each([
+    ["access-revoked", "You no longer have access to this document."],
+    ["invalid-change", "This change couldn't be saved."],
+    ["schema-mismatch", "A new version is available."],
+    ["deleted", "This document was deleted."],
+    ["too-large", "This document is too large to save."],
+    ["reloaded-elsewhere", "This document was reloaded elsewhere."],
+    ["unavailable", "This document is no longer available to you."],
+    ["cannot-open", "This document can't be opened for editing."],
+    ["protocol-conflict", "This document was changed elsewhere."],
+    [
+      "rate-limited",
+      "Too many changes at once. Your latest edits may not be saved.",
+    ],
+    ["closed", "The connection to this document was closed."],
+    ["access-changed", "Your access to this document changed."],
+  ] as const)(
+    "%s — сообщение, Reload без вопроса, редактор только для чтения",
+    async (status, message) => {
+      const { editor, textbox } = await renderSignedIn().then(findEditor);
+
+      act(() => {
+        getConnection().emit({ status, hasUnconfirmedChanges: true });
+      });
+
+      expect(getSaveAlert()).toHaveTextContent(message);
+      expect(editor.isEditable).toBe(false);
+      expect(textbox).toHaveAttribute("aria-readonly", "true");
+      expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+      // Неподтверждённые правки — единственная копия: закрытие спрашивает.
+      expect(isLeavingStopped()).toBe(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+      expect(reloadPage).toHaveBeenCalledOnce();
+      // Перезагрузка, которую начал Reload, проходит без вопроса.
+      expect(isLeavingStopped()).toBe(false);
+    },
+  );
+
+  it("viewer: конечное состояние показывает сообщение и Reload рядом с View only", async () => {
+    await renderWithAccess("viewer");
+
+    expect(within(screen.getByRole("banner")).queryByRole("alert")).toBeNull();
+
+    act(() => {
+      getConnection().emit({ status: "deleted" });
+    });
+
+    expect(getSaveAlert()).toHaveTextContent("This document was deleted.");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.getByText("View only")).toBeVisible();
+  });
+
+  it("проверка содержимого редактора (contentError) останавливает соединение", async () => {
+    const { editor } = await renderSignedIn().then(findEditor);
+
+    act(() => {
+      editor.emit("contentError", {
+        editor,
+        error: new Error("Invalid content"),
+        disableCollaboration: () => undefined,
+      });
+    });
+
+    expect(getConnection().fail).toHaveBeenCalledExactlyOnceWith(
+      "content-error",
+    );
+    expect(getSaveAlert()).toHaveTextContent(
+      "This document has content this page can't show.",
+    );
+    expect(editor.isEditable).toBe(false);
+  });
+
+  it("удалённая правка, которую схема редактора не держит, останавливает соединение (enableContentCheck)", async () => {
+    const { editor } = await renderSignedIn().then(findEditor);
+    const { document: doc } = getConnection().options;
+    const block = new Y.XmlElement("paragraph");
+    const text = new Y.XmlText();
+
+    // Код и жирный на одном тексте: ProseMirror держит рядом с code никакую
+    // другую метку. Узел y-tiptap строит (createChecked меток не сводит),
+    // а doc.check() отвергает набор меток.
+    text.insert(0, "Mixed", { code: {}, bold: {} });
+    block.insert(0, [text]);
+    act(() => {
+      doc.transact(() => {
+        doc.getXmlFragment("default").insert(1, [block]);
+      }, "server");
+    });
+
+    expect(getConnection().fail).toHaveBeenCalledExactlyOnceWith(
+      "content-error",
+    );
+    expect(editor.isEditable).toBe(false);
+  });
+
+  it("уход со страницы закрывает соединение", async () => {
+    await renderSignedIn().then(findEditor);
+
+    const connection = getConnection();
+
+    cleanup();
+
+    expect(connection.destroy).toHaveBeenCalledOnce();
   });
 });

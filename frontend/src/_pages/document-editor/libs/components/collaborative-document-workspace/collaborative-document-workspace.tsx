@@ -1,0 +1,69 @@
+"use client";
+import { DocumentAccess } from "@shared/index";
+import { type JSONContent } from "@tiptap/react";
+import { type FC } from "react";
+import { isCollaborationFinal } from "../../helpers/helpers";
+import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import {
+  DocumentWorkspace,
+  PendingDocumentWorkspace,
+} from "../document-workspace/document-workspace";
+
+type Properties = {
+  title: string;
+  editedLabel: string;
+  createdLabel: string;
+  // The document as GET /documents/:id read it: the static HTML until the
+  // first sync.
+  content: JSONContent;
+};
+
+// The document editor on a document the backend has, edited live in its
+// room (ADR-0010). Until the first sync the page shows the static HTML
+// (PendingDocumentWorkspace); then the editor mounts on the synced Y.Doc,
+// which from then on carries every change, this tab's and everyone else's.
+// Once the document changed it was edited just now, whatever the page said
+// when it was drawn. The status bar shows no version: it counts the room's
+// writes, not anyone's saves.
+//
+// A viewer reads the document live, read-only (ADR-0008); so does everyone
+// once the connection was refused for good (the top bar says why).
+const CollaborativeDocumentWorkspace: FC<Properties> = ({
+  title,
+  editedLabel,
+  createdLabel,
+  content,
+}) => {
+  const { access, collaboration } = useDocumentSave();
+  const isEditable =
+    access !== DocumentAccess.VIEWER &&
+    (collaboration === null || !isCollaborationFinal(collaboration.status));
+
+  if (collaboration === null || !collaboration.isSynced) {
+    return (
+      <PendingDocumentWorkspace
+        title={title}
+        editedLabel={editedLabel}
+        createdLabel={createdLabel}
+        content={content}
+        isEditable={isEditable}
+      />
+    );
+  }
+
+  return (
+    <DocumentWorkspace
+      title={title}
+      editedLabel={collaboration.hasChanged ? "Edited just now" : editedLabel}
+      createdLabel={createdLabel}
+      content={content}
+      isEditable={isEditable}
+      collaboration={{
+        document: collaboration.document,
+        onContentError: collaboration.reportContentError,
+      }}
+    />
+  );
+};
+
+export { CollaborativeDocumentWorkspace };

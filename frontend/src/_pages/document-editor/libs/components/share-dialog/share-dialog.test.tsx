@@ -29,7 +29,29 @@ import {
   shareLinkUpdateAction,
 } from "~/packages/documents/documents";
 
+// DocumentSaveProvider берёт роутер (router.refresh при смене роли) и
+// открывает соединение с комнатой документа; диалогу ни то ни другое не
+// нужно.
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({ refresh: vi.fn() })),
+}));
+vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
+  const { Awareness } = await import("y-protocols/awareness");
+  const { Doc } = await import("yjs");
+
+  return {
+    createPendingChanges: () => ({ made: 0, confirmed: 0 }),
+    createCollaborationConnection: vi.fn(() => ({
+      awareness: new Awareness(new Doc()),
+      connect: vi.fn(),
+      fail: vi.fn(),
+      destroy: vi.fn(),
+    })),
+  };
+});
+
 vi.mock("~/packages/documents/documents", () => ({
+  collaborationTicketAction: vi.fn(),
   documentCreateAction: vi.fn(),
   documentUpdateAction: vi.fn(),
   documentSharingGetAction: vi.fn(),

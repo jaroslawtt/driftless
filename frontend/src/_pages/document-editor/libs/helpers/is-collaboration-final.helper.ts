@@ -1,0 +1,36 @@
+import { type CollaborationStatus } from "../types/types";
+
+// Whether a collaborative document stopped syncing for good: the page shows
+// why, with Reload, and the editor turns read-only.
+const isCollaborationFinal = (status: CollaborationStatus): boolean => {
+  switch (status) {
+    case "connecting":
+    case "offline":
+    case "saved":
+    case "saving": {
+      return false;
+    }
+    case "access-changed":
+    case "access-revoked":
+    case "cannot-open":
+    case "closed":
+    case "content-error":
+    case "deleted":
+    case "invalid-change":
+    case "protocol-conflict":
+    case "rate-limited":
+    case "reloaded-elsewhere":
+    case "schema-mismatch":
+    case "too-large":
+    case "unavailable": {
+      return true;
+    }
+    default: {
+      const exhaustive: never = status;
+
+      return exhaustive;
+    }
+  }
+};
+
+export { isCollaborationFinal };

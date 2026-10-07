@@ -1,15 +1,17 @@
+// Not here: createCollaborationConnection and hasRemoteChange, which load
+// Yjs, y-websocket and y-tiptap. The editor page, a server component, reads
+// this barrel (getDocumentLabels, and the constants through setCallout), so
+// the client-only collaboration code is imported from its own file.
 export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
 export { createAutosave } from "./create-autosave.helper";
-export {
-  createDocumentSaver,
-  savedVersions,
-} from "./create-document-saver.helper";
+export { createDocumentSaver } from "./create-document-saver.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
+export { isCollaborationFinal } from "./is-collaboration-final.helper";
 export { isDividerAllowed } from "./is-divider-allowed.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";
 export { isHighlightColor } from "./is-highlight-color.helper";

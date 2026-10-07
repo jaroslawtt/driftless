@@ -12,10 +12,11 @@ import {
   type TagParseRule,
 } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { isInTable } from "@tiptap/pm/tables";
+import { isInTable, tableEditingKey } from "@tiptap/pm/tables";
 import { type EditorView } from "@tiptap/pm/view";
 import { type Attributes } from "@tiptap/react";
 import { TABLE_COLUMN_WIDTH } from "../constants/constants";
+import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 import {
   getChangedRanges,
   getPastedCellLayout,
@@ -340,7 +341,30 @@ const DocumentTable = Table.extend({
   },
 
   addProseMirrorPlugins() {
-    const parentPlugins = this.parent?.() ?? [];
+    // prosemirror-tables' tableEditing fixes a table whose rows are not
+    // rectangular (fixTables) in its appendTransaction. Two clients that
+    // add a row and a column at once merge into such a table, and both
+    // would fix it, each with cells of its own (ADR-0010, decision 13): the
+    // fix is left to an editor's own edits, as for the normalizers here.
+    const parentPlugins = (this.parent?.() ?? []).map((plugin) => {
+      const appendTransaction = plugin.spec.appendTransaction;
+
+      return plugin.spec.key !== tableEditingKey ||
+        appendTransaction === undefined
+        ? plugin
+        : new Plugin({
+            ...plugin.spec,
+            appendTransaction: (
+              transactions,
+              oldState,
+              newState,
+            ): null | Transaction | undefined => {
+              return hasRemoteChange(transactions)
+                ? null
+                : appendTransaction(transactions, oldState, newState);
+            },
+          });
+    });
 
     return [
       ...parentPlugins,
@@ -351,7 +375,12 @@ const DocumentTable = Table.extend({
           oldState,
           newState,
         ): null | Transaction => {
-          if (!transactions.some((transaction) => transaction.docChanged)) {
+          // A received change is normalized by the client that made it
+          // (hasRemoteChange).
+          if (
+            !transactions.some((transaction) => transaction.docChanged) ||
+            hasRemoteChange(transactions)
+          ) {
             return null;
           }
 
