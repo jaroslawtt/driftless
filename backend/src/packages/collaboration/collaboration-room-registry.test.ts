@@ -289,7 +289,7 @@ describe("CollaborationRoomRegistry", () => {
     const connection = connect();
 
     await Bun.sleep(20);
-    // The old editor saved the document: a new version, still no state.
+    // Something else wrote the row: a new version, still no state.
     repository.version = 2;
     change(registry, connection);
     await Bun.sleep(TIMING.saveDelay + 30);

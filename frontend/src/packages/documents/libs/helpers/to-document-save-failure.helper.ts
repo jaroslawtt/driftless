@@ -26,8 +26,14 @@ const toDocumentSaveFailure = (
 
 // A payload the shared schema refused before anything was sent: the
 // backend would answer it with a 422 too. A state over the length limit is
-// the likeliest cause, and the one the editor names.
-const toRejectedPayloadFailure = (state: unknown): DocumentSaveFailure => {
+// the likeliest cause, and the one the editor names. The payload is
+// whatever the action was called with, not even an object perhaps.
+const toRejectedPayloadFailure = (payload: unknown): DocumentSaveFailure => {
+  const state =
+    typeof payload === "object" && payload !== null && "state" in payload
+      ? payload.state
+      : null;
+
   return typeof state === "string" &&
     state.length > DocumentValidationRule.STATE_MAX_LENGTH
     ? { status: "too-large" }

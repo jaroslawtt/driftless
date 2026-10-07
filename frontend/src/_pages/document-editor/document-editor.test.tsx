@@ -1386,6 +1386,15 @@ describe("создание нового документа", () => {
       expect(getSaveAlert()).toBeEmptyDOMElement();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(getConnection().options.documentId).toBe(CREATED_ID);
+      // Конец проблемы объявляется один раз, когда комната подтвердила.
+      expect(getSaveAnnouncement()).toBeEmptyDOMElement();
+
+      act(() => {
+        getConnection().emit({ status: "saved", isSynced: true });
+      });
+
+      expect(getSaveStatus()).toHaveTextContent("Saved");
+      expect(getSaveAnnouncement()).toHaveTextContent("Saved");
     },
   );
 
@@ -1438,6 +1447,62 @@ describe("создание нового документа", () => {
     expect(documentCreateAction).toHaveBeenCalledTimes(2);
     expect(window.location.pathname).toBe("/");
     expect(room.connections).toEqual([]);
+  });
+
+  // Переход на другую страницу приложения, пока POST в полёте: правка за
+  // ним есть только в Y.Doc этой вкладки. После ответа страница подключает
+  // тот же Y.Doc к комнате один раз, ждёт подтверждения и закрывает
+  // соединение.
+  it("уход во время POST: правка за ним уходит в комнату после ответа, затем соединение закрывается", async () => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    type(editor, " after the request");
+    await settle();
+    cleanup();
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+
+    expect(window.location.pathname).toBe("/");
+
+    const connection = getConnection();
+
+    expect(connection.options).toMatchObject({
+      documentId: CREATED_ID,
+      access: "owner",
+    });
+    expect(connection.connect).toHaveBeenCalledOnce();
+    expect(textOfDocument(connection.options.document)).toContain(
+      "Q4 planning after the request",
+    );
+    expect(connection.destroy).not.toHaveBeenCalled();
+
+    act(() => {
+      connection.emit({
+        status: "saving",
+        isSynced: true,
+        hasUnconfirmedChanges: true,
+      });
+    });
+
+    expect(connection.destroy).not.toHaveBeenCalled();
+
+    act(() => {
+      connection.emit({ status: "saved", hasUnconfirmedChanges: false });
+    });
+
+    expect(connection.destroy).toHaveBeenCalledOnce();
+    expect(documentCreateAction).toHaveBeenCalledOnce();
   });
 
   it("ответ, пришедший после ухода со страницы, адрес не меняет", async () => {

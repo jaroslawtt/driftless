@@ -4,8 +4,24 @@ import {
   COLLABORATION_FRAGMENT_NAME,
   decodeCollaborationState,
   type DocumentContentPayload,
+  DocumentValidationRule,
 } from "@shared/index";
 import * as Y from "yjs";
+
+// What the row stores, unless it is past the limit a room keeps to (it
+// would open the document and refuse every change with 4413). A state
+// grows once applied: a compact delete set splits the structs it deletes
+// from, so the encoded state is measured, not the request.
+const toDocumentState = (
+  doc: Y.Doc,
+  content: DocumentContentPayload,
+): DocumentState | null => {
+  const state = Y.encodeStateAsUpdate(doc);
+
+  return state.length > DocumentValidationRule.STATE_MAX_BYTES
+    ? null
+    : { content, state };
+};
 
 type DocumentState = {
   // Valid, not yet sanitized.
@@ -17,7 +33,8 @@ type DocumentState = {
 // The new document's Y.Doc from POST /documents (ADR-0010, decision 6),
 // checked as a room checks a change (checkYjsDocument): a state that does
 // not decode, waits for missing structs, hides data the JSON does not show
-// or holds a node, mark, attribute or link the schema refuses is null. A
+// or holds a node, mark, attribute or link the schema refuses is null, and
+// so is one past the room's state limit once applied. A
 // structure the check would repair (an empty document) is repaired here
 // too, by additions only, and stored so: the editor gets the repair from
 // the room when it connects.
@@ -34,7 +51,7 @@ const readDocumentState = (encoded: string): DocumentState | null => {
     }
 
     if (checked.repairs.length === 0) {
-      return { content: checked.content, state: Y.encodeStateAsUpdate(doc) };
+      return toDocumentState(doc, checked.content);
     }
 
     let isApplied = false;
@@ -51,7 +68,7 @@ const readDocumentState = (encoded: string): DocumentState | null => {
 
     return repaired === null || repaired.repairs.length > 0
       ? null
-      : { content: repaired.content, state: Y.encodeStateAsUpdate(doc) };
+      : toDocumentState(doc, repaired.content);
   } catch {
     // Bytes Yjs cannot read as an update.
     return null;

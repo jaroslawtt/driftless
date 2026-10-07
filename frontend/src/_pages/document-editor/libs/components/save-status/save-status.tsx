@@ -145,6 +145,8 @@ const StatusView: FC<StatusViewProperties> = ({
 type ConnectionStatusProperties = {
   status: CollaborationStatus;
   isViewer: boolean;
+  // "Saved" once after a problem (useRecoveryAnnouncement in SaveStatus).
+  announcement: string;
   onReload: () => void;
 };
 
@@ -153,21 +155,16 @@ type ConnectionStatusProperties = {
 // this tab, "Saved", "Offline — changes will sync when you reconnect"
 // while attempts go on, and a refusal for good — each with its message and
 // Reload, which starts over from the room's state. Offline and the
-// refusals are problems (alert); "Saved" after Offline is announced once.
-// A viewer has no progress to show (ViewOnlyBadge stands here), only a
-// refusal.
+// refusals are problems (alert). A viewer has no progress to show
+// (ViewOnlyBadge stands here), only a refusal.
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   isViewer,
+  announcement,
   onReload,
 }) => {
   const isFinal = isCollaborationFinal(status);
   const isProblemStatus = isFinal || status === "offline";
-  const announcement = useRecoveryAnnouncement({
-    status,
-    isFailed: status === "offline",
-    isSaved: status === "saved",
-  });
 
   if (isViewer && !isFinal) {
     return null;
@@ -197,7 +194,8 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // Progress is shown, not announced: a screen reader would hear "Saving…"
 // and "Saved" after every pause in typing. Problems go to an alert region,
 // which is always in the page so that its new text is read out, and the
-// "Saved" that ends a problem to a status region of its own. The buttons
+// "Saved" that ends a problem — Offline, or a failed create — to a status
+// region of its own. The buttons
 // sit outside both, so they are not read out with every change.
 //
 // Retry sends the create again and puts the caret back in the text: the
@@ -220,16 +218,28 @@ const SaveStatus: FC = () => {
     reloadWithoutPrompt,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
+  const connectionStatus =
+    collaboration === null
+      ? null
+      : isNew && collaboration.status === "connecting"
+        ? "saving"
+        : collaboration.status;
+  // One announcement across the draft and its connection: a create that
+  // failed and then went through is announced "Saved" once the room has
+  // acknowledged it, as Offline is when it ends.
+  const announcement = useRecoveryAnnouncement({
+    status: connectionStatus ?? `draft:${draftStatus}`,
+    isFailed:
+      connectionStatus === null ? hasProblem : connectionStatus === "offline",
+    isSaved: connectionStatus === "saved",
+  });
 
-  if (collaboration !== null) {
+  if (connectionStatus !== null) {
     return (
       <ConnectionStatus
-        status={
-          isNew && collaboration.status === "connecting"
-            ? "saving"
-            : collaboration.status
-        }
+        status={connectionStatus}
         isViewer={access === DocumentAccess.VIEWER}
+        announcement={announcement}
         onReload={reloadWithoutPrompt}
       />
     );
@@ -239,7 +249,7 @@ const SaveStatus: FC = () => {
     <StatusView
       progress={hasProblem ? "" : DRAFT_LABEL[draftStatus]}
       problem={hasProblem ? DRAFT_LABEL[draftStatus] : ""}
-      announcement=""
+      announcement={announcement}
       onRetry={draftStatus === "error" ? retry : null}
       onReload={null}
     />

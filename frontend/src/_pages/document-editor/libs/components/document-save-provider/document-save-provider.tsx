@@ -1,6 +1,7 @@
 "use client";
 import {
   COLLABORATION_FRAGMENT_NAME,
+  DocumentAccess,
   type DocumentAccessValue,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
@@ -26,7 +27,7 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
-import { reloadPage } from "../../helpers/helpers";
+import { isCollaborationFinal, reloadPage } from "../../helpers/helpers";
 import {
   type CollaborationConnectionState,
   type DraftSaveStatus,
@@ -90,6 +91,61 @@ const CONNECTING: CollaborationConnectionState = {
   hasChanged: false,
 };
 
+// How long a page that was left keeps trying to deliver its last changes
+// (sendAfterLeaving) before it gives up.
+const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
+
+// The new document was created after its page was left (a navigation inside
+// the app while POST /documents was out), and changes made during the
+// request exist only in this Y.Doc. One connection delivers them: it closes
+// once the room has acknowledged them, on a refusal, or after
+// SEND_AFTER_LEAVING_TIMEOUT. Best effort, as the old autosave's flush on
+// unmount was.
+const sendAfterLeaving = ({
+  access,
+  document,
+  documentId,
+  pendingChanges,
+}: Pick<
+  Parameters<typeof createCollaborationConnection>[0],
+  "access" | "document" | "documentId" | "pendingChanges"
+>): void => {
+  let timer: null | ReturnType<typeof setTimeout> = null;
+  let isClosed = false;
+  const close = (): void => {
+    if (isClosed) {
+      return;
+    }
+
+    isClosed = true;
+
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+
+    connection.destroy();
+  };
+  const connection = createCollaborationConnection({
+    documentId,
+    document,
+    pendingChanges,
+    access,
+    getTicket: collaborationTicketAction,
+    onStateChange: (state) => {
+      if (
+        isCollaborationFinal(state.status) ||
+        (state.isSynced && !state.hasUnconfirmedChanges)
+      ) {
+        close();
+      }
+    },
+    onAccessChange: close,
+  });
+
+  timer = setTimeout(close, SEND_AFTER_LEAVING_TIMEOUT);
+  connection.connect();
+};
+
 const NEW_DOCUMENT_CONTENT = documentContentValidationSchema.parse(
   NEW_DOCUMENT.content,
 );
@@ -133,7 +189,10 @@ const createDocument = (isNew: boolean): Doc => {
 // page in its place — and the same Y.Doc connects to the room, whose sync
 // sends what the request did not carry. A failed create is not retried by
 // itself: the next change or Retry sends it again, and leaving the page
-// for another of the app (unmount) sends it once more, best effort.
+// for another of the app (unmount) sends it once more, best effort. Left
+// while the request was out, the page delivers the changes made during it
+// through one connection of its own once the answer is back
+// (sendAfterLeaving).
 //
 // Closing or reloading the tab asks first (beforeunload) while a change of
 // this tab is not on the server: the create has not succeeded, or the room
@@ -217,9 +276,17 @@ const DocumentSaveProvider: FC<Properties> = ({
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
 
     // An answer that comes back after the page was left must not move the
-    // address of the page the user went to.
+    // address of the page the user went to; the changes made while it was
+    // out are sent from here, since no page will connect.
     if (isMounted.current) {
       window.history.replaceState(null, "", getDocumentPath(result.data.id));
+    } else if (pendingChanges.made > carried) {
+      sendAfterLeaving({
+        access: DocumentAccess.OWNER,
+        document: yDocument,
+        documentId: result.data.id,
+        pendingChanges,
+      });
     }
 
     setDocument({ id: result.data.id, version: result.data.version });

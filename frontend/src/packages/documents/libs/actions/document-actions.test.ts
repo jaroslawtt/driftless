@@ -148,6 +148,31 @@ describe("documentCreateAction", () => {
     expect(await documentCreateAction({ state: STATE })).toEqual(expected);
   });
 
+  it("backend недоступен (fetch отклонён) — общая ошибка", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("fetch failed"))),
+    );
+
+    expect(await documentCreateAction({ state: STATE })).toEqual({
+      status: "error",
+      message: "Something went wrong. Please try again.",
+    });
+  });
+
+  // Server action зовут с любым аргументом, в том числе без объекта.
+  it.each([null, undefined])(
+    "аргумент %s — invalid без запроса",
+    async (payload) => {
+      const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
+
+      expect(
+        await documentCreateAction(payload as unknown as { state: string }),
+      ).toEqual({ status: "invalid" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
   it("ответ другой формы — общая ошибка", async () => {
     stubFetch(201, { id: ID });
 

@@ -14,6 +14,12 @@ const DocumentValidationRule = {
   // 838 KB of JSON, 801 KB of state), with room to spare, and the body still
   // fits the 2 MiB limit of the documents routes.
   STATE_MAX_LENGTH: 1_572_864,
+  // A document's Y.Doc state (Y.encodeStateAsUpdate), in bytes: 4 MiB, four
+  // times the content limit, leaving room for the deletion history a
+  // document gathers (ADR-0010, «Уточнение 2026-10-06»). Past it a room
+  // takes no more changes (4413), and POST /documents refuses a state that
+  // grows past it once applied.
+  STATE_MAX_BYTES: 4_194_304,
   // A table cell's colspan and rowspan: whole numbers from 1 to this
   // (ADR-0009, decision 3). The editor brings a pasted larger span down to it.
   TABLE_CELL_SPAN_MAX: 50,

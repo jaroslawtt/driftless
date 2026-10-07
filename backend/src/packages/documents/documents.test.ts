@@ -167,6 +167,48 @@ const createDocument = async (
   return (await response.json()) as DocumentBody;
 };
 
+// A state that is small to send and large once applied: one long text
+// struct with every second character deleted. Merged into one update the
+// deletions are a compact delete set; applied, they split the struct into
+// one item per character, and the encoded state grows about fourfold —
+// here past the room's 4 MiB (review of PR #42).
+const grownState = (): string => {
+  const length = 380_000;
+  const author = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const line = new Y.XmlText();
+
+  paragraph.insert(0, [line]);
+  author.getXmlFragment(COLLABORATION_FRAGMENT_NAME).insert(0, [paragraph]);
+  line.insert(0, "x".repeat(length));
+
+  const base = Y.encodeStateAsUpdate(author);
+  const vector = Y.encodeStateVector(author);
+
+  author.transact(() => {
+    for (let index = length - 2; index >= 0; index -= 2) {
+      line.delete(index, 1);
+    }
+  });
+
+  return encodeCollaborationState(
+    Y.mergeUpdates([base, Y.encodeStateAsUpdate(author, vector)]),
+  );
+};
+
+// A list item that needs a repair (an empty item gets a paragraph), behind
+// an empty Y.XmlText the JSON does not show: the repair's JSON path then
+// names the text, not the item, and cannot be applied.
+const unrepairableState = (): string => {
+  const doc = new Y.Doc();
+  const list = new Y.XmlElement("bulletList");
+
+  list.insert(0, [new Y.XmlText(), new Y.XmlElement("listItem")]);
+  doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME).insert(0, [list]);
+
+  return encodeCollaborationState(Y.encodeStateAsUpdate(doc));
+};
+
 const ownedIds = async (author: Author): Promise<string[]> => {
   const rows = await database.client
     .select({ id: documentModel.id })
@@ -661,6 +703,11 @@ describe("POST /documents", () => {
     ["a state that is not base64", { state: "not base64!" }],
     // Base64 of bytes Yjs cannot read as an update.
     ["a state that is not a Yjs update", { state: "/////w==" }],
+    [
+      "a state that grows past the room's 4 MiB once applied",
+      { state: grownState() },
+    ],
+    ["a state whose repair does not fit it", { state: unrepairableState() }],
     // A Yjs update with data the JSON does not show: a second root type.
     [
       "a state with a root type other than the document",

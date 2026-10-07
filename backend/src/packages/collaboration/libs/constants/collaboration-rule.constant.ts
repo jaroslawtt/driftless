@@ -1,3 +1,4 @@
+import { DocumentValidationRule } from "@shared/index";
 import { type YjsRoomLimits } from "../packages/yjs-protocol/yjs-protocol";
 import {
   type CollaborationRateLimits,
@@ -27,8 +28,9 @@ const COLLABORATION_ROOM_TIMING: CollaborationRoomTiming = {
 
 // A Y.Doc state of 4 MiB: four times the content limit (1 MiB of JSON,
 // whose state is about the same size) leaves room for the deletion history
-// a document gathers; past it the room takes no more changes.
-const MAX_STATE_BYTES = 4 * MEBIBYTE;
+// a document gathers; past it the room takes no more changes. Shared with
+// POST /documents, which refuses a new document's state past it.
+const MAX_STATE_BYTES = DocumentValidationRule.STATE_MAX_BYTES;
 
 const COLLABORATION_ROOM_LIMITS: CollaborationRoomLimits = {
   // Tabs of one person, all documents together.
