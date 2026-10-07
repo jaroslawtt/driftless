@@ -1,7 +1,7 @@
 # 02 — Редактор на Yjs и статус соединения
 
 Type: task
-Status: claimed — 2026-10-06
+Status: done — 2026-10-07, PR #39
 Blocked by: 01
 Source: [ADR-0010](../../../docs/adr/0010-real-time-collaboration-crdt.md), решения 1, 3, 7, 9, 11, 12, 13
 
