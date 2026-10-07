@@ -13,6 +13,7 @@ import { type CollaborationConnectionState } from "../types/types";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
+  createPendingChanges,
 } from "./create-collaboration-connection.helper";
 import { type CollaborationTicketActionResult } from "~/packages/documents/documents";
 
@@ -247,6 +248,8 @@ const getTicket = vi.fn(
 );
 const onAccessChange = vi.fn();
 let states: CollaborationConnectionState[] = [];
+// Свои правки и подтверждения сервера: живут рядом с Y.Doc страницы.
+let pendingChanges = createPendingChanges();
 let connection: CollaborationConnection | null = null;
 let clientDoc = new Y.Doc();
 
@@ -254,11 +257,13 @@ const getStatus = (): string | undefined => states.at(-1)?.status;
 
 const start = (
   pageAccess: "editor" | "owner" | "viewer" = "editor",
+  changes = pendingChanges,
 ): CollaborationConnection => {
   connection = createCollaborationConnection({
     documentId: DOCUMENT_ID,
     document: clientDoc,
     access: pageAccess,
+    pendingChanges: changes,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -281,6 +286,24 @@ const openSocket = async (): Promise<FakeSocket> => {
   socket.deliver();
 
   return socket;
+};
+
+// Только удаление: state vector Y.Doc от него не меняется, меняется лишь
+// набор удалений.
+const deleteInClient = (length: number): void => {
+  const paragraph = clientDoc.getXmlFragment("default").get(0);
+
+  if (!(paragraph instanceof Y.XmlElement)) {
+    throw new Error("Нет абзаца");
+  }
+
+  const line = paragraph.get(0);
+
+  if (!(line instanceof Y.XmlText)) {
+    throw new Error("Нет текста");
+  }
+
+  line.delete(0, length);
 };
 
 const typeInClient = (text: string): void => {
@@ -308,6 +331,7 @@ beforeEach(() => {
   ticketResult = null;
   states = [];
   clientDoc = new Y.Doc();
+  pendingChanges = createPendingChanges();
 });
 
 afterEach(() => {
@@ -674,5 +698,136 @@ describe("createCollaborationConnection", () => {
 
     expect(getStatus()).toBe("access-changed");
     expect(FakeSocket.instances).toEqual([socket]);
+  });
+  it("только удаление без связи — неподтверждённая правка; после переподключения и ack — Saved, удаление на сервере", async () => {
+    start();
+
+    const first = await openSocket();
+
+    first.serverClose(1006);
+
+    const before = Y.encodeStateVector(clientDoc);
+
+    deleteInClient(2);
+
+    // Состояние Y.Doc не сдвинулось: сравнение state vector'ов удаления не
+    // видит.
+    expect(Y.encodeStateVector(clientDoc)).toEqual(before);
+    expect(states.at(-1)).toMatchObject({
+      status: "offline",
+      hasUnconfirmedChanges: true,
+    });
+
+    await vi.advanceTimersByTimeAsync(200);
+
+    const second = getLastSocket();
+
+    second.open();
+    second.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+    expect(getText(FakeSocket.room!.doc)).toBe("<paragraph>llo</paragraph>");
+  });
+
+  it("удаление, отправленное за правкой в полёте, неподтверждено до своего ack", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    FakeSocket.room!.isAcking = false;
+    typeInClient("!");
+    deleteInClient(1);
+    // Ack на первую правку: состояние сервера уже содержит обе, но второе
+    // сообщение ещё не подтверждено.
+    FakeSocket.room!.ack(socket);
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saving",
+      hasUnconfirmedChanges: true,
+    });
+
+    FakeSocket.room!.ack(socket);
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+  });
+
+  it("Yjs сменил clientID посреди работы — правка под новым id тоже ждёт ack", async () => {
+    const current = start();
+    const socket = await openSocket();
+    const firstId = clientDoc.clientID;
+
+    // Чужая правка под тем же clientID: Yjs считает id занятым и выдаёт
+    // этому Y.Doc новый.
+    FakeSocket.room!.relay(socket, (doc) => {
+      doc.clientID = firstId;
+      doc.getXmlFragment("default").insert(1, [new Y.XmlElement("paragraph")]);
+    });
+    socket.deliver();
+
+    expect(clientDoc.clientID).not.toBe(firstId);
+
+    FakeSocket.room!.isAcking = false;
+    typeInClient("!");
+
+    expect(states.at(-1)).toMatchObject({ hasUnconfirmedChanges: true });
+
+    FakeSocket.room!.ack(socket);
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({ hasUnconfirmedChanges: false });
+    // y-websocket снимает присутствие по doc.clientID, а awareness помнит
+    // прежний id: вернуть его, чтобы destroy() не упал в самом y-websocket.
+    clientDoc.clientID = current.awareness.clientID;
+  });
+
+  it("новое соединение на том же Y.Doc помнит неподтверждённые правки прежнего", async () => {
+    const changes = pendingChanges;
+    const first = start("editor", changes);
+
+    await openSocket();
+    FakeSocket.room!.isAcking = false;
+    typeInClient("!");
+    first.destroy();
+    connection = null;
+    states = [];
+
+    start("editor", changes);
+
+    const socket = await openSocket();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saving",
+      hasUnconfirmedChanges: true,
+    });
+
+    FakeSocket.room!.ack(socket);
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+  });
+
+  it("destroy до истечения 5 s после смены роли — access-changed не наступает", async () => {
+    const current = start();
+    const socket = await openSocket();
+
+    access = "viewer";
+    socket.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(200);
+    current.destroy();
+    connection = null;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(states.map(({ status }) => status)).not.toContain("access-changed");
   });
 });

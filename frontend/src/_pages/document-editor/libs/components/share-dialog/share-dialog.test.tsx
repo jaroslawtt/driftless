@@ -40,6 +40,7 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
   const { Doc } = await import("yjs");
 
   return {
+    createPendingChanges: () => ({ made: 0, confirmed: 0 }),
     createCollaborationConnection: vi.fn(() => ({
       awareness: new Awareness(new Doc()),
       connect: vi.fn(),

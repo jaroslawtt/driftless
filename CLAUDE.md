@@ -829,11 +829,14 @@ y-tiptap itself deletes an element it cannot build, so only what its
 are final: a message and Reload
 (`reloadWithoutPrompt`), the editor read-only, no new attempt. The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
-`provider.messageHandlers`) carries the server's state vector and goes to
-the change's author only: "Saved" when no client id this tab made changes
-under is ahead of it, else "Saving…" (other clients' ids are not compared:
-their changes reach this tab without an ack). A viewer never waits: its
-changes are never acknowledged. **A
+`provider.messageHandlers`) goes to the change's author only, once per
+accepted message. "Saving…" while this tab has changes no ack has covered,
+else "Saved": the page keeps counts next to its Y.Doc
+(`createPendingChanges`: updates made, updates confirmed), the connection
+notes how many were made when each update or sync step 2 left and an ack
+confirms the oldest note. Counted by updates, not state vectors: a deletion
+leaves the state vector as it was. A viewer never waits: its changes are
+never acknowledged. **A
 reconnection never sends this tab's Y.Doc to a rebuilt room**: the
 connection remembers every client id it saw in the server's state vectors
 (sync step 1, acks), and if the server's sync step 1 lacks one, it does

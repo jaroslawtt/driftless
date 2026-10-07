@@ -39,6 +39,8 @@ type Options = {
   documentId: string;
   // The tab's Y.Doc, empty until the first sync fills it.
   document: Y.Doc;
+  // Lives as long as `document` (createPendingChanges).
+  pendingChanges: CollaborationPendingChanges;
   // The role the page was drawn for. A ticket that names another one means
   // the owner changed it: the page is drawn again (onAccessChange).
   access: DocumentAccessValue;
@@ -111,22 +113,19 @@ const getCloseOutcome = (code: number): CloseOutcome => {
   }
 };
 
-// Whether `local` holds a change of one of `clients` that `remote` lacks.
-// Only this tab's own client ids count: the server acknowledges a change to
-// its author alone, and sends everyone else just the change, so another
-// client's clock in `remote` lags behind what this tab already holds.
-const isAhead = (
-  local: Map<number, number>,
-  remote: Map<number, number>,
-  clients: ReadonlySet<number>,
-): boolean => {
-  for (const client of clients) {
-    if ((remote.get(client) ?? 0) < (local.get(client) ?? 0)) {
-      return true;
-    }
-  }
+// This tab's own changes and how far the server has acknowledged them, as
+// counts of Y.Doc updates: `made` grows with every change of this tab,
+// `confirmed` is the `made` an ack has covered. Counted by updates, not by
+// state vectors: a deletion goes into the delete set and leaves the state
+// vector as it was. Kept by the page next to its Y.Doc, so a new connection
+// on the same Y.Doc (an effect run again) still knows what is unconfirmed.
+type CollaborationPendingChanges = {
+  made: number;
+  confirmed: number;
+};
 
-  return false;
+const createPendingChanges = (): CollaborationPendingChanges => {
+  return { made: 0, confirmed: 0 };
 };
 
 // The document's connection to its room (ADR-0010, decisions 3, 8, 9, 12):
@@ -156,6 +155,7 @@ const isAhead = (
 const createCollaborationConnection = ({
   documentId,
   document,
+  pendingChanges,
   access,
   getTicket,
   onStateChange,
@@ -172,10 +172,15 @@ const createCollaborationConnection = ({
   });
   const schemaVersion = getDocumentSchemaVersion();
   const knownClientIds = new Set<number>();
-  // The client ids this tab's own changes were made under (Yjs may change
-  // its id mid-session if another client uses the same one).
-  const ownClientIds = new Set<number>();
-  let serverState = new Map<number, number>();
+  // For every message of this connection that carried changes (an update,
+  // the sync step 2 that answers the server's step 1), the `made` it
+  // covered, oldest first. The server acks each accepted one; an ack
+  // confirms the oldest. Updates sent before that step 2 are acked after it
+  // (the room queues them), so an ack may confirm less than it could, never
+  // more, and the last ack confirms everything sent. Emptied on a close: the
+  // next connection's step 2 carries every change the server may lack,
+  // deletions included (encodeStateAsUpdate writes the whole delete set).
+  const sentChanges: number[] = [];
   let finalStatus: CollaborationFinalStatus | null = null;
   let isStarted = false;
   let isStopped = false;
@@ -195,11 +200,7 @@ const createCollaborationConnection = ({
     return (
       isSynced &&
       access !== DocumentAccess.VIEWER &&
-      isAhead(
-        Y.decodeStateVector(Y.encodeStateVector(document)),
-        serverState,
-        ownClientIds,
-      )
+      pendingChanges.made > pendingChanges.confirmed
     );
   };
 
@@ -267,8 +268,6 @@ const createCollaborationConnection = ({
   };
 
   const rememberServerState = (state: Map<number, number>): void => {
-    serverState = state;
-
     for (const client of state.keys()) {
       knownClientIds.add(client);
     }
@@ -369,6 +368,11 @@ const createCollaborationConnection = ({
       }
 
       rememberServerState(state);
+      readSync?.(encoder, decoder, current, emitSynced, messageType);
+      // The provider sends the step 2 written into `encoder`.
+      sentChanges.push(pendingChanges.made);
+
+      return;
     }
 
     readSync?.(encoder, decoder, current, emitSynced, messageType);
@@ -380,6 +384,13 @@ const createCollaborationConnection = ({
     rememberServerState(
       Y.decodeStateVector(decoding.readVarUint8Array(decoder)),
     );
+
+    const covered = sentChanges.shift();
+
+    if (covered !== undefined) {
+      pendingChanges.confirmed = Math.max(pendingChanges.confirmed, covered);
+    }
+
     emit();
   };
 
@@ -387,6 +398,7 @@ const createCollaborationConnection = ({
     // y-websocket schedules its own attempt after every close; with
     // shouldConnect off it does nothing.
     provider.shouldConnect = false;
+    sentChanges.length = 0;
 
     if (isStopped) {
       return;
@@ -420,7 +432,18 @@ const createCollaborationConnection = ({
   const onDocumentUpdate = (_update: Uint8Array, origin: unknown): void => {
     // Everything the provider applies came from the server.
     if (origin !== provider) {
-      ownClientIds.add(document.clientID);
+      pendingChanges.made += 1;
+
+      // The provider sends it now if the socket is open (its own update
+      // listener, registered first, has just done so); otherwise the next
+      // connection's step 2 carries it.
+      if (
+        provider.wsconnected &&
+        provider.ws !== null &&
+        provider.ws.readyState === provider.ws.OPEN
+      ) {
+        sentChanges.push(pendingChanges.made);
+      }
     }
 
     // The first sync fills the Y.Doc before the provider calls it synced.
@@ -523,4 +546,9 @@ const createCollaborationConnection = ({
   };
 };
 
-export { type CollaborationConnection, createCollaborationConnection };
+export {
+  type CollaborationConnection,
+  createCollaborationConnection,
+  createPendingChanges,
+  type CollaborationPendingChanges,
+};

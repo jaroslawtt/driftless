@@ -16,6 +16,7 @@ import { Doc } from "yjs";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
+  createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
 import { createDocumentSaver, reloadPage } from "../../helpers/helpers";
 import {
@@ -145,6 +146,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   const [yDocument] = useState(() => {
     return initialDocument === null ? null : new Doc();
   });
+  // This tab's unconfirmed changes belong with the Y.Doc, not with one
+  // connection: a connection created again on the same Y.Doc must still
+  // count them (createPendingChanges).
+  const [pendingChanges] = useState(createPendingChanges);
   const [connectionState, setConnectionState] = useState(CONNECTING);
   const connection = useRef<CollaborationConnection | null>(null);
   const [saver] = useState(() => {
@@ -187,6 +192,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     const current = createCollaborationConnection({
       documentId,
       document: yDocument,
+      pendingChanges,
       access,
       getTicket: collaborationTicketAction,
       onStateChange: setConnectionState,
@@ -202,7 +208,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       current.destroy();
       connection.current = null;
     };
-  }, [yDocument, documentId, access, router]);
+  }, [yDocument, pendingChanges, documentId, access, router]);
 
   const isGuarded =
     yDocument === null

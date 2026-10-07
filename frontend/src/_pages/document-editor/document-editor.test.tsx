@@ -119,6 +119,7 @@ vi.mock("./libs/helpers/create-collaboration-connection.helper", async () => {
   const { Awareness } = await import("y-protocols/awareness");
 
   return {
+    createPendingChanges: () => ({ made: 0, confirmed: 0 }),
     createCollaborationConnection: vi.fn(
       (options: FakeConnection["options"]): FakeConnection => {
         let state: CollaborationConnectionState = {
