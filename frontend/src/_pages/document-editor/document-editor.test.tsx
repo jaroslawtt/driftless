@@ -1271,6 +1271,9 @@ describe("создание нового документа", () => {
     type(editor, "Q4 planning");
     await settle();
     replaceState.mockClear();
+    // Макрозадача провайдера ждёт на подменённом setTimeout: async act
+    // мог пропустить настоящий таймер вперёд проверок ниже.
+    useFakeTimeouts();
 
     // Ответ пришёл, микрозадачи за ним выполнены — макрозадачи ещё не было.
     await act(async () => {
@@ -1287,7 +1290,7 @@ describe("создание нового документа", () => {
     expect(createCollaborationConnection).not.toHaveBeenCalled();
     expect(screen.getByText("Draft")).toBeVisible();
 
-    await settle();
+    await advance(0);
 
     expect(replaceState).toHaveBeenCalledExactlyOnceWith(
       null,

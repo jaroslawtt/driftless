@@ -2,7 +2,7 @@ import {
   documentContentValidationSchema,
   sanitizeDocumentContent,
 } from "@shared/index";
-import { act, within } from "@testing-library/react";
+import { act, waitFor, within } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
@@ -736,6 +736,12 @@ describe("разделитель и callout: режим чтения", () => {
 
     act(() => {
       root.unmount();
+    });
+    // useEditor уничтожает редактор через setTimeout(1) после размонтирования.
+    // Тест в файле последний: без ожидания таймер мог сработать уже после
+    // того, как vitest убрал jsdom, и упасть на window is not defined.
+    await waitFor(() => {
+      expect(textboxEditor.isDestroyed).toBe(true);
     });
     container.remove();
     consoleError.mockRestore();
