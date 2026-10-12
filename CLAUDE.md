@@ -207,8 +207,8 @@ exists, an OT branch would add its own). Limits and timings live in
 everywhere) → `{ ticket, expiresAt, access }`
 (`collaborationTicketResponseValidationSchema`): 32 random bytes from the
 token package, kept in memory by SHA-256 with the user (and their full
-name, for presence), document, session token hash and schema version,
-valid 30 s, single use, at most 20 live per
+name, for presence), document, session token hash, schema version and
+the role it answered with, valid 30 s, single use, at most 20 live per
 user (a 21st drops that user's oldest; `CollaborationTicketStore`).
 `GET /collaboration/yjs/:documentId?ticket=` checks, before any upgrade,
 that the process is not stopping (503), the `Origin` against
@@ -218,22 +218,43 @@ and the access, re-read (404); then the route calls Bun's `server.upgrade`
 itself (`context.env` is the server; hono/bun's `upgradeWebSocket` takes
 no data type or headers) with typed `ws.data` holding the role from the
 database. A schema version unlike the server's `getDocumentSchemaVersion()`
-is upgraded and closed at once with 4426, so the client sees why; a plain
-GET without upgrade headers is 426. `src/index.ts` exports `websocket`
+is upgraded and closed at once with 4426, so the client sees why, and so
+is a role unlike the one the ticket answered with, with 4000 (the owner
+changed it between the ticket and the upgrade; ticket collaboration/05);
+a plain GET without upgrade headers is 426. `src/index.ts` exports `websocket`
 (`collaborationWebsocket`: `maxPayloadLength` 2 MiB, Bun's backpressure
 limit closes a slow reader, text frames closed with 1003, and per
 connection 1000 messages / 4 MiB at once, 300 messages / 1 MiB a second,
 else 4429) next to `fetch` and `port`; on SIGTERM and SIGINT
 `collaborationRooms.shutDown()` stops new joins, writes every room and
 closes its connections with 1012 before the process exits (10 s at most).
+Access changes mid-session (ADR-0010, decision 10; ticket collaboration/05):
+the registry implements `IDocumentAccessListener` (document-sharing) and
+`ISessionRevocationListener` (sessions), handed over by setters in the
+collaboration barrel (`documentSharingService.setAccessListener`,
+`sessionService.setRevocationListener`), so neither package imports
+collaboration. A member's new role (`updateMember`, or a join through a
+link that raised it) closes that user's connections to the document whose
+role differs with 4000, after `setRole` on the room; a removed member's
+with 4403; a revoked session (`SessionService.revoke`, i.e. sign-out)
+closes that session's connections everywhere with 4401, other sessions
+stay; the owner's never close for a member change. Every minute while
+connections are open (`sessionCheckInterval`, an unref'd timer) one query
+(`SessionRepository.findValidTokenHashes`) closes those whose session
+expired or is gone with 4401 (`collaborationRooms.checkSessions()`).
+Deleting or regenerating the share link closes nothing.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
 speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
 4, an ack with the server's state vector after each accepted change; it
 sends its sync step 1 on join and answers only the first sync step 1 of a
 connection. Sync messages past 300 at once or 100 a second close the
-connection with 4429. A viewer's sync step 2 and updates are dropped
-unread. A writer's updates sent before its first sync step 2 wait for it
+connection with 4429. A viewer's sync step 2 or update that holds
+anything the room lacks (`Y.snapshotContainsUpdate` against the room's
+snapshot) is not applied and closes it with 4000 — the tab of an editor
+lowered mid-session learns its role instead of waiting for acks; one with
+nothing new (a viewer's step 2 carries the whole delete set back) is
+ignored. A writer's updates sent before its first sync step 2 wait for it
 (≤ 4 MiB, else 4413). Every other change goes to a trial copy of the
 Y.Doc first (`checkYjsDocument`). Refused with 4422 (rules no merge of
 valid edits breaks): updates waiting for missing structs or deletions,
@@ -854,11 +875,12 @@ between attempts and starts over after a sync. Close codes
 watchdog and any code outside 4400–4499 reconnect (4401's next ticket request redirects to
 `/session-expired`); 4400, 4403, 4404, 4409, 4413, 4422, 4426, 4429, any
 other 44xx, a ticket answered `not-found`, a ticket with another role
-whose `router.refresh()` did not redraw the page within 5 s
-(`access-changed`) and the editor's `contentError` (`enableContentCheck`;
-y-tiptap itself deletes an element it cannot build, so only what its
-`createChecked` lets through reaches it, such as `code` with another mark)
-are final: a message and Reload
+whose `router.refresh()` did not redraw the page within 5 s, a second
+4000 in a row whose ticket brought the page's own role (the room closes a
+viewer's change with 4000, and a tab whose Y.Doc holds one would send it
+on every attempt) (both `access-changed`) and the editor's `contentError`
+(`enableContentCheck`; only what y-tiptap's `createChecked` lets through
+reaches it, such as `code` with another mark) are final: a message and Reload
 (`reloadWithoutPrompt`), the editor read-only, no new attempt. The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
 `provider.messageHandlers`) goes to the change's author only, once per
@@ -901,7 +923,10 @@ client id, which would otherwise become its local state and go back
 out). It leaves the tab at most
 ten times a second, and only this tab's own state (the provider's
 listener is replaced by a throttled one that would otherwise also send
-back what the room sent). The editor draws everyone else's caret and
+back what the room sent). Before each attempt the connection forgets the
+presence clocks of clients that have no state (`awareness.meta`): the room
+sets those clocks and a room opened again (after 1012) starts them over,
+which y-protocols would otherwise drop as stale. The editor draws everyone else's caret and
 selection with `DocumentCollaborationCaret`
 (`libs/extensions/document-collaboration-caret.extension.ts`, on
 `@tiptap/extension-collaboration-caret`, a viewer's editor too):
@@ -940,10 +965,16 @@ client. `getDocumentExtensions(…, { collaboration })` swaps StarterKit's
 Mod-y, Shift-Mod-z, only this tab's changes) and
 `CollaborationTrailingNode`, and adds `CollaborationReadOnly`, which
 drops a local document change while the editor is read-only (a command
-in a viewer's editor would otherwise reach the Y.Doc). It does not stop
-y-tiptap, which deletes from the Y.Doc an element ProseMirror cannot build
-(a list emptied by two concurrent deletions): the server drops a viewer's
-update, so that viewer's Y.Doc then differs from the room's until Reload. Every
+in a viewer's editor would otherwise reach the Y.Doc). **`@tiptap/y-tiptap`
+3.0.9 is patched** (`patches/@tiptap__y-tiptap@3.0.9.patch`,
+`patchedDependencies` in `pnpm-workspace.yaml`; re-check it on any y-tiptap
+upgrade): where it deleted from the Y.Doc an element ProseMirror cannot
+build (a list emptied by two concurrent deletions — which also deleted an
+item a third client added at the same moment, and made a viewer's Y.Doc
+differ from the room's), it now shows the element filled by ProseMirror's
+`createAndFill` without writing to the Y.Doc, and leaves an element even
+that cannot build (an unknown node type) out of the view; the room's
+adding repair then reaches everyone (ticket collaboration/05). Every
 `appendTransaction` of ours — `BlankDocumentTitle`, the ordered list,
 code block and table normalizers, prosemirror-tables' `fixTables` (wrapped
 in `DocumentTable`) and `CollaborationTrailingNode` — skips a batch
