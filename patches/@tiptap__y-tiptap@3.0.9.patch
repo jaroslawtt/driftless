@@ -1,0 +1,108 @@
+diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
+index 8b341de0dc9875e8840099b1309fff1ebb0c5db2..86d27e003b1c3409253e9b3bdcc7bc509e77f7c3 100644
+--- a/dist/y-tiptap.cjs
++++ b/dist/y-tiptap.cjs
+@@ -1002,14 +1002,46 @@ const createNodeFromYElement = (
+     return node
+   } catch (e) {
+     // an error occured while creating the node. This is probably a result of a concurrent action.
+-    /** @type {Y.Doc} */ (el.doc).transact((transaction) => {
+-      /** @type {Y.Item} */ (el._item).delete(transaction);
+-    }, ySyncPluginKey);
++    // Driftless (ADR-0010, ticket collaboration/05): the element is never
++    // deleted from the Y.Doc here. Two concurrent deletions that empty a
++    // list leave an element ProseMirror cannot build; deleting it on every
++    // client also deleted an item a third client added to it at the same
++    // time, and a viewer's Y.Doc drifted from the room's. The room repairs
++    // such an element by adding (an empty item) and sends the repair to
++    // everyone; until it arrives the element is shown filled the way
++    // ProseMirror fills it (createAndFill), and the mapping keeps
++    // updateYFragment from writing it back. An element even that cannot
++    // build (an unknown node type) is left out of the view, not deleted.
++    const filled = createFilledNodeFromYElement(el, schema, children);
++    if (filled !== null) {
++      meta.mapping.set(el, filled);
++      return filled
++    }
+     meta.mapping.delete(el);
+     return null
+   }
+ };
+ 
++/**
++ * Driftless: the node ProseMirror's createAndFill makes of an element whose
++ * children do not fit its content expression, or null.
++ *
++ * @param {Y.XmlElement} el
++ * @param {any} schema
++ * @param {Array<PModel.Node>} children
++ * @return {PModel.Node | null}
++ */
++const createFilledNodeFromYElement = (el, schema, children) => {
++  try {
++    const type = schema.nodes[el.nodeName];
++    return type === undefined
++      ? null
++      : type.createAndFill(el.getAttributes(), children)
++  } catch (e) {
++    return null
++  }
++};
++
+ /**
+  * @private
+  * @param {Y.XmlText} text
+diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
+index c6fdfa42dc346d31a3b4af91e0b3993ac3735a09..1d9aa8420c90ae41f1730922b91a15a1ce044c01 100644
+--- a/dist/y-tiptap.js
++++ b/dist/y-tiptap.js
+@@ -968,14 +968,46 @@ const createNodeFromYElement = (
+     return node
+   } catch (e) {
+     // an error occured while creating the node. This is probably a result of a concurrent action.
+-    /** @type {Y.Doc} */ (el.doc).transact((transaction) => {
+-      /** @type {Y.Item} */ (el._item).delete(transaction);
+-    }, ySyncPluginKey);
++    // Driftless (ADR-0010, ticket collaboration/05): the element is never
++    // deleted from the Y.Doc here. Two concurrent deletions that empty a
++    // list leave an element ProseMirror cannot build; deleting it on every
++    // client also deleted an item a third client added to it at the same
++    // time, and a viewer's Y.Doc drifted from the room's. The room repairs
++    // such an element by adding (an empty item) and sends the repair to
++    // everyone; until it arrives the element is shown filled the way
++    // ProseMirror fills it (createAndFill), and the mapping keeps
++    // updateYFragment from writing it back. An element even that cannot
++    // build (an unknown node type) is left out of the view, not deleted.
++    const filled = createFilledNodeFromYElement(el, schema, children);
++    if (filled !== null) {
++      meta.mapping.set(el, filled);
++      return filled
++    }
+     meta.mapping.delete(el);
+     return null
+   }
+ };
+ 
++/**
++ * Driftless: the node ProseMirror's createAndFill makes of an element whose
++ * children do not fit its content expression, or null.
++ *
++ * @param {Y.XmlElement} el
++ * @param {any} schema
++ * @param {Array<PModel.Node>} children
++ * @return {PModel.Node | null}
++ */
++const createFilledNodeFromYElement = (el, schema, children) => {
++  try {
++    const type = schema.nodes[el.nodeName];
++    return type === undefined
++      ? null
++      : type.createAndFill(el.getAttributes(), children)
++  } catch (e) {
++    return null
++  }
++};
++
+ /**
+  * @private
+  * @param {Y.XmlText} text
