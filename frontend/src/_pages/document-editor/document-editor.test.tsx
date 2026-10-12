@@ -1120,9 +1120,12 @@ const advance = async (milliseconds: number): Promise<void> => {
   });
 };
 
-// Ответы server actions, которые уже готовы, на настоящих таймерах.
+// Ответы server actions, которые уже готовы, на настоящих таймерах. Две
+// макрозадачи: setTimeout(0), который провайдер ставит после ответа POST,
+// мог встать в очередь позже первого таймера этой функции.
 const settle = async (): Promise<void> => {
   await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
@@ -1555,6 +1558,213 @@ describe("создание нового документа", () => {
 
     expect(connection.destroy).toHaveBeenCalledOnce();
     expect(documentCreateAction).toHaveBeenCalledOnce();
+  });
+
+  // Страницу покинули, пока POST был в полёте, и за ним была правка:
+  // ответ приходит на подменённых таймерах, и соединение sendAfterLeaving
+  // создаётся уже на них.
+  const leaveDuringCreate = async (): Promise<FakeConnection> => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    type(editor, " after the request");
+    await settle();
+    cleanup();
+    useFakeTimeouts();
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+    await advance(0);
+
+    const connection = getConnection();
+
+    expect(connection.connect).toHaveBeenCalledOnce();
+    expect(connection.destroy).not.toHaveBeenCalled();
+
+    return connection;
+  };
+
+  it("уход во время POST: соединение, доставляющее правку, сдаётся через 30 s", async () => {
+    const connection = await leaveDuringCreate();
+
+    await advance(30_000 - 1);
+    expect(connection.destroy).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(connection.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("уход во время POST: отказ насовсем закрывает доставляющее соединение", async () => {
+    const connection = await leaveDuringCreate();
+
+    act(() => {
+      connection.emit({ status: "invalid-change" });
+    });
+
+    expect(connection.destroy).toHaveBeenCalledOnce();
+
+    await advance(30_000);
+    expect(connection.destroy).toHaveBeenCalledOnce();
+  });
+
+  it("уход во время POST: ticket с другой ролью закрывает доставляющее соединение", async () => {
+    const connection = await leaveDuringCreate();
+
+    act(() => {
+      connection.options.onAccessChange();
+    });
+
+    expect(connection.destroy).toHaveBeenCalledOnce();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  // Между ответом POST и отложенным колбэком (одна макрозадача) страница
+  // ещё смонтирована: правка в этом окне считается неподтверждённой, держит
+  // beforeunload и уходит с подключением.
+  it("правка между ответом POST и сменой адреса: неподтверждена, закрытие вкладки спрашивает, уходит в комнату", async () => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    await settle();
+    // Отложенный колбэк ждёт на подменённом setTimeout, пока его не
+    // пустит advance: окно не зависит от загрузки машины.
+    useFakeTimeouts();
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+    expect(room.connections).toEqual([]);
+
+    type(editor, " in the gap");
+    await advance(0);
+
+    const connection = getConnection();
+
+    expect(connection.options.pendingChanges.made).toBeGreaterThan(
+      connection.options.pendingChanges.confirmed,
+    );
+    expect(textOfDocument(connection.options.document)).toContain(
+      "Q4 planning in the gap",
+    );
+    // Соединение ещё ничего не сообщило: защищает состояние, выставленное
+    // вместе с документом.
+    expect(getSaveStatus()).toHaveTextContent("Saving…");
+    expect(isLeavingStopped()).toBe(true);
+    expect(documentCreateAction).toHaveBeenCalledOnce();
+  });
+
+  // Ушли после смены адреса, но до ack комнаты: правки за POST есть только
+  // в этом Y.Doc. Соединение страницы закрывается, а Y.Doc уходит в
+  // sendAfterLeaving.
+  it("уход после смены адреса, до ack: правки досылает отдельное соединение", async () => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    type(editor, " during the request");
+    await settle();
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+    await settle();
+
+    const page = getConnection();
+
+    cleanup();
+
+    expect(page.destroy).toHaveBeenCalledOnce();
+    expect(room.connections).toHaveLength(2);
+
+    const leaving = getConnection();
+
+    expect(leaving).not.toBe(page);
+    expect(leaving.options).toMatchObject({
+      documentId: CREATED_ID,
+      access: "owner",
+    });
+    expect(leaving.options.document).toBe(page.options.document);
+    expect(leaving.connect).toHaveBeenCalledOnce();
+    expect(textOfDocument(leaving.options.document)).toContain(
+      "Q4 planning during the request",
+    );
+
+    act(() => {
+      leaving.emit({ status: "saved", isSynced: true });
+    });
+
+    expect(leaving.destroy).toHaveBeenCalledOnce();
+  });
+
+  // После «reloaded elsewhere» отправка этого Y.Doc удвоила бы текст, после
+  // другого отказа комната отказала бы снова.
+  it("уход после отказа насовсем: неподтверждённые правки не досылаются", async () => {
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    type(editor, " during the request");
+    await settle();
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+    await settle();
+
+    const page = getConnection();
+
+    act(() => {
+      page.emit({ status: "reloaded-elsewhere", isSynced: true });
+    });
+    cleanup();
+
+    expect(page.destroy).toHaveBeenCalledOnce();
+    expect(room.connections).toEqual([page]);
+  });
+
+  it("уход со страницы без неподтверждённых правок ничего не досылает", async () => {
+    const { editor } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    await settle();
+
+    const page = getConnection();
+
+    cleanup();
+
+    expect(page.destroy).toHaveBeenCalledOnce();
+    expect(room.connections).toEqual([page]);
   });
 
   it("ответ, пришедший после ухода со страницы, адрес не меняет", async () => {

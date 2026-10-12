@@ -95,12 +95,13 @@ const CONNECTING: CollaborationConnectionState = {
 // (sendAfterLeaving) before it gives up.
 const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
 
-// The new document was created after its page was left (a navigation inside
-// the app while POST /documents was out), and changes made during the
-// request exist only in this Y.Doc. One connection delivers them: it closes
-// once the room has acknowledged them, on a refusal, or after
-// SEND_AFTER_LEAVING_TIMEOUT. Best effort, as the old autosave's flush on
-// unmount was.
+// The page was left (a navigation inside the app) while this tab's changes
+// were not on the server: the new document was created after it was left,
+// with changes made during POST /documents, or the room had not
+// acknowledged them yet. They exist only in this Y.Doc. One connection
+// delivers them: it closes once the room has acknowledged them, on a
+// refusal, or after SEND_AFTER_LEAVING_TIMEOUT. Best effort, as the old
+// autosave's flush on unmount was.
 const sendAfterLeaving = ({
   access,
   document,
@@ -306,6 +307,12 @@ const DocumentSaveProvider: FC<Properties> = ({
 
       window.history.replaceState(null, "", getDocumentPath(created.id));
       setDocument(created);
+      // Until the connection reports, changes made after the request was
+      // sent are unconfirmed: closing the tab must ask from this render on.
+      setConnectionState({
+        ...CONNECTING,
+        hasUnconfirmedChanges: pendingChanges.made > pendingChanges.confirmed,
+      });
       setDraftStatus("idle");
     }, 0);
   }, [pendingChanges, yDocument]);
@@ -353,13 +360,18 @@ const DocumentSaveProvider: FC<Properties> = ({
       return;
     }
 
+    let lastConnectionStatus: CollaborationConnectionState["status"] =
+      CONNECTING.status;
     const current = createCollaborationConnection({
       documentId,
       document: yDocument,
       pendingChanges,
       access,
       getTicket: collaborationTicketAction,
-      onStateChange: setConnectionState,
+      onStateChange: (state) => {
+        lastConnectionStatus = state.status;
+        setConnectionState(state);
+      },
       onAccessChange: () => {
         router.refresh();
       },
@@ -371,6 +383,23 @@ const DocumentSaveProvider: FC<Properties> = ({
     return (): void => {
       current.destroy();
       connection.current = null;
+
+      // Left with changes the room has not acknowledged: they go on through
+      // a connection of their own. Not after a refusal for good — the room
+      // would refuse them again, and after "reloaded elsewhere" sending
+      // this Y.Doc would double the text.
+      if (
+        access !== DocumentAccess.VIEWER &&
+        !isCollaborationFinal(lastConnectionStatus) &&
+        pendingChanges.made > pendingChanges.confirmed
+      ) {
+        sendAfterLeaving({
+          access,
+          document: yDocument,
+          documentId,
+          pendingChanges,
+        });
+      }
     };
   }, [yDocument, pendingChanges, documentId, access, router]);
 
