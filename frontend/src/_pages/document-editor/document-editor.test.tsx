@@ -1711,6 +1711,10 @@ describe("создание нового документа", () => {
       access: "owner",
     });
     expect(leaving.options.document).toBe(page.options.document);
+    // Те же клиенты, что видело соединение страницы: пересобранной комнате
+    // досылающее соединение откажет, как отказало бы оно.
+    expect(page.options.knownClientIds).toBeInstanceOf(Set);
+    expect(leaving.options.knownClientIds).toBe(page.options.knownClientIds);
     expect(leaving.connect).toHaveBeenCalledOnce();
     expect(textOfDocument(leaving.options.document)).toContain(
       "Q4 planning during the request",

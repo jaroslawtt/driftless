@@ -106,10 +106,11 @@ const sendAfterLeaving = ({
   access,
   document,
   documentId,
+  knownClientIds,
   pendingChanges,
 }: Pick<
   Parameters<typeof createCollaborationConnection>[0],
-  "access" | "document" | "documentId" | "pendingChanges"
+  "access" | "document" | "documentId" | "knownClientIds" | "pendingChanges"
 >): void => {
   let timer: null | ReturnType<typeof setTimeout> = null;
   let isClosed = false;
@@ -130,6 +131,7 @@ const sendAfterLeaving = ({
     documentId,
     document,
     pendingChanges,
+    knownClientIds,
     access,
     getTicket: collaborationTicketAction,
     onStateChange: (state) => {
@@ -216,6 +218,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   // count them (createPendingChanges), and the new document counts its
   // changes before any connection exists.
   const [pendingChanges] = useState(createPendingChanges);
+  // The client ids this page has seen in the room's state, next to its
+  // Y.Doc for the same reason: every connection on this Y.Doc refuses a
+  // room rebuilt from the stored JSON (createCollaborationConnection).
+  const [knownClientIds] = useState(() => new Set<number>());
   const [connectionState, setConnectionState] = useState(CONNECTING);
   const connection = useRef<CollaborationConnection | null>(null);
   const editor = useRef<Editor | null>(null);
@@ -298,6 +304,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             access: DocumentAccess.OWNER,
             document: yDocument,
             documentId: created.id,
+            knownClientIds,
             pendingChanges,
           });
         }
@@ -315,7 +322,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [pendingChanges, yDocument]);
+  }, [knownClientIds, pendingChanges, yDocument]);
 
   useEffect(() => {
     if (!isNew) {
@@ -366,6 +373,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       documentId,
       document: yDocument,
       pendingChanges,
+      knownClientIds,
       access,
       getTicket: collaborationTicketAction,
       onStateChange: (state) => {
@@ -397,11 +405,12 @@ const DocumentSaveProvider: FC<Properties> = ({
           access,
           document: yDocument,
           documentId,
+          knownClientIds,
           pendingChanges,
         });
       }
     };
-  }, [yDocument, pendingChanges, documentId, access, router]);
+  }, [yDocument, pendingChanges, knownClientIds, documentId, access, router]);
 
   const isGuarded =
     draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;

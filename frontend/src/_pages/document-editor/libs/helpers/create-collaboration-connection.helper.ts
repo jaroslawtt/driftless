@@ -41,6 +41,11 @@ type Options = {
   document: Y.Doc;
   // Lives as long as `document` (createPendingChanges).
   pendingChanges: CollaborationPendingChanges;
+  // Every client id seen in the server's state vectors (sync step 1, acks).
+  // Lives as long as `document`, like `pendingChanges`: a new connection on
+  // the same Y.Doc (an effect run again, sendAfterLeaving) must refuse a
+  // rebuilt room as the old one would.
+  knownClientIds: Set<number>;
   // The role the page was drawn for. A ticket that names another one means
   // the owner changed it: the page is drawn again (onAccessChange).
   access: DocumentAccessValue;
@@ -156,6 +161,7 @@ const createCollaborationConnection = ({
   documentId,
   document,
   pendingChanges,
+  knownClientIds,
   access,
   getTicket,
   onStateChange,
@@ -171,7 +177,6 @@ const createCollaborationConnection = ({
     ...(WebSocketPolyfill === undefined ? {} : { WebSocketPolyfill }),
   });
   const schemaVersion = getDocumentSchemaVersion();
-  const knownClientIds = new Set<number>();
   // For every message of this connection that carried changes (an update,
   // the sync step 2 that answers the server's step 1), the `made` it
   // covered, oldest first. The server acks each accepted one; an ack

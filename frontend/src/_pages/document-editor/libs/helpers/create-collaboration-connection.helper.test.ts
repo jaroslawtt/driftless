@@ -250,6 +250,8 @@ const onAccessChange = vi.fn();
 let states: CollaborationConnectionState[] = [];
 // Свои правки и подтверждения сервера: живут рядом с Y.Doc страницы.
 let pendingChanges = createPendingChanges();
+// Клиенты, которых страница видела в состоянии сервера: тоже рядом с Y.Doc.
+let knownClientIds = new Set<number>();
 let connection: CollaborationConnection | null = null;
 let clientDoc = new Y.Doc();
 
@@ -264,6 +266,7 @@ const start = (
     document: clientDoc,
     access: pageAccess,
     pendingChanges: changes,
+    knownClientIds,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -332,6 +335,7 @@ beforeEach(() => {
   states = [];
   clientDoc = new Y.Doc();
   pendingChanges = createPendingChanges();
+  knownClientIds = new Set<number>();
 });
 
 afterEach(() => {
@@ -536,6 +540,32 @@ describe("createCollaborationConnection", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  // Страницу покинули до ack: её соединение закрыто, правки досылает новое
+  // соединение на том же Y.Doc (sendAfterLeaving). Комната к этому моменту
+  // пересобрана из JSON — новое соединение узнаёт это по клиентам, которых
+  // видело прежнее, и не шлёт свой Y.Doc.
+  it("новое соединение на том же Y.Doc отказывает пересобранной комнате, как прежнее", async () => {
+    const page = start();
+
+    await openSocket();
+    page.destroy();
+    typeInClient("!");
+    FakeSocket.room = new Room(createRoomDoc());
+
+    start();
+
+    const second = await openSocket();
+
+    expect(getStatus()).toBe("reloaded-elsewhere");
+    expect(
+      second.sent.filter(([type]) => type === CollaborationYjsMessageType.SYNC),
+    ).toEqual([
+      [CollaborationYjsMessageType.SYNC, syncProtocol.messageYjsSyncStep1],
+    ]);
+    expect(FakeSocket.room.received).toEqual([]);
+    expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
   });
 
   it("fail(content-error) — конечное состояние, соединение закрыто", async () => {
