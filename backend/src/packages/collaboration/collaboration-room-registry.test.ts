@@ -1,4 +1,8 @@
-import { type DocumentAccessValue, type DocumentContent } from "@shared/index";
+import {
+  CollaborationCloseCode,
+  type DocumentAccessValue,
+  type DocumentContent,
+} from "@shared/index";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import {
@@ -32,7 +36,9 @@ type Write = {
 class FakeConnection implements ICollaborationConnection {
   public readonly closes: number[] = [];
 
-  public readonly role: DocumentAccessValue = "editor";
+  public readonly role: DocumentAccessValue;
+
+  public readonly sessionTokenHash: string;
 
   public readonly userId: string;
 
@@ -41,9 +47,15 @@ class FakeConnection implements ICollaborationConnection {
   private readonly onClose: (connection: FakeConnection) => void;
 
   public constructor(
-    userId: string,
+    {
+      role,
+      sessionTokenHash,
+      userId,
+    }: { role: DocumentAccessValue; sessionTokenHash: string; userId: string },
     onClose: (connection: FakeConnection) => void,
   ) {
+    this.role = role;
+    this.sessionTokenHash = sessionTokenHash;
     this.userId = userId;
     this.onClose = onClose;
   }
@@ -160,7 +172,12 @@ const createRepository = () => {
   return repository;
 };
 
-const TIMING = { closeDelay: 150, saveDelay: 60, saveMaxDelay: 150 };
+const TIMING = {
+  closeDelay: 150,
+  saveDelay: 60,
+  saveMaxDelay: 150,
+  sessionCheckInterval: 60_000,
+};
 const LIMITS = {
   maxConnectionsPerUser: 3,
   maxPendingBytes: 100,
@@ -171,28 +188,51 @@ const registries: CollaborationRoomRegistry[] = [];
 
 const setUp = (protocols = [createProtocol("yjs")]) => {
   const repository = createRepository();
+  const sessions = {
+    checks: 0,
+    // Hashes of the sessions that are still valid; any other is expired.
+    valid: new Set(["session"]),
+    findValidTokenHashes: async ({
+      tokenHashes,
+    }: {
+      now: Date;
+      tokenHashes: readonly string[];
+    }) => {
+      sessions.checks += 1;
+      await Bun.sleep(1);
+
+      return new Set(tokenHashes.filter((hash) => sessions.valid.has(hash)));
+    },
+  };
   const registry = new CollaborationRoomRegistry({
     documentRepository: repository,
     limits: LIMITS,
     protocols: protocols.map(({ protocol }) => protocol),
+    sessionRepository: sessions,
     timing: TIMING,
   });
   const connect = ({
+    documentId = DOCUMENT_ID,
     protocol = "yjs",
+    role = "editor" as DocumentAccessValue,
+    sessionTokenHash = "session",
     userId = "user",
   } = {}): FakeConnection => {
-    const connection = new FakeConnection(userId, (closed) => {
-      registry.leave(closed);
-    });
+    const connection = new FakeConnection(
+      { role, sessionTokenHash, userId },
+      (closed) => {
+        registry.leave(closed);
+      },
+    );
 
-    registry.join(connection, { documentId: DOCUMENT_ID, protocol });
+    registry.join(connection, { documentId, protocol });
 
     return connection;
   };
 
   registries.push(registry);
 
-  return { connect, registry, repository };
+  return { connect, registry, repository, sessions };
 };
 
 afterEach(async () => {
@@ -487,8 +527,97 @@ describe("CollaborationRoomRegistry", () => {
   });
 });
 
+describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", () => {
+  const OTHER_DOCUMENT_ID = "00000000-0000-4000-8000-000000000009";
+
+  test("a new role closes that member's connections to that document with 4000; the same role, the owner and others stay", async () => {
+    const { connect, registry } = setUp();
+    const member = connect({ userId: "member", role: "editor" });
+    const elsewhere = connect({
+      documentId: OTHER_DOCUMENT_ID,
+      role: "editor",
+      userId: "member",
+    });
+    const owner = connect({ userId: "owner", role: "owner" });
+    const other = connect({ userId: "other", role: "editor" });
+
+    await Bun.sleep(20);
+    registry.onRoleChanged({
+      documentId: DOCUMENT_ID,
+      role: "editor",
+      userId: "member",
+    });
+
+    expect(member.closes).toEqual([]);
+
+    registry.onRoleChanged({
+      documentId: DOCUMENT_ID,
+      role: "viewer",
+      userId: "member",
+    });
+    registry.onRoleChanged({
+      documentId: DOCUMENT_ID,
+      role: "viewer",
+      userId: "owner",
+    });
+
+    expect(member.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(elsewhere.closes).toEqual([]);
+    expect(owner.closes).toEqual([]);
+    expect(other.closes).toEqual([]);
+  });
+
+  test("a removed member is closed with 4403; the owner never is", async () => {
+    const { connect, registry } = setUp();
+    const member = connect({ userId: "member", role: "viewer" });
+    const owner = connect({ userId: "owner", role: "owner" });
+
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "member" });
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "owner" });
+
+    expect(member.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+    expect(owner.closes).toEqual([]);
+  });
+
+  test("a revoked session closes its connections in every room with 4401, other sessions stay", () => {
+    const { connect, registry } = setUp();
+    const first = connect({ sessionTokenHash: "gone" });
+    const second = connect({
+      documentId: OTHER_DOCUMENT_ID,
+      sessionTokenHash: "gone",
+    });
+    const other = connect({ sessionTokenHash: "session" });
+
+    registry.onSessionRevoked("gone");
+
+    expect(first.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(second.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(other.closes).toEqual([]);
+  });
+
+  test("the session check closes expired sessions in one query and runs only while connections are open", async () => {
+    const { connect, registry, sessions } = setUp();
+
+    await registry.checkSessions();
+
+    expect(sessions.checks).toBe(0);
+
+    const live = connect({ sessionTokenHash: "session" });
+    const expired = connect({ sessionTokenHash: "expired" });
+    const sameExpired = connect({ sessionTokenHash: "expired" });
+
+    await registry.checkSessions();
+
+    expect(sessions.checks).toBe(1);
+    expect(expired.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(sameExpired.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(live.closes).toEqual([]);
+  });
+});
+
 describe("CollaborationTicketStore", () => {
   const grant = {
+    access: "editor" as const,
     documentId: DOCUMENT_ID,
     schemaVersion: "v",
     sessionTokenHash: "hash",

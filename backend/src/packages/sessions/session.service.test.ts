@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { sessionModel } from "./session.model";
+import { SessionRepository } from "./session.repository";
+import { SessionService } from "./session.service";
 import { sessionService } from "./sessions";
 import { database } from "~/libs/packages/database/database";
 import { token } from "~/libs/packages/token/token";
@@ -69,6 +71,29 @@ describe("sessionService", () => {
     expect(await sessionService.revoke(created.token)).toBe(true);
     expect(await sessionService.findValid(created.token)).toBeNull();
     expect(await sessionService.revoke(created.token)).toBe(false);
+  });
+
+  test("revoke() tells the revocation listener the token's hash, once, only when a session was deleted (collaboration/05)", async () => {
+    // An instance of its own: the barrel's carries the room registry's
+    // listener for the whole test run.
+    const service = new SessionService({
+      sessionRepository: new SessionRepository(database.client),
+      token,
+    });
+    const revoked: string[] = [];
+
+    service.setRevocationListener({
+      onSessionRevoked: (tokenHash) => {
+        revoked.push(tokenHash);
+      },
+    });
+
+    const { token: raw } = await service.create(await createUserId());
+
+    await service.revoke(raw);
+    await service.revoke(raw);
+
+    expect(revoked).toEqual([token.hash(raw)]);
   });
 
   test("deleting the user deletes their sessions", async () => {

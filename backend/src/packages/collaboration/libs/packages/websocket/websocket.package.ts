@@ -45,6 +45,10 @@ class BunCollaborationConnection implements ICollaborationConnection {
     return this.socket.data.role;
   }
 
+  public get sessionTokenHash(): string {
+    return this.socket.data.sessionTokenHash;
+  }
+
   public get userId(): string {
     return this.socket.data.userId;
   }

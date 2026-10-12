@@ -18,32 +18,40 @@ import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { token } from "~/libs/packages/token/token";
 import { sessionPlugin } from "~/packages/auth/auth";
+import { documentSharingService } from "~/packages/document-sharing/document-sharing";
 import {
   DocumentRepository,
   documentService,
 } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
+import { sessionService } from "~/packages/sessions/sessions";
 
 // Real-time editing (ADR-0010): tickets, the websocket transport, the room
 // registry and the Yjs protocol. Collaboration depends on documents and
-// never the other way: the registry reaches DocumentService through the
-// setter below.
+// never the other way: the registry reaches DocumentService,
+// DocumentSharingService and SessionService through the setters below.
 const documentRepository = new DocumentRepository(database.client);
+const sessionRepository = new SessionRepository(database.client);
 
 const collaborationRooms = new CollaborationRoomRegistry({
   documentRepository,
   limits: COLLABORATION_ROOM_LIMITS,
   protocols: [new YjsProtocol(YJS_ROOM_LIMITS)],
+  sessionRepository,
   timing: COLLABORATION_ROOM_TIMING,
 });
 
 documentService.setLiveDocumentSource(collaborationRooms);
+// Role changes, removed members and revoked sessions close the connections
+// they end (ADR-0010, decision 10).
+documentSharingService.setAccessListener(collaborationRooms);
+sessionService.setRevocationListener(collaborationRooms);
 
 const collaborationService = new CollaborationService({
   documentRepository,
   frontendOrigin: config.collaboration.frontendOrigin,
   schemaVersion: getDocumentSchemaVersion(),
-  sessionRepository: new SessionRepository(database.client),
+  sessionRepository,
   tickets: new CollaborationTicketStore({
     lifetime: COLLABORATION_TICKET_LIFETIME,
     maxPerUser: COLLABORATION_TICKETS_PER_USER,

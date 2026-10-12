@@ -1,4 +1,5 @@
 import { SessionRule } from "./libs/enums/enums";
+import { type ISessionRevocationListener } from "./libs/interfaces/interfaces";
 import { SessionEntity } from "./session.entity";
 import { type SessionRepository } from "./session.repository";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
@@ -15,9 +16,16 @@ type CreatedSession = {
   token: string;
 };
 
+const NO_REVOCATION_LISTENER: ISessionRevocationListener = {
+  onSessionRevoked: () => {},
+};
+
 // Sessions in the database (ADR-0005, decision 4). Callers hold the raw
 // token; every lookup hashes it first, because only the hash is stored.
 class SessionService {
+  private revocationListener: ISessionRevocationListener =
+    NO_REVOCATION_LISTENER;
+
   private readonly sessionRepository: SessionRepository;
 
   private readonly token: Token;
@@ -53,10 +61,24 @@ class SessionService {
   }
 
   // Returns false when no session had this token; revoking twice is harmless.
+  // A revoked session's open websocket connections are closed through the
+  // listener (ADR-0010, decision 10).
   public async revoke(token: string): Promise<boolean> {
-    return await this.sessionRepository.deleteByTokenHash(
-      this.token.hash(token),
-    );
+    const tokenHash = this.token.hash(token);
+    const isRevoked =
+      await this.sessionRepository.deleteByTokenHash(tokenHash);
+
+    if (isRevoked) {
+      this.revocationListener.onSessionRevoked(tokenHash);
+    }
+
+    return isRevoked;
+  }
+
+  // Called once, by the collaboration barrel with its room registry: a
+  // setter, so sessions never import collaboration.
+  public setRevocationListener(listener: ISessionRevocationListener): void {
+    this.revocationListener = listener;
   }
 }
 

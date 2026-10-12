@@ -12,6 +12,7 @@ import {
   DocumentMemberNotFoundError,
   ShareLinkNotFoundError,
 } from "./libs/exceptions/exceptions";
+import { type IDocumentAccessListener } from "./libs/interfaces/interfaces";
 import { type DocumentMemberObject } from "./libs/types/types";
 import { type Token } from "~/libs/packages/token/token";
 import { type DocumentRepository } from "~/packages/documents/document.repository";
@@ -48,6 +49,11 @@ type MemberChange = OwnedDocument & {
   memberId: string;
 };
 
+const NO_ACCESS_LISTENER: IDocumentAccessListener = {
+  onMemberRemoved: () => {},
+  onRoleChanged: () => {},
+};
+
 // A member id that is not a UUID names no member; the query is not run.
 const memberIdSchema = z.guid();
 
@@ -63,6 +69,8 @@ const toMemberResponse = ({
 // document rejects with DocumentNotFoundError, a member with
 // DocumentForbiddenError.
 class DocumentSharingService {
+  private accessListener: IDocumentAccessListener = NO_ACCESS_LISTENER;
+
   private readonly documentRepository: Constructor["documentRepository"];
 
   private readonly documentSharingRepository: Constructor["documentSharingRepository"];
@@ -77,6 +85,14 @@ class DocumentSharingService {
     this.documentRepository = documentRepository;
     this.documentSharingRepository = documentSharingRepository;
     this.token = token;
+  }
+
+  // Called once, by the collaboration barrel with its room registry
+  // (ADR-0010, decision 10): role changes and removals close the member's
+  // open connections. A setter, so document-sharing never imports
+  // collaboration.
+  public setAccessListener(listener: IDocumentAccessListener): void {
+    this.accessListener = listener;
   }
 
   public async find(owned: OwnedDocument): Promise<DocumentSharingResponseDto> {
@@ -154,6 +170,12 @@ class DocumentSharingService {
       throw new DocumentMemberNotFoundError();
     }
 
+    this.accessListener.onRoleChanged({
+      documentId: owned.documentId,
+      role: member.role,
+      userId: memberId,
+    });
+
     return toMemberResponse(member);
   }
 
@@ -169,6 +191,14 @@ class DocumentSharingService {
         documentId: owned.documentId,
         userId: memberId,
       });
+      // The owner is never a member and keeps their access: their own
+      // connections stay whatever the request names.
+      if (memberId !== owned.userId) {
+        this.accessListener.onMemberRemoved({
+          documentId: owned.documentId,
+          userId: memberId,
+        });
+      }
     }
   }
 
@@ -187,6 +217,14 @@ class DocumentSharingService {
     });
 
     if (joined !== null) {
+      // A link may raise a member's role (never lower it): their open
+      // connections then take a new ticket with it.
+      this.accessListener.onRoleChanged({
+        documentId: joined.documentId,
+        role: joined.role,
+        userId,
+      });
+
       return { documentId: joined.documentId, access: joined.role };
     }
 

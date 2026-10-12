@@ -1,4 +1,4 @@
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { SessionEntity } from "./session.entity";
 import { sessionModel } from "./session.model";
 import { type IRepository } from "~/libs/interfaces/interfaces";
@@ -62,6 +62,33 @@ class SessionRepository implements Pick<IRepository<SessionEntity>, "create"> {
       .limit(1);
 
     return row ? SessionEntity.initialize(row) : null;
+  }
+
+  // Of these hashes, the ones whose session exists and has not expired:
+  // the room registry's periodic check of open connections (ADR-0010,
+  // decision 10).
+  public async findValidTokenHashes({
+    now,
+    tokenHashes,
+  }: {
+    now: Date;
+    tokenHashes: readonly string[];
+  }): Promise<Set<string>> {
+    if (tokenHashes.length === 0) {
+      return new Set();
+    }
+
+    const rows = await this.client
+      .select({ tokenHash: sessionModel.tokenHash })
+      .from(sessionModel)
+      .where(
+        and(
+          inArray(sessionModel.tokenHash, [...tokenHashes]),
+          gt(sessionModel.expiresAt, now),
+        ),
+      );
+
+    return new Set(rows.map((row) => row.tokenHash));
   }
 }
 

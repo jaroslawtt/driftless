@@ -3,11 +3,14 @@ import { type DocumentAccessValue } from "@shared/index";
 // One websocket connection as the room registry and the protocols see it
 // (ADR-0010, decision 2): who is connected, with which role, and how to
 // send bytes or close. They never touch Bun's socket. `userName` is the
-// user's full name, the name presence shows (decision 14).
+// user's full name, the name presence shows (decision 14);
+// `sessionTokenHash` the SHA-256 of the session the ticket was issued for,
+// by which a sign-out or an expired session closes it (decision 10).
 interface ICollaborationConnection {
   close(code: number, reason?: string): void;
   readonly role: DocumentAccessValue;
   send(message: Uint8Array): void;
+  readonly sessionTokenHash: string;
   readonly userId: string;
   readonly userName: string;
 }
