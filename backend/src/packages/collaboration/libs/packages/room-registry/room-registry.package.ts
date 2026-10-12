@@ -526,9 +526,7 @@ class CollaborationRoomRegistry
     connection: ICollaborationConnection,
     documentId: string,
   ): boolean {
-    const change = this.accessChanges.get(
-      `${documentId}:${connection.userId}`,
-    );
+    const change = this.accessChanges.get(`${documentId}:${connection.userId}`);
 
     if (
       change === undefined ||

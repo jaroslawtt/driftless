@@ -1,15 +1,15 @@
 diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
-index 8b341de0dc9875e8840099b1309fff1ebb0c5db2..86d27e003b1c3409253e9b3bdcc7bc509e77f7c3 100644
+index 8b341de0dc9875e8840099b1309fff1ebb0c5db2..182e6fd97834b91d0ff75deb239fc55ecc7956cc 100644
 --- a/dist/y-tiptap.cjs
 +++ b/dist/y-tiptap.cjs
-@@ -1002,14 +1002,46 @@ const createNodeFromYElement = (
+@@ -1002,14 +1002,52 @@ const createNodeFromYElement = (
      return node
    } catch (e) {
      // an error occured while creating the node. This is probably a result of a concurrent action.
 -    /** @type {Y.Doc} */ (el.doc).transact((transaction) => {
 -      /** @type {Y.Item} */ (el._item).delete(transaction);
 -    }, ySyncPluginKey);
-+    // Driftless (ADR-0010, ticket collaboration/05): the element is never
++    // Driftless (ADR-0010, ticket collaboration/05): the element is not
 +    // deleted from the Y.Doc here. Two concurrent deletions that empty a
 +    // list leave an element ProseMirror cannot build; deleting it on every
 +    // client also deleted an item a third client added to it at the same
@@ -17,8 +17,14 @@ index 8b341de0dc9875e8840099b1309fff1ebb0c5db2..86d27e003b1c3409253e9b3bdcc7bc50
 +    // such an element by adding (an empty item) and sends the repair to
 +    // everyone; until it arrives the element is shown filled the way
 +    // ProseMirror fills it (createAndFill), and the mapping keeps
-+    // updateYFragment from writing it back. An element even that cannot
-+    // build (an unknown node type) is left out of the view, not deleted.
++    // updateYFragment from writing the fill back while nobody edits it.
++    // Typing into the filled item before the repair arrives writes that
++    // item to the Y.Doc (the list then ends with two items: the room's
++    // empty one and the typed one; nothing is lost). An element even
++    // createAndFill cannot build (an unknown node type) is left out of the
++    // view and the mapping, so the next local edit at its level deletes it
++    // from the Y.Doc as before; the schema version check (4426) keeps such
++    // elements out.
 +    const filled = createFilledNodeFromYElement(el, schema, children);
 +    if (filled !== null) {
 +      meta.mapping.set(el, filled);
@@ -53,17 +59,17 @@ index 8b341de0dc9875e8840099b1309fff1ebb0c5db2..86d27e003b1c3409253e9b3bdcc7bc50
   * @private
   * @param {Y.XmlText} text
 diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
-index c6fdfa42dc346d31a3b4af91e0b3993ac3735a09..1d9aa8420c90ae41f1730922b91a15a1ce044c01 100644
+index c6fdfa42dc346d31a3b4af91e0b3993ac3735a09..4cbb1d1664fbd94b1851f588fd5f20cd63de664c 100644
 --- a/dist/y-tiptap.js
 +++ b/dist/y-tiptap.js
-@@ -968,14 +968,46 @@ const createNodeFromYElement = (
+@@ -968,14 +968,52 @@ const createNodeFromYElement = (
      return node
    } catch (e) {
      // an error occured while creating the node. This is probably a result of a concurrent action.
 -    /** @type {Y.Doc} */ (el.doc).transact((transaction) => {
 -      /** @type {Y.Item} */ (el._item).delete(transaction);
 -    }, ySyncPluginKey);
-+    // Driftless (ADR-0010, ticket collaboration/05): the element is never
++    // Driftless (ADR-0010, ticket collaboration/05): the element is not
 +    // deleted from the Y.Doc here. Two concurrent deletions that empty a
 +    // list leave an element ProseMirror cannot build; deleting it on every
 +    // client also deleted an item a third client added to it at the same
@@ -71,8 +77,14 @@ index c6fdfa42dc346d31a3b4af91e0b3993ac3735a09..1d9aa8420c90ae41f1730922b91a15a1
 +    // such an element by adding (an empty item) and sends the repair to
 +    // everyone; until it arrives the element is shown filled the way
 +    // ProseMirror fills it (createAndFill), and the mapping keeps
-+    // updateYFragment from writing it back. An element even that cannot
-+    // build (an unknown node type) is left out of the view, not deleted.
++    // updateYFragment from writing the fill back while nobody edits it.
++    // Typing into the filled item before the repair arrives writes that
++    // item to the Y.Doc (the list then ends with two items: the room's
++    // empty one and the typed one; nothing is lost). An element even
++    // createAndFill cannot build (an unknown node type) is left out of the
++    // view and the mapping, so the next local edit at its level deletes it
++    // from the Y.Doc as before; the schema version check (4426) keeps such
++    // elements out.
 +    const filled = createFilledNodeFromYElement(el, schema, children);
 +    if (filled !== null) {
 +      meta.mapping.set(el, filled);

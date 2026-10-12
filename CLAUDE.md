@@ -242,7 +242,13 @@ stay; the owner's never close for a member change. Every minute while
 connections are open (`sessionCheckInterval`, an unref'd timer) one query
 (`SessionRepository.findValidTokenHashes`) closes those whose session
 expired or is gone with 4401 (`collaborationRooms.checkSessions()`).
-Deleting or regenerating the share link closes nothing.
+A change that lands between the upgrade's read of the role and Bun's
+`open` finds no connection yet: the registry remembers each member's last
+change for a minute (`<documentId>:<userId>`), the upgrade puts the time
+it began reading into `ws.data.accessReadAt`, and `join` closes a
+connection whose user's access changed after that time (4403 removed,
+4000 another role). Deleting or regenerating the share link closes
+nothing.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
 speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
@@ -876,7 +882,8 @@ watchdog and any code outside 4400–4499 reconnect (4401's next ticket request 
 `/session-expired`); 4400, 4403, 4404, 4409, 4413, 4422, 4426, 4429, any
 other 44xx, a ticket answered `not-found`, a ticket with another role
 whose `router.refresh()` did not redraw the page within 5 s, a second
-4000 in a row whose ticket brought the page's own role (the room closes a
+4000 in a row (no ack between them) whose ticket brought the page's own
+role (the room closes a
 viewer's change with 4000, and a tab whose Y.Doc holds one would send it
 on every attempt) (both `access-changed`) and the editor's `contentError`
 (`enableContentCheck`; only what y-tiptap's `createChecked` lets through
@@ -972,9 +979,14 @@ upgrade): where it deleted from the Y.Doc an element ProseMirror cannot
 build (a list emptied by two concurrent deletions — which also deleted an
 item a third client added at the same moment, and made a viewer's Y.Doc
 differ from the room's), it now shows the element filled by ProseMirror's
-`createAndFill` without writing to the Y.Doc, and leaves an element even
-that cannot build (an unknown node type) out of the view; the room's
-adding repair then reaches everyone (ticket collaboration/05). Every
+`createAndFill` and does not write the fill to the Y.Doc while nobody edits
+it; the room's adding repair then reaches everyone (ticket
+collaboration/05). Typing into the filled item before that repair arrives
+writes the item (the list ends with the room's empty item and the typed
+one; nothing is lost). An element even `createAndFill` cannot build (an
+unknown node type, which the 4426 schema check keeps out) is left out of
+the view and of y-tiptap's mapping, so the next local edit at its level
+still deletes it from the Y.Doc. Every
 `appendTransaction` of ours — `BlankDocumentTitle`, the ordered list,
 code block and table normalizers, prosemirror-tables' `fixTables` (wrapped
 in `DocumentTable`) and `CollaborationTrailingNode` — skips a batch
@@ -1052,7 +1064,8 @@ false`, `aria-readonly`, `tabindex="0"` so the reader's selection, which
 presence shares only while the editor has focus, reaches the others, no formatting toolbar, no "Untitled" / "Start
 writing" hints, before mount either), "View only" (`ViewOnlyBadge`) where
 `SaveStatus` would be, and sends no change: its connection only receives
-(the server drops a viewer's updates anyway). An `editor` works as the owner does, without Share. The owner's
+(the server closes a viewer with 4000 when its message holds anything
+the room lacks). An `editor` works as the owner does, without Share. The owner's
 Share button (`ShareDialog`, shadcn `Dialog`; on `/documents/new` it
 appears once the first edit created the document) opens the sharing
 dialog: it loads `GET /documents/:id/sharing` on every opening, "Anyone
