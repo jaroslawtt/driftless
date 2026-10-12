@@ -14,6 +14,7 @@
     "@hookform/resolvers": "^5.9.1",
     "@tiptap/extension-code-block-lowlight": "3.31.3",
     "@tiptap/extension-collaboration": "3.31.3",
+    "@tiptap/extension-collaboration-caret": "3.31.3",
     "@tiptap/extension-highlight": "3.31.3",
     "@tiptap/extension-link": "3.31.3",
     "@tiptap/extension-list": "3.31.3",

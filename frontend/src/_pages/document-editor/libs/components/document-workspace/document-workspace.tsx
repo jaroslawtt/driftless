@@ -1,4 +1,5 @@
 "use client";
+import { type CollaborationUser } from "@shared/index";
 import { Node } from "@tiptap/pm/model";
 import {
   type Editor,
@@ -10,6 +11,7 @@ import {
   useEditorState,
 } from "@tiptap/react";
 import { type FC, type ReactNode, useEffect, useState } from "react";
+import { type Awareness } from "y-protocols/awareness";
 import { type Doc } from "yjs";
 import {
   getDocumentExtensions,
@@ -58,7 +60,12 @@ type Properties = {
   // only the summary until the editor exists. Its content check
   // (enableContentCheck) reports a remote change the schema cannot hold
   // through onContentError.
-  collaboration?: { document: Doc; onContentError: () => void };
+  // `presence`: the page's, for the carets (null in a server render).
+  collaboration?: {
+    document: Doc;
+    presence: null | { awareness: Awareness; user: CollaborationUser };
+    onContentError: () => void;
+  };
   // What the column offers under a blank document, given the editor (null
   // before mount): the new document's templates. While it shows, the
   // formatting toolbar is inert, since there is no text to format yet.
@@ -91,7 +98,12 @@ const getEditorAttributes = (isEditable: boolean): Record<string, string> => {
     role: "textbox",
     "aria-multiline": "true",
     "aria-label": "Document text",
-    ...(isEditable ? {} : { "aria-readonly": "true" }),
+    // A read-only text box still takes focus (Tiptap gives tabindex only to
+    // an editable one): a reader moves through the text and selects in it,
+    // and presence shares a selection only while the editor has focus — a
+    // viewer's caret and selection are shown to the others too (ADR-0010,
+    // decision 14; ticket collaboration/04).
+    ...(isEditable ? {} : { "aria-readonly": "true", tabindex: "0" }),
     class: "document-content",
   };
 };
@@ -233,7 +245,10 @@ const DocumentWorkspace: FC<Properties> = ({
       collaboration:
         collaboration === undefined
           ? null
-          : { document: collaboration.document },
+          : {
+              document: collaboration.document,
+              presence: collaboration.presence,
+            },
     });
   });
   const { content: documentContent, initialSummary } = useStaticWorkspace(

@@ -6,7 +6,11 @@ import {
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyAwarenessUpdate, Awareness } from "y-protocols/awareness";
+import {
+  applyAwarenessUpdate,
+  Awareness,
+  encodeAwarenessUpdate,
+} from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 import { type CollaborationConnectionState } from "../types/types";
@@ -261,15 +265,21 @@ let clientDoc = new Y.Doc();
 
 const getStatus = (): string | undefined => states.at(-1)?.status;
 
+// Присутствие страницы: живёт рядом с Y.Doc, соединение его не уничтожает.
+let pageAwareness: Awareness | null = null;
+
 const start = (
   pageAccess: "editor" | "owner" | "viewer" = "editor",
   changes = pendingChanges,
+  presence: "none" | "page" = "page",
 ): CollaborationConnection => {
+  pageAwareness ??= new Awareness(clientDoc);
   connection = createCollaborationConnection({
     documentId: DOCUMENT_ID,
     document: clientDoc,
     access: pageAccess,
     pendingChanges: changes,
+    awareness: presence === "page" ? pageAwareness : null,
     knownClientIds,
     getTicket,
     onStateChange: (state) => {
@@ -345,6 +355,8 @@ beforeEach(() => {
 afterEach(() => {
   connection?.destroy();
   connection = null;
+  pageAwareness?.destroy();
+  pageAwareness = null;
   vi.clearAllMocks();
   vi.useRealTimers();
 });
@@ -935,5 +947,78 @@ describe("createCollaborationConnection", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(states.map(({ status }) => status)).not.toContain("access-changed");
+  });
+});
+
+// Тикет collaboration/04: присутствие страницы общее для всех её соединений.
+describe("createCollaborationConnection: присутствие", () => {
+  const getAwarenessCount = (socket: FakeSocket): number => {
+    return socket.sent.filter(
+      ([type]) => type === CollaborationYjsMessageType.AWARENESS,
+    ).length;
+  };
+
+  it("чужое присутствие из комнаты обратно не уходит, своё — уходит", async () => {
+    const current = start();
+    const socket = await openSocket();
+    const other = new Awareness(new Y.Doc());
+
+    other.setLocalState({ cursor: 1, user: { name: "Grace" } });
+    await vi.advanceTimersByTimeAsync(200);
+
+    const before = getAwarenessCount(socket);
+
+    applyAwarenessUpdate(
+      current.awareness,
+      encodeAwarenessUpdate(other, [other.clientID]),
+      current.provider,
+    );
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(current.awareness.getStates().has(other.clientID)).toBe(true);
+    expect(getAwarenessCount(socket)).toBe(before);
+
+    current.awareness.setLocalStateField("cursor", 5);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(getAwarenessCount(socket)).toBe(before + 1);
+    expect([...(socket.lastAwareness?.keys() ?? [])]).toEqual([
+      current.awareness.clientID,
+    ]);
+    other.destroy();
+  });
+
+  it("соединение без страницы (досылающее правки) не показывает присутствия", async () => {
+    const current = start("editor", pendingChanges, "none");
+    const socket = await openSocket();
+
+    current.awareness.setLocalStateField("cursor", 1);
+    await vi.advanceTimersByTimeAsync(200);
+
+    // Своего состояния нет: ни при открытии, ни после в комнату не уходит
+    // ни курсор, ни имя.
+    expect(current.awareness).not.toBe(pageAwareness);
+    expect(current.awareness.getLocalState()).toBeNull();
+    expect(getAwarenessCount(socket)).toBe(0);
+  });
+
+  it("закрытое соединение не уничтожает присутствие страницы: следующее отсылает его", async () => {
+    const first = start();
+
+    await openSocket();
+    pageAwareness?.setLocalStateField("cursor", 3);
+    await vi.advanceTimersByTimeAsync(200);
+    first.destroy();
+    connection = null;
+
+    expect(pageAwareness?.getLocalState()).toMatchObject({ cursor: 3 });
+
+    start();
+
+    const socket = await openSocket();
+
+    expect(socket.lastAwareness?.get(clientDoc.clientID)).toMatchObject({
+      cursor: 3,
+    });
   });
 });

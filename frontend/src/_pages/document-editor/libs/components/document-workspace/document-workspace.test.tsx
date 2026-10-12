@@ -42,6 +42,8 @@ vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(() => new Promise(() => undefined)),
 }));
 
+const USER = { id: "user-id", name: "Ada Lovelace" };
+
 const WEEKLY_PLAN = {
   title: "Weekly plan",
   editedLabel: "Edited 2 minutes ago",
@@ -197,7 +199,7 @@ describe("DocumentWorkspace", () => {
   it("новый документ: серверная разметка с подсказками гидрируется без расхождений", async () => {
     const workspace = (
       <DraftDocumentProvider>
-        <DocumentSaveProvider document={null} access="owner">
+        <DocumentSaveProvider document={null} access="owner" user={USER}>
           <NewDocumentWorkspace />
         </DocumentSaveProvider>
       </DraftDocumentProvider>

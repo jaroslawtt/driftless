@@ -143,7 +143,7 @@ vi.mock("./libs/helpers/create-collaboration-connection.helper", async () => {
         const connection: FakeConnection = {
           options,
           emit,
-          awareness: new Awareness(options.document),
+          awareness: options.awareness ?? new Awareness(options.document),
           connect: vi.fn(() => {
             if (!room.isAutoSync) {
               return;
@@ -542,6 +542,14 @@ describe("DocumentEditorPage", () => {
     // подвале сайдбара, и ни с кем он не «shared».
     expect(screen.getAllByText("GH")).toHaveLength(2);
     expect(screen.queryByText(/^Shared with/)).toBeNull();
+    expect(
+      within(
+        screen.getByRole("list", { name: "People in this document" }),
+      ).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("list", { name: "People in this document" }),
+    ).toHaveTextContent(`${USER.fullName} (you)`);
 
     // Share у владельца рабочая и открывает диалог (share-dialog.test.tsx);
     // More options пока ничего не делает.
@@ -1893,6 +1901,8 @@ describe("роль в редакторе (ADR-0008)", () => {
     expect(editor.isEditable).toBe(false);
     expect(textbox).toHaveAttribute("contenteditable", "false");
     expect(textbox).toHaveAttribute("aria-readonly", "true");
+    // Текст берёт фокус: выделение читателя видно другим (collaboration/04).
+    expect(textbox).toHaveAttribute("tabindex", "0");
     expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
 
     const banner = screen.getByRole("banner");

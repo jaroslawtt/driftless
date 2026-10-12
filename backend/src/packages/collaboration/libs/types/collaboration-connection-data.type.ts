@@ -12,6 +12,8 @@ type CollaborationConnectionData = {
   role: DocumentAccessValue;
   sessionTokenHash: string;
   userId: string;
+  // The user's full name when the ticket was issued, for presence.
+  userName: string;
 };
 
 export { type CollaborationConnectionData };

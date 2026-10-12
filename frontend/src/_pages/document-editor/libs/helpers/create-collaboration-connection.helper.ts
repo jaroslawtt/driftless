@@ -26,8 +26,7 @@ const RETRY_DELAY_MAX = 2500;
 // the static text; attempts go on either way.
 const FIRST_SYNC_TIMEOUT = 5000;
 // At most ten presence updates a second leave the tab: a cursor moved on
-// every keystroke would otherwise send one message per key (ticket 04 puts
-// the cursor in presence).
+// every keystroke would otherwise send one message per key.
 const AWARENESS_INTERVAL = 100;
 // How long a role change may take to redraw the page before the status
 // offers Reload instead.
@@ -41,6 +40,11 @@ type Options = {
   document: Y.Doc;
   // Lives as long as `document` (createPendingChanges).
   pendingChanges: CollaborationPendingChanges;
+  // The page's presence (DocumentSaveProvider), which lives as long as
+  // `document` and which this connection sends and fills with the others';
+  // null for a connection that shows nobody: sendAfterLeaving's, whose page
+  // is gone (it gets an awareness of its own with no local state).
+  awareness: Awareness | null;
   // Every client id seen in the server's state vectors (sync step 1, acks).
   // Lives as long as `document`, like `pendingChanges`: a new connection on
   // the same Y.Doc (an effect run again, sendAfterLeaving) must refuse a
@@ -63,10 +67,9 @@ type Options = {
 };
 
 type CollaborationConnection = {
-  // This tab's presence in the room (the cursor, from ticket 04).
+  // The presence this connection sends: the page's, or its own empty one.
   awareness: Awareness;
-  // The y-websocket provider itself: CollaborationCaret (ticket 04) takes
-  // it, and tests reach its watchdog through it.
+  // The y-websocket provider itself: tests reach its watchdog through it.
   provider: WebsocketProvider;
   // Starts the first attempt.
   connect: () => void;
@@ -164,6 +167,7 @@ const createCollaborationConnection = ({
   documentId,
   document,
   pendingChanges,
+  awareness: pageAwareness,
   knownClientIds,
   access,
   getTicket,
@@ -171,7 +175,14 @@ const createCollaborationConnection = ({
   onAccessChange,
   WebSocketPolyfill,
 }: Options): CollaborationConnection => {
-  const awareness = new Awareness(document);
+  const awareness = pageAwareness ?? new Awareness(document);
+
+  // No local state: the provider sends none when the socket opens, and the
+  // room shows nobody for this connection.
+  if (pageAwareness === null) {
+    awareness.setLocalState(null);
+  }
+
   const provider = new WebsocketProvider("", documentId, document, {
     connect: false,
     disableBc: true,
@@ -478,8 +489,11 @@ const createCollaborationConnection = ({
   document.on("update", onDocumentUpdate);
 
   // Presence goes out at most once per AWARENESS_INTERVAL: the provider's
-  // own listener is replaced by one that gathers the changed clients and
-  // hands them to it together.
+  // own listener is replaced by one that gathers the changes and hands them
+  // to it together. Only this tab's own state goes: the provider's listener
+  // would also send back every state it received from the room (the room
+  // drops them, but they would spend this connection's presence budget and
+  // could push its own cursor out of the room's queue).
   const pendingAwareness = new Set<number>();
   let awarenessTimer: null | ReturnType<typeof setTimeout> = null;
   let awarenessSentAt = Number.NEGATIVE_INFINITY;
@@ -511,10 +525,12 @@ const createCollaborationConnection = ({
     removed: number[];
   }): void => {
     for (const client of [...added, ...updated, ...removed]) {
-      pendingAwareness.add(client);
+      if (client === awareness.clientID) {
+        pendingAwareness.add(client);
+      }
     }
 
-    if (awarenessTimer !== null) {
+    if (pendingAwareness.size === 0 || awarenessTimer !== null) {
       return;
     }
 
@@ -563,7 +579,11 @@ const createCollaborationConnection = ({
       awareness.off("update", onAwarenessUpdate);
       document.off("update", onDocumentUpdate);
       provider.destroy();
-      awareness.destroy();
+
+      // The page's presence outlives its connections.
+      if (pageAwareness === null) {
+        awareness.destroy();
+      }
     },
   };
 };

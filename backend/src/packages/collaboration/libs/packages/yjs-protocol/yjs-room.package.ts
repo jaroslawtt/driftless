@@ -3,6 +3,7 @@ import {
   checkYjsDocument,
   COLLABORATION_FRAGMENT_NAME,
   CollaborationCloseCode,
+  type CollaborationUser,
   CollaborationYjsMessageType,
   DocumentAccess,
   type DocumentAccessValue,
@@ -11,6 +12,7 @@ import {
   type DocumentContentRepair,
   documentContentToYXmlFragment,
   DocumentNodeType,
+  getPresenceColor,
   sanitizeDocumentContent,
 } from "@shared/index";
 import * as decoding from "lib0/decoding";
@@ -39,9 +41,10 @@ type Member = {
   // The latest presence message past the bucket, applied when a token
   // comes back; older ones are dropped.
   awarenessTimer: null | ReturnType<typeof setTimeout>;
-  // The awareness client ids this connection announced, removed for the
-  // others when it leaves.
-  clientIds: Set<number>;
+  // The awareness client id the connection's first presence message named
+  // (ADR-0010, decision 14): the only one it may speak for, removed for the
+  // others when it leaves. Null until that message.
+  clientId: null | number;
   deferredAwareness: null | Uint8Array;
   // Its one sync step 1 was answered: a second costs a whole-document
   // encoding again and is ignored.
@@ -56,6 +59,8 @@ type Member = {
   queuedBytes: number;
   role: DocumentAccessValue;
   syncBucket: TokenBucket;
+  // Who presence says this is: written into every state it sends.
+  user: CollaborationUser;
 };
 
 type AcceptedChange = {
@@ -69,6 +74,43 @@ type AcceptedChange = {
 const REPAIR_ORIGIN = Symbol("collaboration-repair");
 
 const EMPTY_AWARENESS_UPDATE = new Uint8Array([0]);
+
+type PresenceEntry = {
+  clientId: number;
+  state: unknown;
+};
+
+// The entries of an awareness update (y-protocols' format: a count, then a
+// client id, a clock and the state as JSON for each); null when the bytes
+// or the JSON cannot be read. The clocks are the client's and not kept: the
+// room numbers states itself.
+const readPresenceEntries = (update: Uint8Array): null | PresenceEntry[] => {
+  try {
+    const decoder = decoding.createDecoder(update);
+    const count = decoding.readVarUint(decoder);
+    const entries: PresenceEntry[] = [];
+
+    for (let index = 0; index < count; index += 1) {
+      const clientId = decoding.readVarUint(decoder);
+
+      decoding.readVarUint(decoder);
+      entries.push({
+        clientId,
+        state: JSON.parse(decoding.readVarString(decoder)) as unknown,
+      });
+    }
+
+    return entries;
+  } catch {
+    return null;
+  }
+};
+
+const isPresenceState = (
+  state: unknown,
+): state is null | Record<string, unknown> => {
+  return state === null || (typeof state === "object" && !Array.isArray(state));
+};
 
 // The document with an empty paragraph at its end when its last block is
 // something else, as StarterKit's TrailingNode (and addTrailingParagraph in
@@ -232,7 +274,7 @@ class YjsRoom implements ICollaborationRoom {
     this.members.set(connection, {
       awarenessBucket: new TokenBucket(this.limits.awarenessRate),
       awarenessTimer: null,
-      clientIds: new Set(),
+      clientId: null,
       deferredAwareness: null,
       hasAskedState: false,
       hasSentState: false,
@@ -242,6 +284,11 @@ class YjsRoom implements ICollaborationRoom {
       queuedBytes: 0,
       role: connection.role,
       syncBucket: new TokenBucket(this.limits.syncRate),
+      user: {
+        id: connection.userId,
+        name: connection.userName,
+        color: getPresenceColor(connection.userId),
+      },
     });
 
     connection.send(
@@ -271,12 +318,11 @@ class YjsRoom implements ICollaborationRoom {
       this.clearAwarenessTimer(member);
     }
 
-    if (member !== undefined && member.clientIds.size > 0) {
-      awarenessProtocol.removeAwarenessStates(
-        this.awareness,
-        [...member.clientIds],
-        null,
-      );
+    // At once, not after the 30 s a silent state takes to go stale.
+    const clientId = member?.clientId ?? null;
+
+    if (clientId !== null && this.awareness.getStates().has(clientId)) {
+      awarenessProtocol.removeAwarenessStates(this.awareness, [clientId], null);
     }
   }
 
@@ -489,26 +535,14 @@ class YjsRoom implements ICollaborationRoom {
     });
   }
 
-  // Presence goes to every other connection (checking clientID and `user`
-  // is ticket collaboration/04). Its author already has it; the keep-alive
-  // keeps a lone client's connection open.
+  // Presence goes to every other connection, as the room vouched for it
+  // (vouchPresence). Its author already has it; the keep-alive keeps a lone
+  // client's connection open.
   private readonly handleAwarenessUpdate = (
     { added, removed, updated }: AwarenessChanges,
     origin: unknown,
   ): void => {
     const connection = this.findConnection(origin);
-    const member =
-      connection === null ? undefined : this.members.get(connection);
-
-    if (member !== undefined) {
-      for (const clientId of added) {
-        member.clientIds.add(clientId);
-      }
-
-      for (const clientId of removed) {
-        member.clientIds.delete(clientId);
-      }
-    }
 
     this.broadcast(
       this.encodeAwarenessMessage(
@@ -569,11 +603,18 @@ class YjsRoom implements ICollaborationRoom {
   }): void {
     if (member.awarenessBucket.take(1)) {
       member.deferredAwareness = null;
-      awarenessProtocol.applyAwarenessUpdate(
-        this.awareness,
-        update,
-        connection,
-      );
+
+      const vouched = this.vouchPresence(connection, member, update);
+
+      if (vouched === "unreadable") {
+        this.close(connection, CollaborationCloseCode.INVALID_CHANGE);
+      } else if (vouched !== null) {
+        awarenessProtocol.applyAwarenessUpdate(
+          this.awareness,
+          vouched,
+          connection,
+        );
+      }
 
       return;
     }
@@ -593,6 +634,71 @@ class YjsRoom implements ICollaborationRoom {
         this.receiveAwareness({ connection, member, update: deferred });
       }
     }, 1000 / this.limits.awarenessRate.rate);
+  }
+
+  // A connection's presence message as the room passes it on (ADR-0010,
+  // decision 14), or null when nothing in it may pass:
+  // - the first message pins the connection's client id (its first entry),
+  //   unless another user's connection holds that id; another connection
+  //   of the same user hands it over (a new connection of the same tab);
+  // - only the entry about the pinned id is kept: a client cannot move or
+  //   remove someone else's cursor;
+  // - `user` is the server's: the name from the database and the colour
+  //   from the id, whatever the client wrote;
+  // - the clock is the room's, one past the last it knew for that id: a
+  //   new connection of the same tab starts its clock over, and its state
+  //   would otherwise lose to the one its last connection left.
+  // "unreadable" for bytes that are not an awareness update.
+  private vouchPresence(
+    connection: ICollaborationConnection,
+    member: Member,
+    update: Uint8Array,
+  ): "unreadable" | null | Uint8Array {
+    const entries = readPresenceEntries(update);
+
+    if (entries === null) {
+      return "unreadable";
+    }
+
+    if (member.clientId === null) {
+      const first = entries[0];
+
+      if (first === undefined) {
+        return null;
+      }
+
+      for (const other of this.members.values()) {
+        if (other !== member && other.clientId === first.clientId) {
+          if (other.user.id !== connection.userId) {
+            return null;
+          }
+
+          other.clientId = null;
+        }
+      }
+
+      member.clientId = first.clientId;
+    }
+
+    const entry = entries.find(({ clientId }) => clientId === member.clientId);
+
+    if (entry === undefined || !isPresenceState(entry.state)) {
+      return null;
+    }
+
+    const clock = (this.awareness.meta.get(entry.clientId)?.clock ?? 0) + 1;
+
+    return encodeMessage((encoder) => {
+      encoding.writeVarUint(encoder, 1);
+      encoding.writeVarUint(encoder, entry.clientId);
+      encoding.writeVarUint(encoder, clock);
+      encoding.writeVarString(
+        encoder,
+        JSON.stringify(
+          entry.state === null ? null : { ...entry.state, user: member.user },
+        ),
+      );
+    });
   }
 
   private readSync({

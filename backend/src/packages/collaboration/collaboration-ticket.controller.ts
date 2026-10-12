@@ -77,6 +77,7 @@ class CollaborationTicketController {
             schemaVersion: result.data.schemaVersion,
             sessionToken: context.get("sessionToken"),
             userId: context.get("user").id,
+            userName: context.get("user").fullName,
           })
           .catch((error: unknown) => {
             throw error instanceof DocumentNotFoundError

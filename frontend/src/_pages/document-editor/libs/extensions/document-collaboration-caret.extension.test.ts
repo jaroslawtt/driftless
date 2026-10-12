@@ -1,0 +1,208 @@
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type CollaborationUser,
+  documentContentToYXmlFragment,
+} from "@shared/index";
+import { Editor } from "@tiptap/react";
+import {
+  absolutePositionToRelativePosition,
+  ySyncPluginKey,
+} from "@tiptap/y-tiptap";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  applyAwarenessUpdate,
+  Awareness,
+  encodeAwarenessUpdate,
+} from "y-protocols/awareness";
+import * as Y from "yjs";
+import {
+  getCollaborationSelectionAttributes,
+  renderCollaborationCaret,
+} from "./document-collaboration-caret.extension";
+import { getDocumentExtensions } from "./get-document-extensions";
+
+// Курсоры других (тикет collaboration/04, ADR-0010, решение 14): имя и
+// ключ цвета из присутствия, цвет — токены темы, не inline hex.
+
+const SELF: CollaborationUser = {
+  id: "self",
+  name: "Ada Lovelace",
+  color: "blue",
+};
+
+const cleanups: (() => void)[] = [];
+
+// y-tiptap binds the Y.Doc a task after the view exists and redraws carets
+// a task after presence changes (it batches bursts).
+const nextTask = async (): Promise<void> => {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+};
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) {
+    cleanup();
+  }
+
+  vi.restoreAllMocks();
+});
+
+describe("renderCollaborationCaret", () => {
+  it("элемент с именем человека и классом по ключу цвета, без inline-цвета", () => {
+    const caret = renderCollaborationCaret({
+      id: "grace",
+      name: "Grace Hopper",
+      color: "#000000",
+      presenceColor: "teal",
+    });
+
+    expect(caret.className).toBe("collaboration-caret");
+    expect(caret.dataset["color"]).toBe("teal");
+    expect(caret.getAttribute("style")).toBeNull();
+    expect(caret).toHaveTextContent("Grace Hopper");
+    expect(caret).toHaveAttribute("role", "img");
+    expect(caret).toHaveAttribute("aria-label", "Grace Hopper's cursor");
+    expect(caret.querySelector(".collaboration-caret__label")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  it("без ключа палитры — пустая скрытая метка, без имени", () => {
+    const caret = renderCollaborationCaret({ name: "Grace", color: "red" });
+
+    expect(caret).toHaveTextContent("");
+    expect(caret).toHaveAttribute("aria-hidden", "true");
+    expect(caret.dataset["color"]).toBeUndefined();
+  });
+
+  it("выделение — класс и ключ цвета", () => {
+    expect(
+      getCollaborationSelectionAttributes({
+        name: "Grace",
+        presenceColor: "pink",
+      }),
+    ).toEqual({
+      nodeName: "span",
+      class: "collaboration-selection",
+      "data-color": "pink",
+    });
+    expect(getCollaborationSelectionAttributes({ name: "Grace" })).toEqual({});
+  });
+});
+
+describe("DocumentCollaborationCaret в редакторе", () => {
+  const createEditor = async (): Promise<{
+    awareness: Awareness;
+    editor: Editor;
+  }> => {
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const element = document.createElement("div");
+
+    documentContentToYXmlFragment(
+      {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Hello world" }],
+          },
+        ],
+      },
+      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+    document.body.append(element);
+
+    const editor = new Editor({
+      element,
+      extensions: getDocumentExtensions("", {
+        isEditable: true,
+        collaboration: { document: doc, presence: { awareness, user: SELF } },
+      }),
+    });
+
+    cleanups.push(() => {
+      editor.destroy();
+      awareness.destroy();
+      element.remove();
+    });
+
+    await nextTask();
+
+    return { awareness, editor };
+  };
+
+  // Состояние другого человека, как его раздаёт комната: `user` от сервера,
+  // курсор — относительные позиции Yjs.
+  const addRemote = (
+    { awareness, editor }: { awareness: Awareness; editor: Editor },
+    state: Record<string, unknown>,
+    { anchor, head }: { anchor: number; head: number },
+  ): void => {
+    const sync = ySyncPluginKey.getState(editor.state) as {
+      binding: { mapping: Map<never, never> };
+      type: Y.XmlFragment;
+    };
+    const remote = new Awareness(new Y.Doc());
+
+    remote.setLocalState({
+      ...state,
+      cursor: {
+        anchor: absolutePositionToRelativePosition(
+          anchor,
+          sync.type,
+          sync.binding.mapping,
+        ),
+        head: absolutePositionToRelativePosition(
+          head,
+          sync.type,
+          sync.binding.mapping,
+        ),
+      },
+    });
+    applyAwarenessUpdate(
+      awareness,
+      encodeAwarenessUpdate(remote, [remote.clientID]),
+      "room",
+    );
+    remote.destroy();
+  };
+
+  it("курсор и выделение другого — с его именем и цветом; y-tiptap не предупреждает", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const setup = await createEditor();
+
+    addRemote(
+      setup,
+      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      { anchor: 1, head: 6 },
+    );
+    await nextTask();
+
+    const root = setup.editor.view.dom;
+    const caret = root.querySelector(".collaboration-caret");
+    const selection = root.querySelector(".collaboration-selection");
+
+    expect(caret).toHaveAttribute("data-color", "teal");
+    expect(caret).toHaveTextContent("Grace Hopper");
+    expect(selection).toHaveAttribute("data-color", "teal");
+    expect(selection).toHaveTextContent("Hello");
+    // Текст документа не изменился: курсор — декорация.
+    expect(setup.editor.getText()).toBe("Hello world");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("состояние без `user` от комнаты курсора не рисует; своё имя уходит в присутствие", async () => {
+    const setup = await createEditor();
+
+    addRemote(setup, { user: { name: "Someone" } }, { anchor: 1, head: 1 });
+    await nextTask();
+
+    expect(
+      setup.editor.view.dom.querySelector(".collaboration-caret"),
+    ).toBeNull();
+    expect(setup.awareness.getLocalState()).toMatchObject({ user: SELF });
+  });
+});

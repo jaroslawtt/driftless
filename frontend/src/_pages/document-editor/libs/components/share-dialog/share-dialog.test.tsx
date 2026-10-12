@@ -63,6 +63,7 @@ vi.mock("~/packages/documents/documents", () => ({
   documentMemberDeleteAction: vi.fn(),
 }));
 
+const USER = { id: "user-id", name: "Ada Lovelace" };
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const TOKEN = "share-link-token-".padEnd(43, "a");
 const NEW_TOKEN = "share-link-token-".padEnd(43, "b");
@@ -131,7 +132,7 @@ const renderDialog = (
   },
 ): void => {
   render(
-    <DocumentSaveProvider document={document} access={access}>
+    <DocumentSaveProvider document={document} access={access} user={USER}>
       <ShareDialog />
     </DocumentSaveProvider>,
   );

@@ -120,6 +120,7 @@ class CollaborationService {
         role: found.access,
         sessionTokenHash: grant.sessionTokenHash,
         userId: grant.userId,
+        userName: grant.userName,
       },
     };
   }
@@ -133,11 +134,13 @@ class CollaborationService {
     schemaVersion,
     sessionToken,
     userId,
+    userName,
   }: {
     documentId: string;
     schemaVersion: string;
     sessionToken: string;
     userId: string;
+    userName: string;
   }): Promise<CollaborationTicketResponseDto> {
     const found = await this.documentRepository.findAccessibleVersion({
       id: documentId,
@@ -153,6 +156,7 @@ class CollaborationService {
       schemaVersion,
       sessionTokenHash: this.token.hash(sessionToken),
       userId,
+      userName,
     });
 
     return { ticket, expiresAt: expiresAt.toISOString(), access: found.access };
