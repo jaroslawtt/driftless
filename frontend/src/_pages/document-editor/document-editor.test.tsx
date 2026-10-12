@@ -41,6 +41,7 @@ import { reloadPage } from "./libs/helpers/helpers";
 import { type CollaborationConnectionState } from "./libs/types/types";
 import NewDocumentRoute from "~/app/documents/new/page";
 import {
+  collaborationTicketAction,
   collaborationTicketAfterLeavingAction,
   type DocumentCreateActionResult,
   documentCreateAction,
@@ -1724,6 +1725,8 @@ describe("создание нового документа", () => {
     expect(leaving.options.getTicket).toBe(
       collaborationTicketAfterLeavingAction,
     );
+    // Соединение страницы — ticket с redirect: 401 ведёт на /session-expired.
+    expect(page.options.getTicket).toBe(collaborationTicketAction);
     expect(leaving.connect).toHaveBeenCalledOnce();
     expect(textOfDocument(leaving.options.document)).toContain(
       "Q4 planning during the request",
@@ -2153,6 +2156,8 @@ describe("совместная правка (ADR-0010)", () => {
     expect(leaving.options.getTicket).toBe(
       collaborationTicketAfterLeavingAction,
     );
+    // Соединение страницы — ticket с redirect: 401 ведёт на /session-expired.
+    expect(page.options.getTicket).toBe(collaborationTicketAction);
     expect(leaving.connect).toHaveBeenCalledOnce();
   });
 
