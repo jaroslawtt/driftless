@@ -5,13 +5,21 @@ import {
 } from "@shared/index";
 import { z } from "zod";
 import { getDocumentCollaborationTicketApiPath } from "../helpers/helpers";
-import { type CollaborationTicketActionResult } from "../types/types";
+import {
+  type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
+} from "../types/types";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 import {
+  type ApiResponse,
   GENERIC_ERROR_MESSAGE,
   getCollaborationUrl,
+  type RequestApiOptions,
 } from "~/libs/packages/api/api";
-import { requestApiWithSession } from "~/libs/packages/session/session";
+import {
+  requestApiWithSession,
+  requestApiWithSessionOrUnauthorized,
+} from "~/libs/packages/session/session";
 
 const HTTP_NOT_FOUND = 404;
 
@@ -24,29 +32,39 @@ const documentIdSchema = z.guid();
 // endpoint from COLLABORATION_URL and the caller's role. The id and the
 // schema version come from the browser and are checked before anything is
 // sent; the answer is checked against the shared schema, and its
-// `expiresAt` stays here. A 401 redirects to /session-expired with the
-// document's page in `?next=` (inside requestApiWithSession); a 404 — no
-// access, or no such document — comes back as not-found, and every other
-// failure as an error the caller may retry.
-const collaborationTicketAction = async (
+// `expiresAt` stays here. A 404 — no access, or no such document — comes
+// back as not-found, and every other failure as an error the caller may
+// retry. `request` decides what no session and a 401 do.
+const requestCollaborationTicket = async <
+  TUnauthorized extends { status: "unauthorized" },
+>(
   id: unknown,
   schemaVersion: unknown,
-): Promise<CollaborationTicketActionResult> => {
+  request: (
+    path: string,
+    options: RequestApiOptions,
+    next: string,
+  ) => Promise<ApiResponse | TUnauthorized>,
+): Promise<CollaborationTicketActionResult | TUnauthorized> => {
   const documentId = documentIdSchema.safeParse(id);
-  const request = collaborationTicketRequestValidationSchema.safeParse({
+  const parsedRequest = collaborationTicketRequestValidationSchema.safeParse({
     schemaVersion,
   });
   const url = getCollaborationUrl();
 
-  if (!documentId.success || !request.success || url === null) {
+  if (!documentId.success || !parsedRequest.success || url === null) {
     return { status: "error", message: GENERIC_ERROR_MESSAGE };
   }
 
-  const result = await requestApiWithSession(
+  const result = await request(
     getDocumentCollaborationTicketApiPath(documentId.data),
-    { method: "POST", body: request.data },
+    { method: "POST", body: parsedRequest.data },
     getDocumentPath(documentId.data),
   );
+
+  if (result.status === "unauthorized") {
+    return result;
+  }
 
   if (result.status === "error") {
     return result.statusCode === HTTP_NOT_FOUND
@@ -70,4 +88,33 @@ const collaborationTicketAction = async (
     : { status: "error", message: GENERIC_ERROR_MESSAGE };
 };
 
-export { collaborationTicketAction };
+// The page's ticket: a 401 redirects to /session-expired with the
+// document's page in `?next=` (inside requestApiWithSession), no session
+// cookie to sign-in.
+const collaborationTicketAction = async (
+  id: unknown,
+  schemaVersion: unknown,
+): Promise<CollaborationTicketActionResult> => {
+  return await requestCollaborationTicket<never>(
+    id,
+    schemaVersion,
+    requestApiWithSession,
+  );
+};
+
+// The ticket of the connection that sends a left page's last changes
+// (sendAfterLeaving): the user is on another page by then, and a redirect
+// from a server action would move that page, with the left document in
+// `?next=`. No session and a 401 come back as unauthorized instead.
+const collaborationTicketAfterLeavingAction = async (
+  id: unknown,
+  schemaVersion: unknown,
+): Promise<CollaborationTicketAfterLeavingActionResult> => {
+  return await requestCollaborationTicket(
+    id,
+    schemaVersion,
+    requestApiWithSessionOrUnauthorized,
+  );
+};
+
+export { collaborationTicketAction, collaborationTicketAfterLeavingAction };

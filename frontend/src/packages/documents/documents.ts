@@ -4,6 +4,7 @@
 // barrel, `api/api.ts`.
 export {
   collaborationTicketAction,
+  collaborationTicketAfterLeavingAction,
   documentCreateAction,
   documentMemberDeleteAction,
   documentMemberUpdateAction,
@@ -16,6 +17,7 @@ export {
 export {
   type CollaborationTicket,
   type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
   type DocumentCreateActionResult,
   type DocumentMemberActionResult,
   type DocumentSaveResponse,

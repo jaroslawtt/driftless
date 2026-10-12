@@ -164,6 +164,25 @@ Frontend (vitest, jsdom):
 - **Уход во время `POST`**: если ответ пришёл после размонтирования и за запросом
   были правки, `sendAfterLeaving` подключает тот же Y.Doc один раз и закрывает
   соединение после ack, отказа или через 30 s.
+- **Уход до ack комнаты** — с сохранённого документа или с созданного черновика:
+  если комната не подтвердила правки вкладки, `DocumentSaveProvider` закрывает
+  соединение страницы и отдаёт Y.Doc в `sendAfterLeaving` (одно соединение, ≤ 30 s,
+  закрывается на ack, на конечном статусе, на смене роли). Не для viewer (его правки
+  сервер отбрасывает) и не после конечного статуса соединения страницы: после
+  «reloaded elsewhere» отправка этого Y.Doc удвоила бы текст, после другого отказа
+  комната отказала бы снова. Цена: ещё один ticket.
+- **`knownClientIds` рядом с Y.Doc.** Клиенты, которых страница видела в состоянии
+  сервера, живут в `DocumentSaveProvider` рядом с Y.Doc, как `pendingChanges`, и
+  передаются в каждое `createCollaborationConnection`. Раньше набор был свой у
+  каждого соединения, и досылающее соединение отправило бы Y.Doc в комнату,
+  пересобранную из JSON.
+- **Ticket досылающего соединения не делает redirect.** `collaborationTicketAction`
+  через `requestApiWithSession` вызывает `redirect()` без cookie и на 401, а
+  redirect из server action уводит ту страницу, на которой пользователь уже
+  находится (выход из аккаунта на `/documents/A` с неподтверждённой правкой отправил
+  бы на `/sign-in?next=/documents/A`). `collaborationTicketAfterLeavingAction` идёт
+  через `requestApiWithSessionOrUnauthorized` и отвечает `unauthorized`; соединение
+  на нём закрывается (`unavailable`), cookie не трогается.
 - `documentCreateAction(null | undefined)` — `invalid`, без исключения.
 - **Адрес возвращался на `/documents/new` — обход Next 16.2.9.** Причина (проверено
   в браузере с записью `history.replaceState` и запросов server actions): наш

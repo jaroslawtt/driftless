@@ -1,6 +1,10 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collaborationTicketAction } from "./collaboration-ticket.action";
+import {
+  collaborationTicketAction,
+  collaborationTicketAfterLeavingAction,
+} from "./collaboration-ticket.action";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -195,5 +199,54 @@ describe("collaborationTicketAction", () => {
       message: GENERIC,
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// Соединение, которое досылает правки после ухода со страницы (ADR-0010,
+// sendAfterLeaving): redirect из server action увёл бы ту страницу, на
+// которой пользователь уже находится, с ?next= на покинутый документ.
+describe("collaborationTicketAfterLeavingAction", () => {
+  it("ticket как у collaborationTicketAction", async () => {
+    stubFetch(200, ANSWER);
+
+    expect(
+      await collaborationTicketAfterLeavingAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({
+      status: "success",
+      data: {
+        ticket: TICKET,
+        url: "ws://localhost:3001/collaboration",
+        access: "editor",
+      },
+    });
+  });
+
+  it("401 — unauthorized, без redirect", async () => {
+    stubFetch(401, { message: "Authentication required" });
+
+    expect(
+      await collaborationTicketAfterLeavingAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "unauthorized" });
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("без cookie сессии — unauthorized, без запроса и без redirect", async () => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    cookieStore.get.mockReturnValue(undefined);
+
+    expect(
+      await collaborationTicketAfterLeavingAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "unauthorized" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("404 — not-found", async () => {
+    stubFetch(404, { message: "Document not found" });
+
+    expect(
+      await collaborationTicketAfterLeavingAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "not-found" });
   });
 });

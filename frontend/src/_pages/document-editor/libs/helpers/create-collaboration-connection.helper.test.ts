@@ -15,7 +15,10 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "./create-collaboration-connection.helper";
-import { type CollaborationTicketActionResult } from "~/packages/documents/documents";
+import {
+  type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
+} from "~/packages/documents/documents";
 
 // jsdom не открывает websocket: FakeSocket — то, что видит провайдер, а
 // Room — сервер комнаты в памяти (y-protocols, как backend): sync step 1
@@ -236,9 +239,10 @@ const getText = (doc: Y.Doc): string => {
 
 let tickets = 0;
 let access: "editor" | "owner" | "viewer" = "editor";
-let ticketResult: (() => CollaborationTicketActionResult) | null = null;
+let ticketResult: (() => CollaborationTicketAfterLeavingActionResult) | null =
+  null;
 const getTicket = vi.fn(
-  (): Promise<CollaborationTicketActionResult> =>
+  (): Promise<CollaborationTicketAfterLeavingActionResult> =>
     Promise.resolve(
       ticketResult?.() ?? {
         status: "success",
@@ -883,6 +887,40 @@ describe("createCollaborationConnection", () => {
     expect(getText(FakeSocket.room.doc)).toBe(
       "<paragraph>Hello world</paragraph>",
     );
+  });
+
+  // Досылающее соединение (sendAfterLeaving) закрывается в onAccessChange:
+  // таймер на 5 s, поставленный после этого, destroy уже не снимет.
+  it("destroy внутри onAccessChange — таймера access-changed нет", async () => {
+    access = "viewer";
+    onAccessChange.mockImplementationOnce(() => {
+      connection?.destroy();
+      connection = null;
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onAccessChange).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(states.map(({ status }) => status)).not.toContain("access-changed");
+  });
+
+  // Ticket досылающего соединения не уводит страницу на вход: без сессии он
+  // отвечает unauthorized, и соединение закрывается, не пробуя снова.
+  it("ticket unauthorized — конечное состояние, новых попыток нет", async () => {
+    ticketResult = (): CollaborationTicketAfterLeavingActionResult => ({
+      status: "unauthorized",
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getStatus()).toBe("unavailable");
+    expect(FakeSocket.instances).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getTicket).toHaveBeenCalledOnce();
   });
 
   it("destroy до истечения 5 s после смены роли — access-changed не наступает", async () => {

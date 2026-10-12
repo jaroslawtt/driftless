@@ -124,6 +124,32 @@ const requestApiWithSession = async (
 };
 
 /**
+ * requestApiWithSession for a request whose caller is no longer on the page
+ * that made it (the connection that sends a left document's last changes):
+ * a redirect from a server action moves whatever page the user is on now.
+ * No cookie and a 401 come back as `unauthorized` instead; the cookie stays,
+ * and the next page that asks the backend gets the usual redirects.
+ */
+const requestApiWithSessionOrUnauthorized = async (
+  path: string,
+  options: RequestApiOptions,
+): Promise<ApiResponse | { status: "unauthorized" }> => {
+  const token = await getSessionToken();
+
+  if (token === undefined) {
+    return { status: "unauthorized" };
+  }
+
+  const result = await requestApi(path, withBearer(options, token));
+
+  if (result.status === "error" && result.statusCode === HTTP_UNAUTHORIZED) {
+    return { status: "unauthorized" };
+  }
+
+  return result;
+};
+
+/**
  * Signs out: revokes the session in the backend and deletes the cookie. The
  * cookie goes whatever the backend answers — a 401 means the session is
  * already gone, and if the backend is unreachable the user still expects to
@@ -184,5 +210,6 @@ export {
   endSession,
   hasSessionCookie,
   requestApiWithSession,
+  requestApiWithSessionOrUnauthorized,
   startSession,
 };

@@ -37,6 +37,7 @@ import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 import {
   collaborationTicketAction,
+  collaborationTicketAfterLeavingAction,
   type DocumentCreateActionResult,
   documentCreateAction,
 } from "~/packages/documents/documents";
@@ -101,7 +102,11 @@ const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
 // acknowledged them yet. They exist only in this Y.Doc. One connection
 // delivers them: it closes once the room has acknowledged them, on a
 // refusal, or after SEND_AFTER_LEAVING_TIMEOUT. Best effort, as the old
-// autosave's flush on unmount was.
+// autosave's flush on unmount was. Its ticket never redirects
+// (collaborationTicketAfterLeavingAction): the user is on another page by
+// then, which a redirect would move; without a session it just closes. It
+// shares the page's knownClientIds, so a room rebuilt from the stored JSON
+// gets no sync step 2 from it either.
 const sendAfterLeaving = ({
   access,
   document,
@@ -133,7 +138,7 @@ const sendAfterLeaving = ({
     pendingChanges,
     knownClientIds,
     access,
-    getTicket: collaborationTicketAction,
+    getTicket: collaborationTicketAfterLeavingAction,
     onStateChange: (state) => {
       if (
         isCollaborationFinal(state.status) ||

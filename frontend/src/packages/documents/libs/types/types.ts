@@ -1,6 +1,7 @@
 export {
   type CollaborationTicket,
   type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
 } from "./collaboration-ticket-action-result.type";
 export { type DocumentCreateActionResult } from "./document-create-action-result.type";
 export { type DocumentSaveFailure } from "./document-save-failure.type";

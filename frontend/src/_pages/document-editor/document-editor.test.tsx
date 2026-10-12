@@ -41,6 +41,7 @@ import { reloadPage } from "./libs/helpers/helpers";
 import { type CollaborationConnectionState } from "./libs/types/types";
 import NewDocumentRoute from "~/app/documents/new/page";
 import {
+  collaborationTicketAfterLeavingAction,
   type DocumentCreateActionResult,
   documentCreateAction,
   type DocumentSaveResponse,
@@ -81,6 +82,7 @@ vi.mock("~/packages/users/users", () => ({
 vi.mock("~/packages/documents/documents", () => ({
   // Ticket берёт соединение, здесь подменённое.
   collaborationTicketAction: vi.fn(),
+  collaborationTicketAfterLeavingAction: vi.fn(),
   documentCreateAction: vi.fn(),
   // Диалог Share проверяется в share-dialog.test.tsx; здесь — что он
   // открывается у владельца и грузит состояние.
@@ -1592,6 +1594,10 @@ describe("создание нового документа", () => {
 
     expect(connection.connect).toHaveBeenCalledOnce();
     expect(connection.destroy).not.toHaveBeenCalled();
+    // Ticket без redirect: страница, на которую ушёл пользователь, остаётся.
+    expect(connection.options.getTicket).toBe(
+      collaborationTicketAfterLeavingAction,
+    );
 
     return connection;
   };
@@ -1715,6 +1721,9 @@ describe("создание нового документа", () => {
     // досылающее соединение откажет, как отказало бы оно.
     expect(page.options.knownClientIds).toBeInstanceOf(Set);
     expect(leaving.options.knownClientIds).toBe(page.options.knownClientIds);
+    expect(leaving.options.getTicket).toBe(
+      collaborationTicketAfterLeavingAction,
+    );
     expect(leaving.connect).toHaveBeenCalledOnce();
     expect(textOfDocument(leaving.options.document)).toContain(
       "Q4 planning during the request",
@@ -2119,6 +2128,47 @@ describe("роль в редакторе (ADR-0008)", () => {
 });
 
 describe("совместная правка (ADR-0010)", () => {
+  // Ушли с сохранённого документа, пока комната не подтвердила правку
+  // (подменённое соединение само made не считает): её досылает отдельное
+  // соединение на том же Y.Doc, с теми же клиентами и ticket без redirect.
+  it("уход с сохранённого документа до ack: правки досылает отдельное соединение", async () => {
+    await renderWithAccess("editor");
+
+    const page = getConnection();
+
+    page.options.pendingChanges.made += 1;
+    cleanup();
+
+    expect(page.destroy).toHaveBeenCalledOnce();
+    expect(room.connections).toHaveLength(2);
+
+    const leaving = getConnection();
+
+    expect(leaving.options).toMatchObject({
+      documentId: DOCUMENT_ID,
+      access: "editor",
+    });
+    expect(leaving.options.document).toBe(page.options.document);
+    expect(leaving.options.knownClientIds).toBe(page.options.knownClientIds);
+    expect(leaving.options.getTicket).toBe(
+      collaborationTicketAfterLeavingAction,
+    );
+    expect(leaving.connect).toHaveBeenCalledOnce();
+  });
+
+  // Правки viewer'а сервер отбрасывает: досылать нечего.
+  it("viewer: уход с неподтверждённой правкой ничего не досылает", async () => {
+    await renderWithAccess("viewer");
+
+    const page = getConnection();
+
+    page.options.pendingChanges.made += 1;
+    cleanup();
+
+    expect(page.destroy).toHaveBeenCalledOnce();
+    expect(room.connections).toEqual([page]);
+  });
+
   it("до первой синхронизации — статичный текст и Connecting…; после — редактор на Y.Doc с тем же текстом", async () => {
     room.isAutoSync = false;
     stubBackend();

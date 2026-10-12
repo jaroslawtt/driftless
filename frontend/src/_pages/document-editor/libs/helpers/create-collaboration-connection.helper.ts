@@ -15,7 +15,7 @@ import {
   type CollaborationConnectionState,
   type CollaborationFinalStatus,
 } from "../types/types";
-import { type CollaborationTicketActionResult } from "~/packages/documents/documents";
+import { type CollaborationTicketAfterLeavingActionResult } from "~/packages/documents/documents";
 
 // The pause before a new attempt: 100 ms, doubling with each failed one, at
 // most 2.5 s, as y-websocket's own (ADR-0010, decision 12). Back to the
@@ -49,10 +49,13 @@ type Options = {
   // The role the page was drawn for. A ticket that names another one means
   // the owner changed it: the page is drawn again (onAccessChange).
   access: DocumentAccessValue;
+  // collaborationTicketAction for the page; for the connection that sends
+  // a left page's changes, collaborationTicketAfterLeavingAction, which
+  // answers unauthorized where the other redirects.
   getTicket: (
     documentId: string,
     schemaVersion: string,
-  ) => Promise<CollaborationTicketActionResult>;
+  ) => Promise<CollaborationTicketAfterLeavingActionResult>;
   onStateChange: (state: CollaborationConnectionState) => void;
   onAccessChange: () => void;
   // Tests hand in a fake; the browser's own otherwise.
@@ -189,6 +192,7 @@ const createCollaborationConnection = ({
   let finalStatus: CollaborationFinalStatus | null = null;
   let isStarted = false;
   let isStopped = false;
+  let isDestroyed = false;
   let isSynced = false;
   let isFirstSyncLate = false;
   let hasChanged = false;
@@ -283,7 +287,7 @@ const createCollaborationConnection = ({
   const attempt = async (): Promise<void> => {
     retryTimer = null;
 
-    let result: CollaborationTicketActionResult;
+    let result: CollaborationTicketAfterLeavingActionResult;
 
     try {
       result = await getTicket(documentId, schemaVersion);
@@ -302,6 +306,13 @@ const createCollaborationConnection = ({
         if (result.data.access !== access) {
           stop();
           onAccessChange();
+
+          // onAccessChange may destroy this connection (sendAfterLeaving
+          // closes on it); a timer set after that would outlive it.
+          if (isDestroyed) {
+            return;
+          }
+
           // The page is drawn again with the new role and this connection
           // destroyed with it; if that does not happen (the refresh failed,
           // or brought the old role back), the page says so and offers
@@ -320,7 +331,10 @@ const createCollaborationConnection = ({
 
         return;
       }
-      case "not-found": {
+      // unauthorized comes only from the ticket that never redirects
+      // (sendAfterLeaving's): the session is gone, nothing more can be sent.
+      case "not-found":
+      case "unauthorized": {
         finish("unavailable");
 
         return;
@@ -535,6 +549,7 @@ const createCollaborationConnection = ({
     },
     fail: finish,
     destroy: (): void => {
+      isDestroyed = true;
       stop();
 
       if (accessChangeTimer !== null) {

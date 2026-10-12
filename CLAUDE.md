@@ -854,7 +854,21 @@ not answer (no sync step 2) and stops with "This document was reloaded
 elsewhere" + Reload; a room built again from the stored JSON has other
 structs, and merging the old Y.Doc into it would double the text. A
 server crash that lost a room's unwritten changes looks the same and
-needs Reload too. Presence leaves the tab at most ten times a second (the
+needs Reload too. The seen client ids (`knownClientIds`) live next to the
+page's Y.Doc, like the pending counts, and every connection on that Y.Doc
+shares them, so a new connection refuses a rebuilt room exactly as the old
+one would. Leaving the page (a navigation inside the app) — a stored
+document or a new draft — while the room has not acknowledged this tab's
+changes hands the Y.Doc to `sendAfterLeaving` (in `DocumentSaveProvider`):
+one connection sends them and closes on the ack, on a final status or a
+role change, or after 30 s. Never for a viewer, never after the page's
+connection reached a final status (after "reloaded elsewhere" it would
+double the text). Its ticket comes from
+`collaborationTicketAfterLeavingAction`, which never redirects: no session
+cookie and a 401 come back as `unauthorized` (through
+`requestApiWithSessionOrUnauthorized`) and the connection closes, since a
+redirect from a server action would move the page the user went to, with
+the left document in `?next=`. Presence leaves the tab at most ten times a second (the
 provider's awareness listener is replaced by a throttled one; nothing
 sets a cursor yet). `CollaborativeDocumentWorkspace` shows
 `PendingDocumentWorkspace` — the same frame and static HTML, no editor —
