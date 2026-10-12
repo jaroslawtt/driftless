@@ -78,6 +78,17 @@ type RoomEntry = {
   saving: Promise<void>;
 };
 
+// A member's last access change: the new role, or null once removed.
+type AccessChange = {
+  at: number;
+  role: DocumentRoleValue | null;
+};
+
+// How long an access change is remembered for connections still between
+// the upgrade's read and their join (milliseconds pass there; a minute is
+// ample).
+const ACCESS_CHANGE_MEMORY = 60_000;
+
 // Close code for a room that could not be opened for a reason of the
 // server's own (a database error): the client reconnects.
 const INTERNAL_ERROR_CLOSE_CODE = 1011;
@@ -100,6 +111,11 @@ class CollaborationRoomRegistry
     ILiveDocumentSource,
     ISessionRevocationListener
 {
+  // By `<documentId>:<userId>`: the upgrade reads the role before Bun opens
+  // the connection, and a change in between finds no connection to close;
+  // join looks here instead.
+  private readonly accessChanges = new Map<string, AccessChange>();
+
   private readonly closing = new Map<string, Promise<void>>();
 
   private readonly connectionEntries = new Map<
@@ -256,6 +272,10 @@ class CollaborationRoomRegistry
       return;
     }
 
+    if (this.isAccessChangedSinceRead(connection, documentId)) {
+      return;
+    }
+
     this.connectionsPerUser.set(connection.userId, userConnections + 1);
     this.startSessionChecks();
 
@@ -348,6 +368,8 @@ class CollaborationRoomRegistry
   public onMemberRemoved({ documentId, userId }: DocumentAccessChange): void {
     const entry = this.entries.get(documentId);
 
+    this.rememberAccessChange({ documentId, role: null, userId });
+
     for (const connection of this.findMemberConnections({
       documentId,
       userId,
@@ -368,6 +390,8 @@ class CollaborationRoomRegistry
     userId,
   }: DocumentAccessChange & { role: DocumentRoleValue }): void {
     const entry = this.entries.get(documentId);
+
+    this.rememberAccessChange({ documentId, role, userId });
 
     for (const connection of this.findMemberConnections({
       documentId,
@@ -491,6 +515,37 @@ class CollaborationRoomRegistry
     } else {
       this.connectionsPerUser.delete(connection.userId);
     }
+  }
+
+  // Whether the user's access changed after the upgrade began reading the
+  // role this connection carries: then it is closed instead of joining,
+  // with ACCESS_REVOKED when the member was removed, ROLE_CHANGED when the
+  // role is another. A change the read may already have seen counts too
+  // (the client takes a new ticket); the owner's connections never close.
+  private isAccessChangedSinceRead(
+    connection: ICollaborationConnection,
+    documentId: string,
+  ): boolean {
+    const change = this.accessChanges.get(
+      `${documentId}:${connection.userId}`,
+    );
+
+    if (
+      change === undefined ||
+      change.at < connection.accessReadAt ||
+      connection.role === DocumentAccess.OWNER ||
+      change.role === connection.role
+    ) {
+      return false;
+    }
+
+    connection.close(
+      change.role === null
+        ? CollaborationCloseCode.ACCESS_REVOKED
+        : CollaborationCloseCode.ROLE_CHANGED,
+    );
+
+    return true;
   }
 
   private markChanged(entry: RoomEntry): void {
@@ -623,6 +678,22 @@ class CollaborationRoomRegistry
   // reach the document. Nothing is written: the Y.Doc built from content
   // stays in memory until the first accepted change (getSeedClientId keeps
   // a rebuild the same).
+  private rememberAccessChange({
+    documentId,
+    role,
+    userId,
+  }: DocumentAccessChange & { role: DocumentRoleValue | null }): void {
+    const now = Date.now();
+
+    for (const [key, change] of this.accessChanges) {
+      if (now - change.at > ACCESS_CHANGE_MEMORY) {
+        this.accessChanges.delete(key);
+      }
+    }
+
+    this.accessChanges.set(`${documentId}:${userId}`, { at: now, role });
+  }
+
   private startSessionChecks(): void {
     if (this.sessionCheckTimer !== null) {
       return;

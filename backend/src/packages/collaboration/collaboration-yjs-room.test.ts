@@ -62,6 +62,8 @@ class Client implements ICollaborationConnection {
 
   public readonly role: DocumentAccessValue;
 
+  public readonly accessReadAt = 0;
+
   public readonly sessionTokenHash = "session";
 
   public readonly userId: string;

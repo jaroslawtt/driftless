@@ -36,6 +36,8 @@ type Write = {
 class FakeConnection implements ICollaborationConnection {
   public readonly closes: number[] = [];
 
+  public readonly accessReadAt: number;
+
   public readonly role: DocumentAccessValue;
 
   public readonly sessionTokenHash: string;
@@ -48,12 +50,19 @@ class FakeConnection implements ICollaborationConnection {
 
   public constructor(
     {
+      accessReadAt,
       role,
       sessionTokenHash,
       userId,
-    }: { role: DocumentAccessValue; sessionTokenHash: string; userId: string },
+    }: {
+      accessReadAt: number;
+      role: DocumentAccessValue;
+      sessionTokenHash: string;
+      userId: string;
+    },
     onClose: (connection: FakeConnection) => void,
   ) {
+    this.accessReadAt = accessReadAt;
     this.role = role;
     this.sessionTokenHash = sessionTokenHash;
     this.userId = userId;
@@ -73,6 +82,8 @@ const createProtocol = (
   { stateBytes = 1, unreadable = false } = {},
 ) => {
   const created: CreateRoomParameters[] = [];
+  // Every setRole the registry called, in order.
+  const roleChanges: [ICollaborationConnection, DocumentAccessValue][] = [];
   const protocol: ICollaborationProtocol = {
     name,
     createRoom: (parameters): ICollaborationRoom => {
@@ -101,12 +112,14 @@ const createProtocol = (
           version += 1;
           parameters.onChange();
         },
-        setRole: () => {},
+        setRole: (connection, role) => {
+          roleChanges.push([connection, role]);
+        },
       };
     },
   };
 
-  return { created, protocol };
+  return { created, protocol, roleChanges };
 };
 
 const createRepository = () => {
@@ -212,6 +225,7 @@ const setUp = (protocols = [createProtocol("yjs")]) => {
     timing: TIMING,
   });
   const connect = ({
+    accessReadAt = Date.now(),
     documentId = DOCUMENT_ID,
     protocol = "yjs",
     role = "editor" as DocumentAccessValue,
@@ -219,7 +233,7 @@ const setUp = (protocols = [createProtocol("yjs")]) => {
     userId = "user",
   } = {}): FakeConnection => {
     const connection = new FakeConnection(
-      { role, sessionTokenHash, userId },
+      { accessReadAt, role, sessionTokenHash, userId },
       (closed) => {
         registry.leave(closed);
       },
@@ -531,7 +545,8 @@ describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", 
   const OTHER_DOCUMENT_ID = "00000000-0000-4000-8000-000000000009";
 
   test("a new role closes that member's connections to that document with 4000; the same role, the owner and others stay", async () => {
-    const { connect, registry } = setUp();
+    const protocol = createProtocol("yjs");
+    const { connect, registry } = setUp([protocol]);
     const member = connect({ userId: "member", role: "editor" });
     const elsewhere = connect({
       documentId: OTHER_DOCUMENT_ID,
@@ -565,18 +580,83 @@ describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", 
     expect(elsewhere.closes).toEqual([]);
     expect(owner.closes).toEqual([]);
     expect(other.closes).toEqual([]);
+    // The room holds the closing connection to the new role.
+    expect(protocol.roleChanges).toEqual([[member, "viewer"]]);
   });
 
   test("a removed member is closed with 4403; the owner never is", async () => {
-    const { connect, registry } = setUp();
-    const member = connect({ userId: "member", role: "viewer" });
+    const protocol = createProtocol("yjs");
+    const { connect, registry } = setUp([protocol]);
+    const member = connect({ userId: "member", role: "editor" });
     const owner = connect({ userId: "owner", role: "owner" });
+
+    await Bun.sleep(20);
 
     registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "member" });
     registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "owner" });
 
     expect(member.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
     expect(owner.closes).toEqual([]);
+    // Held to a viewer's role until the socket is gone.
+    expect(protocol.roleChanges).toEqual([[member, "viewer"]]);
+  });
+
+  // Review of PR #46: admit reads the role, but the connection reaches
+  // join only when Bun opens it after the upgrade. A change committed in
+  // between found no connection to close.
+  test("a change after the upgrade read the role but before join closes the joining connection: 4403 removed, 4000 another role", () => {
+    const { connect, registry } = setUp();
+    const readAt = Date.now() - 50;
+
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "removed" });
+    registry.onRoleChanged({
+      documentId: DOCUMENT_ID,
+      role: "viewer",
+      userId: "lowered",
+    });
+    registry.onRoleChanged({
+      documentId: DOCUMENT_ID,
+      role: "editor",
+      userId: "same",
+    });
+
+    const removed = connect({ accessReadAt: readAt, userId: "removed" });
+    const lowered = connect({ accessReadAt: readAt, userId: "lowered" });
+    const same = connect({
+      accessReadAt: readAt,
+      role: "editor",
+      userId: "same",
+    });
+    const owner = connect({
+      accessReadAt: readAt,
+      role: "owner",
+      userId: "removed",
+    });
+
+    expect(removed.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+    expect(lowered.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(same.closes).toEqual([]);
+    expect(owner.closes).toEqual([]);
+  });
+
+  test("a change the upgrade's read already saw, and one to another document, close nothing at join", () => {
+    const { connect, registry } = setUp();
+
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "member" });
+    registry.onRoleChanged({
+      documentId: "00000000-0000-4000-8000-000000000009",
+      role: "viewer",
+      userId: "other",
+    });
+
+    const later = connect({
+      accessReadAt: Date.now() + 1,
+      userId: "member",
+    });
+    const other = connect({ accessReadAt: Date.now() - 50, userId: "other" });
+
+    expect(later.closes).toEqual([]);
+    expect(other.closes).toEqual([]);
   });
 
   test("a revoked session closes its connections in every room with 4401, other sessions stay", () => {

@@ -102,6 +102,10 @@ class CollaborationService {
       return { reason: "invalid-ticket", status: "refused" };
     }
 
+    // Before the read: a change committed while it runs, or after it and
+    // before Bun opens the connection, is caught at join (the registry
+    // compares the times).
+    const accessReadAt = Date.now();
     const found = await this.documentRepository.findAccessibleVersion({
       id: documentId,
       userId: grant.userId,
@@ -114,6 +118,7 @@ class CollaborationService {
     return {
       status: "admitted",
       data: {
+        accessReadAt,
         closeCode:
           grant.schemaVersion === this.schemaVersion
             ? grant.access === found.access

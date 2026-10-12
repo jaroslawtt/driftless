@@ -5,8 +5,12 @@ import { type DocumentAccessValue } from "@shared/index";
 // send bytes or close. They never touch Bun's socket. `userName` is the
 // user's full name, the name presence shows (decision 14);
 // `sessionTokenHash` the SHA-256 of the session the ticket was issued for,
-// by which a sign-out or an expired session closes it (decision 10).
+// by which a sign-out or an expired session closes it (decision 10);
+// `accessReadAt` when the upgrade began reading its role (Date.now()): an
+// access change after it, which the upgrade may have missed, closes the
+// connection at join.
 interface ICollaborationConnection {
+  readonly accessReadAt: number;
   close(code: number, reason?: string): void;
   readonly role: DocumentAccessValue;
   send(message: Uint8Array): void;
