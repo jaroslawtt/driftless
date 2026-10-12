@@ -754,6 +754,8 @@ describe("createCollaborationConnection", () => {
 
   it("4000 дважды подряд, а ticket оба раза с той же ролью: access-changed вместо бесконечных попыток", async () => {
     access = "viewer";
+    // Правки viewer'а комната не подтверждает никогда.
+    FakeSocket.room!.isAcking = false;
     start("viewer");
 
     const first = await openSocket();
@@ -776,6 +778,32 @@ describe("createCollaborationConnection", () => {
     expect(getTicket).toHaveBeenCalledTimes(3);
     expect(FakeSocket.instances).toEqual([first, second]);
     expect(onAccessChange).not.toHaveBeenCalled();
+  });
+
+  // Ревью PR #46: «подряд» — без принятой правки между ними. Ack значит,
+  // что комната берёт правки этой вкладки; sync для этого не годится: он
+  // приходит раньше, чем комната закроет правку viewer'а.
+  it("4000, затем ack принятой правки, затем снова 4000 с той же ролью — новая попытка, не access-changed", async () => {
+    start();
+
+    const first = await openSocket();
+
+    first.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    const second = await openSocket();
+
+    typeInClient(" accepted");
+    second.deliver();
+
+    expect(getStatus()).toBe("saved");
+
+    second.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    expect(getStatus()).not.toBe("access-changed");
+    expect(getTicket).toHaveBeenCalledTimes(3);
+    expect(FakeSocket.instances).toHaveLength(3);
   });
 
   it("ticket с другой ролью, а страница так и не пересобралась — через 5 s access-changed с Reload", async () => {

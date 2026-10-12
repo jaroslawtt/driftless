@@ -212,7 +212,10 @@ const createCollaborationConnection = ({
   let hasChanged = false;
   let failedAttempts = 0;
   // A 4000 close whose next ticket has not come yet, and how many 4000
-  // closes in a row brought the page's own role back.
+  // closes in a row brought the page's own role back: "in a row" means
+  // with no ack between them. An ack says the room takes this tab's
+  // changes; a sync would not, since it comes before the room closes a
+  // viewer's change.
   let isRoleChangeClose = false;
   let roleChangesWithoutNewRole = 0;
   let retryTimer: null | ReturnType<typeof setTimeout> = null;
@@ -459,6 +462,8 @@ const createCollaborationConnection = ({
     );
 
     const covered = sentChanges.shift();
+
+    roleChangesWithoutNewRole = 0;
 
     if (covered !== undefined) {
       pendingChanges.confirmed = Math.max(pendingChanges.confirmed, covered);
