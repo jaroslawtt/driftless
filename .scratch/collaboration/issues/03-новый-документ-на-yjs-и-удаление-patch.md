@@ -1,7 +1,7 @@
 # 03 — Новый документ на Yjs; `PATCH`, `409` и автосохранение удаляются
 
 Type: task
-Status: claimed — 2026-10-07
+Status: done — 2026-10-12, PR #42
 Blocked by: 02
 Source: [ADR-0010](../../../docs/adr/0010-real-time-collaboration-crdt.md), решения 6, 11
 
