@@ -302,6 +302,23 @@ const createCollaborationConnection = ({
     }
   };
 
+  // The room sets the clock of every presence state it sends (ticket
+  // collaboration/04), and a room opened again — after a restart (1012), or
+  // 30 s after everyone left — starts those clocks over. y-protocols keeps
+  // the last clock of every client it has seen, its state removed or not,
+  // and drops a state whose clock is not newer: the others' presence would
+  // stay hidden until the new room's clocks passed the old ones. Before
+  // each attempt the clocks of clients without a state (y-websocket removed
+  // them when the last connection closed) are forgotten; the tab's own is
+  // kept.
+  const forgetRemotePresenceClocks = (): void => {
+    for (const client of [...awareness.meta.keys()]) {
+      if (client !== awareness.clientID && !awareness.states.has(client)) {
+        awareness.meta.delete(client);
+      }
+    }
+  };
+
   const attempt = async (): Promise<void> => {
     retryTimer = null;
 
@@ -359,6 +376,7 @@ const createCollaborationConnection = ({
           }
         }
 
+        forgetRemotePresenceClocks();
         provider.serverUrl = `${result.data.url}/${CollaborationProtocol.YJS}`;
         provider.params = { ticket: result.data.ticket };
         provider.connect();

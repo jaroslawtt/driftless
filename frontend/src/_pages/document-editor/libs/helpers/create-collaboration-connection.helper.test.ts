@@ -1038,6 +1038,63 @@ describe("createCollaborationConnection: присутствие", () => {
     other.destroy();
   });
 
+  // Collaboration/05, проверка в браузере: после перезапуска backend (1012)
+  // комната новая и ставит часы присутствия заново, с 1, а страница помнила
+  // часы прежней комнаты и молча отбрасывала чужое присутствие.
+  it("после переподключения чужое присутствие с часами новой комнаты снова видно", async () => {
+    const current = start();
+    const first = await openSocket();
+    const awarenessMessage = (awareness: Awareness): Uint8Array => {
+      const encoder = encoding.createEncoder();
+
+      encoding.writeVarUint(encoder, CollaborationYjsMessageType.AWARENESS);
+      encoding.writeVarUint8Array(
+        encoder,
+        encodeAwarenessUpdate(awareness, [awareness.clientID]),
+      );
+
+      return encoding.toUint8Array(encoder);
+    };
+    const before = new Awareness(new Y.Doc());
+
+    for (let cursor = 0; cursor < 5; cursor += 1) {
+      before.setLocalState({ cursor, user: { name: "Grace" } });
+    }
+
+    first.queue(awarenessMessage(before));
+    first.deliver();
+
+    expect(current.awareness.getStates().has(before.clientID)).toBe(true);
+
+    first.serverClose(CollaborationCloseCode.SERVER_RESTART);
+
+    expect(current.awareness.getStates().has(before.clientID)).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(2500);
+
+    const second = getLastSocket();
+
+    second.open();
+    second.deliver();
+
+    // Та же вкладка Grace, часы новой комнаты — с начала.
+    const afterDoc = new Y.Doc();
+
+    afterDoc.clientID = before.clientID;
+
+    const after = new Awareness(afterDoc);
+
+    after.setLocalState({ cursor: 9, user: { name: "Grace" } });
+    second.queue(awarenessMessage(after));
+    second.deliver();
+
+    expect(current.awareness.getStates().get(before.clientID)).toMatchObject({
+      cursor: 9,
+    });
+    before.destroy();
+    after.destroy();
+  });
+
   it("соединение без страницы (досылающее правки) не показывает присутствия", async () => {
     const current = start("editor", pendingChanges, "none");
     const socket = await openSocket();
