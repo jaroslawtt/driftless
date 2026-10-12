@@ -153,6 +153,28 @@ const copyDoc = (doc: Y.Doc): Y.Doc => {
   return copy;
 };
 
+// Whether `update` holds nothing `doc` lacks: no struct past its state and
+// no deletion it has not applied. The cheap checks come first: a snapshot
+// of the document walks every struct, so it is built only for an update
+// that carries a delete set (a viewer's sync step 2 carries the whole one
+// back) and no new struct.
+const hasNothingNew = (doc: Y.Doc, update: Uint8Array): boolean => {
+  const { ds, structs } = Y.decodeUpdate(update);
+
+  const hasNewStruct = structs.some(
+    (struct) =>
+      Y.getState(doc.store, struct.id.client) < struct.id.clock + struct.length,
+  );
+
+  if (hasNewStruct) {
+    return false;
+  }
+
+  return (
+    ds.clients.size === 0 || Y.snapshotContainsUpdate(Y.snapshot(doc), update)
+  );
+};
+
 const encodeMessage = (write: (encoder: encoding.Encoder) => void) => {
   const encoder = encoding.createEncoder();
 
@@ -785,7 +807,7 @@ class YjsRoom implements ICollaborationRoom {
     // message with nothing the room lacks stays harmless: a viewer's sync
     // step 2 carries the whole delete set back.
     if (member.role === DocumentAccess.VIEWER) {
-      if (!Y.snapshotContainsUpdate(Y.snapshot(this.doc), update)) {
+      if (!hasNothingNew(this.doc, update)) {
         this.close(connection, CollaborationCloseCode.ROLE_CHANGED);
       }
 

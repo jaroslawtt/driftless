@@ -360,6 +360,8 @@ describe("YjsRoom: a viewer's change (ticket collaboration/05)", () => {
     deliver(viewer);
     room.message(viewer, step2Message(Y.encodeStateAsUpdate(viewer.doc)));
     room.message(viewer, updateMessage(Y.encodeStateAsUpdate(viewer.doc)));
+    // An empty update: no struct, no delete set.
+    room.message(viewer, updateMessage(new Uint8Array([0, 0])));
 
     expect(viewer.closes).toEqual([]);
 
