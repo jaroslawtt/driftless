@@ -39,11 +39,11 @@ import { serverApp } from "~/libs/packages/server-application/server-application
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { sessionModel } from "~/packages/sessions/session.model";
 import {
   DocumentEntity,
   DocumentRepository,
 } from "~/packages/documents/documents";
+import { sessionModel } from "~/packages/sessions/session.model";
 import { userModel } from "~/packages/users/user.model";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
@@ -1310,8 +1310,8 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
 
     expect(response.status).toBe(200);
 
-    return ((await response.json()) as { session: { token: string } })
-      .session.token;
+    return ((await response.json()) as { session: { token: string } }).session
+      .token;
   };
 
   const changeRole = async ({
@@ -1532,7 +1532,10 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
     const b = await connect({ documentId, user: editor });
     const linkRequests = [
       { method: "PUT", path: `/documents/${documentId}/share-link` },
-      { method: "POST", path: `/documents/${documentId}/share-link/regenerate` },
+      {
+        method: "POST",
+        path: `/documents/${documentId}/share-link/regenerate`,
+      },
       { method: "DELETE", path: `/documents/${documentId}/share-link` },
     ] as const;
 

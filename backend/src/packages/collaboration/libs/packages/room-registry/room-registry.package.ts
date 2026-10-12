@@ -26,8 +26,8 @@ import {
   type ILiveDocumentSource,
   type LiveDocumentObject,
 } from "~/packages/documents/documents";
-import { type ISessionRevocationListener } from "~/packages/sessions/sessions";
 import { type SessionRepository } from "~/packages/sessions/session.repository";
+import { type ISessionRevocationListener } from "~/packages/sessions/sessions";
 
 type Timer = ReturnType<typeof setTimeout>;
 

@@ -65,8 +65,7 @@ class SessionService {
   // listener (ADR-0010, decision 10).
   public async revoke(token: string): Promise<boolean> {
     const tokenHash = this.token.hash(token);
-    const isRevoked =
-      await this.sessionRepository.deleteByTokenHash(tokenHash);
+    const isRevoked = await this.sessionRepository.deleteByTokenHash(tokenHash);
 
     if (isRevoked) {
       this.revocationListener.onSessionRevoked(tokenHash);

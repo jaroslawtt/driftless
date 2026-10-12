@@ -31,6 +31,11 @@ const AWARENESS_INTERVAL = 100;
 // How long a role change may take to redraw the page before the status
 // offers Reload instead.
 const ACCESS_CHANGE_TIMEOUT = 5000;
+// How many role-change closes (4000) in a row whose next ticket brought the
+// page's own role the connection takes before it stops: the server closes
+// a viewer's change with 4000, and a tab whose Y.Doc holds one would send
+// it again on every attempt.
+const MAX_ROLE_CHANGES_WITHOUT_NEW_ROLE = 2;
 // What a websocket close that is not one of ours means: try again.
 const RECONNECT = "reconnect";
 
@@ -206,6 +211,10 @@ const createCollaborationConnection = ({
   let isFirstSyncLate = false;
   let hasChanged = false;
   let failedAttempts = 0;
+  // A 4000 close whose next ticket has not come yet, and how many 4000
+  // closes in a row brought the page's own role back.
+  let isRoleChangeClose = false;
+  let roleChangesWithoutNewRole = 0;
   let retryTimer: null | ReturnType<typeof setTimeout> = null;
   let firstSyncTimer: null | ReturnType<typeof setTimeout> = null;
   let accessChangeTimer: null | ReturnType<typeof setTimeout> = null;
@@ -334,6 +343,22 @@ const createCollaborationConnection = ({
           return;
         }
 
+        // The room closed this tab for a role change, and the ticket says
+        // the role is the page's own: changed and changed back, or the room
+        // refused a change of this tab as a viewer's (its Y.Doc holds one
+        // the room lacks, sent again on every attempt). The second time in
+        // a row the page offers Reload instead of trying forever.
+        if (isRoleChangeClose) {
+          isRoleChangeClose = false;
+          roleChangesWithoutNewRole += 1;
+
+          if (roleChangesWithoutNewRole >= MAX_ROLE_CHANGES_WITHOUT_NEW_ROLE) {
+            finish("access-changed");
+
+            return;
+          }
+        }
+
         provider.serverUrl = `${result.data.url}/${CollaborationProtocol.YJS}`;
         provider.params = { ticket: result.data.ticket };
         provider.connect();
@@ -437,6 +462,9 @@ const createCollaborationConnection = ({
     // null: closed on this side, by the provider's watchdog (no message
     // for 30 s).
     const outcome = event === null ? RECONNECT : getCloseOutcome(event.code);
+
+    isRoleChangeClose =
+      event !== null && event.code === CollaborationCloseCode.ROLE_CHANGED;
 
     if (outcome === RECONNECT) {
       scheduleAttempt();

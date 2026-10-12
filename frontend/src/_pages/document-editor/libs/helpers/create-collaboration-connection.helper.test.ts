@@ -728,6 +728,56 @@ describe("createCollaborationConnection", () => {
     expect(getTicket).toHaveBeenCalledTimes(calls + 1);
   });
 
+  // Collaboration/05, пункт 5 среза: editor'а понизили, пока его правка
+  // шла; комната закрыла её 4000 вместо того, чтобы молча отбросить.
+  it("правка без ack, сервер закрыл 4000, ticket — viewer: не Saving… навсегда, а onAccessChange и через 5 s access-changed", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    FakeSocket.room!.isAcking = false;
+    typeInClient(" lowered");
+
+    expect(getStatus()).toBe("saving");
+
+    access = "viewer";
+    socket.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(onAccessChange).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(getStatus()).toBe("access-changed");
+    expect(FakeSocket.instances).toEqual([socket]);
+  });
+
+  it("4000 дважды подряд, а ticket оба раза с той же ролью: access-changed вместо бесконечных попыток", async () => {
+    access = "viewer";
+    start("viewer");
+
+    const first = await openSocket();
+
+    first.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    // Первый раз — обычная новая попытка: роль могли сменить и вернуть.
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(getStatus()).not.toBe("access-changed");
+
+    const second = await openSocket();
+
+    expect(second).not.toBe(first);
+
+    second.serverClose(CollaborationCloseCode.ROLE_CHANGED);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStatus()).toBe("access-changed");
+    expect(getTicket).toHaveBeenCalledTimes(3);
+    expect(FakeSocket.instances).toEqual([first, second]);
+    expect(onAccessChange).not.toHaveBeenCalled();
+  });
+
   it("ticket с другой ролью, а страница так и не пересобралась — через 5 s access-changed с Reload", async () => {
     start();
 

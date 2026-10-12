@@ -13,7 +13,9 @@ type DocumentAccessChange = {
 // already had (a join that kept it): the listener compares.
 interface IDocumentAccessListener {
   onMemberRemoved(change: DocumentAccessChange): void;
-  onRoleChanged(change: DocumentAccessChange & { role: DocumentRoleValue }): void;
+  onRoleChanged(
+    change: DocumentAccessChange & { role: DocumentRoleValue },
+  ): void;
 }
 
 export { type DocumentAccessChange, type IDocumentAccessListener };
