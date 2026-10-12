@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DocumentValidationRule } from "./libs/enums/enums";
 import {
   getDocumentTitle,
   sanitizeDocumentContent,
@@ -7,7 +8,6 @@ import { type DocumentContent } from "./libs/types/types";
 import {
   documentContentValidationSchema,
   documentCreateValidationSchema,
-  documentUpdateValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 
 // Атрибуты ссылки в том виде, в каком их пишет editor.getJSON() у DocumentLink.
@@ -204,45 +204,33 @@ describe("documentContentValidationSchema", () => {
   });
 });
 
-describe("documentCreateValidationSchema и documentUpdateValidationSchema", () => {
-  it("create принимает title и content", () => {
-    expect(
-      documentCreateValidationSchema.safeParse({
-        title: "",
-        content: EDITOR_DOCUMENT,
-      }).success,
-    ).toBe(true);
-  });
+describe("documentCreateValidationSchema", () => {
+  const { STATE_MAX_LENGTH } = DocumentValidationRule;
 
   it.each([
-    ["без title", { content: EDITOR_DOCUMENT }],
-    ["без content", { title: "x" }],
-    ["U+0000 в title", { title: "a\u0000", content: EDITOR_DOCUMENT }],
-    ["лишнее поле", { title: "x", content: EDITOR_DOCUMENT, ownerId: "x" }],
-  ])("create отклоняет: %s", (_name, payload) => {
-    expect(documentCreateValidationSchema.safeParse(payload).success).toBe(
-      false,
+    ["пустой Y.Doc", "AAA="],
+    ["без дополнения", "AQID"],
+    ["ровно на пределе длины", "A".repeat(STATE_MAX_LENGTH)],
+  ])("принимает base64 state: %s", (_name, state) => {
+    expect(documentCreateValidationSchema.safeParse({ state }).success).toBe(
+      true,
     );
   });
 
-  it.each([0, 1.5, "1", null])("update отклоняет version %j", (version) => {
-    expect(
-      documentUpdateValidationSchema.safeParse({
-        title: "",
-        content: EDITOR_DOCUMENT,
-        version,
-      }).success,
-    ).toBe(false);
-  });
-
-  it("update принимает целую версию от 1", () => {
-    expect(
-      documentUpdateValidationSchema.safeParse({
-        title: "",
-        content: EDITOR_DOCUMENT,
-        version: 3,
-      }).success,
-    ).toBe(true);
+  it.each([
+    ["пустая строка", { state: "" }],
+    ["не base64", { state: "not base64!" }],
+    ["неполная группа", { state: "AAA" }],
+    ["base64url", { state: "-_-_" }],
+    ["длиннее предела", { state: "A".repeat(STATE_MAX_LENGTH + 4) }],
+    ["без state", {}],
+    ["state не строка", { state: 1 }],
+    ["content вместо state", { title: "", content: EDITOR_DOCUMENT }],
+    ["лишнее поле", { state: "AAA=", title: "x" }],
+  ])("отклоняет: %s", (_name, payload) => {
+    expect(documentCreateValidationSchema.safeParse(payload).success).toBe(
+      false,
+    );
   });
 });
 
@@ -541,16 +529,6 @@ describe("getDocumentTitle", () => {
 });
 
 describe("правки ревью PR #16", () => {
-  it("update отклоняет version больше int32", () => {
-    expect(
-      documentUpdateValidationSchema.safeParse({
-        title: "",
-        content: EDITOR_DOCUMENT,
-        version: 3_000_000_000,
-      }).success,
-    ).toBe(false);
-  });
-
   it("оставляет по одной метке каждого типа — первую уцелевшую", () => {
     const result = sanitize(
       doc(

@@ -1,6 +1,13 @@
-import { documentListResponseValidationSchema } from "@shared/index";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+  documentListResponseValidationSchema,
+  encodeCollaborationState,
+  yXmlFragmentToDocumentContent,
+} from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
+import * as Y from "yjs";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentModel } from "~/packages/documents/document.model";
@@ -11,7 +18,7 @@ import { userModel } from "~/packages/users/user.model";
 // Response texts are a contract with the frontend: literals, so a silent
 // change of DocumentErrorMessage fails here.
 const NOT_FOUND_BODY = { message: "Document not found" };
-const CONFLICT_MESSAGE = "The document was changed elsewhere";
+const INVALID_BODY = { message: "Invalid document payload" };
 const UNAUTHORIZED_BODY = { message: "Authentication required" };
 
 // driftless_test is shared by every worktree: each test signs up random
@@ -67,7 +74,7 @@ const request = async ({
   token,
 }: {
   body?: unknown;
-  method: "GET" | "PATCH" | "POST";
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
   path: string;
   token?: string;
 }): Promise<Response> => {
@@ -120,19 +127,95 @@ const editorLink = (href: string): unknown => {
   };
 };
 
-const createDocument = async (
+// The editor's Y.Doc holding `content`, as the new document's first edit
+// sends it (ADR-0010, decision 6). Tests build refused content too, so the
+// JSON is handed to the converter unchecked.
+const docWith = (content: unknown): Y.Doc => {
+  const document = new Y.Doc();
+
+  documentContentToYXmlFragment(
+    content as Parameters<typeof documentContentToYXmlFragment>[0],
+    document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+
+  return document;
+};
+
+const stateOf = (content: unknown): string => {
+  return encodeCollaborationState(Y.encodeStateAsUpdate(docWith(content)));
+};
+
+const postDocument = async (
   author: Author,
-  body: unknown = { title: "", content: doc(heading("Plan"), paragraph("x")) },
-): Promise<DocumentBody> => {
-  const response = await request({
+  body: unknown,
+): Promise<Response> => {
+  return await request({
     method: "POST",
     path: "/documents",
     token: author.token,
     body,
   });
+};
+
+const createDocument = async (
+  author: Author,
+  content: unknown = doc(heading("Plan"), paragraph("x")),
+): Promise<DocumentBody> => {
+  const response = await postDocument(author, { state: stateOf(content) });
   expect(response.status).toBe(201);
 
   return (await response.json()) as DocumentBody;
+};
+
+// A state that is small to send and large once applied: one long text
+// struct with every second character deleted. Merged into one update the
+// deletions are a compact delete set; applied, they split the struct into
+// one item per character, and the encoded state grows about fourfold —
+// here past the room's 4 MiB (review of PR #42).
+const grownState = (): string => {
+  const length = 380_000;
+  const author = new Y.Doc();
+  const paragraph = new Y.XmlElement("paragraph");
+  const line = new Y.XmlText();
+
+  paragraph.insert(0, [line]);
+  author.getXmlFragment(COLLABORATION_FRAGMENT_NAME).insert(0, [paragraph]);
+  line.insert(0, "x".repeat(length));
+
+  const base = Y.encodeStateAsUpdate(author);
+  const vector = Y.encodeStateVector(author);
+
+  author.transact(() => {
+    for (let index = length - 2; index >= 0; index -= 2) {
+      line.delete(index, 1);
+    }
+  });
+
+  return encodeCollaborationState(
+    Y.mergeUpdates([base, Y.encodeStateAsUpdate(author, vector)]),
+  );
+};
+
+// A list item that needs a repair (an empty item gets a paragraph), behind
+// an empty Y.XmlText the JSON does not show: the repair's JSON path then
+// names the text, not the item, and cannot be applied.
+const unrepairableState = (): string => {
+  const doc = new Y.Doc();
+  const list = new Y.XmlElement("bulletList");
+
+  list.insert(0, [new Y.XmlText(), new Y.XmlElement("listItem")]);
+  doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME).insert(0, [list]);
+
+  return encodeCollaborationState(Y.encodeStateAsUpdate(doc));
+};
+
+const ownedIds = async (author: Author): Promise<string[]> => {
+  const rows = await database.client
+    .select({ id: documentModel.id })
+    .from(documentModel)
+    .where(eq(documentModel.ownerId, author.id));
+
+  return rows.map(({ id }) => id);
 };
 
 // The row as stored; `content` is compared with the plain JSON a test sent.
@@ -150,16 +233,11 @@ const storedRow = async (id: string): Promise<StoredRow | undefined> => {
 };
 
 describe("POST /documents", () => {
-  test("201: creates the document with version 1", async () => {
+  test("201: content, title and excerpt are derived from the state, version 1", async () => {
     const author = await signUp();
     const content = doc(heading("Weekly plan"), paragraph("Monday"));
 
-    const response = await request({
-      method: "POST",
-      path: "/documents",
-      token: author.token,
-      body: { title: "ignored", content },
-    });
+    const response = await postDocument(author, { state: stateOf(content) });
     const body = (await response.json()) as DocumentBody;
 
     expect(response.status).toBe(201);
@@ -188,24 +266,65 @@ describe("POST /documents", () => {
     expect(kind?.kind).toBe("object");
   });
 
-  test("title: the request's title without a heading, Untitled without both", async () => {
+  // The row keeps the client's own Y.Doc: the room opens from it, with the
+  // structs the editor already has, and never rebuilds it from the JSON
+  // (which would double the text in that editor).
+  test("201: the posted Y.Doc is stored as the collaboration state, with the client's structs", async () => {
+    const author = await signUp();
+    const editor = docWith(doc(heading("Plan"), paragraph("Body")));
+
+    const response = await postDocument(author, {
+      state: encodeCollaborationState(Y.encodeStateAsUpdate(editor)),
+    });
+    const body = (await response.json()) as DocumentBody;
+    const state = (await storedRow(body.id))?.collaborationState;
+
+    expect(response.status).toBe(201);
+    expect(state).toBeInstanceOf(Uint8Array);
+
+    const stored = new Y.Doc();
+
+    Y.applyUpdate(stored, state ?? new Uint8Array());
+
+    expect(Y.encodeStateVector(stored)).toEqual(Y.encodeStateVector(editor));
+    expect(
+      yXmlFragmentToDocumentContent(
+        stored.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    ).toEqual(body.content);
+  });
+
+  test("title: the first heading's text, Untitled without one", async () => {
     const author = await signUp();
 
-    const fromBody = await createDocument(author, {
-      title: "  Notes  ",
-      content: doc(paragraph("x")),
-    });
-    const untitled = await createDocument(author, {
-      title: " ",
-      content: doc({ type: "paragraph" }),
-    });
+    const fromHeading = await createDocument(
+      author,
+      doc(heading("  Notes  "), paragraph("x")),
+    );
+    const untitled = await createDocument(author, doc(paragraph("x")));
 
-    expect(fromBody.title).toBe("Notes");
+    expect(fromHeading.title).toBe("Notes");
     expect(untitled.title).toBe("Untitled");
   });
 
+  // An empty Y.Doc breaks a rule a merge can break too (a document needs a
+  // block): repaired by adding an empty paragraph, as a room repairs it.
+  test("201: an empty Y.Doc is stored with one empty paragraph", async () => {
+    const author = await signUp();
+
+    const response = await postDocument(author, {
+      state: encodeCollaborationState(Y.encodeStateAsUpdate(new Y.Doc())),
+    });
+    const body = (await response.json()) as DocumentBody;
+
+    expect(response.status).toBe(201);
+    expect(body.content).toEqual(doc({ type: "paragraph" }));
+    expect(body.title).toBe("Untitled");
+  });
+
   // "java&#x09;script:" is the tab written as an HTML entity: HTML decodes it,
-  // JSON does not, so in a JSON body the attack arrives as a real tab.
+  // JSON does not, so the attack arrives as a real tab. A refused link is
+  // refused whole, as a room refuses such a change (4422).
   test.each([
     "javascript:alert(1)",
     " JavaScript:alert(document.cookie)",
@@ -213,31 +332,27 @@ describe("POST /documents", () => {
     "java\tscript:80/alert(1)",
     "javascript\n:80/alert(1)",
     "data:text/html,<script>alert(1)</script>",
-  ])("a link to %j loses its mark in the stored JSON", async (href) => {
+  ])("422: a link to %j, nothing is stored", async (href) => {
     const author = await signUp();
 
-    const body = await createDocument(author, {
-      title: "",
-      content: doc(paragraph("click", [{ type: "bold" }, editorLink(href)])),
-    });
-    const expected = doc({
-      type: "paragraph",
-      content: [{ type: "text", text: "click", marks: [{ type: "bold" }] }],
+    const response = await postDocument(author, {
+      state: stateOf(
+        doc(paragraph("click", [{ type: "bold" }, editorLink(href)])),
+      ),
     });
 
-    expect(body.content).toEqual(expected);
-    expect((await storedRow(body.id))?.content).toEqual(expected);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(INVALID_BODY);
+    expect(await ownedIds(author)).toEqual([]);
   });
 
   test("the entity text itself, undecoded, is stored only as an https link", async () => {
     const author = await signUp();
 
-    const body = await createDocument(author, {
-      title: "",
-      content: doc(
-        paragraph("click", [editorLink("java&#x09;script:alert(1)")]),
-      ),
-    });
+    const body = await createDocument(
+      author,
+      doc(paragraph("click", [editorLink("java&#x09;script:alert(1)")])),
+    );
     // No scheme before the "&", so getLinkHref reads it as a bare address and
     // prefixes https://, as the editor's own link field does.
     expect((await storedRow(body.id))?.content).toEqual(
@@ -255,12 +370,10 @@ describe("POST /documents", () => {
   test("a link keeps only its normalized href: no class, target, rel or title", async () => {
     const author = await signUp();
 
-    const body = await createDocument(author, {
-      title: "",
-      content: doc(
-        paragraph("site", [editorLink(" HTTPS://Example.com/Docs ")]),
-      ),
-    });
+    const body = await createDocument(
+      author,
+      doc(paragraph("site", [editorLink(" HTTPS://Example.com/Docs ")])),
+    );
     const stored = (await storedRow(body.id))?.content;
 
     expect(stored).toEqual(
@@ -273,25 +386,44 @@ describe("POST /documents", () => {
     expect(JSON.stringify(stored)).not.toMatch(/class|target|rel|fixed/);
   });
 
-  // ADR-0009: a new document keeps a highlight's palette key and a
-  // paragraph's center alignment; GET reads back what POST answered.
-  test("201: a highlight and a centered paragraph are stored and read back", async () => {
+  // ADR-0009: a palette key and an alignment go through as sent; the
+  // default alignment (null, as the editor writes it) is not stored. GET
+  // reads back what POST answered.
+  test("201: a highlight and alignments are stored and read back", async () => {
     const author = await signUp();
-    const content = doc(heading("Plan"), {
+    const aligned = (attrs?: { textAlign: null | string }): unknown => ({
       type: "paragraph",
-      attrs: { textAlign: "center" },
+      ...(attrs === undefined ? {} : { attrs }),
       content: [
+        { type: "text", text: "plain " },
         {
           type: "text",
           text: "marked",
-          marks: [{ type: "highlight", attrs: { color: "green" } }],
+          marks: [{ type: "highlight", attrs: { color: "purple" } }],
         },
       ],
     });
+    const centeredHeading = {
+      type: "heading",
+      attrs: { level: 1, textAlign: "center" },
+      content: [{ type: "text", text: "Plan" }],
+    };
+    const expected = doc(
+      centeredHeading,
+      aligned({ textAlign: "right" }),
+      aligned(),
+    );
 
-    const created = await createDocument(author, { title: "", content });
+    const created = await createDocument(
+      author,
+      doc(
+        centeredHeading,
+        aligned({ textAlign: "right" }),
+        aligned({ textAlign: null }),
+      ),
+    );
 
-    expect(created.content).toEqual(content);
+    expect(created.content).toEqual(expected);
 
     const read = await request({
       method: "GET",
@@ -300,54 +432,321 @@ describe("POST /documents", () => {
     });
 
     expect(read.status).toBe(200);
-    expect(((await read.json()) as DocumentBody).content).toEqual(content);
+    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
+  });
+
+  test("201: a divider and callouts of both variants are stored, a missing variant as info", async () => {
+    const author = await signUp();
+    const callout = (variant: string | undefined, text: string): unknown => {
+      return {
+        type: "callout",
+        ...(variant === undefined ? {} : { attrs: { variant } }),
+        content: [paragraph(text)],
+      };
+    };
+    const expected = doc(
+      heading("Plan"),
+      { type: "horizontalRule" },
+      callout("warning", "Careful"),
+      callout("info", "Note"),
+    );
+
+    const created = await createDocument(
+      author,
+      doc(
+        heading("Plan"),
+        { type: "horizontalRule" },
+        callout("warning", "Careful"),
+        callout(undefined, "Note"),
+      ),
+    );
+
+    expect(created.content).toEqual(expected);
+
+    const row = await storedRow(created.id);
+    expect(row?.content).toEqual(expected);
+    expect(row?.excerpt).toBe("Careful Note");
+  });
+
+  test("201: code in a line and code blocks are stored, the text verbatim and a null language as plaintext", async () => {
+    const author = await signUp();
+    const source = "\n  if (x) {\n\treturn 1;\n  }\n\n";
+    const codeBlock = (language: null | string, text?: string): unknown => {
+      return {
+        type: "codeBlock",
+        attrs: { language },
+        ...(text === undefined ? {} : { content: [{ type: "text", text }] }),
+      };
+    };
+    const expected = doc(
+      heading("Setup"),
+      paragraph("pnpm install", [{ type: "code" }]),
+      codeBlock("typescript", source),
+      codeBlock("plaintext", "plain"),
+      codeBlock("bash"),
+    );
+
+    const created = await createDocument(
+      author,
+      doc(
+        heading("Setup"),
+        paragraph("pnpm install", [{ type: "code" }]),
+        codeBlock("typescript", source),
+        codeBlock(null, "plain"),
+        codeBlock("bash"),
+      ),
+    );
+
+    expect(created.content).toEqual(expected);
+
+    const row = await storedRow(created.id);
+    expect(row?.content).toEqual(expected);
+    // A code block is left out of the excerpt; code in a line is text.
+    expect(row?.excerpt).toBe("pnpm install");
+  });
+
+  // Tables (ADR-0009, decisions 3, 7 and 8): a header row, a merged cell,
+  // column widths and a formatted paragraph in a cell are stored, a cell
+  // without attrs gets the defaults written out, and the excerpt in the
+  // documents list holds the cells' text row by row.
+  test("201: a table is stored with its cell attributes, and its text is in the list's excerpt", async () => {
+    const author = await signUp();
+    const cell = (
+      type: "tableCell" | "tableHeader",
+      text: string,
+      attrs?: unknown,
+    ): unknown => {
+      return {
+        type,
+        ...(attrs === undefined ? {} : { attrs }),
+        content: [paragraph(text)],
+      };
+    };
+    const row = (...cells: unknown[]): unknown => {
+      return { type: "tableRow", content: cells };
+    };
+    const formatted = {
+      type: "tableCell",
+      attrs: { colspan: 1, rowspan: 1, colwidth: [180] },
+      content: [
+        {
+          type: "paragraph",
+          attrs: { textAlign: "center" },
+          content: [
+            {
+              type: "text",
+              text: "Ada",
+              marks: [{ type: "highlight", attrs: { color: "yellow" } }],
+            },
+          ],
+        },
+      ],
+    };
+    const table = (lastCell: unknown): unknown => {
+      return {
+        type: "table",
+        content: [
+          row(
+            cell("tableHeader", "Team", {
+              colspan: 2,
+              rowspan: 1,
+              colwidth: [180, 0],
+            }),
+          ),
+          row(formatted, lastCell),
+        ],
+      };
+    };
+    const expected = doc(
+      heading("Roster"),
+      table(
+        cell("tableCell", "Lead", { colspan: 1, rowspan: 1, colwidth: null }),
+      ),
+    );
+
+    const created = await createDocument(
+      author,
+      doc(heading("Roster"), table(cell("tableCell", "Lead"))),
+    );
+
+    expect(created.content).toEqual(expected);
+
+    const read = await request({
+      method: "GET",
+      path: `/documents/${created.id}`,
+      token: author.token,
+    });
+
+    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
+
+    const list = await request({
+      method: "GET",
+      path: "/documents",
+      token: author.token,
+    });
+    const { items } = (await list.json()) as {
+      items: { excerpt: string; id: string }[];
+    };
+
+    expect(items.find(({ id }) => id === created.id)?.excerpt).toBe(
+      "Team Ada Lead",
+    );
+  });
+
+  // prosemirror-tables keeps a row whose columns are all covered by a
+  // rowspan from above as a row without cells.
+  test("201: a table row without cells under a rowspan is stored", async () => {
+    const author = await signUp();
+    const table = {
+      type: "table",
+      content: [
+        {
+          type: "tableRow",
+          content: [
+            {
+              type: "tableCell",
+              attrs: { colspan: 1, rowspan: 2, colwidth: null },
+              content: [paragraph("Tall")],
+            },
+          ],
+        },
+        { type: "tableRow" },
+      ],
+    };
+
+    const created = await createDocument(author, doc(table));
+
+    expect((await storedRow(created.id))?.content).toEqual(doc(table));
   });
 
   test.each([
+    ["an unknown node type", doc({ type: "image", attrs: { src: "x.png" } })],
+    ["an unknown mark", doc(paragraph("x", [{ type: "subscript" }]))],
     [
-      "an unknown node type",
-      { title: "", content: doc({ type: "image", attrs: { src: "x.png" } }) },
+      "a hex highlight colour",
+      doc(paragraph("x", [{ type: "highlight", attrs: { color: "#ff0" } }])),
     ],
     [
-      "an unknown mark",
-      { title: "", content: doc(paragraph("x", [{ type: "subscript" }])) },
+      "a CSS highlight colour",
+      doc(
+        paragraph("x", [{ type: "highlight", attrs: { color: "red; x: y" } }]),
+      ),
+    ],
+    [
+      "a callout variant outside the allowed ones",
+      doc({
+        type: "callout",
+        attrs: { variant: "danger" },
+        content: [paragraph("x")],
+      }),
+    ],
+    [
+      "a code block language outside the allowed ones",
+      doc({
+        type: "codeBlock",
+        attrs: { language: "cobol" },
+        content: [{ type: "text", text: "DISPLAY 'X'." }],
+      }),
+    ],
+    [
+      "a list in a table cell",
+      doc({
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                content: [
+                  {
+                    type: "bulletList",
+                    content: [{ type: "listItem", content: [paragraph("x")] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    ],
+    ...(
+      [
+        ["colwidth [3000]", { colspan: 1, rowspan: 1, colwidth: [3000] }],
+        ["colwidth [1.5]", { colspan: 1, rowspan: 1, colwidth: [1.5] }],
+        ["colspan 51", { colspan: 51, rowspan: 1, colwidth: null }],
+        ["rowspan 0", { colspan: 1, rowspan: 0, colwidth: null }],
+      ] as const
+    ).map(([name, attrs]): [string, unknown] => [
+      `a table cell with ${name}`,
+      doc({
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [{ type: "tableCell", attrs, content: [paragraph("x")] }],
+          },
+        ],
+      }),
+    ]),
+  ])("422: a state with %s, nothing is stored", async (_name, content) => {
+    const author = await signUp();
+
+    const response = await postDocument(author, { state: stateOf(content) });
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(INVALID_BODY);
+    expect(await ownedIds(author)).toEqual([]);
+  });
+
+  test.each([
+    ["a state that is not base64", { state: "not base64!" }],
+    // Base64 of bytes Yjs cannot read as an update.
+    ["a state that is not a Yjs update", { state: "/////w==" }],
+    [
+      "a state that grows past the room's 4 MiB once applied",
+      { state: grownState() },
+    ],
+    ["a state whose repair does not fit it", { state: unrepairableState() }],
+    // A Yjs update with data the JSON does not show: a second root type.
+    [
+      "a state with a root type other than the document",
+      {
+        state: encodeCollaborationState(
+          Y.encodeStateAsUpdate(
+            ((): Y.Doc => {
+              const document = docWith(doc(paragraph("x")));
+
+              document.getMap("hidden").set("key", "value");
+
+              return document;
+            })(),
+          ),
+        ),
+      },
     ],
     [
       "content over 1 MB",
-      { title: "", content: doc(paragraph("a".repeat(1_048_576))) },
+      { state: stateOf(doc(paragraph("a".repeat(1_100_000)))) },
     ],
-    ["no content", { title: "x" }],
+    ["the old body of title and content", { title: "", content: doc() }],
+    ["no state", {}],
     ["a body that is not JSON", "{"],
   ])("422: %s, nothing is stored", async (_name, body) => {
     const author = await signUp();
 
-    const response = await request({
-      method: "POST",
-      path: "/documents",
-      token: author.token,
-      body,
-    });
+    const response = await postDocument(author, body);
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({
-      message: "Invalid document payload",
-    });
-
-    const rows = await database.client
-      .select({ id: documentModel.id })
-      .from(documentModel)
-      .where(eq(documentModel.ownerId, author.id));
-    expect(rows).toEqual([]);
+    expect(await response.json()).toEqual(INVALID_BODY);
+    expect(await ownedIds(author)).toEqual([]);
   });
 
   test("413: a body over the limit is refused before it is parsed", async () => {
     const author = await signUp();
 
-    const response = await request({
-      method: "POST",
-      path: "/documents",
-      token: author.token,
-      body: { title: "", content: doc(paragraph("a".repeat(3_000_000))) },
+    const response = await postDocument(author, {
+      state: "A".repeat(3_000_000),
     });
 
     expect(response.status).toBe(413);
@@ -406,10 +805,10 @@ describe("GET /documents", () => {
   test("200: only the caller's documents, newest update first, without content", async () => {
     const author = await signUp();
     const stranger = await signUp();
-    const oldest = await createDocument(author, {
-      title: "",
-      content: doc(heading("Oldest"), paragraph("First  line"), paragraph("x")),
-    });
+    const oldest = await createDocument(
+      author,
+      doc(heading("Oldest"), paragraph("First  line"), paragraph("x")),
+    );
     const newest = await createDocument(author);
     const middle = await createDocument(author);
     await createDocument(stranger);
@@ -589,18 +988,15 @@ describe("GET /documents", () => {
 describe("backfillDocumentExcerpts", () => {
   test("fills empty excerpts in batches, leaves updated_at, and a second run changes nothing", async () => {
     const author = await signUp();
-    const first = await createDocument(author, {
-      title: "",
-      content: doc(heading("One"), paragraph("First text")),
-    });
-    const second = await createDocument(author, {
-      title: "",
-      content: doc(heading("Two"), paragraph("Second text")),
-    });
-    const titleOnly = await createDocument(author, {
-      title: "",
-      content: doc(heading("Three")),
-    });
+    const first = await createDocument(
+      author,
+      doc(heading("One"), paragraph("First text")),
+    );
+    const second = await createDocument(
+      author,
+      doc(heading("Two"), paragraph("Second text")),
+    );
+    const titleOnly = await createDocument(author, doc(heading("Three")));
     // As rows saved before migration 0004 look.
     await database.client
       .update(documentModel)
@@ -665,583 +1061,38 @@ describe("GET /documents/:id", () => {
   });
 });
 
+// ADR-0010, decision 11: a document changes only through its collaboration
+// room. The old save route is gone, not refused: Hono's 404 for any route
+// it does not have, signed in or not.
 describe("PATCH /documents/:id", () => {
-  test("200: saves the content and raises the version", async () => {
+  test("404: the route no longer exists, and nothing is written", async () => {
     const author = await signUp();
-    const created = await createDocument(author);
-    const content = doc(heading("Renamed"), paragraph("Tuesday"));
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: { title: "", content, version: 1 },
-    });
-    const body = (await response.json()) as DocumentBody;
-
-    expect(response.status).toBe(200);
-    expect(body).toMatchObject({
-      id: created.id,
-      title: "Renamed",
-      content,
-      version: 2,
-      createdAt: created.createdAt,
-      access: "owner",
-    });
-    expect(Date.parse(body.updatedAt)).toBeGreaterThanOrEqual(
-      Date.parse(created.updatedAt),
-    );
-
-    const row = await storedRow(created.id);
-    expect(row?.version).toBe(2);
-    expect(row?.content).toEqual(content);
-    // The excerpt is rewritten with the content: "x" was the created one.
-    expect(row?.excerpt).toBe("Tuesday");
-    // The UPDATE sets updated_at itself; created_at stays.
-    expect(row?.updatedAt.getTime()).toBeGreaterThan(
-      row?.createdAt.getTime() ?? Infinity,
-    );
-  });
-
-  test("200: a javascript: link sent in an update loses its mark in the row", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc(paragraph("click", [editorLink("javascript:alert(1)")])),
-        version: 1,
-      },
-    });
-    const expected = doc(paragraph("click"));
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
-    expect((await storedRow(created.id))?.content).toEqual(expected);
-  });
-
-  // ADR-0009: a palette key and an alignment go through as sent; the
-  // default alignment (null, as the editor writes it) is not stored.
-  test("200: a highlight and alignments are stored and read back", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const aligned = (attrs?: { textAlign: null | string }): unknown => ({
-      type: "paragraph",
-      ...(attrs === undefined ? {} : { attrs }),
-      content: [
-        { type: "text", text: "plain " },
-        {
-          type: "text",
-          text: "marked",
-          marks: [{ type: "highlight", attrs: { color: "purple" } }],
-        },
-      ],
-    });
-    const centeredHeading = {
-      type: "heading",
-      attrs: { level: 1, textAlign: "center" },
-      content: [{ type: "text", text: "Plan" }],
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc(
-          centeredHeading,
-          aligned({ textAlign: "right" }),
-          aligned({ textAlign: null }),
-        ),
-        version: 1,
-      },
-    });
-    const expected = doc(
-      centeredHeading,
-      aligned({ textAlign: "right" }),
-      aligned(),
-    );
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
-
-    const read = await request({
-      method: "GET",
-      path: `/documents/${created.id}`,
-      token: author.token,
-    });
-
-    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
-  });
-
-  test.each([
-    ["a hex highlight colour", { type: "highlight", attrs: { color: "#ff0" } }],
-    [
-      "a CSS highlight colour",
-      { type: "highlight", attrs: { color: "red; x: y" } },
-    ],
-  ])("422: %s", async (_name, mark) => {
-    const author = await signUp();
-    const created = await createDocument(author);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: { title: "", content: doc(paragraph("x", [mark])), version: 1 },
-    });
-
-    expect(response.status).toBe(422);
-    expect((await storedRow(created.id))?.version).toBe(1);
-  });
-
-  test("200: a divider and callouts of both variants are stored, a missing variant as info", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const callout = (variant: string | undefined, text: string): unknown => {
-      return {
-        type: "callout",
-        ...(variant === undefined ? {} : { attrs: { variant } }),
-        content: [paragraph(text)],
-      };
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc(
-          heading("Plan"),
-          { type: "horizontalRule" },
-          callout("warning", "Careful"),
-          callout(undefined, "Note"),
-        ),
-        version: 1,
-      },
-    });
-    const expected = doc(
-      heading("Plan"),
-      { type: "horizontalRule" },
-      callout("warning", "Careful"),
-      callout("info", "Note"),
-    );
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
-
-    const row = await storedRow(created.id);
-    expect(row?.content).toEqual(expected);
-    expect(row?.excerpt).toBe("Careful Note");
-  });
-
-  test("200: code in a line and code blocks are stored, the text verbatim and a null language as plaintext", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const source = "\n  if (x) {\n\treturn 1;\n  }\n\n";
-    const codeBlock = (language: null | string, text?: string): unknown => {
-      return {
-        type: "codeBlock",
-        attrs: { language },
-        ...(text === undefined ? {} : { content: [{ type: "text", text }] }),
-      };
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc(
-          heading("Setup"),
-          paragraph("pnpm install", [{ type: "code" }]),
-          codeBlock("typescript", source),
-          codeBlock(null, "plain"),
-          codeBlock("bash"),
-        ),
-        version: 1,
-      },
-    });
-    const expected = doc(
-      heading("Setup"),
-      paragraph("pnpm install", [{ type: "code" }]),
-      codeBlock("typescript", source),
-      codeBlock("plaintext", "plain"),
-      codeBlock("bash"),
-    );
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
-
-    const row = await storedRow(created.id);
-    expect(row?.content).toEqual(expected);
-    // A code block is left out of the excerpt; code in a line is text.
-    expect(row?.excerpt).toBe("pnpm install");
-  });
-
-  // Tables (ADR-0009, decisions 3, 7 and 8): a header row, a merged cell,
-  // column widths and a formatted paragraph in a cell are stored, a cell
-  // without attrs gets the defaults written out, and the excerpt in the
-  // documents list holds the cells' text row by row.
-  test("200: a table is stored with its cell attributes, and its text is in the list's excerpt", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const cell = (
-      type: "tableCell" | "tableHeader",
-      text: string,
-      attrs?: unknown,
-    ): unknown => {
-      return {
-        type,
-        ...(attrs === undefined ? {} : { attrs }),
-        content: [paragraph(text)],
-      };
-    };
-    const row = (...cells: unknown[]): unknown => {
-      return { type: "tableRow", content: cells };
-    };
-    const formatted = {
-      type: "tableCell",
-      attrs: { colspan: 1, rowspan: 1, colwidth: [180] },
-      content: [
-        {
-          type: "paragraph",
-          attrs: { textAlign: "center" },
-          content: [
-            {
-              type: "text",
-              text: "Ada",
-              marks: [{ type: "highlight", attrs: { color: "yellow" } }],
-            },
-          ],
-        },
-      ],
-    };
-    const table = (lastCell: unknown): unknown => {
-      return {
-        type: "table",
-        content: [
-          row(
-            cell("tableHeader", "Team", {
-              colspan: 2,
-              rowspan: 1,
-              colwidth: [180, 0],
-            }),
-          ),
-          row(formatted, lastCell),
-        ],
-      };
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc(heading("Roster"), table(cell("tableCell", "Lead"))),
-        version: 1,
-      },
-    });
-    const expected = doc(
-      heading("Roster"),
-      table(
-        cell("tableCell", "Lead", { colspan: 1, rowspan: 1, colwidth: null }),
-      ),
-    );
-
-    expect(response.status).toBe(200);
-    expect(((await response.json()) as DocumentBody).content).toEqual(expected);
-
-    const read = await request({
-      method: "GET",
-      path: `/documents/${created.id}`,
-      token: author.token,
-    });
-
-    expect(((await read.json()) as DocumentBody).content).toEqual(expected);
-
-    const list = await request({
-      method: "GET",
-      path: "/documents",
-      token: author.token,
-    });
-    const { items } = (await list.json()) as {
-      items: { excerpt: string; id: string }[];
-    };
-
-    expect(items.find(({ id }) => id === created.id)?.excerpt).toBe(
-      "Team Ada Lead",
-    );
-  });
-
-  test("201: POST stores a table too", async () => {
-    const author = await signUp();
-    const table = {
-      type: "table",
-      content: [
-        {
-          type: "tableRow",
-          content: [
-            {
-              type: "tableHeader",
-              attrs: { colspan: 1, rowspan: 1, colwidth: [120] },
-              content: [paragraph("Name")],
-            },
-          ],
-        },
-      ],
-    };
-
-    const created = await createDocument(author, {
-      title: "",
-      content: doc(table),
-    });
-
-    expect(created.content).toEqual(doc(table));
-    expect((await storedRow(created.id))?.excerpt).toBe("Name");
-  });
-
-  test.each([
-    ["colwidth [0]", { colspan: 1, rowspan: 1, colwidth: [0] }],
-    ["colwidth [3000]", { colspan: 1, rowspan: 1, colwidth: [3000] }],
-    ["colwidth [1.5]", { colspan: 1, rowspan: 1, colwidth: [1.5] }],
-    ["colwidth not one per column", { colspan: 2, rowspan: 1, colwidth: [9] }],
-    ["colspan 51", { colspan: 51, rowspan: 1, colwidth: null }],
-    ["rowspan 0", { colspan: 1, rowspan: 0, colwidth: null }],
-  ])("422: a table cell with %s", async (_name, attrs) => {
-    const author = await signUp();
-    const created = await createDocument(author);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc({
-          type: "table",
-          content: [
-            {
-              type: "tableRow",
-              content: [
-                { type: "tableCell", attrs, content: [paragraph("x")] },
-              ],
-            },
-          ],
-        }),
-        version: 1,
-      },
-    });
-
-    expect(response.status).toBe(422);
-    expect((await storedRow(created.id))?.version).toBe(1);
-  });
-
-  // prosemirror-tables keeps a row whose columns are all covered by a
-  // rowspan from above as a row without cells.
-  test("200: a table row without cells under a rowspan is stored", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const table = {
-      type: "table",
-      content: [
-        {
-          type: "tableRow",
-          content: [
-            {
-              type: "tableCell",
-              attrs: { colspan: 1, rowspan: 2, colwidth: null },
-              content: [paragraph("Tall")],
-            },
-          ],
-        },
-        { type: "tableRow" },
-      ],
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: { title: "", content: doc(table), version: 1 },
-    });
-
-    expect(response.status).toBe(200);
-    expect((await storedRow(created.id))?.content).toEqual(doc(table));
-  });
-
-  test("422: a list in a table cell", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    const list = {
-      type: "bulletList",
-      content: [{ type: "listItem", content: [paragraph("x")] }],
-    };
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: {
-        title: "",
-        content: doc({
-          type: "table",
-          content: [
-            {
-              type: "tableRow",
-              content: [{ type: "tableCell", content: [list] }],
-            },
-          ],
-        }),
-        version: 1,
-      },
-    });
-
-    expect(response.status).toBe(422);
-  });
-
-  test("409: a stale version gets the stored version and writes nothing", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-    await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: { title: "", content: doc(paragraph("second")), version: 1 },
-    });
-    const before = await storedRow(created.id);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body: { title: "", content: doc(paragraph("stale")), version: 1 },
-    });
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      message: CONFLICT_MESSAGE,
-      version: 2,
-    });
-    expect(await storedRow(created.id)).toEqual(before);
-  });
-
-  test("two PATCHes from one version: exactly one 200 and one 409", async () => {
-    const author = await signUp();
-    const created = await createDocument(author);
-
-    const responses = await Promise.all(
-      ["tab A", "tab B"].map((text) =>
-        request({
-          method: "PATCH",
-          path: `/documents/${created.id}`,
-          token: author.token,
-          body: { title: "", content: doc(paragraph(text)), version: 1 },
-        }),
-      ),
-    );
-    const statuses = responses.map((response) => response.status).sort();
-
-    expect(statuses).toEqual([200, 409]);
-    expect((await storedRow(created.id))?.version).toBe(2);
-  });
-
-  test("404: someone else's document is neither changed nor revealed", async () => {
-    const author = await signUp();
-    const stranger = await signUp();
     const created = await createDocument(author);
     const before = await storedRow(created.id);
 
-    const responses = await Promise.all(
-      // The right version and a wrong one: neither may tell a conflict apart.
-      [1, 7].map((version) =>
-        request({
-          method: "PATCH",
-          path: `/documents/${created.id}`,
-          token: stranger.token,
-          body: { title: "", content: doc(paragraph("mine")), version },
-        }),
-      ),
-    );
-    const missing = await request({
-      method: "PATCH",
-      path: `/documents/${crypto.randomUUID()}`,
-      token: stranger.token,
-      body: { title: "", content: doc(paragraph("mine")), version: 1 },
-    });
+    const responses = await Promise.all([
+      request({
+        method: "PATCH",
+        path: `/documents/${created.id}`,
+        token: author.token,
+        body: { title: "", content: doc(paragraph("mine")), version: 1 },
+      }),
+      request({
+        method: "PATCH",
+        path: `/documents/${created.id}`,
+        body: { title: "", content: doc(paragraph("mine")), version: 1 },
+      }),
+    ]);
 
-    for (const response of [...responses, missing]) {
+    for (const response of responses) {
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual(NOT_FOUND_BODY);
     }
     expect(await storedRow(created.id)).toEqual(before);
-  });
-
-  test.each([
-    [
-      "an unknown node type",
-      { title: "", content: doc({ type: "image" }), version: 1 },
-    ],
-    ["no version", { title: "", content: doc(paragraph("x")) }],
-    // Past PostgreSQL's integer: must be a 422, not a query error and a 500.
-    [
-      "a version above int32",
-      { title: "", content: doc(paragraph("x")), version: 3_000_000_000 },
-    ],
-    [
-      "content over 1 MB",
-      { title: "", content: doc(paragraph("ж".repeat(600_000))), version: 1 },
-    ],
-    [
-      "a callout variant outside the allowed ones",
-      {
-        title: "",
-        content: doc({
-          type: "callout",
-          attrs: { variant: "danger" },
-          content: [paragraph("x")],
-        }),
-        version: 1,
-      },
-    ],
-    [
-      "a code block language outside the allowed ones",
-      {
-        title: "",
-        content: doc({
-          type: "codeBlock",
-          attrs: { language: "cobol" },
-          content: [{ type: "text", text: "DISPLAY 'X'." }],
-        }),
-        version: 1,
-      },
-    ],
-  ])("422: %s", async (_name, body) => {
-    const author = await signUp();
-    const created = await createDocument(author);
-
-    const response = await request({
-      method: "PATCH",
-      path: `/documents/${created.id}`,
-      token: author.token,
-      body,
-    });
-
-    expect(response.status).toBe(422);
-    expect((await storedRow(created.id))?.version).toBe(1);
   });
 });
 
 describe("without a session", () => {
-  test("401 on create, list, read and update", async () => {
+  test("401 on create, list and read", async () => {
     const id = crypto.randomUUID();
     const responses = await Promise.all([
       request({ method: "GET", path: "/documents" }),
@@ -1249,14 +1100,9 @@ describe("without a session", () => {
       request({
         method: "POST",
         path: "/documents",
-        body: { title: "", content: doc(paragraph("x")) },
+        body: { state: stateOf(doc(paragraph("x"))) },
       }),
       request({ method: "GET", path: `/documents/${id}` }),
-      request({
-        method: "PATCH",
-        path: `/documents/${id}`,
-        body: { title: "", content: doc(paragraph("x")), version: 1 },
-      }),
       request({
         method: "GET",
         path: `/documents/${id}`,

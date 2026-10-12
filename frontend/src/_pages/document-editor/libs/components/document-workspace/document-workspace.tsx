@@ -50,7 +50,8 @@ type Properties = {
   // edit. The new document's name shows outside this component too, in the
   // top bar and the sidebar.
   onHeadingChange?: (heading: string | null) => void;
-  // Told about every edit to the text, with the editor: the page's autosave.
+  // Told about every edit to the text, with the editor (the page's Retry
+  // puts focus back in it).
   onEdit?: (editor: Editor) => void;
   // The document's Y.Doc, already synced with its room (ADR-0010): the
   // editor is bound to it rather than given `content`, which then serves

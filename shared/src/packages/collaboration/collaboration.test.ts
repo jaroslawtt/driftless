@@ -8,7 +8,9 @@ import {
 } from "../documents/documents";
 import { COLLABORATION_FRAGMENT_NAME } from "./libs/constants/constants";
 import {
+  decodeCollaborationState,
   documentContentToYXmlFragment,
+  encodeCollaborationState,
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "./libs/helpers/helpers";
@@ -413,5 +415,52 @@ describe("getDocumentSchemaVersion", () => {
         nodeTypes: types.nodeTypes.filter((type) => type !== "callout"),
       }),
     ).not.toBe(version);
+  });
+});
+
+describe("encodeCollaborationState и decodeCollaborationState", () => {
+  it("состояние Y.Doc переживает base64 туда и обратно и даёт тот же текст", () => {
+    const doc = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Привет, мир" }],
+          },
+        ],
+      },
+      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    const state = Y.encodeStateAsUpdate(doc);
+    const encoded = encodeCollaborationState(state);
+    const copy = new Y.Doc();
+
+    expect(encoded).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+    expect(decodeCollaborationState(encoded)).toEqual(state);
+
+    Y.applyUpdate(copy, decodeCollaborationState(encoded));
+
+    expect(
+      yXmlFragmentToDocumentContent(
+        copy.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    ).toEqual(
+      yXmlFragmentToDocumentContent(
+        doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    );
+  });
+
+  it("большое состояние (больше одного куска String.fromCharCode) и все 256 значений байта", () => {
+    const state = new Uint8Array(100_000).map((_value, index) => index % 256);
+
+    expect(decodeCollaborationState(encodeCollaborationState(state))).toEqual(
+      state,
+    );
+    expect(encodeCollaborationState(new Uint8Array([0, 0]))).toBe("AAA=");
   });
 });

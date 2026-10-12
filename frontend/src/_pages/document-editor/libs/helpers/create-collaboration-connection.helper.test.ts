@@ -15,7 +15,10 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "./create-collaboration-connection.helper";
-import { type CollaborationTicketActionResult } from "~/packages/documents/documents";
+import {
+  type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
+} from "~/packages/documents/documents";
 
 // jsdom не открывает websocket: FakeSocket — то, что видит провайдер, а
 // Room — сервер комнаты в памяти (y-protocols, как backend): sync step 1
@@ -236,9 +239,10 @@ const getText = (doc: Y.Doc): string => {
 
 let tickets = 0;
 let access: "editor" | "owner" | "viewer" = "editor";
-let ticketResult: (() => CollaborationTicketActionResult) | null = null;
+let ticketResult: (() => CollaborationTicketAfterLeavingActionResult) | null =
+  null;
 const getTicket = vi.fn(
-  (): Promise<CollaborationTicketActionResult> =>
+  (): Promise<CollaborationTicketAfterLeavingActionResult> =>
     Promise.resolve(
       ticketResult?.() ?? {
         status: "success",
@@ -250,6 +254,8 @@ const onAccessChange = vi.fn();
 let states: CollaborationConnectionState[] = [];
 // Свои правки и подтверждения сервера: живут рядом с Y.Doc страницы.
 let pendingChanges = createPendingChanges();
+// Клиенты, которых страница видела в состоянии сервера: тоже рядом с Y.Doc.
+let knownClientIds = new Set<number>();
 let connection: CollaborationConnection | null = null;
 let clientDoc = new Y.Doc();
 
@@ -264,6 +270,7 @@ const start = (
     document: clientDoc,
     access: pageAccess,
     pendingChanges: changes,
+    knownClientIds,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -332,6 +339,7 @@ beforeEach(() => {
   states = [];
   clientDoc = new Y.Doc();
   pendingChanges = createPendingChanges();
+  knownClientIds = new Set<number>();
 });
 
 afterEach(() => {
@@ -536,6 +544,32 @@ describe("createCollaborationConnection", () => {
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  // Страницу покинули до ack: её соединение закрыто, правки досылает новое
+  // соединение на том же Y.Doc (sendAfterLeaving). Комната к этому моменту
+  // пересобрана из JSON — новое соединение узнаёт это по клиентам, которых
+  // видело прежнее, и не шлёт свой Y.Doc.
+  it("новое соединение на том же Y.Doc отказывает пересобранной комнате, как прежнее", async () => {
+    const page = start();
+
+    await openSocket();
+    page.destroy();
+    typeInClient("!");
+    FakeSocket.room = new Room(createRoomDoc());
+
+    start();
+
+    const second = await openSocket();
+
+    expect(getStatus()).toBe("reloaded-elsewhere");
+    expect(
+      second.sent.filter(([type]) => type === CollaborationYjsMessageType.SYNC),
+    ).toEqual([
+      [CollaborationYjsMessageType.SYNC, syncProtocol.messageYjsSyncStep1],
+    ]);
+    expect(FakeSocket.room.received).toEqual([]);
+    expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
   });
 
   it("fail(content-error) — конечное состояние, соединение закрыто", async () => {
@@ -815,6 +849,78 @@ describe("createCollaborationConnection", () => {
       status: "saved",
       hasUnconfirmedChanges: false,
     });
+  });
+
+  // Новый документ (collaboration/03): комната начинается с состояния,
+  // ушедшего в POST /documents, а правка, сделанная, пока запрос шёл, есть
+  // только в Y.Doc вкладки. Страница посчитала обе и подтвердила первую
+  // ответом POST.
+  it("новый документ: правка, сделанная до соединения, неподтверждена ещё до синхронизации и доходит с ней", async () => {
+    clientDoc = createRoomDoc();
+
+    const posted = new Y.Doc();
+
+    Y.applyUpdate(posted, Y.encodeStateAsUpdate(clientDoc));
+    FakeSocket.room = new Room(posted);
+    typeInClient(" world");
+    pendingChanges.made = 2;
+    pendingChanges.confirmed = 1;
+    access = "owner";
+
+    start("owner");
+
+    // Закрытие вкладки спрашивает уже сейчас: правку несёт только эта
+    // вкладка.
+    expect(states.at(-1)).toMatchObject({
+      status: "connecting",
+      hasUnconfirmedChanges: true,
+    });
+
+    const socket = await openSocket();
+
+    socket.deliver();
+
+    expect(states.at(-1)).toMatchObject({
+      status: "saved",
+      hasUnconfirmedChanges: false,
+    });
+    expect(getText(FakeSocket.room.doc)).toBe(
+      "<paragraph>Hello world</paragraph>",
+    );
+  });
+
+  // Досылающее соединение (sendAfterLeaving) закрывается в onAccessChange:
+  // таймер на 5 s, поставленный после этого, destroy уже не снимет.
+  it("destroy внутри onAccessChange — таймера access-changed нет", async () => {
+    access = "viewer";
+    onAccessChange.mockImplementationOnce(() => {
+      connection?.destroy();
+      connection = null;
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onAccessChange).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(states.map(({ status }) => status)).not.toContain("access-changed");
+  });
+
+  // Ticket досылающего соединения не уводит страницу на вход: без сессии он
+  // отвечает unauthorized, и соединение закрывается, не пробуя снова.
+  it("ticket unauthorized — конечное состояние, новых попыток нет", async () => {
+    ticketResult = (): CollaborationTicketAfterLeavingActionResult => ({
+      status: "unauthorized",
+    });
+    start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getStatus()).toBe("unavailable");
+    expect(FakeSocket.instances).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getTicket).toHaveBeenCalledOnce();
   });
 
   it("destroy до истечения 5 s после смены роли — access-changed не наступает", async () => {

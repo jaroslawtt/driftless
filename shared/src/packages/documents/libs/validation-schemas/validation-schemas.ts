@@ -13,5 +13,3 @@ export {
   shareLinkJoinResponse as shareLinkJoinResponseValidationSchema,
   shareLinkResponse as shareLinkResponseValidationSchema,
 } from "./document-sharing.validation-schema";
-export { documentUpdate as documentUpdateValidationSchema } from "./document-update.validation-schema";
-export { documentVersionConflictResponse as documentVersionConflictResponseValidationSchema } from "./document-version-conflict-response.validation-schema";

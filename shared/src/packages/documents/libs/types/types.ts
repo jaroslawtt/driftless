@@ -29,5 +29,3 @@ export {
   type ShareLinkJoinResponseDto,
   type ShareLinkResponseDto,
 } from "./document-sharing-dto.type";
-export { type DocumentUpdateRequestDto } from "./document-update-request-dto.type";
-export { type DocumentVersionConflictResponseDto } from "./document-version-conflict-response-dto.type";

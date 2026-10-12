@@ -1,19 +1,5 @@
-import {
-  type DocumentAccessValue,
-  type DocumentContent,
-  DocumentRole,
-} from "@shared/index";
-import {
-  and,
-  count,
-  desc,
-  eq,
-  exists,
-  isNull,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { type DocumentAccessValue, type DocumentContent } from "@shared/index";
+import { and, count, desc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { userModel } from "../users/user.model";
@@ -32,14 +18,6 @@ import { type DatabaseExecutor } from "~/libs/packages/database/database";
 type AccessedDocument = {
   id: string;
   userId: string;
-};
-
-type UpdateParameters = AccessedDocument & {
-  content: DocumentContent;
-  excerpt: string;
-  title: string;
-  // The version the caller's copy started from.
-  version: number;
 };
 
 type CollaborationStateParameters = {
@@ -110,10 +88,16 @@ class DocumentRepository implements Pick<
     this.client = client;
   }
 
-  public async create(document: DocumentEntity): Promise<DocumentEntity> {
+  // `collaborationState`: the new document's Y.Doc (ADR-0010, decision 6),
+  // written in the same INSERT; null leaves the room to build it from the
+  // content when it first opens the document.
+  public async create(
+    document: DocumentEntity,
+    collaborationState: null | Uint8Array = null,
+  ): Promise<DocumentEntity> {
     const [row] = await this.client
       .insert(documentModel)
-      .values(document.toNewObject())
+      .values({ ...document.toNewObject(), collaborationState })
       .returning(documentColumns);
 
     if (!row) {
@@ -176,11 +160,12 @@ class DocumentRepository implements Pick<
   // title and excerpt derived from it, the version raised by one and
   // updated_at the time of the room's last change, in one UPDATE. Not
   // scoped by a caller: the room checked each connection's access when it
-  // joined. A room's first write of a document with no state yet carries
-  // the version the room read (`initialVersion`) and matches only while
-  // the row still has no state and that version: a PATCH from the old
-  // editor in between wins, and the answer is `conflict` (ADR-0010,
-  // «Уточнение 2026-10-06»). `missing`: the document no longer exists.
+  // joined. A room's first write of a document with no state yet (one
+  // saved before Yjs) carries the version the room read (`initialVersion`)
+  // and matches only while the row still has no state and that version:
+  // any other write in between wins, and the answer is `conflict`
+  // (ADR-0010, «Уточнение 2026-10-06»). `missing`: the document no longer
+  // exists.
   public async saveCollaborationState({
     content,
     excerpt,
@@ -312,7 +297,8 @@ class DocumentRepository implements Pick<
   }
 
   // The stored version and the caller's access, or null when the caller has
-  // no access to such a document.
+  // no access to such a document: the collaboration ticket and the sharing
+  // routes read the caller's role with it.
   public async findAccessibleVersion(
     accessed: AccessedDocument,
   ): Promise<null | { access: DocumentAccessValue; version: number }> {
@@ -327,59 +313,6 @@ class DocumentRepository implements Pick<
       .limit(1);
 
     return row ?? null;
-  }
-
-  // One conditional UPDATE: the access check, the version check and the
-  // write are the same statement, so two saves from one version cannot both
-  // pass (the second waits for the first's row lock, then sees the raised
-  // version and matches nothing), and no read comes before the write. Only
-  // the owner or an editor matches. Returns null when no row matched: a
-  // missing or inaccessible id, a viewer, or a stale version; the caller
-  // tells them apart. A document with a collaboration state matches nothing
-  // either: its room owns the content, and a save from the old editor would
-  // overwrite it, so the caller answers a conflict (ADR-0010, decision 11,
-  // until PATCH goes in ticket collaboration/03).
-  public async updateIfVersion({
-    content,
-    excerpt,
-    id,
-    title,
-    userId,
-    version,
-  }: UpdateParameters): Promise<DocumentEntity | null> {
-    const [row] = await this.client
-      .update(documentModel)
-      .set({
-        content,
-        excerpt,
-        title,
-        version: sql`${documentModel.version} + 1`,
-        updatedAt: sql`now()`,
-      })
-      .where(
-        and(
-          eq(documentModel.id, id),
-          or(
-            eq(documentModel.ownerId, userId),
-            exists(
-              this.client
-                .select({ one: sql`1` })
-                .from(documentMemberModel)
-                .where(
-                  and(
-                    membershipOf(userId),
-                    eq(documentMemberModel.role, DocumentRole.EDITOR),
-                  ),
-                ),
-            ),
-          ),
-          eq(documentModel.version, version),
-          isNull(documentModel.collaborationState),
-        ),
-      )
-      .returning(documentColumns);
-
-    return row ? DocumentEntity.initialize(row) : null;
   }
 }
 

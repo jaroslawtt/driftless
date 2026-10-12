@@ -15,8 +15,8 @@ const SEED_CONVERTER_VERSION = 1;
 // unwritten and build it again; a client still holding the first build then
 // sends it back on reconnect. Built with the same id from the same content
 // by the same converter, both builds are the same structs, and Yjs merges
-// them into one text instead of two. Content changed by PATCH comes with a
-// new version, hence new ids.
+// them into one text instead of two. Content changed by another write
+// comes with a new version, hence new ids.
 const getSeedClientId = ({
   converterVersion = SEED_CONVERTER_VERSION,
   documentId,

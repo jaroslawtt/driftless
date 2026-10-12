@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { isStorableText } from "../helpers/is-storable-text/is-storable-text.helper";
-import { documentContent } from "./document-content.validation-schema";
+import { DocumentValidationRule } from "../enums/enums";
 
-// POST /documents. The title is a fallback: the backend stores the text of
-// the content's first heading when there is one (ADR-0007, decision 2).
+// POST /documents: the new document's Y.Doc as one Yjs update
+// (Y.encodeStateAsUpdate), in base64 (ADR-0010, decision 6). The backend
+// derives the content, title and excerpt from it, as a room's write does,
+// so the request carries neither.
 const documentCreate = z.strictObject({
-  title: z.string().refine(isStorableText),
-  content: documentContent,
+  state: z.base64().min(1).max(DocumentValidationRule.STATE_MAX_LENGTH),
 });
 
 export { documentCreate };

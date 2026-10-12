@@ -1,6 +1,7 @@
 export {
   type CollaborationTicket,
   type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
 } from "./collaboration-ticket-action-result.type";
 export { type DocumentCreateActionResult } from "./document-create-action-result.type";
 export { type DocumentSaveFailure } from "./document-save-failure.type";
@@ -13,5 +14,4 @@ export {
   type DocumentSharingMember,
   type ShareLinkActionResult,
 } from "./document-sharing.type";
-export { type DocumentUpdateActionResult } from "./document-update-action-result.type";
 export { type ShareLinkJoinActionState } from "./share-link-join-action-state.type";

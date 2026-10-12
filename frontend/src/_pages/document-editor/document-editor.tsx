@@ -155,7 +155,7 @@ type NewDocumentProperties = {
 //
 // `?draft=` names this draft (getNewDocumentPath). The provider is keyed by
 // it, so "New document" clicked here — a link with another id — remounts the
-// draft: title, text, templates and autosave start over. The bare route is
+// draft: title, text, templates and its Y.Doc start over. The bare route is
 // a draft too.
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,

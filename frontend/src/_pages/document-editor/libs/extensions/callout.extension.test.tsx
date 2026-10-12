@@ -2,7 +2,7 @@ import {
   documentContentValidationSchema,
   sanitizeDocumentContent,
 } from "@shared/index";
-import { act, within } from "@testing-library/react";
+import { act, waitFor, within } from "@testing-library/react";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
@@ -28,8 +28,9 @@ beforeAll(() => {
 });
 
 vi.mock("~/packages/documents/documents", () => ({
-  documentCreateAction: vi.fn(),
-  documentUpdateAction: vi.fn(),
+  // Первая правка нового документа создаёт его сразу (ADR-0010); здесь
+  // создание не проверяется, и ответ не приходит.
+  documentCreateAction: vi.fn(() => new Promise(() => undefined)),
 }));
 
 // name="value": строки с двойными кавычками внутри линтер и Prettier
@@ -735,6 +736,12 @@ describe("разделитель и callout: режим чтения", () => {
 
     act(() => {
       root.unmount();
+    });
+    // useEditor уничтожает редактор через setTimeout(1) после размонтирования.
+    // Тест в файле последний: без ожидания таймер мог сработать уже после
+    // того, как vitest убрал jsdom, и упасть на window is not defined.
+    await waitFor(() => {
+      expect(textboxEditor.isDestroyed).toBe(true);
     });
     container.remove();
     consoleError.mockRestore();

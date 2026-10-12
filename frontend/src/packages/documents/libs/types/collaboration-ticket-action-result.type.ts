@@ -18,4 +18,16 @@ type CollaborationTicketActionResult =
   | { status: "not-found" }
   | { status: "success"; data: CollaborationTicket };
 
-export { type CollaborationTicket, type CollaborationTicketActionResult };
+// The ticket for the connection that sends a left page's last changes
+// (collaborationTicketAfterLeavingAction): the same answers, and
+// `unauthorized` — no session cookie, or a 401 — where the other action
+// redirects.
+type CollaborationTicketAfterLeavingActionResult =
+  | CollaborationTicketActionResult
+  | { status: "unauthorized" };
+
+export {
+  type CollaborationTicket,
+  type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
+};

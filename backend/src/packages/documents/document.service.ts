@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DOCUMENT_TITLE,
   DocumentAccess,
   type DocumentAccessValue,
   type DocumentCreateRequestDto,
@@ -9,7 +10,6 @@ import {
   type DocumentSharedListResponseDto,
   type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
-  type DocumentUpdateRequestDto,
   getDocumentExcerpt,
   getDocumentTitle,
   sanitizeDocumentContent,
@@ -17,10 +17,10 @@ import {
 import { DocumentEntity } from "./document.entity";
 import { type DocumentRepository } from "./document.repository";
 import {
-  DocumentForbiddenError,
   DocumentNotFoundError,
-  DocumentVersionConflictError,
+  DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
+import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
 import { type ILiveDocumentSource } from "./libs/interfaces/interfaces";
 import {
   type DocumentSharedSummaryObject,
@@ -40,10 +40,8 @@ type Constructor = {
     | "countShared"
     | "create"
     | "findAccessible"
-    | "findAccessibleVersion"
     | "findOwnedPage"
     | "findSharedPage"
-    | "updateIfVersion"
   >;
 };
 
@@ -108,24 +106,34 @@ const toDocumentSharedSummary = ({
   };
 };
 
-// What is stored for a request's title and content (ADR-0007, decision 4):
-// the content rebuilt by sanitizeDocumentContent, which drops links whose
-// href getLinkHref refuses, the title from its first heading and the
+// What is stored for a new document's state (ADR-0010, decision 6), as a
+// room's write stores it: the Y.Doc checked and repaired
+// (readDocumentState), the content derived from it and rebuilt by
+// sanitizeDocumentContent, which drops links whose href getLinkHref
+// refuses, the title from its first heading (else "Untitled") and the
 // excerpt a list shows from the text after it.
-const toStored = ({ content, title }: DocumentCreateRequestDto) => {
-  const sanitized = sanitizeDocumentContent(content);
+const toStored = ({ state }: DocumentCreateRequestDto) => {
+  const read = readDocumentState(state);
+
+  if (read === null) {
+    throw new DocumentStateInvalidError();
+  }
+
+  const content = sanitizeDocumentContent(read.content);
 
   return {
-    content: sanitized,
-    excerpt: getDocumentExcerpt(sanitized),
-    title: getDocumentTitle({ content: sanitized, fallback: title }),
+    collaborationState: read.state,
+    content,
+    excerpt: getDocumentExcerpt(content),
+    title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
   };
 };
 
-// Documents and who may use them (ADR-0007, ADR-0008). Knows nothing about
-// HTTP: a document the caller neither owns nor is a member of rejects with
-// DocumentNotFoundError, a viewer's save with DocumentForbiddenError, a
-// stale version with DocumentVersionConflictError.
+// Documents and who may use them (ADR-0007, ADR-0008, ADR-0010). Knows
+// nothing about HTTP: a document the caller neither owns nor is a member
+// of rejects with DocumentNotFoundError, a new document's state that is
+// not a valid document with DocumentStateInvalidError. Changes to a
+// document go through its collaboration room, not through this service.
 class DocumentService {
   private readonly database: Constructor["database"];
 
@@ -154,8 +162,10 @@ class DocumentService {
     ownerId: string;
     payload: DocumentCreateRequestDto;
   }): Promise<DocumentResponseDto> {
+    const { collaborationState, ...stored } = toStored(payload);
     const document = await this.documentRepository.create(
-      DocumentEntity.initializeNew({ ...toStored(payload), ownerId }),
+      DocumentEntity.initializeNew({ ...stored, ownerId }),
+      collaborationState,
     );
 
     return toDocumentResponse(document, DocumentAccess.OWNER);
@@ -226,49 +236,8 @@ class DocumentService {
     );
   }
 
-  public async update({
-    payload,
-    ...accessed
-  }: AccessedDocument & {
-    payload: DocumentUpdateRequestDto;
-  }): Promise<DocumentResponseDto> {
-    const updated = await this.documentRepository.updateIfVersion({
-      ...accessed,
-      ...toStored(payload),
-      version: payload.version,
-    });
-
-    if (updated !== null) {
-      // Only the owner and editors match the UPDATE.
-      return toDocumentResponse(
-        updated,
-        updated.toObject().ownerId === accessed.userId
-          ? DocumentAccess.OWNER
-          : DocumentAccess.EDITOR,
-      );
-    }
-
-    // Nothing matched. The second query is scoped by access too, so an id
-    // the caller cannot reach reads as missing and never as a conflict; a
-    // viewer is refused whatever version they sent.
-    const current =
-      await this.documentRepository.findAccessibleVersion(accessed);
-
-    if (current === null) {
-      throw new DocumentNotFoundError();
-    }
-
-    if (current.access === DocumentAccess.VIEWER) {
-      throw new DocumentForbiddenError();
-    }
-
-    throw new DocumentVersionConflictError({
-      currentVersion: current.version,
-    });
-  }
-
   // One read-only REPEATABLE READ transaction: the page and the total come
-  // from one snapshot, so a save or create between the two queries cannot
+  // from one snapshot, so a room's write or a create between the two queries cannot
   // make them disagree. A single query with count(*) over () would lose
   // the total on a page past the end, where no row comes back.
   private async readPage<T>(

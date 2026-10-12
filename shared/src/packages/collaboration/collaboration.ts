@@ -7,7 +7,10 @@ export {
 } from "./libs/enums/enums";
 export {
   applyDocumentContentRepairs,
+  checkYjsDocument,
+  decodeCollaborationState,
   documentContentToYXmlFragment,
+  encodeCollaborationState,
   getDocumentContentRepairs,
   getDocumentSchemaVersion,
   repairDocumentContent,

@@ -570,9 +570,9 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
         return;
       }
 
-      // The old editor saved the document after the room read it: its
-      // version wins, and the room, built from older content, closes
-      // unwritten. A Reload opens the saved document.
+      // Something else wrote the row after the room read it: its version
+      // wins, and the room, built from older content, closes unwritten. A
+      // Reload opens the stored document.
       if (result === "conflict") {
         void this.close(entry, CollaborationCloseCode.PROTOCOL_CONFLICT, true);
 

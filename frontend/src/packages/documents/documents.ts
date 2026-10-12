@@ -1,14 +1,14 @@
-// Client components import this barrel (the editor's autosave and its Share
+// Client components import this barrel (the editor's saving and its Share
 // dialog), so it holds only server actions, which reach the browser as
 // references, and types. The read that touches cookies lives behind its own
 // barrel, `api/api.ts`.
 export {
   collaborationTicketAction,
+  collaborationTicketAfterLeavingAction,
   documentCreateAction,
   documentMemberDeleteAction,
   documentMemberUpdateAction,
   documentSharingGetAction,
-  documentUpdateAction,
   shareLinkDeleteAction,
   shareLinkJoinAction,
   shareLinkRegenerateAction,
@@ -17,6 +17,7 @@ export {
 export {
   type CollaborationTicket,
   type CollaborationTicketActionResult,
+  type CollaborationTicketAfterLeavingActionResult,
   type DocumentCreateActionResult,
   type DocumentMemberActionResult,
   type DocumentSaveResponse,
@@ -24,7 +25,6 @@ export {
   type DocumentSharingActionResult,
   type DocumentSharingDeleteActionResult,
   type DocumentSharingMember,
-  type DocumentUpdateActionResult,
   type ShareLinkActionResult,
   type ShareLinkJoinActionState,
 } from "./libs/types/types";

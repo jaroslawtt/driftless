@@ -34,7 +34,8 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
   createdLabel,
   content,
 }) => {
-  const { access, collaboration } = useDocumentSave();
+  const { access, collaboration, yDocument, reportContentError } =
+    useDocumentSave();
   const isEditable =
     access !== DocumentAccess.VIEWER &&
     (collaboration === null || !isCollaborationFinal(collaboration.status));
@@ -59,8 +60,8 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
       content={content}
       isEditable={isEditable}
       collaboration={{
-        document: collaboration.document,
-        onContentError: collaboration.reportContentError,
+        document: yDocument,
+        onContentError: reportContentError,
       }}
     />
   );

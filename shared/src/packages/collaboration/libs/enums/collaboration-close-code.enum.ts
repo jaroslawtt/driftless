@@ -15,8 +15,8 @@ const CollaborationCloseCode = {
   ACCESS_REVOKED: 4403,
   // The document no longer exists.
   DOCUMENT_DELETED: 4404,
-  // The document is open in a room of another protocol, or was saved by
-  // the old editor (PATCH) before the room's first write.
+  // The document is open in a room of another protocol, or its row was
+  // written by something else between the room's read and its first write.
   PROTOCOL_CONFLICT: 4409,
   // The document's Y.Doc state, or a message, a queue of messages or
   // presence, grew past its limit.

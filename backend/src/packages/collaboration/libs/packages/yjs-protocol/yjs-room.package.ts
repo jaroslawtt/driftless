@@ -1,5 +1,6 @@
 import {
   applyDocumentContentRepairs,
+  checkYjsDocument,
   COLLABORATION_FRAGMENT_NAME,
   CollaborationCloseCode,
   CollaborationYjsMessageType,
@@ -24,7 +25,7 @@ import {
   type ICollaborationRoom,
 } from "../../interfaces/interfaces";
 import { TokenBucket } from "../websocket/websocket";
-import { checkYjsDocument, getSeedClientId } from "./libs/helpers/helpers";
+import { getSeedClientId } from "./libs/helpers/helpers";
 import { type YjsRoomLimits } from "./libs/types/types";
 
 type AwarenessChanges = {

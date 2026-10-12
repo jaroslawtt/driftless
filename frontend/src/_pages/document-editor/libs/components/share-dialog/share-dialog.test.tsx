@@ -52,8 +52,9 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
 
 vi.mock("~/packages/documents/documents", () => ({
   collaborationTicketAction: vi.fn(),
-  documentCreateAction: vi.fn(),
-  documentUpdateAction: vi.fn(),
+  // Первая правка нового документа создаёт его сразу (ADR-0010); здесь
+  // создание не проверяется, и ответ не приходит.
+  documentCreateAction: vi.fn(() => new Promise(() => undefined)),
   documentSharingGetAction: vi.fn(),
   shareLinkUpdateAction: vi.fn(),
   shareLinkDeleteAction: vi.fn(),

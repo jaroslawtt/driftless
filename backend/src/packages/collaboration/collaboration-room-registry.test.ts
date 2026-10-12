@@ -284,12 +284,12 @@ describe("CollaborationRoomRegistry", () => {
     ]);
   });
 
-  test("a PATCH between the read and the first write wins: the room closes with 4409 unwritten", async () => {
+  test("another write between the read and the first write wins: the room closes with 4409 unwritten", async () => {
     const { connect, registry, repository } = setUp();
     const connection = connect();
 
     await Bun.sleep(20);
-    // The old editor saved the document: a new version, still no state.
+    // Something else wrote the row: a new version, still no state.
     repository.version = 2;
     change(registry, connection);
     await Bun.sleep(TIMING.saveDelay + 30);

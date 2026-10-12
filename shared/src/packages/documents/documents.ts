@@ -44,8 +44,6 @@ export {
   type DocumentSharedSummaryDto,
   type DocumentSharingResponseDto,
   type DocumentSummaryDto,
-  type DocumentUpdateRequestDto,
-  type DocumentVersionConflictResponseDto,
   type ShareLinkJoinResponseDto,
   type ShareLinkResponseDto,
 } from "./libs/types/types";
@@ -59,8 +57,6 @@ export {
   documentRoleUpdateValidationSchema,
   documentSharedListResponseValidationSchema,
   documentSharingResponseValidationSchema,
-  documentUpdateValidationSchema,
-  documentVersionConflictResponseValidationSchema,
   shareLinkJoinResponseValidationSchema,
   shareLinkResponseValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
