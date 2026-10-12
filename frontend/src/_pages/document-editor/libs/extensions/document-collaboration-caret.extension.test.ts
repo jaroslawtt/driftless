@@ -17,8 +17,10 @@ import {
 import * as Y from "yjs";
 import {
   getCaretLabelPlacement,
+  getScrollContentBox,
   getCollaborationSelectionAttributes,
   renderCollaborationCaret,
+  writeCaretLabelPlacement,
 } from "./document-collaboration-caret.extension";
 import { getDocumentExtensions } from "./get-document-extensions";
 
@@ -257,5 +259,65 @@ describe("getCaretLabelPlacement", () => {
         container: CONTAINER,
       }).align,
     ).toBe("end");
+  });
+});
+
+// PR #44 re-review: placement is measured against the scroll content, so a
+// scroll cannot change it, and an unchanged placement writes nothing.
+describe("getScrollContentBox", () => {
+  const container = (scrollTop: number, scrollLeft: number): HTMLElement => {
+    return {
+      getBoundingClientRect: () => ({
+        top: 100,
+        left: 50,
+        bottom: 400,
+        right: 690,
+      }),
+      clientTop: 0,
+      clientLeft: 0,
+      clientWidth: 640,
+      clientHeight: 300,
+      scrollTop,
+      scrollLeft,
+      firstElementChild: {
+        getBoundingClientRect: () => ({ width: 900, height: 1200 }),
+      },
+    } as unknown as HTMLElement;
+  };
+
+  it("одна и та же коробка содержимого при любой прокрутке", () => {
+    // The caret moves on screen with the scroll; the content box with it.
+    const still = getScrollContentBox(container(0, 0));
+    const scrolled = getScrollContentBox(container(200, 120));
+
+    expect(still).toEqual({ top: 100, left: 50, bottom: 1300, right: 950 });
+    expect(scrolled).toEqual({
+      top: -100,
+      left: -70,
+      bottom: 1100,
+      right: 830,
+    });
+  });
+});
+
+describe("writeCaretLabelPlacement", () => {
+  it("пишет атрибуты только когда место изменилось", () => {
+    const caret = document.createElement("span");
+    const observer = new MutationObserver(() => undefined);
+
+    observer.observe(caret, { attributes: true });
+    writeCaretLabelPlacement(caret, { placement: "below", align: "end" });
+
+    expect(observer.takeRecords()).toHaveLength(2);
+
+    writeCaretLabelPlacement(caret, { placement: "below", align: "end" });
+
+    expect(observer.takeRecords()).toHaveLength(0);
+
+    writeCaretLabelPlacement(caret, { placement: "above", align: "end" });
+
+    expect(observer.takeRecords()).toHaveLength(1);
+    expect(caret.dataset["placement"]).toBe("above");
+    observer.disconnect();
   });
 });

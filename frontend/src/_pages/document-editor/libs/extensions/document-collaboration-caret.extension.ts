@@ -179,13 +179,51 @@ const getScrollParent = (element: HTMLElement): HTMLElement | null => {
   return null;
 };
 
+// The box a container's content occupies, in viewport coordinates: its
+// on-screen box moved back by the scroll offsets and as large as its own
+// client area or its first child (a wide table, the code), whichever is
+// larger. A caret moves with the content when the container scrolls, so a
+// scroll changes neither side of the comparison: a label measured at the
+// top of the view does not stay "below" after the page scrolls on.
+const getScrollContentBox = (container: HTMLElement): Box => {
+  const rect = container.getBoundingClientRect();
+  const child = container.firstElementChild?.getBoundingClientRect();
+  const top = rect.top + container.clientTop - container.scrollTop;
+  const left = rect.left + container.clientLeft - container.scrollLeft;
+
+  return {
+    top,
+    left,
+    bottom: top + Math.max(container.clientHeight, child?.height ?? 0),
+    right: left + Math.max(container.clientWidth, child?.width ?? 0),
+  };
+};
+
+// Writes a label's place, touching only an attribute whose value changed.
+const writeCaretLabelPlacement = (
+  caret: HTMLElement,
+  { placement, align }: CaretLabelPlacement,
+): void => {
+  if (caret.dataset["placement"] !== placement) {
+    caret.dataset["placement"] = placement;
+  }
+
+  if (caret.dataset["align"] !== align) {
+    caret.dataset["align"] = align;
+  }
+};
+
 // Every caret label placed after each redraw (getCaretLabelPlacement); the
 // carets inside a table or a code block against that, the rest against the
-// page's scroll area, looked up on each pass (the editor's view is created
-// before React moves it into the page). Attribute changes inside a widget
-// are not ProseMirror's to observe.
-const placeCaretLabels = (root: HTMLElement): void => {
-  let scrollParent: HTMLElement | null | undefined;
+// page's scroll area (`getPageScroller`, which the plugin view caches). All
+// carets are measured first and written after, so a write never forces the
+// next caret's read to lay the page out again. Attribute changes inside a
+// widget are not ProseMirror's to observe.
+const placeCaretLabels = (
+  root: HTMLElement,
+  getPageScroller: () => HTMLElement | null,
+): void => {
+  const placements: [HTMLElement, CaretLabelPlacement][] = [];
 
   for (const caret of root.querySelectorAll<HTMLElement>(
     ".collaboration-caret",
@@ -194,21 +232,22 @@ const placeCaretLabels = (root: HTMLElement): void => {
       ".collaboration-caret__label",
     );
     const container =
-      caret.closest<HTMLElement>(".tableWrapper, pre") ??
-      (scrollParent ??= getScrollParent(root));
+      caret.closest<HTMLElement>(".tableWrapper, pre") ?? getPageScroller();
 
-    if (label === null || container === null) {
-      continue;
+    if (label !== null && container !== null) {
+      placements.push([
+        caret,
+        getCaretLabelPlacement({
+          caret: caret.getBoundingClientRect(),
+          label: { height: label.offsetHeight, width: label.offsetWidth },
+          container: getScrollContentBox(container),
+        }),
+      ]);
     }
+  }
 
-    const { placement, align } = getCaretLabelPlacement({
-      caret: caret.getBoundingClientRect(),
-      label: { height: label.offsetHeight, width: label.offsetWidth },
-      container: container.getBoundingClientRect(),
-    });
-
-    caret.dataset["placement"] = placement;
-    caret.dataset["align"] = align;
+  for (const [caret, placement] of placements) {
+    writeCaretLabelPlacement(caret, placement);
   }
 };
 
@@ -226,11 +265,26 @@ const DocumentCollaborationCaret = CollaborationCaret.extend({
       ...(this.parent?.() ?? []),
       new Plugin({
         key: new PluginKey("collaborationCaretLabels"),
-        view: (view): PluginView => ({
-          update: (): void => {
-            placeCaretLabels(view.dom);
-          },
-        }),
+        view: (view): PluginView => {
+          // Found on first use: the view is created before React moves it
+          // into the page. Found again if the editor was moved since.
+          let pageScroller: HTMLElement | null = null;
+          const getPageScroller = (): HTMLElement | null => {
+            if (pageScroller?.contains(view.dom) !== true) {
+              pageScroller = getScrollParent(view.dom);
+            }
+
+            return pageScroller;
+          };
+
+          return {
+            update: (): void => {
+              if (view.dom.querySelector(".collaboration-caret") !== null) {
+                placeCaretLabels(view.dom, getPageScroller);
+              }
+            },
+          };
+        },
       }),
     ];
   },
@@ -253,5 +307,7 @@ export {
   getCaretLabelPlacement,
   getCollaborationSelectionAttributes,
   getDocumentCollaborationCaret,
+  getScrollContentBox,
   renderCollaborationCaret,
+  writeCaretLabelPlacement,
 };

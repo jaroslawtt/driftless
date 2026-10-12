@@ -918,7 +918,10 @@ table's wrapper, a code block's `pre`, else the page's scroll area;
 `getCaretLabelPlacement`): `data-placement="below"` on a container's
 first line, `"line"` (over the line) with no room either way, and
 `data-align="end"` (leftwards) near the right edge, so a label is never
-cut off and never grows a scroll area; a selection is
+cut off and never grows a scroll area (measured against the scroll
+content, not its on-screen box, so a scroll changes nothing; all carets
+are measured before any is written, and only a changed value is); a
+selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
 `CollaboratorPresence` (`libs/components/collaborator-presence/`) lists
