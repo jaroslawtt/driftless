@@ -1,11 +1,13 @@
 "use client";
 import {
   COLLABORATION_FRAGMENT_NAME,
+  type CollaborationUser,
   DocumentAccess,
   type DocumentAccessValue,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
   encodeCollaborationState,
+  getPresenceColor,
 } from "@shared/index";
 import { type Editor } from "@tiptap/react";
 import { useRouter } from "next/navigation";
@@ -20,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Awareness } from "y-protocols/awareness";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { NEW_DOCUMENT } from "../../constants/constants";
 import {
@@ -57,6 +60,13 @@ type DocumentSave = {
   // first sync fills it; the new document's, built from NEW_DOCUMENT, which
   // the editor works on from the start.
   yDocument: Doc;
+  // This tab's presence in the document's room (ADR-0010, decision 14) and
+  // who the signed-in user is there: the carets of the others in the editor
+  // and the avatars in the top bar come from it. null while the page is
+  // rendered on the server, which keeps no presence.
+  presence: null | { awareness: Awareness; user: CollaborationUser };
+  // The signed-in user as presence shows them, on the server too.
+  user: CollaborationUser;
   // Where the connection to the document's room stands; null until there
   // is a document to connect to (on /documents/new, until the first edit
   // created it).
@@ -81,6 +91,8 @@ type Properties = PropsWithChildren<{
   // The caller's access from GET /documents/:id; the owner's on a draft,
   // which only its author can open.
   access: DocumentAccessValue;
+  // The signed-in user (GET /auth/me): the first avatar in the top bar.
+  user: { id: string; name: string };
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -136,6 +148,7 @@ const sendAfterLeaving = ({
     documentId,
     document,
     pendingChanges,
+    awareness: null,
     knownClientIds,
     access,
     getTicket: collaborationTicketAfterLeavingAction,
@@ -209,6 +222,7 @@ const createDocument = (isNew: boolean): Doc => {
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
+  user: { id: userId, name: userName },
   children,
 }) => {
   const router = useRouter();
@@ -227,6 +241,30 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Y.Doc for the same reason: every connection on this Y.Doc refuses a
   // room rebuilt from the stored JSON (createCollaborationConnection).
   const [knownClientIds] = useState(() => new Set<number>());
+  // This tab's presence, next to its Y.Doc for the same reason: every
+  // connection of the page sends it (createCollaborationConnection), and
+  // the editor's carets need it from the editor's first render, which on
+  // /documents/new comes before any connection. Only in the browser: an
+  // Awareness runs a timer, which a server render would leave behind.
+  // A ref, not a useState initializer: React calls an initializer twice in
+  // StrictMode, and the copy it drops would keep its 3 s timer running.
+  const awarenessRef = useRef<Awareness | null | undefined>(undefined);
+
+  if (awarenessRef.current === undefined) {
+    awarenessRef.current =
+      typeof window === "undefined" ? null : new Awareness(yDocument);
+  }
+
+  const awareness = awarenessRef.current;
+  const awarenessDestroy = useRef<null | ReturnType<typeof setTimeout>>(null);
+  const user = useMemo(
+    (): CollaborationUser => ({
+      id: userId,
+      name: userName,
+      color: getPresenceColor(userId),
+    }),
+    [userId, userName],
+  );
   const [connectionState, setConnectionState] = useState(CONNECTING);
   const connection = useRef<CollaborationConnection | null>(null);
   const editor = useRef<Editor | null>(null);
@@ -329,6 +367,27 @@ const DocumentSaveProvider: FC<Properties> = ({
     }, 0);
   }, [knownClientIds, pendingChanges, yDocument]);
 
+  // The presence ends with the page. Destroyed a task later, not in the
+  // cleanup itself: React runs a cleanup and the effect again in
+  // development, and the page keeps the same Awareness through it.
+  useEffect(() => {
+    if (awareness === null) {
+      return;
+    }
+
+    if (awarenessDestroy.current !== null) {
+      clearTimeout(awarenessDestroy.current);
+      awarenessDestroy.current = null;
+    }
+
+    return (): void => {
+      awarenessDestroy.current = setTimeout(() => {
+        awarenessDestroy.current = null;
+        awareness.destroy();
+      }, 0);
+    };
+  }, [awareness]);
+
   useEffect(() => {
     if (!isNew) {
       return;
@@ -378,6 +437,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       documentId,
       document: yDocument,
       pendingChanges,
+      awareness,
       knownClientIds,
       access,
       getTicket: collaborationTicketAction,
@@ -415,7 +475,15 @@ const DocumentSaveProvider: FC<Properties> = ({
         });
       }
     };
-  }, [yDocument, pendingChanges, knownClientIds, documentId, access, router]);
+  }, [
+    yDocument,
+    pendingChanges,
+    awareness,
+    knownClientIds,
+    documentId,
+    access,
+    router,
+  ]);
 
   const isGuarded =
     draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;
@@ -451,6 +519,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       isNew,
       access,
       yDocument,
+      presence: awareness === null ? null : { awareness, user },
+      user,
       collaboration: document === null ? null : connectionState,
       reportContentError: (): void => {
         connection.current?.fail("content-error");
@@ -467,7 +537,17 @@ const DocumentSaveProvider: FC<Properties> = ({
         reloadPage();
       },
     }),
-    [draftStatus, document, isNew, access, yDocument, connectionState, create],
+    [
+      draftStatus,
+      document,
+      isNew,
+      access,
+      yDocument,
+      awareness,
+      user,
+      connectionState,
+      create,
+    ],
   );
 
   return <DocumentSaveContext value={value}>{children}</DocumentSaveContext>;

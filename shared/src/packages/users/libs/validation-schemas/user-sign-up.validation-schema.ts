@@ -11,6 +11,10 @@ const userSignUp = z.object({
       UserValidationRule.FULL_NAME_MIN_LENGTH,
       UserValidationMessage.FULL_NAME_TOO_SHORT,
     )
+    .max(
+      UserValidationRule.FULL_NAME_MAX_LENGTH,
+      UserValidationMessage.FULL_NAME_TOO_LONG,
+    )
     .refine(
       (fullName) => !hasControlCharacter(fullName),
       UserValidationMessage.FULL_NAME_INVALID_CHARACTERS,

@@ -8,6 +8,7 @@ const UserValidationMessage = {
   INVALID_CREDENTIALS: "Invalid email or password",
   FULL_NAME_REQUIRED: "Full name is required",
   FULL_NAME_TOO_SHORT: "Full name must be at least 2 characters",
+  FULL_NAME_TOO_LONG: "Full name must be at most 100 characters",
   FULL_NAME_INVALID_CHARACTERS:
     "Full name contains characters that are not allowed",
   PASSWORD_REQUIRED: "Password is required",

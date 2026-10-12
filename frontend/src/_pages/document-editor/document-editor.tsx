@@ -15,12 +15,8 @@ import { RECENT_DOCUMENTS_LIMIT } from "./libs/constants/constants";
 import { getDocumentLabels } from "./libs/helpers/helpers";
 import { type EditorRecentDocument } from "./libs/types/types";
 import { AppSidebar } from "~/libs/components/components";
-import { AppRoute, AvatarTone } from "~/libs/enums/enums";
-import {
-  getDocumentPath,
-  getNameParts,
-  getNewDocumentPath,
-} from "~/libs/helpers/helpers";
+import { AppRoute } from "~/libs/enums/enums";
+import { getDocumentPath, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocument, getDocuments } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSignOutAction } from "~/packages/users/users";
@@ -66,8 +62,8 @@ const getRecentDocuments = async (
 // DocumentSaveProvider's connection (ADR-0010), which also feeds the
 // connection's status in the top bar. The document's `access` (ADR-0008)
 // goes to the provider too: a viewer reads live without toolbar, an
-// editor edits, the owner also gets Share. The signed-in user is the one
-// avatar in the top bar. The sidebar lists the user's own recent documents
+// editor edits, the owner also gets Share. The top bar's avatars are the
+// people in the document's room, the signed-in user first. The sidebar lists the user's own recent documents
 // (GET /documents); a shared document open here is not among them and is
 // added on top as the current page (RecentDocumentsNav). Like
 // the Documents screen it awaits the signed-in user before rendering, so a
@@ -77,17 +73,17 @@ const getRecentDocuments = async (
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { id } = await params;
   const now = new Date();
-  const [{ fullName, email }, document, recentDocuments] = await Promise.all([
-    getCurrentUser(),
-    getDocument(id),
-    getRecentDocuments(now),
-  ]);
+  const [{ id: userId, fullName, email }, document, recentDocuments] =
+    await Promise.all([
+      getCurrentUser(),
+      getDocument(id),
+      getRecentDocuments(now),
+    ]);
 
   if (document === null) {
     notFound();
   }
 
-  const { initials, shortName } = getNameParts(fullName);
   const { editedLabel, createdLabel, recentLabel } = getDocumentLabels(
     document,
     now,
@@ -102,6 +98,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       key={`${document.id}:${document.access}`}
       document={{ id: document.id, version: document.version }}
       access={document.access}
+      user={{ id: userId, name: fullName }}
     >
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
@@ -121,12 +118,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
           />
         </AppSidebar>
         <main className="flex min-w-0 flex-1 flex-col">
-          <EditorTopBar
-            title={document.title}
-            collaborators={[
-              { name: shortName, initials, tone: AvatarTone.DARK },
-            ]}
-          />
+          <EditorTopBar title={document.title} />
           <CollaborativeDocumentWorkspace
             title={document.title}
             editedLabel={editedLabel}
@@ -148,8 +140,8 @@ type NewDocumentProperties = {
 // the first edit (ADR-0007, decision 5), so the draft has no document id and
 // lives at its own route; the first edit creates it and moves the address
 // to /documents/<id> without reloading (DocumentSaveProvider). A reload
-// before that starts the draft again. The signed-in user is the one avatar
-// in the top bar. The draft's
+// before that starts the draft again. Until the document exists the
+// signed-in user is the one avatar in the top bar. The draft's
 // name is typed in the editor and shown in the top bar and the sidebar, so
 // the page sits inside DraftDocumentProvider, which carries it between them.
 //
@@ -160,19 +152,23 @@ type NewDocumentProperties = {
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
-  const [{ fullName, email }, { draft }, recentDocuments] = await Promise.all([
-    getCurrentUser(),
-    searchParams,
-    getRecentDocuments(new Date()),
-  ]);
-  const { initials, shortName } = getNameParts(fullName);
+  const [{ id: userId, fullName, email }, { draft }, recentDocuments] =
+    await Promise.all([
+      getCurrentUser(),
+      searchParams,
+      getRecentDocuments(new Date()),
+    ]);
   const draftId = typeof draft === "string" ? draft : "";
   const draftPath =
     draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId);
 
   return (
     <DraftDocumentProvider key={draftId}>
-      <DocumentSaveProvider document={null} access={DocumentAccess.OWNER}>
+      <DocumentSaveProvider
+        document={null}
+        access={DocumentAccess.OWNER}
+        user={{ id: userId, name: fullName }}
+      >
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar
             fullName={fullName}
@@ -185,12 +181,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
             />
           </AppSidebar>
           <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar
-              title={<DraftDocumentTitle />}
-              collaborators={[
-                { name: shortName, initials, tone: AvatarTone.DARK },
-              ]}
-            />
+            <EditorTopBar title={<DraftDocumentTitle />} />
             <NewDocumentWorkspace />
           </main>
         </div>

@@ -1,4 +1,8 @@
-export { COLLABORATION_FRAGMENT_NAME } from "./libs/constants/constants";
+export {
+  COLLABORATION_FRAGMENT_NAME,
+  PRESENCE_COLORS,
+  type PresenceColor,
+} from "./libs/constants/constants";
 export {
   CollaborationApiPath,
   CollaborationCloseCode,
@@ -13,15 +17,18 @@ export {
   encodeCollaborationState,
   getDocumentContentRepairs,
   getDocumentSchemaVersion,
+  getPresenceColor,
   repairDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "./libs/helpers/helpers";
 export {
   type CollaborationTicketRequestDto,
+  type CollaborationUser,
   type CollaborationTicketResponseDto,
   type DocumentContentRepair,
 } from "./libs/types/types";
 export {
   collaborationTicketRequestValidationSchema,
   collaborationTicketResponseValidationSchema,
+  collaborationUserValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";

@@ -11,6 +11,7 @@ import {
   getDocumentExcerpt,
   getDocumentSchemaVersion,
   getDocumentTitle,
+  getPresenceColor,
   sanitizeDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
@@ -140,12 +141,12 @@ const request = async ({
   });
 };
 
-const signUp = async (): Promise<User> => {
+const signUp = async (fullName = "Ada Lovelace"): Promise<User> => {
   const response = await request({
     method: "POST",
     path: "/auth/sign-up",
     body: {
-      fullName: "Ada Lovelace",
+      fullName,
       email: `collaboration-${crypto.randomUUID()}@example.com`,
       password: "lovelace1",
       hasAcceptedTerms: true,
@@ -1245,5 +1246,49 @@ describe("DocumentRepository.saveCollaborationState", () => {
         initialVersion: 2,
       }),
     ).toBe("conflict");
+  });
+});
+
+describe("presence in a Yjs room (ticket collaboration/04)", () => {
+  test("others see the name from the database, not the client's, and lose the presence as soon as it disconnects", async () => {
+    const owner = await signUp("Grace Hopper");
+    const viewer = await signUp("Ada Lovelace");
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const [a, c] = await Promise.all([
+      connect({ documentId, user: owner }),
+      connect({ documentId, user: viewer }),
+    ]);
+
+    c.provider.awareness.setLocalStateField("user", {
+      id: owner.id,
+      name: "Someone else",
+      color: "#ff0000",
+    });
+
+    await waitFor(() => {
+      // The state that carries `user`, not the empty one sent on connect.
+      return (
+        a.provider.awareness.getStates().get(c.doc.clientID)?.["user"] !==
+        undefined
+      );
+    });
+
+    expect(a.provider.awareness.getStates().get(c.doc.clientID)).toEqual({
+      user: {
+        id: viewer.id,
+        name: "Ada Lovelace",
+        color: getPresenceColor(viewer.id),
+      },
+    });
+
+    // Closed without a goodbye from the client: the room removes it.
+    c.provider.ws?.close();
+
+    await waitFor(() => {
+      return !a.provider.awareness.getStates().has(c.doc.clientID);
+    });
   });
 });

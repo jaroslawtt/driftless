@@ -17,6 +17,8 @@ export {
   collaborationTicketRequestValidationSchema,
   type CollaborationTicketResponseDto,
   collaborationTicketResponseValidationSchema,
+  type CollaborationUser,
+  collaborationUserValidationSchema,
   CollaborationYjsMessageType,
   decodeCollaborationState,
   documentContentToYXmlFragment,
@@ -24,6 +26,9 @@ export {
   type DocumentContentRepair,
   getDocumentContentRepairs,
   getDocumentSchemaVersion,
+  getPresenceColor,
+  PRESENCE_COLORS,
+  type PresenceColor,
   repairDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "./packages/collaboration/collaboration";

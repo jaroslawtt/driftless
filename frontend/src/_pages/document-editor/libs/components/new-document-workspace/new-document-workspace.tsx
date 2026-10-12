@@ -23,8 +23,14 @@ const NEW_DOCUMENT_COLUMN_CLASS = "pt-14 [&_.document-content>h1]:mb-2.5";
 // read-only, as on a stored document.
 const NewDocumentWorkspace: FC = () => {
   const { setHeading } = useDraftDocument();
-  const { document, yDocument, collaboration, reportContentError, onEdit } =
-    useDocumentSave();
+  const {
+    document,
+    yDocument,
+    presence,
+    collaboration,
+    reportContentError,
+    onEdit,
+  } = useDocumentSave();
   const isEditable =
     collaboration === null || !isCollaborationFinal(collaboration.status);
 
@@ -44,6 +50,7 @@ const NewDocumentWorkspace: FC = () => {
       onEdit={onEdit}
       collaboration={{
         document: yDocument,
+        presence,
         onContentError: reportContentError,
       }}
       renderEmptyState={(editor) => <EmptyDocumentState editor={editor} />}

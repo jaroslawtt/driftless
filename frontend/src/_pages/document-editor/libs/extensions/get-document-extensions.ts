@@ -1,9 +1,13 @@
-import { COLLABORATION_FRAGMENT_NAME } from "@shared/index";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type CollaborationUser,
+} from "@shared/index";
 import { Collaboration } from "@tiptap/extension-collaboration";
 import { TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { type Extensions } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { type Awareness } from "y-protocols/awareness";
 import { type Doc } from "yjs";
 import { getBlockPlaceholder } from "../helpers/helpers";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
@@ -13,6 +17,7 @@ import { CollaborationReadOnly } from "./collaboration-read-only.extension";
 import { CollaborationTrailingNode } from "./collaboration-trailing-node.extension";
 import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentCodeBlock } from "./document-code-block.extension";
+import { getDocumentCollaborationCaret } from "./document-collaboration-caret.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
@@ -62,14 +67,23 @@ import { SlashMenu } from "./slash-menu.extension";
 // with Yjs's undo (Mod-z, Mod-y, Shift-Mod-z: only this client's changes)
 // in place of StarterKit's undoRedo, and CollaborationTrailingNode in place
 // of its trailingNode (decision 13), and CollaborationReadOnly, which keeps
-// a read-only editor from writing to the Y.Doc. It adds no node or mark
-// either: the static render and the summary use the list without it.
+// a read-only editor from writing to the Y.Doc. With `presence` (the
+// page's, ADR-0010, decision 14) it also draws everyone else's caret and
+// selection and sends this editor's own, a viewer's too
+// (DocumentCollaborationCaret). It adds no node or mark either: the static
+// render and the summary use the list without it.
 const getDocumentExtensions = (
   editedLabel: string,
   {
     isEditable = false,
     collaboration = null,
-  }: { isEditable?: boolean; collaboration?: null | { document: Doc } } = {},
+  }: {
+    isEditable?: boolean;
+    collaboration?: null | {
+      document: Doc;
+      presence?: null | { awareness: Awareness; user: CollaborationUser };
+    };
+  } = {},
 ): Extensions => {
   const editingExtensions = isEditable ? [SlashMenu] : [];
   const collaborationExtensions =
@@ -82,6 +96,9 @@ const getDocumentExtensions = (
           }),
           CollaborationTrailingNode,
           CollaborationReadOnly,
+          ...(collaboration.presence
+            ? [getDocumentCollaborationCaret(collaboration.presence)]
+            : []),
         ];
 
   return [

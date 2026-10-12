@@ -61,7 +61,9 @@ the Tiptap content schema and the pure helpers `getLinkHref`, `sanitizeDocumentC
 `getDocumentExcerpt`); `packages/collaboration` — `CollaborationApiPath`,
 `CollaborationProtocol`, `CollaborationCloseCode`,
 `CollaborationYjsMessageType`, the ticket DTOs and schemas,
-`COLLABORATION_FRAGMENT_NAME` (`"default"`), `getDocumentSchemaVersion`
+`COLLABORATION_FRAGMENT_NAME` (`"default"`), `getDocumentSchemaVersion`,
+the presence palette `PRESENCE_COLORS` (`PresenceColor`), `getPresenceColor`
+and `CollaborationUser` with `collaborationUserValidationSchema`,
 and the schema-free Yjs converters `documentContentToYXmlFragment` /
 `yXmlFragmentToDocumentContent`, the check of a Y.Doc
 `checkYjsDocument` (the room's and `POST /documents`') and the base64 pair
@@ -204,8 +206,9 @@ exists, an OT branch would add its own). Limits and timings live in
 `sessionPlugin`, body ≤ 1 KiB: 413, bad body 422, no access 404 as
 everywhere) → `{ ticket, expiresAt, access }`
 (`collaborationTicketResponseValidationSchema`): 32 random bytes from the
-token package, kept in memory by SHA-256 with the user, document, session
-token hash and schema version, valid 30 s, single use, at most 20 live per
+token package, kept in memory by SHA-256 with the user (and their full
+name, for presence), document, session token hash and schema version,
+valid 30 s, single use, at most 20 live per
 user (a 21st drops that user's oldest; `CollaborationTicketStore`).
 `GET /collaboration/yjs/:documentId?ticket=` checks, before any upgrade,
 that the process is not stopping (503), the `Origin` against
@@ -253,7 +256,20 @@ A refused change is neither applied nor sent; the copy is rebuilt (about
 connection, not back to its author (≤ 64 KiB a message, else 4413; past
 60 at once or 30 a second only the latest waits for the next token, the
 rest are dropped; queries answered once per 5 s); an empty presence
-message every 10 s keeps y-websocket's 30 s watchdog quiet. Writes
+message every 10 s keeps y-websocket's 30 s watchdog quiet. The room
+vouches for presence (ADR-0010, decision 14; ticket collaboration/04):
+a connection's first presence message with a state it may pin pins that
+entry's client id — not a removal, not the room's own id, not an id
+pinned for another user in the room's life (kept per id even after that
+user leaves, so nobody takes it during their reconnect); another
+connection of the same user takes it over —, every other entry is
+dropped, a state that is not an object is dropped, an unreadable message
+closes with 4422, `user` becomes `{ id, name: fullName, color:
+getPresenceColor(id) }` with the name cut to 100 UTF-16 units (an older
+account's longer name),
+and the clock is the room's own (one past the last it knew), so a new
+connection of the same tab is seen at once. A leaving connection's state
+is removed for everyone at once (`removeAwarenessStates`). Writes
 (`saveCollaborationState`: state, `content` after
 `sanitizeDocumentContent`, `title`, `excerpt`, `version + 1`,
 `updated_at` = the room's last change, in one UPDATE) come 2 s after the
@@ -354,7 +370,9 @@ name, SQLSTATE, constraint name): a Drizzle query error's message and params
 carry the row being written, email and password hash included. `HttpCode`
 lives in `backend/src/libs/enums/` and moves to `shared` once the frontend
 needs it. The shared schemas reject control characters (U+0000–U+001F,
-U+007F) in names and emails.
+U+007F) in names and emails, and sign-up a full name over 100 characters
+(`UserValidationRule.FULL_NAME_MAX_LENGTH`, "Full name must be at most
+100 characters": presence sends the name in every message).
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.
@@ -473,7 +491,10 @@ light theme only, `foreground-700`, `foreground-600` (text) and
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
 it), the highlight palette `highlight-yellow`, `-green`, `-blue`,
-`-red`, `-purple` (ADR-0009), and the document callout's fills and frames
+`-red`, `-purple` (ADR-0009), the presence palette `presence-<key>`
+for each `PRESENCE_COLORS` key (a caret, its name label and an avatar,
+with `presence-foreground`, white, on it: 5.02:1 or more) plus the
+selection tints `--presence-<key>-selection` (used as `var()`), and the document callout's fills and frames
 `callout-info`, `callout-info-border`, `callout-warning`,
 `callout-warning-border`, and the code block's syntax colours
 `--code-keyword`, `-string`, `-comment`, `-constant`, `-title`,
@@ -503,7 +524,8 @@ version — Tiptap releases every package together, so upgrade them together.
 The live editing (ADR-0010, decision 1) adds, pinned the same way: `yjs`
 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (only its client
 `WebsocketProvider`), `@tiptap/y-tiptap` 3.0.9,
-`@tiptap/extension-collaboration` 3.31.3 and `lib0` 0.2.119 (imported for
+`@tiptap/extension-collaboration` 3.31.3,
+`@tiptap/extension-collaboration-caret` 3.31.3 and `lib0` 0.2.119 (imported for
 `lib0/decoding`); `yjs` is one version in all three packages. It lives in `frontend/src/_pages/document-editor/`. On `/documents/[id]`,
 `DocumentWorkspace` is the editing client component, wrapped by
 `CollaborativeDocumentWorkspace` for the live editing (toolbar, text, word count share
@@ -868,9 +890,47 @@ double the text). Its ticket comes from
 cookie and a 401 come back as `unauthorized` (through
 `requestApiWithSessionOrUnauthorized`) and the connection closes, since a
 redirect from a server action would move the page the user went to, with
-the left document in `?next=`. Presence leaves the tab at most ten times a second (the
-provider's awareness listener is replaced by a throttled one; nothing
-sets a cursor yet). `CollaborativeDocumentWorkspace` shows
+the left document in `?next=`. Presence (ADR-0010, decision 14; ticket collaboration/04, its
+«Решения») is the page's: `DocumentSaveProvider` creates one `Awareness`
+next to the Y.Doc (in the browser only; destroyed a task after unmount)
+and hands it to every connection of the page and to the editor;
+`sendAfterLeaving`'s connection gets `awareness: null`, an awareness of
+its own with no local state; it sends no presence and reads none (the
+room's join message may still hold the left page's state under the tab's
+client id, which would otherwise become its local state and go back
+out). It leaves the tab at most
+ten times a second, and only this tab's own state (the provider's
+listener is replaced by a throttled one that would otherwise also send
+back what the room sent). The editor draws everyone else's caret and
+selection with `DocumentCollaborationCaret`
+(`libs/extensions/document-collaboration-caret.extension.ts`, on
+`@tiptap/extension-collaboration-caret`, a viewer's editor too):
+`user.color` in presence is a palette key, and y-tiptap draws only
+`#rrggbb` (and warns on every redraw otherwise), so the extension reads
+presence through `getCaretAwareness`, which hands it a copy of each
+state the room vouched for with a fixed `color` and the key in
+`presenceColor`. A caret is `span.collaboration-caret[data-color]`
+(`aria-hidden`: inside the text box anything it said would split the
+words it sits in; the avatar list says who is here), a 2px bar in
+negative margins that takes no width, with the name above it; after
+each redraw a plugin places every label against what would clip it (a
+table's wrapper, a code block's `pre`, else the page's scroll area;
+`getCaretLabelPlacement`): `data-placement="below"` on a container's
+first line, `"line"` (over the line) with no room either way, and
+`data-align="end"` (leftwards) near the right edge, so a label is never
+cut off and never grows a scroll area (measured against the scroll
+content, not its on-screen box, so a scroll changes nothing; all carets
+are measured before any is written, and only a changed value is); a
+selection is
+`span.collaboration-selection[data-color]`; colours from the
+`--presence-*` tokens in `.document-content`. The top bar's
+`CollaboratorPresence` (`libs/components/collaborator-presence/`) lists
+the people in the room from the same awareness (`getPresenceUsers`: the
+user first, each person once, however many tabs), as a list "People in
+this document" whose items read the full name ("(you)" for the user);
+from five people on, three avatars and "+N" ("and N more: …"). Coming
+and going is not announced. The page passes the signed-in user
+(`{ id, name }` from `GET /auth/me`) to the provider. `CollaborativeDocumentWorkspace` shows
 `PendingDocumentWorkspace` — the same frame and static HTML, no editor —
 until the first sync, then mounts `DocumentWorkspace` with `collaboration:
 { document, onContentError }` (no `content`): an editor bound to the
@@ -957,7 +1017,8 @@ in its context (`/documents/new` passes `owner`), and keys the provider by
 `<id>:<access>`, so a soft navigation that brings another role recreates
 the connection and the editor. A `viewer` gets a
 read-only editor (`DocumentWorkspace`'s `isEditable`: Tiptap `editable:
-false`, `aria-readonly`, no formatting toolbar, no "Untitled" / "Start
+false`, `aria-readonly`, `tabindex="0"` so the reader's selection, which
+presence shares only while the editor has focus, reaches the others, no formatting toolbar, no "Untitled" / "Start
 writing" hints, before mount either), "View only" (`ViewOnlyBadge`) where
 `SaveStatus` would be, and sends no change: its connection only receives
 (the server drops a viewer's updates anyway). An `editor` works as the owner does, without Share. The owner's

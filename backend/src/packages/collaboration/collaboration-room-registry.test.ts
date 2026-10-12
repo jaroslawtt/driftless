@@ -36,6 +36,8 @@ class FakeConnection implements ICollaborationConnection {
 
   public readonly userId: string;
 
+  public readonly userName = "Ada Lovelace";
+
   private readonly onClose: (connection: FakeConnection) => void;
 
   public constructor(
@@ -491,6 +493,7 @@ describe("CollaborationTicketStore", () => {
     schemaVersion: "v",
     sessionTokenHash: "hash",
     userId: "user",
+    userName: "Ada Lovelace",
   };
 
   test("a ticket is redeemed once", () => {

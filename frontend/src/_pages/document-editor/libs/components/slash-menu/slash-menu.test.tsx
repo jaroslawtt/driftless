@@ -58,6 +58,8 @@ afterEach(() => {
 });
 
 // Заголовок-название, абзац с текстом, пустая строка и пункт чек-листа.
+const USER = { id: "user-id", name: "Ada Lovelace" };
+
 const CONTENT = {
   type: "doc",
   content: [
@@ -726,7 +728,7 @@ describe("Меню «/»", () => {
   it("новый документ: «/» под названием прячет шаблоны, пустой Heading 2 возвращает их", async () => {
     render(
       <DraftDocumentProvider>
-        <DocumentSaveProvider document={null} access="owner">
+        <DocumentSaveProvider document={null} access="owner" user={USER}>
           <NewDocumentWorkspace />
         </DocumentSaveProvider>
       </DraftDocumentProvider>,
@@ -855,7 +857,7 @@ describe("Меню «Insert»", () => {
   it("у пустого нового документа кнопка неактивна и меню не открывает", async () => {
     render(
       <DraftDocumentProvider>
-        <DocumentSaveProvider document={null} access="owner">
+        <DocumentSaveProvider document={null} access="owner" user={USER}>
           <NewDocumentWorkspace />
         </DocumentSaveProvider>
       </DraftDocumentProvider>,
