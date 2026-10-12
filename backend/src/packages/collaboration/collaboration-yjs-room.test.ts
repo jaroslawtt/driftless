@@ -1,5 +1,6 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
+  CollaborationCloseCode,
   CollaborationYjsMessageType,
   type DocumentAccessValue,
   type DocumentContent,
@@ -60,6 +61,10 @@ class Client implements ICollaborationConnection {
   public readonly inbox: Uint8Array[] = [];
 
   public readonly role: DocumentAccessValue;
+
+  public readonly accessReadAt = 0;
+
+  public readonly sessionTokenHash = "session";
 
   public readonly userId: string;
 
@@ -326,6 +331,76 @@ describe("YjsRoom: what the content check cannot see is refused", () => {
       type: "doc",
       content: [paragraph("Start")],
     });
+  });
+});
+
+describe("YjsRoom: a viewer's change (ticket collaboration/05)", () => {
+  test("a viewer's sync step 2 and update with nothing new stay; one with a change is closed with 4000, not applied or sent", () => {
+    const { changes, room } = createRoom();
+    const editor = join(room, "editor", { userId: "editor" });
+    const viewer = join(room, "viewer", { userId: "viewer" });
+
+    // A deletion in the room's history comes back in every step 2.
+    room.message(
+      editor,
+      updateMessage(
+        edit(editor, (fragment) => {
+          appendParagraph(fragment, "gone");
+        }),
+      ),
+    );
+    room.message(
+      editor,
+      updateMessage(
+        edit(editor, (fragment) => {
+          fragment.delete(fragment.length - 1, 1);
+        }),
+      ),
+    );
+    deliver(viewer);
+    room.message(viewer, step2Message(Y.encodeStateAsUpdate(viewer.doc)));
+    room.message(viewer, updateMessage(Y.encodeStateAsUpdate(viewer.doc)));
+    // An empty update: no struct, no delete set.
+    room.message(viewer, updateMessage(new Uint8Array([0, 0])));
+
+    expect(viewer.closes).toEqual([]);
+
+    const before = changes.length;
+
+    editor.inbox.splice(0);
+    room.message(
+      viewer,
+      updateMessage(
+        edit(viewer, (fragment) => {
+          appendParagraph(fragment, "from the viewer");
+        }),
+      ),
+    );
+
+    expect(viewer.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(changes).toHaveLength(before);
+    expect(editor.inbox).toEqual([]);
+    expect(JSON.stringify(contentOf(reread(room)))).not.toContain(
+      "from the viewer",
+    );
+  });
+
+  test("setRole to viewer: the next change is closed with 4000 instead of applied", () => {
+    const { room } = createRoom();
+    const lowered = join(room, "editor");
+
+    room.setRole(lowered, "viewer");
+    room.message(
+      lowered,
+      updateMessage(
+        edit(lowered, (fragment) => {
+          appendParagraph(fragment, "too late");
+        }),
+      ),
+    );
+
+    expect(lowered.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(JSON.stringify(contentOf(reread(room)))).not.toContain("too late");
   });
 });
 

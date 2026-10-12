@@ -41,8 +41,16 @@ class BunCollaborationConnection implements ICollaborationConnection {
     this.messages = new TokenBucket(rateLimits.messages);
   }
 
+  public get accessReadAt(): number {
+    return this.socket.data.accessReadAt;
+  }
+
   public get role(): DocumentAccessValue {
     return this.socket.data.role;
+  }
+
+  public get sessionTokenHash(): string {
+    return this.socket.data.sessionTokenHash;
   }
 
   public get userId(): string {

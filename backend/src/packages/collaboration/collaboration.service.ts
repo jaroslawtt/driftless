@@ -73,7 +73,10 @@ class CollaborationService {
   // here whatever follows), the session it was issued for, and the access
   // and role read from the database again, since they may have changed
   // since the ticket. A client built with another document schema is
-  // admitted with SCHEMA_MISMATCH as its close code, so it learns why.
+  // admitted with SCHEMA_MISMATCH as its close code, so it learns why; one
+  // whose role changed since its ticket, with ROLE_CHANGED: its tab still
+  // holds the editor of the old role, and as a viewer admitted with an
+  // editor's tab it would wait for acks that never come.
   public async admit({
     documentId,
     origin,
@@ -99,6 +102,10 @@ class CollaborationService {
       return { reason: "invalid-ticket", status: "refused" };
     }
 
+    // Before the read: a change committed while it runs, or after it and
+    // before Bun opens the connection, is caught at join (the registry
+    // compares the times).
+    const accessReadAt = Date.now();
     const found = await this.documentRepository.findAccessibleVersion({
       id: documentId,
       userId: grant.userId,
@@ -111,9 +118,12 @@ class CollaborationService {
     return {
       status: "admitted",
       data: {
+        accessReadAt,
         closeCode:
           grant.schemaVersion === this.schemaVersion
-            ? null
+            ? grant.access === found.access
+              ? null
+              : CollaborationCloseCode.ROLE_CHANGED
             : CollaborationCloseCode.SCHEMA_MISMATCH,
         documentId,
         protocol,
@@ -152,6 +162,7 @@ class CollaborationService {
     }
 
     const { expiresAt, ticket } = this.tickets.issue({
+      access: found.access,
       documentId,
       schemaVersion,
       sessionTokenHash: this.token.hash(sessionToken),

@@ -24,6 +24,7 @@ const COLLABORATION_ROOM_TIMING: CollaborationRoomTiming = {
   closeDelay: 30_000,
   saveDelay: 2000,
   saveMaxDelay: 10_000,
+  sessionCheckInterval: 60_000,
 };
 
 // A Y.Doc state of 4 MiB: four times the content limit (1 MiB of JSON,

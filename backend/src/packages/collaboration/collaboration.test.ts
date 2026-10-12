@@ -1,6 +1,7 @@
 import {
   ApiPath,
   COLLABORATION_FRAGMENT_NAME,
+  DocumentValidationRule,
   CollaborationCloseCode,
   CollaborationProtocol,
   collaborationTicketResponseValidationSchema,
@@ -42,6 +43,7 @@ import {
   DocumentEntity,
   DocumentRepository,
 } from "~/packages/documents/documents";
+import { sessionModel } from "~/packages/sessions/session.model";
 import { userModel } from "~/packages/users/user.model";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
@@ -49,7 +51,7 @@ import { userModel } from "~/packages/users/user.model";
 // Each test signs up random users and deletes only them (their documents
 // go with them); rooms are written and closed after each test.
 
-type User = { id: string; token: string };
+type User = { email: string; id: string; token: string };
 
 type Client = {
   acks: Uint8Array[];
@@ -126,7 +128,7 @@ const request = async ({
 }: {
   body?: unknown;
   headers?: Record<string, string>;
-  method: "GET" | "POST";
+  method: "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
   path: string;
   token?: string;
 }): Promise<Response> => {
@@ -142,12 +144,13 @@ const request = async ({
 };
 
 const signUp = async (fullName = "Ada Lovelace"): Promise<User> => {
+  const email = `collaboration-${crypto.randomUUID()}@example.com`;
   const response = await request({
     method: "POST",
     path: "/auth/sign-up",
     body: {
       fullName,
-      email: `collaboration-${crypto.randomUUID()}@example.com`,
+      email,
       password: "lovelace1",
       hasAcceptedTerms: true,
     },
@@ -160,7 +163,7 @@ const signUp = async (fullName = "Ada Lovelace"): Promise<User> => {
   createdUserIds.push(body.user.id);
   expect(response.status).toBe(200);
 
-  return { id: body.user.id, token: body.session.token };
+  return { email, id: body.user.id, token: body.session.token };
 };
 
 const heading = (text: string): unknown => {
@@ -556,7 +559,7 @@ describe("GET /collaboration/:protocol/:documentId — refusals before the upgra
 });
 
 describe("a Yjs room", () => {
-  test("two editors edit at once and converge; a viewer sees both and its own change goes nowhere", async () => {
+  test("two editors edit at once and converge; a viewer sees both, and its own change is closed with 4000 and goes nowhere", async () => {
     const owner = await signUp();
     const editor = await signUp();
     const viewer = await signUp();
@@ -590,22 +593,26 @@ describe("a Yjs room", () => {
     expect(a.acks.length).toBeGreaterThan(0);
     expect(b.acks.length).toBeGreaterThan(0);
 
-    // The viewer's change, then its presence: the room handles one
-    // connection's messages in order and sends to the owner in order, so
-    // once the owner sees the presence the change would have arrived.
+    // A viewer's change can come only from a changed client, or from a tab
+    // that still thinks it may edit: the room closes it with 4000, so the
+    // tab takes a new ticket and learns its role (ticket collaboration/05).
     appendParagraph(c.doc, "From the viewer");
-    c.provider.awareness.setLocalStateField("marker", 1);
 
-    await waitFor(() => {
-      const state = a.provider.awareness.getStates().get(c.doc.clientID);
+    await waitFor(() => c.closes.length > 0);
 
-      return state?.["marker"] === 1;
-    });
+    expect(c.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+
+    // The room handles the editor's next change after the viewer's message:
+    // once the owner has it, the viewer's would have arrived too.
+    appendParagraph(b.doc, "After the viewer");
+
+    await waitFor(() => textOf(a.doc).includes("After the viewer"));
 
     expect(textOf(a.doc)).not.toContain("From the viewer");
     expect(textOf(b.doc)).not.toContain("From the viewer");
     expect(c.acks).toEqual([]);
-    expect(c.closes).toEqual([]);
+    expect(a.closes).toEqual([]);
+    expect(b.closes).toEqual([]);
 
     const live = await request({
       method: "GET",
@@ -1290,5 +1297,429 @@ describe("presence in a Yjs room (ticket collaboration/04)", () => {
     await waitFor(() => {
       return !a.provider.awareness.getStates().has(c.doc.clientID);
     });
+  });
+});
+
+describe("access changes mid-session (ticket collaboration/05)", () => {
+  const signIn = async (user: User): Promise<string> => {
+    const response = await request({
+      method: "POST",
+      path: "/auth/sign-in",
+      body: { email: user.email, password: "lovelace1" },
+    });
+
+    expect(response.status).toBe(200);
+
+    return ((await response.json()) as { session: { token: string } }).session
+      .token;
+  };
+
+  const changeRole = async ({
+    documentId,
+    member,
+    owner,
+    role,
+  }: {
+    documentId: string;
+    member: User;
+    owner: User;
+    role: "editor" | "viewer";
+  }): Promise<void> => {
+    const response = await request({
+      method: "PATCH",
+      path: `/documents/${documentId}/members/${member.id}`,
+      token: owner.token,
+      body: { role },
+    });
+
+    expect(response.status).toBe(200);
+  };
+
+  const ticketAccess = async (
+    parameters: Parameters<typeof requestTicket>[0],
+  ): Promise<string> => {
+    const response = await requestTicket(parameters);
+
+    expect(response.status).toBe(200);
+
+    return ((await response.json()) as { access: string }).access;
+  };
+
+  test("the owner lowers an editor to viewer: 4000, the next ticket says viewer, a change then is closed again", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+
+    await changeRole({ documentId, member: editor, owner, role: "viewer" });
+    await waitFor(() => b.closes.length > 0);
+
+    expect(b.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(a.closes).toEqual([]);
+    expect(await ticketAccess({ documentId, user: editor })).toBe("viewer");
+
+    const lowered = await connect({ documentId, user: editor });
+
+    appendParagraph(lowered.doc, "From the lowered editor");
+    await waitFor(() => lowered.closes.length > 0);
+    appendParagraph(a.doc, "From the owner");
+
+    const late = await connect({ documentId, user: owner });
+
+    await waitFor(() => textOf(late.doc).includes("From the owner"));
+
+    expect(lowered.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(textOf(late.doc)).not.toContain("From the lowered editor");
+  });
+
+  test("raising a viewer to editor closes it with 4000 too; the same role again closes nothing", async () => {
+    const owner = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const before = await connect({ documentId, user: viewer });
+
+    await changeRole({ documentId, member: viewer, owner, role: "editor" });
+    await waitFor(() => before.closes.length > 0);
+
+    expect(before.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+
+    const after = await connect({ documentId, user: viewer });
+
+    await changeRole({ documentId, member: viewer, owner, role: "editor" });
+    appendParagraph(after.doc, "Now an editor");
+    await waitFor(() => after.acks.length > 0);
+
+    expect(after.closes).toEqual([]);
+  });
+
+  test("a member raised by joining through an editor link is closed with 4000", async () => {
+    const owner = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const client = await connect({ documentId, user: viewer });
+    const link = await request({
+      method: "PUT",
+      path: `/documents/${documentId}/share-link`,
+      token: owner.token,
+      body: { role: "editor" },
+    });
+    const { token } = (await link.json()) as { token: string };
+    const joined = await request({
+      method: "POST",
+      path: `/share-links/${token}/join`,
+      token: viewer.token,
+    });
+
+    expect(joined.status).toBe(200);
+    await waitFor(() => client.closes.length > 0);
+    expect(client.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+  });
+
+  test("the owner removes a member: 4403, and the next ticket is 404", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+    const response = await request({
+      method: "DELETE",
+      path: `/documents/${documentId}/members/${editor.id}`,
+      token: owner.token,
+    });
+
+    expect(response.status).toBe(204);
+    await waitFor(() => b.closes.length > 0);
+
+    expect(b.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+    expect(a.closes).toEqual([]);
+    expect((await requestTicket({ documentId, user: editor })).status).toBe(
+      404,
+    );
+  });
+
+  test("the owner removing a user who is no member, themselves included, closes nobody", async () => {
+    const owner = await signUp();
+    const stranger = await signUp();
+    const documentId = await createDocument(owner);
+    const a = await connect({ documentId, user: owner });
+
+    for (const userId of [owner.id, stranger.id]) {
+      const response = await request({
+        method: "DELETE",
+        path: `/documents/${documentId}/members/${userId}`,
+        token: owner.token,
+      });
+
+      expect(response.status).toBe(204);
+    }
+
+    appendParagraph(a.doc, "Still connected");
+    await waitFor(() => a.acks.length > 0);
+
+    expect(a.closes).toEqual([]);
+  });
+
+  test("sign-out closes that session's connections with 4401; another session of the same user stays", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const otherToken = await signIn(owner);
+    const signedOut = await connect({ documentId, user: owner });
+    const other = await connect({
+      documentId,
+      user: { ...owner, token: otherToken },
+    });
+    const response = await request({
+      method: "POST",
+      path: "/auth/sign-out",
+      token: owner.token,
+    });
+
+    expect(response.status).toBe(204);
+    await waitFor(() => signedOut.closes.length > 0);
+
+    expect(signedOut.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+
+    appendParagraph(other.doc, "Other session");
+    await waitFor(() => other.acks.length > 0);
+
+    expect(other.closes).toEqual([]);
+  });
+
+  test("a session that expired is closed with 4401 at the next check; a live one stays", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+
+    await database.client
+      .update(sessionModel)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(sessionModel.userId, editor.id));
+
+    expect(b.closes).toEqual([]);
+
+    await collaborationRooms.checkSessions();
+    await waitFor(() => b.closes.length > 0);
+
+    expect(b.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(a.closes).toEqual([]);
+  });
+
+  test("deleting the link and issuing a new one leave members connected", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const b = await connect({ documentId, user: editor });
+    const linkRequests = [
+      { method: "PUT", path: `/documents/${documentId}/share-link` },
+      {
+        method: "POST",
+        path: `/documents/${documentId}/share-link/regenerate`,
+      },
+      { method: "DELETE", path: `/documents/${documentId}/share-link` },
+    ] as const;
+
+    for (const { method, path } of linkRequests) {
+      const response = await request({
+        method,
+        path,
+        token: owner.token,
+        ...(method === "PUT" ? { body: { role: "viewer" } } : {}),
+      });
+
+      expect(response.status).toBeLessThan(300);
+    }
+
+    appendParagraph(b.doc, "Still a member");
+    await waitFor(() => b.acks.length > 0);
+
+    expect(b.closes).toEqual([]);
+  });
+
+  test("an editor lowered between the ticket and the upgrade is closed with 4000 at once", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const ticket = await issueTicket({ documentId, user: editor });
+
+    await changeRole({ documentId, member: editor, owner, role: "viewer" });
+
+    const client = open({ documentId, ticket });
+
+    await waitFor(() => client.closes.length > 0);
+
+    expect(client.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(client.provider.synced).toBe(false);
+  });
+
+  test("a viewer whose sync step 2 holds nothing new stays; one with a deletion the room lacks is closed with 4000", async () => {
+    const owner = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const a = await connect({ documentId, user: owner });
+
+    // Deletions in the room's history: a viewer's sync step 2 carries the
+    // whole delete set back, which is nothing new.
+    appendParagraph(a.doc, "Soon gone");
+    fragmentOf(a.doc).delete(fragmentOf(a.doc).length - 1, 1);
+    await waitFor(() => a.acks.length > 1);
+
+    const doc = new Y.Doc();
+    const first = await connect({ doc, documentId, user: viewer });
+
+    await Bun.sleep(100);
+
+    expect(first.closes).toEqual([]);
+
+    first.provider.disconnect();
+    // Offline, the viewer's Y.Doc loses a block (as y-tiptap's write-back
+    // did): its next sync step 2 holds a deletion the room lacks.
+    fragmentOf(doc).delete(0, 1);
+
+    const second = open({
+      doc,
+      documentId,
+      ticket: await issueTicket({ documentId, user: viewer }),
+    });
+
+    await waitFor(() => second.closes.length > 0);
+
+    expect(second.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(textOf(a.doc)).not.toBe(textOf(doc));
+  });
+
+  test("invalid changes of several kinds are closed with 4422; the others stay and the row is unchanged", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const before = await readRow(documentId);
+    const deep = (): Y.XmlElement => {
+      const root = new Y.XmlElement("blockquote");
+      let current = root;
+
+      for (let level = 0; level < 120; level += 1) {
+        const child = new Y.XmlElement("blockquote");
+
+        current.insert(0, [child]);
+        current = child;
+      }
+
+      current.insert(0, [new Y.XmlElement("paragraph")]);
+
+      return root;
+    };
+    const changes: [string, () => Y.XmlElement][] = [
+      ["unknown node", () => new Y.XmlElement("iframe")],
+      [
+        "extra attribute",
+        () => {
+          const element = new Y.XmlElement("paragraph");
+
+          element.setAttribute("onclick", "alert(1)");
+
+          return element;
+        },
+      ],
+      ["depth past CONTENT_MAX_DEPTH", deep],
+      [
+        "content past 1 MiB",
+        () => {
+          const element = new Y.XmlElement("paragraph");
+
+          element.insert(0, [
+            new Y.XmlText(
+              "x".repeat(DocumentValidationRule.CONTENT_MAX_BYTES + 1),
+            ),
+          ]);
+
+          return element;
+        },
+      ],
+    ];
+
+    for (const [kind, build] of changes) {
+      const b = await connect({ documentId, user: editor });
+
+      fragmentOf(b.doc).insert(0, [build()]);
+      await waitFor(() => b.closes.length > 0);
+
+      expect({ kind, closes: b.closes }).toEqual({
+        kind,
+        closes: [CollaborationCloseCode.INVALID_CHANGE],
+      });
+    }
+
+    expect(a.closes).toEqual([]);
+
+    await collaborationRooms.closeAll();
+
+    const after = await readRow(documentId);
+
+    expect(after.version).toBe(before.version);
+    expect(after.content).toEqual(before.content);
+    expect(after.collaborationState).toBeNull();
+  });
+
+  test("a message past 2 MiB closes its connection; the process and the others go on", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const ticket = await issueTicket({ documentId, user: editor });
+    const socket = new OriginWebSocket(
+      `ws://localhost:${server.port}${upgradePath(documentId, ticket)}`,
+    );
+    const closed = new Promise<number>((resolve) => {
+      socket.addEventListener("close", (event) => {
+        resolve(event.code);
+      });
+    });
+
+    await new Promise((resolve) => {
+      socket.addEventListener("open", resolve);
+    });
+    socket.send(new Uint8Array(2 * 1024 * 1024 + 1));
+
+    // Bun 1.3.4 drops a connection past maxPayloadLength without a close
+    // frame: the client sees 1006, not RFC 6455's 1009.
+    expect([1006, 1009]).toContain(await closed);
+
+    appendParagraph(a.doc, "Still working");
+    await waitFor(() => a.acks.length > 0);
+
+    expect(a.closes).toEqual([]);
   });
 });

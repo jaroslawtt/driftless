@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
+import { DocumentSharingService } from "./document-sharing.service";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -938,5 +939,88 @@ describe("without a session", () => {
       expect([method, path, response.status]).toEqual([method, path, 401]);
       expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
     }
+  });
+});
+
+// Without a database: the service tells the access listener what changed
+// (ADR-0010, decision 10; review of PR #46).
+describe("DocumentSharingService and its access listener (ticket collaboration/05)", () => {
+  const OWNER_ID = "00000000-0000-4000-8000-0000000000a1";
+  const MEMBER_ID = "00000000-0000-4000-8000-0000000000b2";
+  const DOCUMENT_ID = "00000000-0000-4000-8000-0000000000c3";
+
+  const setUp = () => {
+    const removed: unknown[] = [];
+    const roles: unknown[] = [];
+    const deleted: unknown[] = [];
+    const service = new DocumentSharingService({
+      documentRepository: {
+        findAccessibleVersion: async () => ({ access: "owner", version: 1 }),
+      },
+      documentSharingRepository: {
+        deleteLink: async () => {},
+        deleteMember: async (member) => {
+          deleted.push(member);
+        },
+        findLink: async () => null,
+        findLinkDocument: async () => null,
+        findMembers: async () => [],
+        join: async () => null,
+        replaceToken: async () => null,
+        updateMemberRole: async ({ role, userId }) => ({
+          email: "member@example.com",
+          joinedAt: new Date(),
+          role,
+          userId,
+        }),
+        upsertLink: async (link) => link,
+      },
+      token: { generate: () => "token" },
+    });
+
+    service.setAccessListener({
+      onMemberRemoved: (change) => {
+        removed.push(change);
+      },
+      onRoleChanged: (change) => {
+        roles.push(change);
+      },
+    });
+
+    return { deleted, removed, roles, service };
+  };
+
+  test("deleteMember with the owner's own id calls no onMemberRemoved", async () => {
+    const { deleted, removed, service } = setUp();
+
+    await service.deleteMember({
+      documentId: DOCUMENT_ID,
+      memberId: OWNER_ID,
+      userId: OWNER_ID,
+    });
+
+    expect(deleted).toHaveLength(1);
+    expect(removed).toEqual([]);
+  });
+
+  test("deleteMember of a member tells onMemberRemoved; updateMember tells onRoleChanged with the stored role", async () => {
+    const { removed, roles, service } = setUp();
+
+    await service.deleteMember({
+      documentId: DOCUMENT_ID,
+      memberId: MEMBER_ID,
+      userId: OWNER_ID,
+    });
+    await service.updateMember({
+      documentId: DOCUMENT_ID,
+      memberId: MEMBER_ID,
+      role: "viewer",
+      userId: OWNER_ID,
+    });
+
+    expect(removed).toEqual([{ documentId: DOCUMENT_ID, userId: MEMBER_ID }]);
+    expect(roles).toEqual([
+      { documentId: DOCUMENT_ID, role: "viewer", userId: MEMBER_ID },
+    ]);
   });
 });

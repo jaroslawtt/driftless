@@ -153,6 +153,28 @@ const copyDoc = (doc: Y.Doc): Y.Doc => {
   return copy;
 };
 
+// Whether `update` holds nothing `doc` lacks: no struct past its state and
+// no deletion it has not applied. The cheap checks come first: a snapshot
+// of the document walks every struct, so it is built only for an update
+// that carries a delete set (a viewer's sync step 2 carries the whole one
+// back) and no new struct.
+const hasNothingNew = (doc: Y.Doc, update: Uint8Array): boolean => {
+  const { ds, structs } = Y.decodeUpdate(update);
+
+  const hasNewStruct = structs.some(
+    (struct) =>
+      Y.getState(doc.store, struct.id.client) < struct.id.clock + struct.length,
+  );
+
+  if (hasNewStruct) {
+    return false;
+  }
+
+  return (
+    ds.clients.size === 0 || Y.snapshotContainsUpdate(Y.snapshot(doc), update)
+  );
+};
+
 const encodeMessage = (write: (encoder: encoding.Encoder) => void) => {
   const encoder = encoding.createEncoder();
 
@@ -194,7 +216,8 @@ const applyRepairs = (
 // limit). One that passes reaches the Y.Doc, the other connections and, as
 // an ack with the server's state vector, its author; when the merge left
 // the structure invalid, the server's repair follows as its own Y update to
-// everyone. A viewer's changes are dropped unread; a viewer still asks for
+// everyone. A viewer's change is never applied: one that holds anything the
+// room lacks closes the viewer with ROLE_CHANGED. A viewer still asks for
 // what it lacks and has presence.
 class YjsRoom implements ICollaborationRoom {
   private readonly awareness: awarenessProtocol.Awareness;
@@ -776,9 +799,18 @@ class YjsRoom implements ICollaborationRoom {
 
     const update = decoding.readVarUint8Array(decoder);
 
-    // A viewer's editor is read-only (ADR-0008), so its changes come only
-    // from a changed client: dropped, neither applied nor sent on.
+    // A viewer's editor is read-only (ADR-0008): a change from it comes
+    // from a tab that still holds an editor (its role was lowered) or from a
+    // changed client. Neither applied nor sent on, it closes the connection
+    // with ROLE_CHANGED, so the tab takes a new ticket and learns its role
+    // instead of waiting for an ack forever (ticket collaboration/05). A
+    // message with nothing the room lacks stays harmless: a viewer's sync
+    // step 2 carries the whole delete set back.
     if (member.role === DocumentAccess.VIEWER) {
+      if (!hasNothingNew(this.doc, update)) {
+        this.close(connection, CollaborationCloseCode.ROLE_CHANGED);
+      }
+
       return;
     }
 

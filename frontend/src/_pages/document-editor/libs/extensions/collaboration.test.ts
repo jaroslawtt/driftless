@@ -1,7 +1,10 @@
 import {
+  applyDocumentContentRepairs,
   COLLABORATION_FRAGMENT_NAME,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
+  getDocumentContentRepairs,
+  yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -146,6 +149,81 @@ const deliver = (): void => {
   }
 
   throw new Error("Clients keep answering each other's changes");
+};
+
+// Комната, как YjsRoom: Y.Doc сервера принимает обновления в порядке
+// прихода, рассылает их остальным и после каждого чинит структуру только
+// добавлением (shared getDocumentContentRepairs и
+// applyDocumentContentRepairs); починка уходит всем, автору тоже.
+const createRoom = (state: Uint8Array): Y.Doc => {
+  const room = new Y.Doc();
+
+  Y.applyUpdate(room, state);
+
+  return room;
+};
+
+const repairRoom = (room: Y.Doc): Uint8Array | null => {
+  const fragment = room.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+  const repairs = getDocumentContentRepairs(
+    yXmlFragmentToDocumentContent(fragment),
+  );
+
+  if (repairs.length === 0) {
+    return null;
+  }
+
+  const updates: Uint8Array[] = [];
+  const collect = (update: Uint8Array): void => {
+    updates.push(update);
+  };
+
+  room.on("update", collect);
+  room.transact(() => {
+    applyDocumentContentRepairs(fragment, repairs);
+  });
+  room.off("update", collect);
+
+  return Y.mergeUpdates(updates);
+};
+
+const deliverThroughRoom = (room: Y.Doc): void => {
+  for (let round = 0; round < 10; round += 1) {
+    const pending = clients.filter((client) => client.outbox.length > 0);
+
+    if (pending.length === 0) {
+      return;
+    }
+
+    for (const from of pending) {
+      for (const update of from.outbox.splice(0)) {
+        Y.applyUpdate(room, update, REMOTE);
+
+        for (const to of clients) {
+          if (to !== from) {
+            Y.applyUpdate(to.doc, update, REMOTE);
+          }
+        }
+
+        const repair = repairRoom(room);
+
+        if (repair !== null) {
+          for (const to of clients) {
+            Y.applyUpdate(to.doc, repair, REMOTE);
+          }
+        }
+      }
+    }
+  }
+
+  throw new Error("Clients keep answering each other's changes");
+};
+
+const fragmentText = (doc: Y.Doc): string => {
+  return doc
+    .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+    .toString()
+    .replaceAll(String.fromCharCode(34), "'");
 };
 
 // Правка Y.Doc мимо редактора — так приходит правка клиента, у которого
@@ -313,10 +391,23 @@ describe("два редактора над одной комнатой", () => {
     expect(describeBlocks(alan.editor)[1]).toBe("paragraph:ABodyB");
   });
 
-  it("слияние, которое опустошило список: оба убирают пустой список и сходятся", () => {
-    const [ada, alan] = createClients(WITH_LIST);
+  // Ревью PR #39, тикет collaboration/05: y-tiptap удалял из Y.Doc элемент,
+  // который ProseMirror не строит (пустой список после двух одновременных
+  // удалений), у каждого клиента. Пункт, который третий клиент дописал в
+  // тот же список в ту же секунду, уходил вместе со списком — у всех, а
+  // Y.Doc viewer'а расходился с комнатой. Теперь клиент такой элемент
+  // показывает дополненным (createAndFill) и в Y.Doc не пишет; комната
+  // чинит его добавлением, и починка приходит всем.
+  it("слияние, которое опустошило список: никто не удаляет список, пункт третьего клиента есть у всех, viewer равен комнате", () => {
+    const state = getSeedState(WITH_LIST);
+    const room = createRoom(state);
+    const ada = createClient(state);
+    const alan = createClient(state);
+    const grace = createClient(state);
+    const viewer = createClient(state, { isEditable: false });
 
-    // Ada удаляет первый пункт, Alan второй — одновременно.
+    // Ada удаляет первый пункт, Alan второй, Grace дописывает третий — в
+    // одну секунду, ни один ещё не видел правок других.
     ada.editor.commands.deleteRange({
       from: positionIn(ada.editor, "Point") - 2,
       to: positionIn(ada.editor, "Next") - 2,
@@ -325,28 +416,65 @@ describe("два редактора над одной комнатой", () => {
       from: positionIn(alan.editor, "Next") - 2,
       to: positionIn(alan.editor, "Tail") - 3,
     });
+    grace.editor.commands.insertContentAt(
+      positionIn(grace.editor, "Next") + "Next".length + 2,
+      { type: "listItem", content: [paragraph("Third")] },
+    );
+
+    const sent = [ada, alan, grace].map((client) => client.sent.length);
+
+    deliverThroughRoom(room);
+
+    // Никто не ответил своей правкой на чужие: список никто не удалил.
+    expect([ada, alan, grace].map((client) => client.sent.length)).toEqual(
+      sent,
+    );
+    expect(viewer.sent).toEqual([]);
+
+    const roomState = fragmentText(room);
+
+    expect(roomState).toContain("Third");
+    expect(roomState).toContain("<bulletlist>");
+
+    for (const client of [ada, alan, grace, viewer]) {
+      expect(fragmentText(client.doc)).toBe(roomState);
+      expect(client.editor.getText()).toContain("Third");
+      expect(describeBlocks(client.editor)[1]).toMatch(/^bulletList:/u);
+    }
+  });
+
+  it("опустевший список до починки комнаты: показан с пустым пунктом, в Y.Doc ничего не записано", () => {
+    const [ada, alan] = createClients(WITH_LIST);
+
+    ada.editor.commands.deleteRange({
+      from: positionIn(ada.editor, "Point") - 2,
+      to: positionIn(ada.editor, "Next") - 2,
+    });
+    alan.editor.commands.deleteRange({
+      from: positionIn(alan.editor, "Next") - 2,
+      to: positionIn(alan.editor, "Tail") - 3,
+    });
+    // Без комнаты: правки доходят напрямую, починки нет.
     deliver();
 
-    // Список без пунктов ProseMirror не строит: y-tiptap удаляет такой
-    // элемент из Y.Doc у каждого клиента, и удаления одного элемента
-    // сливаются в одно. Сервер в той же гонке не удаляет, а добавляет пустой
-    // пункт (тикет 01, второй круг ревью), так что пункт, который третий
-    // клиент дописал в этот список одновременно, y-tiptap всё равно унесёт
-    // вместе со списком; test фиксирует нынешнее поведение клиента.
     for (const client of [ada, alan]) {
+      expect(client.sent).toHaveLength(1);
       expect(describeBlocks(client.editor)).toEqual([
         "heading:Weekly plan",
+        "bulletList:",
         "paragraph:Tail",
       ]);
-      expect(
-        client.doc
-          .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
-          .toString()
-          .replaceAll(String.fromCharCode(34), "'"),
-      ).toBe(
-        "<heading level='1'>Weekly plan</heading><paragraph>Tail</paragraph>",
+      expect(fragmentText(client.doc)).toBe(
+        "<heading level='1'>Weekly plan</heading><bulletlist></bulletlist><paragraph>Tail</paragraph>",
       );
     }
+
+    // Правка в другом месте до починки не трогает пустой список в Y.Doc.
+    ada.editor.commands.insertContentAt(positionIn(ada.editor, "Tail"), "X");
+    deliver();
+
+    expect(fragmentText(alan.doc)).toContain("<bulletlist></bulletlist>");
+    expect(fragmentText(alan.doc)).toContain("XTail");
   });
 });
 

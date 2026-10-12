@@ -22,8 +22,16 @@ const shareLinkController = new ShareLinkController({
   sessionPlugin,
 });
 
-export { documentSharingController, shareLinkController };
+export {
+  documentSharingController,
+  documentSharingService,
+  shareLinkController,
+};
 export {
   DocumentMemberNotFoundError,
   ShareLinkNotFoundError,
 } from "./libs/exceptions/exceptions";
+export {
+  type DocumentAccessChange,
+  type IDocumentAccessListener,
+} from "./libs/interfaces/interfaces";

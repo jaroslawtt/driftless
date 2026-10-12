@@ -1,6 +1,8 @@
 import {
   CollaborationCloseCode,
   DEFAULT_DOCUMENT_TITLE,
+  DocumentAccess,
+  type DocumentRoleValue,
   getDocumentExcerpt,
   getDocumentTitle,
 } from "@shared/index";
@@ -16,10 +18,16 @@ import {
 } from "../../types/types";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
+  type DocumentAccessChange,
+  type IDocumentAccessListener,
+} from "~/packages/document-sharing/document-sharing";
+import {
   type DocumentRepository,
   type ILiveDocumentSource,
   type LiveDocumentObject,
 } from "~/packages/documents/documents";
+import { type SessionRepository } from "~/packages/sessions/session.repository";
+import { type ISessionRevocationListener } from "~/packages/sessions/sessions";
 
 type Timer = ReturnType<typeof setTimeout>;
 
@@ -30,6 +38,7 @@ type Constructor = {
   >;
   limits: CollaborationRoomLimits;
   protocols: readonly ICollaborationProtocol[];
+  sessionRepository: Pick<SessionRepository, "findValidTokenHashes">;
   timing: CollaborationRoomTiming;
 };
 
@@ -69,6 +78,17 @@ type RoomEntry = {
   saving: Promise<void>;
 };
 
+// A member's last access change: the new role, or null once removed.
+type AccessChange = {
+  at: number;
+  role: DocumentRoleValue | null;
+};
+
+// How long an access change is remembered for connections still between
+// the upgrade's read and their join (milliseconds pass there; a minute is
+// ample).
+const ACCESS_CHANGE_MEMORY = 60_000;
+
 // Close code for a room that could not be opened for a reason of the
 // server's own (a database error): the client reconnects.
 const INTERNAL_ERROR_CLOSE_CODE = 1011;
@@ -80,8 +100,22 @@ const INTERNAL_ERROR_CLOSE_CODE = 1011;
 // after an accepted change, so opening a document writes nothing —, closes
 // it `closeDelay` after its last connection left, and answers GET
 // /documents/:id for an open room (decision 7). A connection to a document
-// open in another protocol is closed with PROTOCOL_CONFLICT.
-class CollaborationRoomRegistry implements ILiveDocumentSource {
+// open in another protocol is closed with PROTOCOL_CONFLICT. It closes the
+// connections an access change ends (decision 10): a member's new role
+// with ROLE_CHANGED, a removed member with ACCESS_REVOKED, a revoked
+// session, or one found expired by the check every
+// `sessionCheckInterval`, with SESSION_ENDED.
+class CollaborationRoomRegistry
+  implements
+    IDocumentAccessListener,
+    ILiveDocumentSource,
+    ISessionRevocationListener
+{
+  // By `<documentId>:<userId>`: the upgrade reads the role before Bun opens
+  // the connection, and a change in between finds no connection to close;
+  // join looks here instead.
+  private readonly accessChanges = new Map<string, AccessChange>();
+
   private readonly closing = new Map<string, Promise<void>>();
 
   private readonly connectionEntries = new Map<
@@ -101,15 +135,21 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
 
   private readonly protocols: ReadonlyMap<string, ICollaborationProtocol>;
 
+  private sessionCheckTimer: null | ReturnType<typeof setInterval> = null;
+
+  private readonly sessionRepository: Constructor["sessionRepository"];
+
   private readonly timing: CollaborationRoomTiming;
 
   public constructor({
     documentRepository,
     limits,
     protocols,
+    sessionRepository,
     timing,
   }: Constructor) {
     this.documentRepository = documentRepository;
+    this.sessionRepository = sessionRepository;
     this.limits = limits;
     this.protocols = new Map(
       protocols.map((protocol) => [protocol.name, protocol]),
@@ -126,6 +166,42 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
       [...this.entries.values()].map((entry) => this.close(entry, code)),
     );
     await Promise.all(this.closing.values());
+  }
+
+  // Closes every open connection whose session has expired (or is gone)
+  // with SESSION_ENDED: run every `sessionCheckInterval` while connections
+  // are open, one query for all of them. A failed query is logged; the next
+  // check tries again.
+  public async checkSessions(): Promise<void> {
+    const connections = [...this.connectionEntries.keys()];
+    const tokenHashes = [
+      ...new Set(connections.map((connection) => connection.sessionTokenHash)),
+    ];
+
+    if (tokenHashes.length === 0) {
+      return;
+    }
+
+    try {
+      const valid = await this.sessionRepository.findValidTokenHashes({
+        now: new Date(),
+        tokenHashes,
+      });
+
+      for (const connection of connections) {
+        if (
+          !valid.has(connection.sessionTokenHash) &&
+          this.connectionEntries.has(connection)
+        ) {
+          connection.close(CollaborationCloseCode.SESSION_ENDED);
+        }
+      }
+    } catch (error: unknown) {
+      console.error(
+        "Collaboration could not check sessions",
+        toSafeLogEntry(error),
+      );
+    }
   }
 
   // The document as its room holds it, while the room has accepted a change
@@ -196,7 +272,12 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
       return;
     }
 
+    if (this.isAccessChangedSinceRead(connection, documentId)) {
+      return;
+    }
+
     this.connectionsPerUser.set(connection.userId, userConnections + 1);
+    this.startSessionChecks();
 
     const entry = existing ?? this.openEntry({ documentId, protocol });
 
@@ -226,6 +307,11 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
 
     this.connectionEntries.delete(connection);
     this.forgetConnection(connection);
+
+    if (this.connectionEntries.size === 0) {
+      this.stopSessionChecks();
+    }
+
     entry.connections.delete(connection);
     entry.pending.delete(connection);
     entry.room?.leave(connection);
@@ -274,6 +360,58 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
     }
 
     pending.messages.push(message);
+  }
+
+  // The member left the document: their connections to it close with
+  // ACCESS_REVOKED, held to a viewer's role by their room until the socket
+  // is gone. The owner's never do (the owner is never a member).
+  public onMemberRemoved({ documentId, userId }: DocumentAccessChange): void {
+    const entry = this.entries.get(documentId);
+
+    this.rememberAccessChange({ documentId, role: null, userId });
+
+    for (const connection of this.findMemberConnections({
+      documentId,
+      userId,
+    })) {
+      entry?.room?.setRole(connection, DocumentAccess.VIEWER);
+      connection.close(CollaborationCloseCode.ACCESS_REVOKED);
+    }
+  }
+
+  // The member's role is now `role`: each of their connections to the
+  // document admitted with another role is told so with ROLE_CHANGED, and
+  // its room holds it to the new role until the socket is gone (a viewer's
+  // change is then closed again, not applied). One with the same role is
+  // left alone: a join that kept the role, or the same role set twice.
+  public onRoleChanged({
+    documentId,
+    role,
+    userId,
+  }: DocumentAccessChange & { role: DocumentRoleValue }): void {
+    const entry = this.entries.get(documentId);
+
+    this.rememberAccessChange({ documentId, role, userId });
+
+    for (const connection of this.findMemberConnections({
+      documentId,
+      userId,
+    })) {
+      if (connection.role !== role) {
+        entry?.room?.setRole(connection, role);
+        connection.close(CollaborationCloseCode.ROLE_CHANGED);
+      }
+    }
+  }
+
+  // Sign-out: every connection of that session closes with SESSION_ENDED;
+  // the same user's other sessions stay.
+  public onSessionRevoked(tokenHash: string): void {
+    for (const connection of [...this.connectionEntries.keys()]) {
+      if (connection.sessionTokenHash === tokenHash) {
+        connection.close(CollaborationCloseCode.SESSION_ENDED);
+      }
+    }
   }
 
   // On SIGTERM and SIGINT: no new connection joins, then every room is
@@ -357,6 +495,18 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
     }
   }
 
+  // A member's connections to one document, the owner's left out.
+  private findMemberConnections({
+    documentId,
+    userId,
+  }: DocumentAccessChange): ICollaborationConnection[] {
+    return [...(this.entries.get(documentId)?.connections ?? [])].filter(
+      (connection) =>
+        connection.userId === userId &&
+        connection.role !== DocumentAccess.OWNER,
+    );
+  }
+
   private forgetConnection(connection: ICollaborationConnection): void {
     const count = (this.connectionsPerUser.get(connection.userId) ?? 1) - 1;
 
@@ -365,6 +515,35 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
     } else {
       this.connectionsPerUser.delete(connection.userId);
     }
+  }
+
+  // Whether the user's access changed after the upgrade began reading the
+  // role this connection carries: then it is closed instead of joining,
+  // with ACCESS_REVOKED when the member was removed, ROLE_CHANGED when the
+  // role is another. A change the read may already have seen counts too
+  // (the client takes a new ticket); the owner's connections never close.
+  private isAccessChangedSinceRead(
+    connection: ICollaborationConnection,
+    documentId: string,
+  ): boolean {
+    const change = this.accessChanges.get(`${documentId}:${connection.userId}`);
+
+    if (
+      change === undefined ||
+      change.at < connection.accessReadAt ||
+      connection.role === DocumentAccess.OWNER ||
+      change.role === connection.role
+    ) {
+      return false;
+    }
+
+    connection.close(
+      change.role === null
+        ? CollaborationCloseCode.ACCESS_REVOKED
+        : CollaborationCloseCode.ROLE_CHANGED,
+    );
+
+    return true;
   }
 
   private markChanged(entry: RoomEntry): void {
@@ -497,6 +676,41 @@ class CollaborationRoomRegistry implements ILiveDocumentSource {
   // reach the document. Nothing is written: the Y.Doc built from content
   // stays in memory until the first accepted change (getSeedClientId keeps
   // a rebuild the same).
+  private rememberAccessChange({
+    documentId,
+    role,
+    userId,
+  }: DocumentAccessChange & { role: DocumentRoleValue | null }): void {
+    const now = Date.now();
+
+    for (const [key, change] of this.accessChanges) {
+      if (now - change.at > ACCESS_CHANGE_MEMORY) {
+        this.accessChanges.delete(key);
+      }
+    }
+
+    this.accessChanges.set(`${documentId}:${userId}`, { at: now, role });
+  }
+
+  private startSessionChecks(): void {
+    if (this.sessionCheckTimer !== null) {
+      return;
+    }
+
+    this.sessionCheckTimer = setInterval(() => {
+      void this.checkSessions();
+    }, this.timing.sessionCheckInterval);
+    // A timer alone keeps no process (a test run) alive.
+    this.sessionCheckTimer.unref();
+  }
+
+  private stopSessionChecks(): void {
+    if (this.sessionCheckTimer !== null) {
+      clearInterval(this.sessionCheckTimer);
+      this.sessionCheckTimer = null;
+    }
+  }
+
   private async readRoom(
     entry: RoomEntry,
     userId: string,
