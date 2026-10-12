@@ -43,6 +43,7 @@ describe("collaborationUserValidationSchema", () => {
       { id: "user", name: "Ada", color: "#ff0000" },
       { id: "user", name: "Ada", color: "yellow" },
       { id: "", name: "Ada", color: "blue" },
+      { id: "user", name: "a".repeat(101), color: "blue" },
       { name: "Ada", color: "blue" },
     ]) {
       expect(collaborationUserValidationSchema.safeParse(user).success).toBe(

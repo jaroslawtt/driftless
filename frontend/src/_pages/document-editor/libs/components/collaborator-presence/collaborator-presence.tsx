@@ -76,6 +76,8 @@ const CollaboratorPresence: FC = () => {
 
   return (
     <ul
+      // Safari's VoiceOver drops list semantics from a list without bullets.
+      role="list"
       aria-label="People in this document"
       className="flex shrink-0 items-center -space-x-[3px]"
     >

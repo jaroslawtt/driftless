@@ -539,9 +539,8 @@ describe("DocumentEditorPage", () => {
     expect(getSaveStatus()).toHaveTextContent("Saved");
     expect(screen.queryByText("Draft")).toBeNull();
     // Документ открыт только владельцем: его аватар в верхней панели и в
-    // подвале сайдбара, и ни с кем он не «shared».
+    // подвале сайдбара, и в списке присутствующих — он один.
     expect(screen.getAllByText("GH")).toHaveLength(2);
-    expect(screen.queryByText(/^Shared with/)).toBeNull();
     expect(
       within(
         screen.getByRole("list", { name: "People in this document" }),
@@ -877,7 +876,14 @@ describe("NewDocumentEditorPage", () => {
     expect(getSaveStatus().textContent).toBe("");
     // Аватар в верхней панели и в подвале сайдбара — оба текущего пользователя.
     expect(screen.getAllByText("GH")).toHaveLength(2);
-    expect(screen.queryByText(/^Shared with/)).toBeNull();
+    expect(
+      within(
+        screen.getByRole("list", { name: "People in this document" }),
+      ).getAllByRole("listitem"),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("list", { name: "People in this document" }),
+    ).toHaveTextContent(`${USER.fullName} (you)`);
 
     // Делиться нечем, пока документа нет: Share появится после создания.
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
@@ -1964,6 +1970,22 @@ describe("роль в редакторе (ADR-0008)", () => {
         element.getAttribute("data-placeholder"),
       ),
     ).toEqual(["Untitled", "Start writing"]);
+  });
+
+  it("viewer: выделение в тексте только для чтения уходит в присутствие как cursor (collaboration/04)", async () => {
+    const { editor, textbox } = await renderWithAccess("viewer");
+    const awareness = room.connections.at(-1)?.options.awareness;
+
+    act(() => {
+      textbox.focus();
+      editor.commands.setTextSelection({ from: 2, to: 6 });
+    });
+
+    expect(document.activeElement).toBe(textbox);
+    expect(awareness?.getLocalState()?.["cursor"]).toMatchObject({
+      anchor: expect.anything() as unknown,
+      head: expect.anything() as unknown,
+    });
   });
 
   it("editor: панель и правка в комнате, как у владельца, Share нет", async () => {

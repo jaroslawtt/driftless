@@ -136,6 +136,28 @@ describe("CollaboratorPresence", () => {
     ]);
   });
 
+  it("ровно четыре — четыре аватара, без «+N»; список с явной ролью list", () => {
+    page.awareness = new Awareness(new Doc());
+    render(<CollaboratorPresence />);
+
+    act(() => {
+      for (const name of ["Ann Lee", "Bob Ray", "Cy Day"]) {
+        join({ id: name, name });
+      }
+    });
+
+    expect(getNames()).toEqual([
+      "GHGrace Brewster Hopper (you)",
+      "ALAnn Lee",
+      "BRBob Ray",
+      "CDCy Day",
+    ]);
+    // VoiceOver drops list semantics from a list without bullets.
+    expect(
+      screen.getByRole("list", { name: "People in this document" }),
+    ).toHaveAttribute("role", "list");
+  });
+
   it("больше четырёх — три аватара и «+N» с именами остальных", () => {
     page.awareness = new Awareness(new Doc());
     render(<CollaboratorPresence />);

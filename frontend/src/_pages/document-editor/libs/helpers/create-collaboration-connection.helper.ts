@@ -177,8 +177,6 @@ const createCollaborationConnection = ({
 }: Options): CollaborationConnection => {
   const awareness = pageAwareness ?? new Awareness(document);
 
-  // No local state: the provider sends none when the socket opens, and the
-  // room shows nobody for this connection.
   if (pageAwareness === null) {
     awareness.setLocalState(null);
   }
@@ -544,7 +542,19 @@ const createCollaborationConnection = ({
   };
 
   awareness.off("update", provider._awarenessUpdateHandler);
-  awareness.on("update", onAwarenessUpdate);
+
+  // Without the page's presence the connection shows nobody and sends no
+  // presence at all; it reads none either. The room may still hold the
+  // state of the page's last connection (whose leave has not run) and send
+  // it on join: under the tab's client id that state would become this
+  // awareness's local one and go back out (on the next open), pinning the
+  // departed page's cursor in the room.
+  if (pageAwareness === null) {
+    provider.messageHandlers[CollaborationYjsMessageType.AWARENESS] =
+      (): void => {};
+  } else {
+    awareness.on("update", onAwarenessUpdate);
+  }
 
   return {
     awareness,

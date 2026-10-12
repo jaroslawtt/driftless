@@ -151,3 +151,37 @@ describe("управляющие символы", () => {
     ).toContain(MESSAGE.EMAIL_INVALID);
   });
 });
+
+// Имя расходится по присутствию в каждое сообщение комнаты (тикет
+// collaboration/04): у него есть верхняя граница.
+describe("userSignUpValidationSchema: длина имени", () => {
+  const BASE = {
+    email: "ada@example.com",
+    password: "lovelace1",
+    hasAcceptedTerms: true,
+  };
+
+  it("принимает имя ровно в FULL_NAME_MAX_LENGTH символов", () => {
+    expect(
+      userSignUpValidationSchema.safeParse({
+        ...BASE,
+        fullName: "a".repeat(UserValidationRule.FULL_NAME_MAX_LENGTH),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("отвергает имя длиннее, с текстом, где названа граница", () => {
+    const result = userSignUpValidationSchema.safeParse({
+      ...BASE,
+      fullName: "a".repeat(UserValidationRule.FULL_NAME_MAX_LENGTH + 1),
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      UserValidationMessage.FULL_NAME_TOO_LONG,
+    ]);
+    expect(UserValidationMessage.FULL_NAME_TOO_LONG).toContain(
+      String(UserValidationRule.FULL_NAME_MAX_LENGTH),
+    );
+  });
+});

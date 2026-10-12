@@ -14,6 +14,7 @@ import {
   DocumentNodeType,
   getPresenceColor,
   sanitizeDocumentContent,
+  UserValidationRule,
 } from "@shared/index";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
@@ -104,6 +105,17 @@ const readPresenceEntries = (update: Uint8Array): null | PresenceEntry[] => {
   } catch {
     return null;
   }
+};
+
+// The name presence shows, at most FULL_NAME_MAX_LENGTH UTF-16 units (the
+// limit sign-up and the presence schema hold); a name stored before that
+// limit is cut, never between the halves of a surrogate pair. Presence
+// sends it in every message, after the inbound size check.
+const getPresenceName = (fullName: string): string => {
+  const name = fullName.slice(0, UserValidationRule.FULL_NAME_MAX_LENGTH);
+  const last = name.charCodeAt(name.length - 1);
+
+  return last >= 0xd8_00 && last <= 0xdb_ff ? name.slice(0, -1) : name;
 };
 
 const isPresenceState = (
@@ -197,6 +209,10 @@ class YjsRoom implements ICollaborationRoom {
 
   private readonly members = new Map<ICollaborationConnection, Member>();
 
+  // The user each presence client id was pinned for, for the room's life:
+  // an id stays its user's while they reconnect (ADR-0010, decision 14).
+  private readonly presenceOwners = new Map<number, string>();
+
   private readonly onChange: () => void;
 
   private trial: Y.Doc;
@@ -286,7 +302,7 @@ class YjsRoom implements ICollaborationRoom {
       syncBucket: new TokenBucket(this.limits.syncRate),
       user: {
         id: connection.userId,
-        name: connection.userName,
+        name: getPresenceName(connection.userName),
         color: getPresenceColor(connection.userId),
       },
     });
@@ -636,11 +652,31 @@ class YjsRoom implements ICollaborationRoom {
     }, 1000 / this.limits.awarenessRate.rate);
   }
 
+  // Whether a connection's first presence message may pin this entry's
+  // client id: a state, not a removal (a stock y-websocket client echoes the
+  // removals it received), not the room's own id, and not an id pinned for
+  // another user in this room's life — not even while that user reconnects.
+  private canPin(
+    connection: ICollaborationConnection,
+    clientId: number,
+    state: unknown,
+  ): boolean {
+    const owner = this.presenceOwners.get(clientId);
+
+    return (
+      state !== null &&
+      isPresenceState(state) &&
+      clientId !== this.awareness.clientID &&
+      (owner === undefined || owner === connection.userId)
+    );
+  }
+
   // A connection's presence message as the room passes it on (ADR-0010,
   // decision 14), or null when nothing in it may pass:
-  // - the first message pins the connection's client id (its first entry),
-  //   unless another user's connection holds that id; another connection
-  //   of the same user hands it over (a new connection of the same tab);
+  // - the first message with a state the connection may pin (canPin) pins
+  //   that entry's client id for the connection, and for its user for the
+  //   room's life; another connection of the same user hands it over (a new
+  //   connection of the same tab);
   // - only the entry about the pinned id is kept: a client cannot move or
   //   remove someone else's cursor;
   // - `user` is the server's: the name from the database and the colour
@@ -661,23 +697,24 @@ class YjsRoom implements ICollaborationRoom {
     }
 
     if (member.clientId === null) {
-      const first = entries[0];
+      const pinned = entries.find(({ clientId, state }) => {
+        return this.canPin(connection, clientId, state);
+      });
 
-      if (first === undefined) {
+      if (pinned === undefined) {
         return null;
       }
 
+      // Another connection of the same user hands the id over (a new
+      // connection of the same tab whose old one has not left yet).
       for (const other of this.members.values()) {
-        if (other !== member && other.clientId === first.clientId) {
-          if (other.user.id !== connection.userId) {
-            return null;
-          }
-
+        if (other !== member && other.clientId === pinned.clientId) {
           other.clientId = null;
         }
       }
 
-      member.clientId = first.clientId;
+      member.clientId = pinned.clientId;
+      this.presenceOwners.set(pinned.clientId, connection.userId);
     }
 
     const entry = entries.find(({ clientId }) => clientId === member.clientId);

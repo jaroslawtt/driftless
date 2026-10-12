@@ -16,6 +16,7 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 import {
+  getCaretLabelPlacement,
   getCollaborationSelectionAttributes,
   renderCollaborationCaret,
 } from "./document-collaboration-caret.extension";
@@ -61,12 +62,11 @@ describe("renderCollaborationCaret", () => {
     expect(caret.dataset["color"]).toBe("teal");
     expect(caret.getAttribute("style")).toBeNull();
     expect(caret).toHaveTextContent("Grace Hopper");
-    expect(caret).toHaveAttribute("role", "img");
-    expect(caret).toHaveAttribute("aria-label", "Grace Hopper's cursor");
-    expect(caret.querySelector(".collaboration-caret__label")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    // Inside the text box a named caret would be read into the text and
+    // split words; who is here is the avatar list's job.
+    expect(caret).toHaveAttribute("aria-hidden", "true");
+    expect(caret).not.toHaveAttribute("role");
+    expect(caret).not.toHaveAttribute("aria-label");
   });
 
   it("без ключа палитры — пустая скрытая метка, без имени", () => {
@@ -204,5 +204,58 @@ describe("DocumentCollaborationCaret в редакторе", () => {
       setup.editor.view.dom.querySelector(".collaboration-caret"),
     ).toBeNull();
     expect(setup.awareness.getLocalState()).toMatchObject({ user: SELF });
+  });
+});
+
+// PR #44 review: the name label must not be cut off by a scroll container
+// (a table's wrapper, a code block, the page) nor widen it.
+describe("getCaretLabelPlacement", () => {
+  const CONTAINER = { top: 100, bottom: 300, left: 0, right: 500 };
+  const LABEL = { width: 80, height: 18 };
+  const caretAt = (
+    top: number,
+    left: number,
+  ): { top: number; bottom: number; left: number; right: number } => {
+    return { top, bottom: top + 24, left, right: left + 2 };
+  };
+
+  it("над строкой, когда сверху есть место", () => {
+    expect(
+      getCaretLabelPlacement({
+        caret: caretAt(200, 50),
+        label: LABEL,
+        container: CONTAINER,
+      }),
+    ).toEqual({ placement: "above", align: "start" });
+  });
+
+  it("под строкой на первой строке контейнера", () => {
+    expect(
+      getCaretLabelPlacement({
+        caret: caretAt(105, 50),
+        label: LABEL,
+        container: CONTAINER,
+      }).placement,
+    ).toBe("below");
+  });
+
+  it("на самой строке, когда нет места ни сверху, ни снизу", () => {
+    expect(
+      getCaretLabelPlacement({
+        caret: caretAt(105, 50),
+        label: LABEL,
+        container: { ...CONTAINER, bottom: 135 },
+      }).placement,
+    ).toBe("line");
+  });
+
+  it("у правого края подпись уходит влево от курсора", () => {
+    expect(
+      getCaretLabelPlacement({
+        caret: caretAt(200, 460),
+        label: LABEL,
+        container: CONTAINER,
+      }).align,
+    ).toBe("end");
   });
 });

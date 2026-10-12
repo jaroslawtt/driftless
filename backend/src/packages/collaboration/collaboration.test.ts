@@ -1269,7 +1269,11 @@ describe("presence in a Yjs room (ticket collaboration/04)", () => {
     });
 
     await waitFor(() => {
-      return a.provider.awareness.getStates().has(c.doc.clientID);
+      // The state that carries `user`, not the empty one sent on connect.
+      return (
+        a.provider.awareness.getStates().get(c.doc.clientID)?.["user"] !==
+        undefined
+      );
     });
 
     expect(a.provider.awareness.getStates().get(c.doc.clientID)).toEqual({

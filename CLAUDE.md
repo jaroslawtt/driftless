@@ -258,11 +258,15 @@ connection, not back to its author (≤ 64 KiB a message, else 4413; past
 rest are dropped; queries answered once per 5 s); an empty presence
 message every 10 s keeps y-websocket's 30 s watchdog quiet. The room
 vouches for presence (ADR-0010, decision 14; ticket collaboration/04):
-a connection's first presence message pins the client id of its first
-entry (not one another user's connection holds; another connection of
-the same user takes it over), every other entry is dropped, a state that
-is not an object is dropped, an unreadable message closes with 4422,
-`user` becomes `{ id, name: fullName, color: getPresenceColor(id) }`,
+a connection's first presence message with a state it may pin pins that
+entry's client id — not a removal, not the room's own id, not an id
+pinned for another user in the room's life (kept per id even after that
+user leaves, so nobody takes it during their reconnect); another
+connection of the same user takes it over —, every other entry is
+dropped, a state that is not an object is dropped, an unreadable message
+closes with 4422, `user` becomes `{ id, name: fullName, color:
+getPresenceColor(id) }` with the name cut to 100 UTF-16 units (an older
+account's longer name),
 and the clock is the room's own (one past the last it knew), so a new
 connection of the same tab is seen at once. A leaving connection's state
 is removed for everyone at once (`removeAwarenessStates`). Writes
@@ -366,7 +370,9 @@ name, SQLSTATE, constraint name): a Drizzle query error's message and params
 carry the row being written, email and password hash included. `HttpCode`
 lives in `backend/src/libs/enums/` and moves to `shared` once the frontend
 needs it. The shared schemas reject control characters (U+0000–U+001F,
-U+007F) in names and emails.
+U+007F) in names and emails, and sign-up a full name over 100 characters
+(`UserValidationRule.FULL_NAME_MAX_LENGTH`, "Full name must be at most
+100 characters": presence sends the name in every message).
 
 Workspace members are listed in `pnpm-workspace.yaml`. Always run
 `pnpm install` from the repo root — never inside a package.
@@ -889,7 +895,10 @@ the left document in `?next=`. Presence (ADR-0010, decision 14; ticket collabora
 next to the Y.Doc (in the browser only; destroyed a task after unmount)
 and hands it to every connection of the page and to the editor;
 `sendAfterLeaving`'s connection gets `awareness: null`, an awareness of
-its own with no local state, and shows nobody. It leaves the tab at most
+its own with no local state; it sends no presence and reads none (the
+room's join message may still hold the left page's state under the tab's
+client id, which would otherwise become its local state and go back
+out). It leaves the tab at most
 ten times a second, and only this tab's own state (the provider's
 listener is replaced by a throttled one that would otherwise also send
 back what the room sent). The editor draws everyone else's caret and
@@ -901,8 +910,15 @@ selection with `DocumentCollaborationCaret`
 presence through `getCaretAwareness`, which hands it a copy of each
 state the room vouched for with a fixed `color` and the key in
 `presenceColor`. A caret is `span.collaboration-caret[data-color]`
-(`role="img"`, "<name>'s cursor"), a 2px bar in negative margins that
-takes no width, with the name above it (`aria-hidden`); a selection is
+(`aria-hidden`: inside the text box anything it said would split the
+words it sits in; the avatar list says who is here), a 2px bar in
+negative margins that takes no width, with the name above it; after
+each redraw a plugin places every label against what would clip it (a
+table's wrapper, a code block's `pre`, else the page's scroll area;
+`getCaretLabelPlacement`): `data-placement="below"` on a container's
+first line, `"line"` (over the line) with no room either way, and
+`data-align="end"` (leftwards) near the right edge, so a label is never
+cut off and never grows a scroll area; a selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
 `CollaboratorPresence` (`libs/components/collaborator-presence/`) lists

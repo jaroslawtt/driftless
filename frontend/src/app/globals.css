@@ -807,6 +807,33 @@
       user-select: none;
     }
 
+    /* Where the label would be clipped by its scroll container (a table's
+       wrapper, a code block, the page) or grow it, the editor moves it
+       (getCaretLabelPlacement): under the line on a container's first line,
+       over the line itself when there is no room either way, leftwards near
+       the right edge. */
+    &
+      .collaboration-caret[data-placement="below"]
+      > .collaboration-caret__label {
+      top: 100%;
+      bottom: auto;
+      border-radius: 0 3px 3px 3px;
+    }
+
+    &
+      .collaboration-caret[data-placement="line"]
+      > .collaboration-caret__label {
+      top: 0;
+      bottom: auto;
+      border-radius: 0 3px 3px 0;
+    }
+
+    & .collaboration-caret[data-align="end"] > .collaboration-caret__label {
+      right: -1px;
+      left: auto;
+      border-radius: 3px 3px 0 3px;
+    }
+
     & .collaboration-selection {
       background-color: var(--presence-selection);
     }

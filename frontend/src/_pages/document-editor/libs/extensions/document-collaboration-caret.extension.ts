@@ -4,6 +4,7 @@ import {
   PRESENCE_COLORS,
 } from "@shared/index";
 import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
+import { Plugin, PluginKey, type PluginView } from "@tiptap/pm/state";
 import { type DecorationAttrs } from "@tiptap/pm/view";
 import { type Awareness } from "y-protocols/awareness";
 import { z } from "zod";
@@ -78,9 +79,10 @@ const getCaretAwareness = (awareness: Awareness): CaretAwareness => {
 
 // Another person's caret: a 2px bar in their colour that takes no width
 // (the borders sit in negative margins, so text never moves), with their
-// name above it. It is a widget decoration inside the text, never focused;
-// as an image named after the person, it reads as "Ada Lovelace's cursor"
-// rather than as a word of the text.
+// name above it. It is a widget decoration inside the text, never focused,
+// and hidden from screen readers: inside the text box anything it said would
+// be read into the text and split its words; who is here is the top bar's
+// avatar list.
 const renderCollaborationCaret = (
   user: Record<string, unknown>,
 ): HTMLElement => {
@@ -88,20 +90,16 @@ const renderCollaborationCaret = (
   const parsed = caretUserSchema.safeParse(user);
 
   caret.className = "collaboration-caret";
+  caret.setAttribute("aria-hidden", "true");
 
   if (!parsed.success) {
-    caret.setAttribute("aria-hidden", "true");
-
     return caret;
   }
 
   const label = document.createElement("span");
 
   caret.dataset["color"] = parsed.data.presenceColor;
-  caret.setAttribute("role", "img");
-  caret.setAttribute("aria-label", `${parsed.data.name}'s cursor`);
   label.className = "collaboration-caret__label";
-  label.setAttribute("aria-hidden", "true");
   label.textContent = parsed.data.name;
   caret.append(label);
 
@@ -128,6 +126,92 @@ const getCollaborationSelectionAttributes = (
 // presence tokens. The editor's own caret and selection, and the user's
 // name and colour, go into that presence (`user`, `cursor`); the room
 // writes the name and colour again, so what goes out here is only a hint.
+type Box = Pick<DOMRect, "bottom" | "left" | "right" | "top">;
+
+type CaretLabelPlacement = {
+  // Above the line; below it (the first line of a container); over the line
+  // itself (no room either way: a one-line code block, a one-row table).
+  placement: "above" | "below" | "line";
+  // From the caret rightwards, or leftwards near the container's right edge.
+  align: "end" | "start";
+};
+
+// Where a caret's name label goes inside the box that would clip it: a
+// table's wrapper or a code block (both scroll sideways) or the page's
+// scroll area. Leftwards and upwards overflow is only clipped, but
+// downwards and rightwards overflow would also grow the scroll area (a
+// scrollbar, a taller table), so the label never goes there.
+const getCaretLabelPlacement = ({
+  caret,
+  label,
+  container,
+}: {
+  caret: Box;
+  label: { height: number; width: number };
+  container: Box;
+}): CaretLabelPlacement => {
+  const placement =
+    caret.top - label.height >= container.top
+      ? "above"
+      : caret.bottom + label.height <= container.bottom
+        ? "below"
+        : "line";
+
+  return {
+    placement,
+    align: caret.left + label.width <= container.right ? "start" : "end",
+  };
+};
+
+const getScrollParent = (element: HTMLElement): HTMLElement | null => {
+  for (
+    let parent = element.parentElement;
+    parent !== null;
+    parent = parent.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(parent);
+
+    if (overflowX !== "visible" || overflowY !== "visible") {
+      return parent;
+    }
+  }
+
+  return null;
+};
+
+// Every caret label placed after each redraw (getCaretLabelPlacement); the
+// carets inside a table or a code block against that, the rest against the
+// page's scroll area, looked up on each pass (the editor's view is created
+// before React moves it into the page). Attribute changes inside a widget
+// are not ProseMirror's to observe.
+const placeCaretLabels = (root: HTMLElement): void => {
+  let scrollParent: HTMLElement | null | undefined;
+
+  for (const caret of root.querySelectorAll<HTMLElement>(
+    ".collaboration-caret",
+  )) {
+    const label = caret.querySelector<HTMLElement>(
+      ".collaboration-caret__label",
+    );
+    const container =
+      caret.closest<HTMLElement>(".tableWrapper, pre") ??
+      (scrollParent ??= getScrollParent(root));
+
+    if (label === null || container === null) {
+      continue;
+    }
+
+    const { placement, align } = getCaretLabelPlacement({
+      caret: caret.getBoundingClientRect(),
+      label: { height: label.offsetHeight, width: label.offsetWidth },
+      container: container.getBoundingClientRect(),
+    });
+
+    caret.dataset["placement"] = placement;
+    caret.dataset["align"] = align;
+  }
+};
+
 const DocumentCollaborationCaret = CollaborationCaret.extend({
   addOptions() {
     return {
@@ -135,6 +219,20 @@ const DocumentCollaborationCaret = CollaborationCaret.extend({
       render: renderCollaborationCaret,
       selectionRender: getCollaborationSelectionAttributes,
     };
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin({
+        key: new PluginKey("collaborationCaretLabels"),
+        view: (view): PluginView => ({
+          update: (): void => {
+            placeCaretLabels(view.dom);
+          },
+        }),
+      }),
+    ];
   },
 });
 
@@ -152,6 +250,7 @@ const getDocumentCollaborationCaret = ({
 };
 
 export {
+  getCaretLabelPlacement,
   getCollaborationSelectionAttributes,
   getDocumentCollaborationCaret,
   renderCollaborationCaret,

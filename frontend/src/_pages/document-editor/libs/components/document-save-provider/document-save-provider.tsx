@@ -246,9 +246,16 @@ const DocumentSaveProvider: FC<Properties> = ({
   // the editor's carets need it from the editor's first render, which on
   // /documents/new comes before any connection. Only in the browser: an
   // Awareness runs a timer, which a server render would leave behind.
-  const [awareness] = useState(() => {
-    return typeof window === "undefined" ? null : new Awareness(yDocument);
-  });
+  // A ref, not a useState initializer: React calls an initializer twice in
+  // StrictMode, and the copy it drops would keep its 3 s timer running.
+  const awarenessRef = useRef<Awareness | null | undefined>(undefined);
+
+  if (awarenessRef.current === undefined) {
+    awarenessRef.current =
+      typeof window === "undefined" ? null : new Awareness(yDocument);
+  }
+
+  const awareness = awarenessRef.current;
   const awarenessDestroy = useRef<null | ReturnType<typeof setTimeout>>(null);
   const user = useMemo(
     (): CollaborationUser => ({

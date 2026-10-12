@@ -4,6 +4,7 @@ import {
   type DocumentAccessValue,
   type DocumentContent,
   getPresenceColor,
+  UserValidationRule,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -1028,5 +1029,160 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
       },
     });
     seen.destroy();
+  });
+
+  // PR #44 review.
+  test("a client id stays its user's for the room's life: another user cannot take it while its owner reconnects", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const owner = join(room);
+
+    room.message(
+      owner,
+      presenceMessage([{ clientId: 77, clock: 1, state: { cursor: 1 } }]),
+    );
+    room.leave(owner);
+
+    const intruder = join(room, "editor", {
+      userId: "intruder",
+      userName: "Mallory",
+    });
+
+    room.message(
+      intruder,
+      presenceMessage([{ clientId: 77, clock: 1, state: { cursor: 9 } }]),
+    );
+
+    expect(seenBy(observer).getStates().has(77)).toBe(false);
+
+    const back = join(room);
+
+    room.message(
+      back,
+      presenceMessage([{ clientId: 77, clock: 1, state: { cursor: 5 } }]),
+    );
+
+    expect(seenBy(observer).getStates().get(77)).toMatchObject({
+      cursor: 5,
+      user: { id: back.userId },
+    });
+  });
+
+  test("a second connection of the same user takes the id over: the first one leaving keeps it", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const first = join(room);
+    const second = join(room);
+
+    room.message(
+      first,
+      presenceMessage([{ clientId: 77, clock: 1, state: { cursor: 1 } }]),
+    );
+    room.message(
+      second,
+      presenceMessage([{ clientId: 77, clock: 1, state: { cursor: 2 } }]),
+    );
+    room.leave(first);
+
+    expect(seenBy(observer).getStates().get(77)).toMatchObject({ cursor: 2 });
+  });
+
+  test("the room's own presence id cannot be pinned", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const client = join(room);
+    const roomId = (
+      room as unknown as { awareness: awarenessProtocol.Awareness }
+    ).awareness.clientID;
+
+    room.message(
+      client,
+      presenceMessage([{ clientId: roomId, clock: 1, state: { cursor: 1 } }]),
+    );
+    room.message(
+      client,
+      presenceMessage([{ clientId: 5, clock: 1, state: { cursor: 2 } }]),
+    );
+
+    expect([...seenBy(observer).getStates().keys()]).toEqual([5]);
+  });
+
+  test("a removal pins nothing: the first state the connection sends does", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const client = join(room);
+
+    room.message(
+      client,
+      presenceMessage([{ clientId: 999, clock: 3, state: null }]),
+    );
+    room.message(
+      client,
+      presenceMessage([{ clientId: 5, clock: 1, state: { cursor: 2 } }]),
+    );
+
+    expect([...seenBy(observer).getStates().keys()]).toEqual([5]);
+  });
+
+  test("an unreadable presence message closes with 4422; a state that is not an object is dropped", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const client = join(room);
+    const other = join(room, "editor", { userId: "other", userName: "Bea" });
+
+    room.message(
+      other,
+      presenceMessage([
+        { clientId: 6, clock: 1, state: [1, 2] as unknown as null },
+      ]),
+    );
+
+    expect(seenBy(observer).getStates().has(6)).toBe(false);
+
+    const broken = encoding.createEncoder();
+
+    encoding.writeVarUint(broken, CollaborationYjsMessageType.AWARENESS);
+    encoding.writeVarUint8Array(broken, new Uint8Array([1, 5, 1, 3, 123]));
+    room.message(client, encoding.toUint8Array(broken));
+
+    expect(client.closes).toEqual([4422]);
+  });
+
+  test("a name past the limit is cut to it in presence", () => {
+    const { room } = createRoom();
+    const observer = join(room, "editor", {
+      userId: "observer",
+      userName: "Grace",
+    });
+    const client = join(room, "editor", {
+      userId: "long",
+      userName: "x".repeat(5000),
+    });
+
+    room.message(
+      client,
+      presenceMessage([{ clientId: 5, clock: 1, state: { cursor: 1 } }]),
+    );
+
+    const user = (
+      seenBy(observer).getStates().get(5) as { user: { name: string } }
+    ).user;
+
+    expect(user.name).toBe("x".repeat(UserValidationRule.FULL_NAME_MAX_LENGTH));
   });
 });

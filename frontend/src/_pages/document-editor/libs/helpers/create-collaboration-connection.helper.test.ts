@@ -1002,6 +1002,39 @@ describe("createCollaborationConnection: присутствие", () => {
     expect(getAwarenessCount(socket)).toBe(0);
   });
 
+  it("соединение без страницы не пересылает состояние вкладки, пришедшее из комнаты", async () => {
+    const current = start("editor", pendingChanges, "none");
+    const socket = await openSocket();
+    // Комната ещё держит состояние ушедшего соединения страницы (его leave
+    // не дошёл) и присылает его новому: тот же clientID, что у вкладки.
+    const page = new Awareness(clientDoc);
+
+    // Часы комнаты ушли вперёд: состояние новее пустого своего.
+    for (let cursor = 1; cursor <= 5; cursor += 1) {
+      page.setLocalState({ cursor, user: { id: "u", name: "Ada" } });
+    }
+
+    // Сообщение комнаты — через обработчик provider'а, как из сокета.
+    const message = encoding.createEncoder();
+
+    encoding.writeVarUint8Array(
+      message,
+      encodeAwarenessUpdate(page, [page.clientID]),
+    );
+    current.provider.messageHandlers[CollaborationYjsMessageType.AWARENESS]?.(
+      encoding.createEncoder(),
+      decoding.createDecoder(encoding.toUint8Array(message)),
+      current.provider,
+      false,
+      CollaborationYjsMessageType.AWARENESS,
+    );
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(current.awareness.getLocalState()).toBeNull();
+    expect(getAwarenessCount(socket)).toBe(0);
+    page.destroy();
+  });
+
   it("закрытое соединение не уничтожает присутствие страницы: следующее отсылает его", async () => {
     const first = start();
 
