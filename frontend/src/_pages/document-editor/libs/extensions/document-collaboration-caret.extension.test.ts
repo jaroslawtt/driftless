@@ -16,6 +16,7 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 import {
+  createCaretLabelHover,
   dismissOpenCaretLabels,
   getCaretLabelPlacement,
   getScrollContentBox,
@@ -103,66 +104,6 @@ describe("renderCollaborationCaret", () => {
     expect(caret).not.toHaveAttribute("data-label-open");
   });
 
-  // PR #51 review: a pointer only crossing the 6px tab on its way into the
-  // code must not open the name over the text.
-  it("имя открывается, только когда указатель задержался на язычке 300 ms", () => {
-    vi.useFakeTimers();
-    const { caret, tab } = renderTealCaret();
-
-    tab.dispatchEvent(new Event("pointerenter"));
-    vi.advanceTimersByTime(299);
-
-    expect(caret).not.toHaveAttribute("data-label-open");
-
-    vi.advanceTimersByTime(1);
-
-    expect(caret).toHaveAttribute("data-label-open");
-  });
-
-  it("указатель ушёл раньше 300 ms — имя не открывается", () => {
-    vi.useFakeTimers();
-    const { caret, tab } = renderTealCaret();
-
-    tab.dispatchEvent(new Event("pointerenter"));
-    vi.advanceTimersByTime(200);
-    caret.dispatchEvent(new Event("pointerleave"));
-    vi.advanceTimersByTime(1000);
-
-    expect(caret).not.toHaveAttribute("data-label-open");
-  });
-
-  it("уход с курсора закрывает имя и снимает закрытие по Escape", () => {
-    vi.useFakeTimers();
-    const { caret, tab } = renderTealCaret();
-
-    tab.dispatchEvent(new Event("pointerenter"));
-    vi.advanceTimersByTime(300);
-    caret.dataset["labelDismissed"] = "";
-    caret.dispatchEvent(new Event("pointerleave"));
-
-    expect(caret).not.toHaveAttribute("data-label-open");
-    // Dismissed with Escape, it opens again on the next hover.
-    expect(caret).not.toHaveAttribute("data-label-dismissed");
-  });
-
-  // PR #51 review: a press on the opened name closes it before ProseMirror
-  // reads the point under the pointer, so the click and a drag-select land
-  // in the text beneath, not on the widget.
-  it("нажатие на открытое имя закрывает его и не отменяет событие", () => {
-    vi.useFakeTimers();
-    const { caret, tab, label } = renderTealCaret();
-
-    tab.dispatchEvent(new Event("pointerenter"));
-    vi.advanceTimersByTime(300);
-
-    const press = new Event("pointerdown", { bubbles: true, cancelable: true });
-
-    label.dispatchEvent(press);
-
-    expect(caret).toHaveAttribute("data-label-dismissed");
-    expect(press.defaultPrevented).toBe(false);
-  });
-
   it("dismissOpenCaretLabels закрывает только открытые подписи", () => {
     const root = document.createElement("div");
     const open = renderCollaborationCaret({
@@ -202,6 +143,143 @@ describe("renderCollaborationCaret", () => {
       "data-color": "pink",
     });
     expect(getCollaborationSelectionAttributes({ name: "Grace" })).toEqual({});
+  });
+});
+
+// PR #51 review: nothing of the caret takes the pointer, so a click or a
+// drag-select on the tab or the opened name lands in the text beneath (the
+// browser showed that a press on either reached no text at all). Whether
+// the pointer is on a tab or an opened name is worked out from their boxes.
+describe("createCaretLabelHover", () => {
+  const TAB = { left: 100, right: 106, top: 50, bottom: 56 };
+  const LABEL = { left: 99, right: 190, top: 50, bottom: 68 };
+  const ON_TAB = { x: 103, y: 53 };
+  const ON_LABEL = { x: 160, y: 60 };
+  const ON_TEXT = { x: 300, y: 60 };
+
+  const setUp = (
+    placement = "line",
+  ): {
+    caret: HTMLElement;
+    hover: ReturnType<typeof createCaretLabelHover>;
+  } => {
+    const root = document.createElement("div");
+    const caret = renderCollaborationCaret({
+      name: "Grace Hopper",
+      presenceColor: "teal",
+    });
+    const box = (rect: typeof TAB) => (): DOMRect =>
+      ({
+        ...rect,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        toJSON: () => rect,
+      }) as DOMRect;
+
+    caret.dataset["placement"] = placement;
+    caret.querySelector<HTMLElement>(
+      ".collaboration-caret__tab",
+    )!.getBoundingClientRect = box(TAB);
+    caret.querySelector<HTMLElement>(
+      ".collaboration-caret__label",
+    )!.getBoundingClientRect = box(LABEL);
+    root.append(caret);
+    vi.useFakeTimers();
+
+    const hover = createCaretLabelHover(root);
+
+    cleanups.push(() => {
+      hover.destroy();
+    });
+
+    return { caret, hover };
+  };
+
+  it("имя открывается, только когда указатель задержался на язычке 300 ms", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(299);
+    hover.move(ON_TAB);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+
+    vi.advanceTimersByTime(1);
+
+    expect(caret).toHaveAttribute("data-label-open");
+  });
+
+  it("указатель пересёк язычок по дороге в текст — имя не открывается", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(100);
+    hover.move(ON_TEXT);
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("открытое имя держится, пока указатель на нём; уход закрывает и снимает Escape", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(300);
+    hover.move(ON_LABEL);
+
+    expect(caret).toHaveAttribute("data-label-open");
+
+    caret.dataset["labelDismissed"] = "";
+    hover.move(ON_TEXT);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+    expect(caret).not.toHaveAttribute("data-label-dismissed");
+  });
+
+  it("над закрытым именем указатель не держит курсор: имя без открытия не ловит наведение", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_LABEL);
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("уход указателя из редактора закрывает имя и отменяет ожидание", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(300);
+    hover.leave();
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+
+    hover.move(ON_TAB);
+    hover.leave();
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("курсор не на месте «line» — язычка нет, имя не открывается", () => {
+    const { caret, hover } = setUp("above");
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("destroy отменяет ожидающее открытие", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    hover.destroy();
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
   });
 });
 
@@ -331,6 +409,30 @@ describe("DocumentCollaborationCaret в редакторе", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
     expect(caret).toHaveAttribute("data-label-dismissed");
+  });
+
+  // PR #51 review: a press closes an opened name and goes on to the text
+  // untouched, so ProseMirror places the caret or starts the selection.
+  it("нажатие в редакторе закрывает открытое имя и не отменяет событие", async () => {
+    const setup = await createEditor();
+
+    addRemote(
+      setup,
+      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      { anchor: 3, head: 3 },
+    );
+    await nextTask();
+
+    const caret = setup.editor.view.dom.querySelector<HTMLElement>(
+      ".collaboration-caret",
+    );
+    const press = new Event("pointerdown", { bubbles: true, cancelable: true });
+
+    caret!.dataset["labelOpen"] = "";
+    setup.editor.view.dom.querySelector("p")!.dispatchEvent(press);
+
+    expect(caret).toHaveAttribute("data-label-dismissed");
+    expect(press.defaultPrevented).toBe(false);
   });
 
   // PR #51 review: destroy removes the very listener the editor added.
