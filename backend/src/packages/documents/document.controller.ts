@@ -103,7 +103,7 @@ class DocumentController {
           );
         }
 
-        const document = await documentService
+        const { document, isCreated } = await documentService
           .create({
             ownerId: context.get("user").id,
             payload: result.data,
@@ -112,9 +112,11 @@ class DocumentController {
             throw toHttpError(error);
           });
 
+        // 201 when this request made the document; 200 when its draft id
+        // already had one (a repeat): the same body, nothing created.
         return context.json(
           document satisfies DocumentResponseDto,
-          HttpCode.CREATED,
+          isCreated ? HttpCode.CREATED : HttpCode.OK,
         );
       },
     );

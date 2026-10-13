@@ -131,8 +131,16 @@ one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
 `updated_at`) fills them. `POST /documents { state }` (ADR-0010, decision
 6; `documentCreateValidationSchema`: `state` is the new document's
 `Y.encodeStateAsUpdate` in standard base64, 1 to
-`DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, nothing
-else in the body) answers 201 with the document at version 1;
+`DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, and an
+optional `draftId`, a UUID, nothing else in the body) answers 201 with the
+document at version 1. `draftId` (ticket collaboration-debt/02) is the
+draft's `?draft=` id, stored in `documents.draft_id` (uuid, nullable,
+migration 0007) under a partial unique index `(owner_id, draft_id) where
+draft_id is not null`: the INSERT skips a taken pair (`ON CONFLICT … DO
+NOTHING`, `DocumentRepository.createForDraft`) and the answer is 200 with
+the document that draft already made, as stored — the repeat's own state
+is checked (a bad one is still 422) but not written; another owner's
+`draftId` never matches, and without one every create is new;
 `GET /documents/:id` 200; each document answer carries the caller's
 `access`: `"owner" | "editor" | "viewer"`. Every query is scoped by access,
 owner or member (ADR-0008): a document the caller has no access to, a
@@ -247,7 +255,10 @@ A change that lands between the upgrade's read of the role and Bun's
 change for a minute (`<documentId>:<userId>`), the upgrade puts the time
 it began reading into `ws.data.accessReadAt`, and `join` closes a
 connection whose user's access changed after that time (4403 removed,
-4000 another role). Deleting or regenerating the share link closes
+4000 another role). Both times are `performance.now()` (monotonic: a step
+of the system clock back cannot hide a change); remembered changes are
+dropped from the oldest end of the insertion-ordered map, the sweep
+stopping at the first one still fresh. Deleting or regenerating the share link closes
 nothing.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
@@ -267,10 +278,19 @@ valid edits breaks): updates waiting for missing structs or deletions,
 root types other than `"default"`, keys on the fragment itself,
 attributes on a Y.XmlText, JSON that fails
 `documentContentValidationSchema` once repaired, a link `getLinkHref`
-refuses; refused with 4413: a state past 4 MiB (deletions included;
-measured exactly on the trial copy after every change and its repair, not
-estimated from the update's bytes, since a deletion that splits a run grows
-the state up to about six times the update). Repaired instead (rules a merge breaks: child counts, the
+refuses; refused with 4413: a state past 4 MiB (deletions included; a
+deletion that splits a run grows the state up to about six times the
+update, and deleting a type deletes all its descendants, each a delete
+range of its own, so the update's bytes are no estimate). The room keeps
+an upper bound on its state: exact after each measurement, raised for
+every accepted change and its repair by `getStateGrowthBound`
+(`yjs-protocol/libs/helpers/`: 128 + 64 per update byte + 48 per range
+of the trial transactions' `deleteSet`, derived in its comment from
+Yjs's encoder); while the bound is within 4 MiB nothing is encoded, once
+it might not be, the trial copy is encoded and measured exactly, and that
+resets the bound (ticket collaboration-debt/04, corrected after the
+review of PR #49). The content is sanitized when read (`getContent`, inside
+the registry's write `try`), not per change. Repaired instead (rules a merge breaks: child counts, the
 paragraph a list item or callout opens with, a cell's colwidth against
 its colspan): shared `getDocumentContentRepairs` /
 `repairDocumentContent` / `applyDocumentContentRepairs` only add — an
@@ -279,7 +299,13 @@ row of one cell, a quote, callout, item, cell or the document an empty
 paragraph — or drop the colwidth, as a server Y update sent to every
 connection, the author included; they never delete what a client wrote.
 A refused change is neither applied nor sent; the copy is rebuilt (about
-10 ms per change on an 840 KB document). Presence goes to every other
+10 ms per change on an 840 KB document). An accepted keystroke costs the
+room about 0.6 ms on a 100 KB document, 5.5 ms on 1 MB and 8.5 ms on 3 MB
+of state (`pnpm --filter @driftless/backend bench:collaboration-room`,
+`backend/src/scripts/benchmark-collaboration-room.ts`, not part of `bun
+test`; the table is in ticket collaboration-debt/04): one room keeps up
+with 3 writers × 30 updates a second on 3 MB, not with 3 × 100 or 10 × 30
+on 1 MB. Presence goes to every other
 connection, not back to its author (≤ 64 KiB a message, else 4413; past
 60 at once or 30 a second only the latest waits for the next token, the
 rest are dropped; queries answered once per 5 s); an empty presence
@@ -434,6 +460,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend db:generate`          | Generate a migration from `*.model.ts`      |
 | `pnpm --filter @driftless/backend db:migrate`           | Apply migrations to `DATABASE_URL`          |
 | `pnpm --filter @driftless/backend db:backfill-excerpts` | Fill `documents.excerpt` left `''` by 0004  |
+| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB) |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
@@ -1032,8 +1059,22 @@ Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 `NewDocumentWorkspace` binds the editor to it from the start
 (`collaboration: { document, onContentError }`, so undo is Yjs's there
 too). The first change of the Y.Doc, a template included, calls the
-server action `documentCreateAction({ state })` at once, no pause:
-`encodeCollaborationState(Y.encodeStateAsUpdate(doc))`; the action checks
+server action `documentCreateAction({ state, draftId })` at once, no
+pause: `encodeCollaborationState(Y.encodeStateAsUpdate(doc))` and the
+draft's key — `?draft=` when it is a UUID, else a UUID the page makes
+(`NewDocumentEditorPage`); the provider keeps the first one for its life,
+so a repeat after a lost answer (Retry, the next change, the unmount's
+send) gets the same document back (200) instead of a second one. The
+action returns `created` (201 → `true`, 200 → `false`). A 200 while no
+earlier create of the page ended uncertainly (an error or a lost answer)
+means another Y.Doc holds the key — the same `?draft=` opened again by
+Back, Cmd-click or a copied tab — so the page takes a new key
+(`crypto.randomUUID()`) and creates its own document at once. A 200 after
+an uncertain create may be the page's own document: it connects, and once
+created the provider has its Y.Doc's client id (the client of the blank
+title and paragraph every create carries) in `knownClientIds`, so a room
+built from another Y.Doc stops the page with "This document was reloaded
+elsewhere" + Reload instead of merging a second copy of the text; the action checks
 the payload and the answer with the shared Zod schemas and adds the
 session through `requestApiWithSession` (401 → `/session-expired`); the
 browser gets only `{ id, version, createdAt, updatedAt }`. One request at

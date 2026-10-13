@@ -104,8 +104,10 @@ class CollaborationService {
 
     // Before the read: a change committed while it runs, or after it and
     // before Bun opens the connection, is caught at join (the registry
-    // compares the times).
-    const accessReadAt = Date.now();
+    // compares the times). performance.now(), the registry's clock:
+    // monotonic, so a step of the system clock back cannot place a later
+    // change before this read (ticket collaboration-debt/04).
+    const accessReadAt = performance.now();
     const found = await this.documentRepository.findAccessibleVersion({
       id: documentId,
       userId: grant.userId,

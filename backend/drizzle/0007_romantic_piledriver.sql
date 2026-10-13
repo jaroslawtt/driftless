@@ -1,0 +1,2 @@
+ALTER TABLE "documents" ADD COLUMN "draft_id" uuid;--> statement-breakpoint
+CREATE UNIQUE INDEX "documents_owner_id_draft_id_unique" ON "documents" USING btree ("owner_id","draft_id") WHERE "documents"."draft_id" is not null;

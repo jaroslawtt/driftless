@@ -37,6 +37,11 @@ type Constructor = {
     "findAccessibleCollaborationState" | "saveCollaborationState"
   >;
   limits: CollaborationRoomLimits;
+  // The clock of access changes, the one `accessReadAt` is read on
+  // (CollaborationService.admit): performance.now(), monotonic, so a step
+  // of the system clock back cannot hide a change from join (ticket
+  // collaboration-debt/04). Tests pass their own.
+  now?: () => number;
   protocols: readonly ICollaborationProtocol[];
   sessionRepository: Pick<SessionRepository, "findValidTokenHashes">;
   timing: CollaborationRoomTiming;
@@ -133,6 +138,8 @@ class CollaborationRoomRegistry
 
   private readonly limits: CollaborationRoomLimits;
 
+  private readonly now: () => number;
+
   private readonly protocols: ReadonlyMap<string, ICollaborationProtocol>;
 
   private sessionCheckTimer: null | ReturnType<typeof setInterval> = null;
@@ -144,6 +151,7 @@ class CollaborationRoomRegistry
   public constructor({
     documentRepository,
     limits,
+    now = () => performance.now(),
     protocols,
     sessionRepository,
     timing,
@@ -151,6 +159,7 @@ class CollaborationRoomRegistry
     this.documentRepository = documentRepository;
     this.sessionRepository = sessionRepository;
     this.limits = limits;
+    this.now = now;
     this.protocols = new Map(
       protocols.map((protocol) => [protocol.name, protocol]),
     );
@@ -681,15 +690,23 @@ class CollaborationRoomRegistry
     role,
     userId,
   }: DocumentAccessChange & { role: DocumentRoleValue | null }): void {
-    const now = Date.now();
+    const now = this.now();
+    const key = `${documentId}:${userId}`;
 
-    for (const [key, change] of this.accessChanges) {
-      if (now - change.at > ACCESS_CHANGE_MEMORY) {
-        this.accessChanges.delete(key);
+    // Oldest first: a Map keeps insertion order, and every change is
+    // inserted anew at the end (a repeated key is deleted first), on a
+    // clock that never goes back. The first change still remembered ends
+    // the sweep.
+    for (const [oldKey, change] of this.accessChanges) {
+      if (now - change.at <= ACCESS_CHANGE_MEMORY) {
+        break;
       }
+
+      this.accessChanges.delete(oldKey);
     }
 
-    this.accessChanges.set(`${documentId}:${userId}`, { at: now, role });
+    this.accessChanges.delete(key);
+    this.accessChanges.set(key, { at: now, role });
   }
 
   private startSessionChecks(): void {
@@ -755,18 +772,21 @@ class CollaborationRoomRegistry
     entry.isDirty = false;
     entry.firstUnsavedAt = null;
 
-    const content = room.getContent();
-    const state = room.getState();
-
-    // The room refuses changes past the limit, so this only guards it.
-    if (state !== null && state.length > this.limits.maxStateBytes) {
-      console.error("Collaboration room state is past its limit");
-      void this.close(entry, CollaborationCloseCode.DOCUMENT_TOO_LARGE, true);
-
-      return;
-    }
-
     try {
+      // Inside the try: the room sanitizes its content when read
+      // (getContent), and a throw there must be logged and retried like a
+      // failed write, not lose the room's changes (review of PR #49).
+      const content = room.getContent();
+      const state = room.getState();
+
+      // The room refuses changes past the limit, so this only guards it.
+      if (state !== null && state.length > this.limits.maxStateBytes) {
+        console.error("Collaboration room state is past its limit");
+        void this.close(entry, CollaborationCloseCode.DOCUMENT_TOO_LARGE, true);
+
+        return;
+      }
+
       const result = await this.documentRepository.saveCollaborationState({
         id: entry.documentId,
         initialVersion,

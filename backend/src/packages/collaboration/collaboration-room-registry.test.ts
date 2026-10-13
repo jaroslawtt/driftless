@@ -79,8 +79,10 @@ class FakeConnection implements ICollaborationConnection {
 
 const createProtocol = (
   name: string,
-  { stateBytes = 1, unreadable = false } = {},
+  { contentFailures = 0, stateBytes = 1, unreadable = false } = {},
 ) => {
+  // getContent throws this many times first.
+  let failuresLeft = contentFailures;
   const created: CreateRoomParameters[] = [];
   // Every setRole the registry called, in order.
   const roleChanges: [ICollaborationConnection, DocumentAccessValue][] = [];
@@ -96,15 +98,23 @@ const createProtocol = (
 
       return {
         destroy: () => {},
-        getContent: () => ({
-          type: "doc",
-          content: [
-            {
-              type: "paragraph",
-              content: [{ type: "text", text: `v${version}` }],
-            },
-          ],
-        }),
+        getContent: () => {
+          if (failuresLeft > 0) {
+            failuresLeft -= 1;
+
+            throw new Error("Content could not be read");
+          }
+
+          return {
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: `v${version}` }],
+              },
+            ],
+          };
+        },
         getState: () => new Uint8Array(stateBytes).fill(version),
         join: () => {},
         leave: () => {},
@@ -199,7 +209,7 @@ const LIMITS = {
 
 const registries: CollaborationRoomRegistry[] = [];
 
-const setUp = (protocols = [createProtocol("yjs")]) => {
+const setUp = (protocols = [createProtocol("yjs")], now?: () => number) => {
   const repository = createRepository();
   const sessions = {
     checks: 0,
@@ -223,9 +233,10 @@ const setUp = (protocols = [createProtocol("yjs")]) => {
     protocols: protocols.map(({ protocol }) => protocol),
     sessionRepository: sessions,
     timing: TIMING,
+    ...(now === undefined ? {} : { now }),
   });
   const connect = ({
-    accessReadAt = Date.now(),
+    accessReadAt = performance.now(),
     documentId = DOCUMENT_ID,
     protocol = "yjs",
     role = "editor" as DocumentAccessValue,
@@ -513,6 +524,27 @@ describe("CollaborationRoomRegistry", () => {
     consoleError.mockRestore();
   });
 
+  // Review of PR #49: the room sanitizes its content when read, so the read
+  // belongs to the write's try.
+  test("content that cannot be read for a write is logged and written on the retry", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const { connect, registry, repository } = setUp([
+      createProtocol("yjs", { contentFailures: 1 }),
+    ]);
+    const connection = connect();
+
+    await Bun.sleep(20);
+    change(registry, connection);
+    await Bun.sleep(TIMING.saveDelay * 2 + 40);
+
+    expect(repository.writes).toHaveLength(1);
+    expect(consoleError).toHaveBeenCalledWith(
+      "Collaboration room could not write",
+      expect.anything(),
+    );
+    consoleError.mockRestore();
+  });
+
   test("closeAll writes every room and closes its connections with 1012", async () => {
     const { connect, registry, repository } = setUp();
     const connection = connect();
@@ -606,7 +638,7 @@ describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", 
   // between found no connection to close.
   test("a change after the upgrade read the role but before join closes the joining connection: 4403 removed, 4000 another role", () => {
     const { connect, registry } = setUp();
-    const readAt = Date.now() - 50;
+    const readAt = performance.now() - 50;
 
     registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "removed" });
     registry.onRoleChanged({
@@ -650,13 +682,61 @@ describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", 
     });
 
     const later = connect({
-      accessReadAt: Date.now() + 1,
+      accessReadAt: performance.now() + 1,
       userId: "member",
     });
-    const other = connect({ accessReadAt: Date.now() - 50, userId: "other" });
+    const other = connect({
+      accessReadAt: performance.now() - 50,
+      userId: "other",
+    });
 
     expect(later.closes).toEqual([]);
     expect(other.closes).toEqual([]);
+  });
+
+  // Ticket collaboration-debt/04: both times on performance.now(), not
+  // Date.now(), which an NTP step can set back between the read and the
+  // change.
+  test("the system clock set back between the upgrade's read and a change: the change still closes the joining connection", () => {
+    const { connect, registry } = setUp();
+    const readAt = performance.now();
+    const realDateNow = Date.now;
+
+    Date.now = () => realDateNow() - 3_600_000;
+
+    try {
+      registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "member" });
+    } finally {
+      Date.now = realDateNow;
+    }
+
+    const member = connect({ accessReadAt: readAt, userId: "member" });
+
+    expect(member.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+  });
+
+  test("changes past a minute are forgotten oldest first, a repeated one counted from its latest time", () => {
+    let time = 0;
+    const { connect, registry } = setUp(undefined, () => time);
+
+    time = 10;
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "first" });
+    time = 20_000;
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "second" });
+    time = 30_000;
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "first" });
+    // 65 s after "second", 55 s after the latest "first".
+    time = 85_000;
+    registry.onMemberRemoved({ documentId: DOCUMENT_ID, userId: "third" });
+
+    const first = connect({ accessReadAt: 0, userId: "first" });
+    const second = connect({ accessReadAt: 0, userId: "second" });
+    const third = connect({ accessReadAt: 0, userId: "third" });
+
+    expect(first.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+    // Forgotten: a read a minute old is past any upgrade.
+    expect(second.closes).toEqual([]);
+    expect(third.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
   });
 
   test("a revoked session closes its connections in every room with 4401, other sessions stay", () => {

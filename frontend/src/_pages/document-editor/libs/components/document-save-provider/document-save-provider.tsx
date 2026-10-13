@@ -93,6 +93,11 @@ type Properties = PropsWithChildren<{
   access: DocumentAccessValue;
   // The signed-in user (GET /auth/me): the first avatar in the top bar.
   user: { id: string; name: string };
+  // The new document's draft id (`?draft=`, else one the page made), sent
+  // with every create of this draft: a repeat whose first answer was lost
+  // gets the document the first one made (ticket collaboration-debt/02).
+  // The first value is kept for the page's life.
+  draftId?: string;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -171,6 +176,35 @@ const NEW_DOCUMENT_CONTENT = documentContentValidationSchema.parse(
   NEW_DOCUMENT.content,
 );
 
+// A new draft key, a version 4 UUID. crypto.randomUUID exists only in a
+// secure context (https, localhost); on plain http elsewhere (the app
+// opened by a LAN address in development) it is missing, and the key is
+// built from crypto.getRandomValues, which every context has. A throw here
+// would leave the create unfinished and the status at "Saving…" for good.
+const createDraftKey = (): string => {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+
+    // The version (4) and variant (10xx) bits of RFC 9562.
+    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+
+    const hex = Array.from(bytes, (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+
+    return [
+      hex.slice(0, 8),
+      hex.slice(8, 12),
+      hex.slice(12, 16),
+      hex.slice(16, 20),
+      hex.slice(20),
+    ].join("-");
+  }
+};
+
 // The Y.Doc a page starts with: empty for a stored document, which the
 // first sync fills from the room; the blank new document otherwise, built
 // here, in this tab, so that the state its first edit sends (POST
@@ -223,11 +257,19 @@ const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
   user: { id: userId, name: userName },
+  draftId: initialDraftId,
   children,
 }) => {
   const router = useRouter();
   const isNew = initialDocument === null;
   const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
+  // The key every create of this draft carries; a new one when the first
+  // create finds it taken by another Y.Doc (`create`).
+  const draftKey = useRef(initialDraftId);
+  // A create of this page ended without an answer it could read (an error
+  // or a lost answer): it may have reached the backend and made the
+  // document. Until then a 200 cannot be this page's own document.
+  const hasUncertainCreate = useRef(false);
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
@@ -302,21 +344,48 @@ const DocumentSaveProvider: FC<Properties> = ({
     isCreating.current = true;
     setDraftStatus("saving");
 
-    const carried = pendingChanges.made;
-    let result: DocumentCreateActionResult;
+    // One request with the whole Y.Doc and the draft's current key.
+    const send = async (): Promise<DocumentCreateActionResult> => {
+      const draftId = draftKey.current;
 
-    try {
-      result = await documentCreateAction({
-        state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
-      });
-    } catch {
-      // The action could not be reached (the Next server is down).
-      result = { status: "error", message: "" };
+      try {
+        return await documentCreateAction({
+          state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
+          ...(draftId === undefined ? {} : { draftId }),
+        });
+      } catch {
+        // The action could not be reached (the Next server is down), or
+        // its answer was lost on the way back.
+        return { status: "error", message: "" };
+      }
+    };
+
+    let carried = pendingChanges.made;
+    let result = await send();
+
+    // The key already had a document (200) although no create of this page
+    // can have made it: another Y.Doc did — the same `?draft=` opened again
+    // by Back, a second tab, a link drawn once and followed twice. Its text
+    // is not this one, and this Y.Doc's sync step 2 would merge a second
+    // copy into it. This draft becomes a document of its own under a new
+    // key, at once, with everything typed so far (ticket
+    // collaboration-debt/02, review of PR #50). After an uncertain create
+    // a 200 may be this page's own document, whose answer was lost: the
+    // page connects, and the room tells which (knownClientIds below).
+    if (
+      result.status === "success" &&
+      !result.created &&
+      !hasUncertainCreate.current
+    ) {
+      draftKey.current = createDraftKey();
+      carried = pendingChanges.made;
+      result = await send();
     }
 
     isCreating.current = false;
 
     if (result.status !== "success") {
+      hasUncertainCreate.current ||= result.status === "error";
       setDraftStatus(result.status);
 
       return;
@@ -324,6 +393,14 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
+    // The document was made from a Y.Doc holding this tab's client: its
+    // blank title and paragraph (createDocument) are in every create this
+    // page sends. A room without that client was built from another Y.Doc —
+    // the same draft opened again, whose repeat got the document its first
+    // create made — and this Y.Doc's sync step 2 would double the text, so
+    // every connection of the page refuses it (knownClientIds,
+    // reloaded-elsewhere).
+    knownClientIds.add(yDocument.clientID);
 
     const created = { id: result.data.id, version: result.data.version };
 

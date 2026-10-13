@@ -6,7 +6,7 @@ import { type DocumentAccessValue } from "@shared/index";
 // to be told why it cannot stay, a schema version mismatch: a refusal before
 // the upgrade reaches the browser as a bare 1006.
 type CollaborationConnectionData = {
-  // When admit began reading the role (Date.now()): the registry closes the
+  // When admit began reading the role (performance.now()): the registry closes the
   // connection at join if the user's access to the document changed after.
   accessReadAt: number;
   closeCode: null | number;

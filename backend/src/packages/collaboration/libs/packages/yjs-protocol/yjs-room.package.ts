@@ -28,7 +28,7 @@ import {
   type ICollaborationRoom,
 } from "../../interfaces/interfaces";
 import { TokenBucket } from "../websocket/websocket";
-import { getSeedClientId } from "./libs/helpers/helpers";
+import { getSeedClientId, getStateGrowthBound } from "./libs/helpers/helpers";
 import { type YjsRoomLimits } from "./libs/types/types";
 
 type AwarenessChanges = {
@@ -145,12 +145,16 @@ const getRandomClientId = (): number => {
   return crypto.getRandomValues(new Uint32Array(1))[0] ?? 1;
 };
 
-const copyDoc = (doc: Y.Doc): Y.Doc => {
+const getDocFromState = (state: Uint8Array): Y.Doc => {
   const copy = new Y.Doc();
 
-  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
+  Y.applyUpdate(copy, state);
 
   return copy;
+};
+
+const copyDoc = (doc: Y.Doc): Y.Doc => {
+  return getDocFromState(Y.encodeStateAsUpdate(doc));
 };
 
 // Whether `update` holds nothing `doc` lacks: no struct past its state and
@@ -222,7 +226,9 @@ const applyRepairs = (
 class YjsRoom implements ICollaborationRoom {
   private readonly awareness: awarenessProtocol.Awareness;
 
-  private content: DocumentContent;
+  // The content as the last accepted change left it, checked; sanitized
+  // only when read (getContent), not on every keystroke.
+  private checkedContent: DocumentContentPayload;
 
   private readonly doc = new Y.Doc();
 
@@ -237,6 +243,13 @@ class YjsRoom implements ICollaborationRoom {
   private readonly presenceOwners = new Map<number, string>();
 
   private readonly onChange: () => void;
+
+  private sanitizedContent: DocumentContent | null = null;
+
+  // An upper bound on the size of Y.encodeStateAsUpdate of the document:
+  // exact after each measurement, then raised by getStateGrowthBound of
+  // every accepted change and its repair (ticket collaboration-debt/04).
+  private stateBound: number;
 
   private trial: Y.Doc;
 
@@ -274,8 +287,11 @@ class YjsRoom implements ICollaborationRoom {
       throw new CollaborationRoomUnreadableError();
     }
 
-    this.content = sanitizeDocumentContent(checked.content);
-    this.trial = copyDoc(this.doc);
+    const initialState = Y.encodeStateAsUpdate(this.doc);
+
+    this.checkedContent = checked.content;
+    this.stateBound = initialState.length;
+    this.trial = getDocFromState(initialState);
     this.awareness = new awarenessProtocol.Awareness(this.doc);
     // The server has no presence of its own.
     this.awareness.setLocalState(null);
@@ -300,7 +316,9 @@ class YjsRoom implements ICollaborationRoom {
   }
 
   public getContent(): DocumentContent {
-    return this.content;
+    this.sanitizedContent ??= sanitizeDocumentContent(this.checkedContent);
+
+    return this.sanitizedContent;
   }
 
   public getState(): Uint8Array {
@@ -455,14 +473,40 @@ class YjsRoom implements ICollaborationRoom {
   ): AcceptedChange | null {
     let closeCode: number = CollaborationCloseCode.INVALID_CHANGE;
     let accepted: AcceptedChange | null = null;
+    // Delete ranges the trial's transactions (the change and its repair)
+    // really made, the recursive deletion of a type's descendants
+    // included: what an update's bytes cannot bound.
+    let deletedRanges = 0;
+    const countDeletions = (transaction: Y.Transaction): void => {
+      for (const ranges of transaction.deleteSet.clients.values()) {
+        deletedRanges += ranges.length;
+      }
+    };
 
     try {
+      this.trial.on("afterTransaction", countDeletions);
       Y.applyUpdate(this.trial, update);
       accepted = this.checkTrial();
+      this.trial.off("afterTransaction", countDeletions);
 
-      if (accepted !== null && this.isOverStateLimit()) {
+      const stateBound =
+        accepted === null
+          ? null
+          : this.getStateBound({
+              deletedRanges,
+              repair: accepted.repair,
+              update,
+            });
+
+      if (accepted !== null && stateBound === null) {
         accepted = null;
         closeCode = CollaborationCloseCode.DOCUMENT_TOO_LARGE;
+      }
+
+      // The change reaches the Y.Doc right after (applyChecked): the trial
+      // and the Y.Doc stay equal, and so does the bound.
+      if (stateBound !== null) {
+        this.stateBound = stateBound;
       }
     } catch {
       accepted = null;
@@ -511,7 +555,8 @@ class YjsRoom implements ICollaborationRoom {
     );
 
     if (isChanged) {
-      this.content = sanitizeDocumentContent(accepted.content);
+      this.checkedContent = accepted.content;
+      this.sanitizedContent = null;
       this.onChange();
     }
   }
@@ -617,14 +662,42 @@ class YjsRoom implements ICollaborationRoom {
     return null;
   }
 
-  // Whether the trial, with the change and its repair applied, is past
-  // maxStateBytes. Measured exactly, never estimated from the update: a
-  // deletion in the middle of a run splits a struct, and the state grows by
-  // more than the update says (alternate deletions in one run: about six
-  // times). The encoding costs about half the check every change already
-  // pays (checkYjsDocument converts and validates the whole document).
-  private isOverStateLimit(): boolean {
-    return Y.encodeStateAsUpdate(this.trial).length > this.limits.maxStateBytes;
+  // The bound on the trial's state, with the change and its repair applied;
+  // null when the state is past maxStateBytes. The update's bytes are no
+  // estimate: a deletion in the middle of a run splits a struct (alternate
+  // deletions: about six times the update), and deleting a type deletes
+  // all its descendants, each a delete range of its own (review of PR #49:
+  // 6 bytes grew the state by 300 KB). getStateGrowthBound charges the
+  // update's bytes and the delete ranges the trial's transactions made
+  // (see its comment for why that is an upper bound). While the summed
+  // bound stays within the limit the state cannot be past it and is not
+  // encoded; once it might be, the state is encoded and measured exactly,
+  // which also resets the bound (ticket collaboration-debt/04: the
+  // encoding was 25–60% of a change's cost, 2.4 ms on a 1 MB state, 16 ms
+  // on 3.5 MB of deletion history).
+  private getStateBound({
+    deletedRanges,
+    repair,
+    update,
+  }: {
+    deletedRanges: number;
+    repair: null | Uint8Array;
+    update: Uint8Array;
+  }): null | number {
+    const estimate =
+      this.stateBound +
+      getStateGrowthBound({
+        deletedRanges,
+        updateBytes: update.length + (repair?.length ?? 0),
+      });
+
+    if (estimate <= this.limits.maxStateBytes) {
+      return estimate;
+    }
+
+    const exact = Y.encodeStateAsUpdate(this.trial).length;
+
+    return exact > this.limits.maxStateBytes ? null : exact;
   }
 
   // Presence within the connection's bucket is applied at once; past it,

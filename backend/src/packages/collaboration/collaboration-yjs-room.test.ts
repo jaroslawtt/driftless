@@ -18,6 +18,7 @@ import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import { type ICollaborationConnection } from "./libs/interfaces/interfaces";
 import {
   getSeedClientId,
+  getStateGrowthBound,
   SEED_CONVERTER_VERSION,
 } from "./libs/packages/yjs-protocol/libs/helpers/helpers";
 import {
@@ -1260,4 +1261,298 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
 
     expect(user.name).toBe("x".repeat(UserValidationRule.FULL_NAME_MAX_LENGTH));
   });
+});
+
+describe("YjsRoom: the state limit without encoding the state on every change (ticket collaboration-debt/04)", () => {
+  // A plain Y.Doc's state growth from one update, against the bound the
+  // room sums instead of measuring.
+  const growthOf = (doc: Y.Doc, update: Uint8Array) => {
+    const before = Y.encodeStateAsUpdate(doc).length;
+    let deletedRanges = 0;
+    const count = (transaction: Y.Transaction): void => {
+      for (const ranges of transaction.deleteSet.clients.values()) {
+        deletedRanges += ranges.length;
+      }
+    };
+
+    doc.on("afterTransaction", count);
+    Y.applyUpdate(doc, update);
+    doc.off("afterTransaction", count);
+
+    return {
+      bound: getStateGrowthBound({
+        deletedRanges,
+        updateBytes: update.length,
+      }),
+      growth: Y.encodeStateAsUpdate(doc).length - before,
+    };
+  };
+
+  const changeOf = (doc: Y.Doc, change: () => void): Uint8Array => {
+    const updates: Uint8Array[] = [];
+    const collect = (update: Uint8Array): void => {
+      updates.push(update);
+    };
+
+    doc.on("update", collect);
+    doc.transact(change);
+    doc.off("update", collect);
+
+    return Y.mergeUpdates(updates);
+  };
+
+  // A long run of one client at large clocks, seen by a second client:
+  // both ids take the most bytes a client id can.
+  const createRun = (): { base: Y.Doc; other: Y.Doc; text: Y.XmlText } => {
+    const base = new Y.Doc();
+    const other = new Y.Doc();
+    const fragment = base.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+    base.clientID = 4_294_967_295;
+    base.transact(() => {
+      const filler = new Y.XmlText();
+
+      fragment.insert(0, [filler]);
+      filler.insert(0, "f".repeat(70_000));
+    });
+    base.transact(() => {
+      (fragment.get(0) as Y.XmlText).delete(0, 70_000);
+    });
+    base.transact(() => {
+      const element = new Y.XmlElement("paragraph");
+
+      fragment.insert(1, [element]);
+      element.insert(0, [new Y.XmlText("x".repeat(20_000))]);
+    });
+    other.clientID = 4_294_967_294;
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(base));
+
+    const element = other.getXmlFragment(COLLABORATION_FRAGMENT_NAME).get(1);
+    const text = element instanceof Y.XmlElement ? element.get(0) : null;
+
+    if (!(text instanceof Y.XmlText)) {
+      throw new TypeError("No run.");
+    }
+
+    return { base, other, text };
+  };
+
+  test("no update grows the state past getStateGrowthBound of its size", () => {
+    const cases: Record<string, (text: Y.XmlText) => void> = {
+      "alternate deletions": (text) => {
+        for (let index = 19_999; index >= 0; index -= 2) {
+          text.delete(index, 1);
+        }
+      },
+      "insertions and deletions interleaved": (text) => {
+        for (let index = 19_990; index > 10; index -= 9) {
+          text.delete(index, 2);
+          text.insert(index - 3, "z");
+        }
+      },
+      "insertions inside the run": (text) => {
+        for (let index = 19_000; index > 0; index -= 7) {
+          text.insert(index, "y");
+        }
+      },
+      "one deletion in the middle": (text) => {
+        text.delete(10_000, 1);
+      },
+    };
+
+    for (const [name, change] of Object.entries(cases)) {
+      const { base, other, text } = createRun();
+      const update = changeOf(other, () => {
+        change(text);
+      });
+      const { bound, growth } = growthOf(base, update);
+
+      expect({ fits: growth <= bound, name }).toEqual({ fits: true, name });
+    }
+  });
+
+  test("changes whose summed bounds pass the limit are measured exactly and accepted", () => {
+    const long: DocumentContent = {
+      type: "doc",
+      content: [paragraph("x".repeat(2000))],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, long);
+    const before = probe.room.getState().length;
+    const writer = join(probe.room);
+    const updates = Array.from({ length: 40 }, (_, key) => {
+      const update = edit(writer, (fragment) => {
+        const run = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+
+        run.insert(run.length, String(key % 10));
+      });
+
+      probe.room.message(writer, updateMessage(update));
+
+      return update;
+    });
+    const after = probe.room.getState().length;
+    const bounds = updates.reduce(
+      (sum, update) =>
+        sum +
+        getStateGrowthBound({ deletedRanges: 0, updateBytes: update.length }),
+      0,
+    );
+    const limit = after + 10;
+
+    expect(before + bounds).toBeGreaterThan(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, long);
+    const client = join(room);
+
+    for (const update of updates) {
+      room.message(client, updateMessage(update));
+    }
+
+    expect(client.closes).toEqual([]);
+    expect(room.getState().length).toBe(after);
+  });
+
+  test("small deletions that pass the limit only together: the one that crosses is closed with 4413", () => {
+    const long: DocumentContent = {
+      type: "doc",
+      content: [paragraph("x".repeat(4000))],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, long);
+    const writer = join(probe.room);
+    const sizes: number[] = [];
+    const updates = Array.from({ length: 120 }, (_, key) => {
+      const update = edit(writer, (fragment) => {
+        const run = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+
+        run.delete(3999 - key * 2, 1);
+      });
+
+      probe.room.message(writer, updateMessage(update));
+      sizes.push(probe.room.getState().length);
+
+      return update;
+    });
+    const crossing = 100;
+    const limit = (sizes[crossing] ?? 0) - 1;
+
+    expect(sizes[crossing - 1]).toBeLessThanOrEqual(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, long);
+    const client = join(room);
+
+    for (const update of updates) {
+      room.message(client, updateMessage(update));
+
+      expect(room.getState().length).toBeLessThanOrEqual(limit);
+    }
+
+    expect(client.closes).toEqual([4413]);
+    expect(room.getState().length).toBe(sizes[crossing - 1] ?? -1);
+  });
+});
+
+// Review of PR #49: deleting a type deletes every descendant (Yjs
+// recursion), and with gc on each one that does not border another becomes
+// a delete range of its own. The state grows with the number of
+// descendants, which a few bytes of update cannot bound.
+describe("YjsRoom: a deletion's growth is charged by what it deleted (review of PR #49)", () => {
+  // A paragraph typed by client 1 holding `count` children from as many
+  // clients (each its own struct and, once deleted, its own delete range),
+  // then one small update deleting the paragraph, all carried through a
+  // room without a limit first to measure the growth.
+  const buildRecursiveDeletion = (
+    count: number,
+    addChild: (paragraphElement: Y.XmlElement) => void,
+  ) => {
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER });
+    const author = join(probe.room);
+
+    author.doc.clientID = 1;
+
+    const typed = edit(author, (fragment) => {
+      appendParagraph(fragment, "a");
+    });
+
+    probe.room.message(author, updateMessage(typed));
+
+    const base = probe.room.getState();
+    const children = Array.from({ length: count }, (_, index) => {
+      const doc = new Y.Doc();
+
+      doc.clientID = 1000 + index;
+      Y.applyUpdate(doc, base);
+      addChild(
+        doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME).get(1) as Y.XmlElement,
+      );
+
+      return Y.encodeStateAsUpdate(doc, Y.encodeStateVectorFromUpdate(base));
+    });
+    const added = Y.mergeUpdates(children);
+
+    probe.room.message(author, updateMessage(added));
+
+    const before = probe.room.getState().length;
+    // A client's own update would list every descendant it deleted; this
+    // one names only the paragraph (client 1, clock 0), and the room
+    // deletes the rest itself: no structs, one delete range.
+    const encoder = encoding.createEncoder();
+
+    for (const value of [0, 1, 1, 1, 0, 1]) {
+      encoding.writeVarUint(encoder, value);
+    }
+
+    const deleted = encoding.toUint8Array(encoder);
+
+    probe.room.message(author, updateMessage(deleted));
+
+    return {
+      after: probe.room.getState().length,
+      before,
+      closes: author.closes,
+      deleted,
+      messages: [typed, added, deleted].map((update) => updateMessage(update)),
+    };
+  };
+
+  const cases: Record<string, (paragraphElement: Y.XmlElement) => void> = {
+    "characters of other clients in its text": (paragraphElement) => {
+      (paragraphElement.get(0) as Y.XmlText).insert(1, "x");
+    },
+    "empty texts of other clients": (paragraphElement) => {
+      paragraphElement.insert(1, [new Y.XmlText()]);
+    },
+  };
+
+  for (const [name, addChild] of Object.entries(cases)) {
+    test(`deleting a paragraph with ${name} past maxStateBytes is closed with 4413 for its author only`, () => {
+      const probe = buildRecursiveDeletion(1000, addChild);
+
+      expect(probe.closes).toEqual([]);
+      // The growth is past what the update's bytes alone allow.
+      expect(probe.after - probe.before).toBeGreaterThan(
+        getStateGrowthBound({
+          deletedRanges: 0,
+          updateBytes: probe.deleted.length,
+        }),
+      );
+
+      const limit = probe.after - 1;
+      const { room } = createRoom({ maxStateBytes: limit });
+      const author = join(room);
+      const observer = join(room);
+      const [typed, added, deleted] = probe.messages;
+
+      author.doc.clientID = 1;
+      room.message(author, typed ?? new Uint8Array());
+      room.message(author, added ?? new Uint8Array());
+
+      expect(author.closes).toEqual([]);
+
+      room.message(author, deleted ?? new Uint8Array());
+
+      expect(author.closes).toEqual([4413]);
+      expect(observer.closes).toEqual([]);
+      expect(room.getState().length).toBe(probe.before);
+    });
+  }
 });

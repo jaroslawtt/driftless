@@ -217,6 +217,15 @@ describe("documentCreateValidationSchema", () => {
     );
   });
 
+  it("принимает draftId черновика (UUID) рядом со state", () => {
+    expect(
+      documentCreateValidationSchema.safeParse({
+        state: "AAA=",
+        draftId: "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f",
+      }).success,
+    ).toBe(true);
+  });
+
   it.each([
     ["пустая строка", { state: "" }],
     ["не base64", { state: "not base64!" }],
@@ -227,6 +236,9 @@ describe("documentCreateValidationSchema", () => {
     ["state не строка", { state: 1 }],
     ["content вместо state", { title: "", content: EDITOR_DOCUMENT }],
     ["лишнее поле", { state: "AAA=", title: "x" }],
+    ["draftId не UUID", { state: "AAA=", draftId: "draft-1" }],
+    ["draftId пустой", { state: "AAA=", draftId: "" }],
+    ["draftId null", { state: "AAA=", draftId: null }],
   ])("отклоняет: %s", (_name, payload) => {
     expect(documentCreateValidationSchema.safeParse(payload).success).toBe(
       false,

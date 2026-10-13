@@ -1,5 +1,6 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
+  decodeCollaborationState,
   documentContentToYXmlFragment,
   documentListResponseValidationSchema,
   encodeCollaborationState,
@@ -751,6 +752,182 @@ describe("POST /documents", () => {
 
     expect(response.status).toBe(413);
   });
+});
+
+// The draft's id (`?draft=` of /documents/new) makes the create idempotent
+// per owner: a create whose answer the browser lost is sent again with the
+// same id and gets the document it already made (ticket
+// collaboration-debt/02).
+describe("POST /documents with a draft id", () => {
+  test("the same draft id twice: one document, the second answer 200 with its id and stored text", async () => {
+    const author = await signUp();
+    const draftId = crypto.randomUUID();
+    const editor = docWith(doc(heading("Plan"), paragraph("first")));
+    const firstState = encodeCollaborationState(Y.encodeStateAsUpdate(editor));
+
+    const first = await postDocument(author, { state: firstState, draftId });
+    const created = (await first.json()) as DocumentBody;
+
+    // The draft went on while the first answer was lost: the repeat
+    // carries more text. The stored document is not changed by it; the
+    // rest reaches the room when the draft connects (sync step 2).
+    editor
+      .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+      .insert(2, [new Y.XmlElement("paragraph")]);
+
+    const second = await postDocument(author, {
+      state: encodeCollaborationState(Y.encodeStateAsUpdate(editor)),
+      draftId,
+    });
+    const repeated = (await second.json()) as DocumentBody;
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(repeated).toEqual(created);
+    expect(await ownedIds(author)).toEqual([created.id]);
+
+    // The stored Y.Doc is the first request's: the repeat wrote nothing.
+    const row = await storedRow(created.id);
+
+    const [stored, sent] = [new Y.Doc(), new Y.Doc()];
+
+    Y.applyUpdate(stored, row?.collaborationState ?? new Uint8Array());
+    Y.applyUpdate(sent, decodeCollaborationState(firstState));
+
+    expect(Y.encodeStateVector(stored)).toEqual(Y.encodeStateVector(sent));
+    expect(row?.draftId).toBe(draftId);
+  });
+
+  test("two creates with the same draft id at once make one document", async () => {
+    const author = await signUp();
+    const draftId = crypto.randomUUID();
+    const body = { state: stateOf(doc(paragraph("x"))), draftId };
+
+    const responses = await Promise.all([
+      postDocument(author, body),
+      postDocument(author, body),
+      postDocument(author, body),
+    ]);
+    const bodies = (await Promise.all(
+      responses.map(async (response) => await response.json()),
+    )) as DocumentBody[];
+
+    expect(responses.map(({ status }) => status).sort()).toEqual([
+      200, 200, 201,
+    ]);
+    expect(new Set(bodies.map(({ id }) => id)).size).toBe(1);
+    expect(await ownedIds(author)).toEqual([bodies[0]?.id ?? ""]);
+  });
+
+  test("another owner's draft id never matches: two owners, two documents", async () => {
+    const [ada, grace] = [await signUp(), await signUp()];
+    const draftId = crypto.randomUUID();
+
+    const first = await postDocument(ada, {
+      state: stateOf(doc(paragraph("Ada's"))),
+      draftId,
+    });
+    const second = await postDocument(grace, {
+      state: stateOf(doc(paragraph("Grace's"))),
+      draftId,
+    });
+    const [adas, graces] = (await Promise.all([
+      first.json(),
+      second.json(),
+    ])) as [DocumentBody, DocumentBody];
+
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(adas.id).not.toBe(graces.id);
+    expect(graces.content).toEqual(doc(paragraph("Grace's")));
+    expect(await ownedIds(ada)).toEqual([adas.id]);
+    expect(await ownedIds(grace)).toEqual([graces.id]);
+  });
+
+  // The read after a conflict is scoped by owner: another owner's row with
+  // the same draft id is never the answer, whichever of the two came first.
+  test.each([
+    ["Ada first", ["ada", "grace"]],
+    ["Grace first", ["grace", "ada"]],
+  ] as const)(
+    "a repeat gets the caller's own document, never another owner's (%s)",
+    async (_name, order) => {
+      const authors = { ada: await signUp(), grace: await signUp() };
+      const draftId = crypto.randomUUID();
+      const ids: Record<string, string> = {};
+
+      for (const name of order) {
+        const response = await postDocument(authors[name], {
+          state: stateOf(doc(paragraph(`${name}'s`))),
+          draftId,
+        });
+
+        expect(response.status).toBe(201);
+        ids[name] = ((await response.json()) as DocumentBody).id;
+      }
+
+      const repeat = await postDocument(authors.ada, {
+        state: stateOf(doc(paragraph("ada's"))),
+        draftId,
+      });
+      const body = (await repeat.json()) as DocumentBody;
+
+      expect(repeat.status).toBe(200);
+      expect(body.id).toBe(ids["ada"] ?? "");
+      expect(body.id).not.toBe(ids["grace"]);
+      expect(body.content).toEqual(doc(paragraph("ada's")));
+    },
+  );
+
+  test("without a draft id every create is a new document, as before", async () => {
+    const author = await signUp();
+    const body = { state: stateOf(doc(paragraph("x"))) };
+
+    const first = await postDocument(author, body);
+    const second = await postDocument(author, body);
+
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect((await ownedIds(author)).length).toBe(2);
+  });
+
+  test("422: a repeat whose state is invalid is refused, the document stays", async () => {
+    const author = await signUp();
+    const draftId = crypto.randomUUID();
+    const created = (await (
+      await postDocument(author, {
+        state: stateOf(doc(paragraph("x"))),
+        draftId,
+      })
+    ).json()) as DocumentBody;
+
+    const response = await postDocument(author, {
+      state: "/////w==",
+      draftId,
+    });
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(INVALID_BODY);
+    expect(await ownedIds(author)).toEqual([created.id]);
+  });
+
+  test.each([
+    ["not a UUID", "draft-1"],
+    ["an empty string", ""],
+    ["a number", 1],
+    ["null", null],
+  ])(
+    "422: a draft id that is %s, nothing is stored",
+    async (_name, draftId) => {
+      const author = await signUp();
+
+      const response = await postDocument(author, {
+        state: stateOf(doc(paragraph("x"))),
+        draftId,
+      });
+
+      expect(response.status).toBe(422);
+      expect(await ownedIds(author)).toEqual([]);
+    },
+  );
 });
 
 describe("GET /documents", () => {
