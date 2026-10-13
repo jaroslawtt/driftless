@@ -350,6 +350,7 @@ beforeEach(() => {
   });
   vi.mocked(documentCreateAction).mockResolvedValue({
     status: "success",
+    created: true,
     data: getSaveResponse(CREATED_ID, 1),
   });
 });
@@ -1296,6 +1297,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1345,6 +1347,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1512,10 +1515,17 @@ describe("создание нового документа", () => {
         .mock.calls.map(([payload]) => payload.draftId);
     };
 
-    it("ответ потерян, затем Retry: оба POST с id черновика из ?draft=, страница — на документе из ответа", async () => {
-      vi.mocked(documentCreateAction).mockRejectedValueOnce(
-        new TypeError("Failed to fetch"),
-      );
+    // Повтор после неясного исхода: backend отвечает 200 (документ уже
+    // создан первым POST'ом) — это тот же документ, страница подключается к
+    // нему, второго не создаёт.
+    it("ответ потерян, затем Retry: оба POST с id черновика из ?draft=, 200 — тот же документ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse(CREATED_ID, 1),
+        });
 
       const { editor } = await renderNewDocument(DRAFT_ID);
 
@@ -1531,6 +1541,81 @@ describe("создание нового документа", () => {
       expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
       expect(room.connections).toHaveLength(1);
       expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    // Ревью PR #50: ссылка New document несёт ?draft=, сделанный при
+    // рендере, и Back (или Cmd-click дважды, копия вкладки) открывает тот же
+    // ключ в новом Y.Doc. 200 на самый первый POST страницы значит, что ключ
+    // занят чужим Y.Doc: ни одна прежняя попытка этой страницы не могла
+    // дойти. Страница берёт новый ключ и создаёт свой документ — текст не
+    // теряется, «reloaded elsewhere» нет.
+    it("200 на первый POST страницы: новый ключ, второй POST создаёт свой документ, текст на месте", async () => {
+      const OTHER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse(OTHER_ID, 1),
+        })
+        .mockResolvedValueOnce({
+          status: "success",
+          created: true,
+          data: getSaveResponse(CREATED_ID, 1),
+        });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      const [first, second] = getDraftIds();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(textOfDocument(getCreatedDocument(1))).toContain("Mine");
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(room.connections).toHaveLength(1);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+      expect(screen.queryByText(/reloaded elsewhere/)).toBeNull();
+
+      // Новый ключ остаётся: следующий повтор этой страницы шёл бы с ним.
+      expect(editor.state.doc.textContent).toContain("Mine");
+    });
+
+    it("200 на первый POST страницы: правки во время второго POST тоже уходят в комнату", async () => {
+      const pending = createDeferred<DocumentCreateActionResult>();
+
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        })
+        .mockReturnValueOnce(pending.promise);
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      type(editor, " more");
+      await settle();
+
+      pending.resolve({
+        status: "success",
+        created: true,
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await settle();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+      expect(textOfDocument(getConnection().options.document)).toContain(
+        "Mine more",
+      );
     });
 
     it("ответ потерян, затем следующая правка: тот же ключ", async () => {
@@ -1631,6 +1716,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1689,6 +1775,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1760,6 +1847,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1801,6 +1889,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1859,6 +1948,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1904,6 +1994,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;

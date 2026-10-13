@@ -89,6 +89,7 @@ describe("documentCreateAction", () => {
     expect(result).toEqual({
       status: "success",
       data: { ...SAVE_RESPONSE, version: 1 },
+      created: true,
     });
 
     const { url, init } = getRequest(fetchMock);
@@ -102,7 +103,9 @@ describe("documentCreateAction", () => {
 
   // collaboration-debt/02: повтор с тем же ключом черновика backend
   // отвечает 200 с уже созданным документом — для клиента это тот же успех.
-  it("ключ черновика уходит в теле; повтор (200) — тот же успех, что 201", async () => {
+  // 201 — этот запрос создал документ, 200 — ключ уже был у документа:
+  // редактор решает по `created`, чей это ключ (ревью PR #50).
+  it("ключ черновика уходит в теле; повтор (200) — успех с created: false", async () => {
     const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
     const fetchMock = stubFetch(200, { ...BACKEND_DOCUMENT, version: 1 });
 
@@ -111,6 +114,7 @@ describe("documentCreateAction", () => {
     expect(result).toEqual({
       status: "success",
       data: { ...SAVE_RESPONSE, version: 1 },
+      created: false,
     });
     expect(JSON.parse(getRequest(fetchMock).init.body as string)).toEqual({
       state: STATE,
