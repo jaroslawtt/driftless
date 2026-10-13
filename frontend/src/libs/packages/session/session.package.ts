@@ -169,6 +169,40 @@ const endSession = async (): Promise<void> => {
 };
 
 /**
+ * The return path a request to AppRoute.SESSION_EXPIRED carries: its own
+ * `?next=`, else the `next` of its Referer when the Referer is a
+ * /session-expired URL. Unchecked: the caller passes it to getPathWithNext.
+ *
+ * The Referer is there for a server action's 401: the action answers with
+ * `x-action-redirect: /session-expired?next=…`, Next 16's router puts that URL
+ * into the address bar and then fetches `/session-expired?_rsc=…` without the
+ * query, so the handler sees no `next` while the Referer (the address bar)
+ * still has it (ticket collaboration-debt/01). A Referer naming any other
+ * page is no return path: a page that passes no `next` returns to the root.
+ * The Referer is outside input like the query, which anyone can craft, so
+ * its origin is not compared: what it yields is only ever a local path.
+ */
+const getSessionExpiredNext = (request: Request): null | string => {
+  const query = new URL(request.url).searchParams;
+
+  if (query.has("next")) {
+    return query.get("next");
+  }
+
+  const referer = request.headers.get("referer");
+
+  if (referer === null || !URL.canParse(referer)) {
+    return null;
+  }
+
+  const refererUrl = new URL(referer);
+
+  return refererUrl.pathname === AppRoute.SESSION_EXPIRED
+    ? refererUrl.searchParams.get("next")
+    : null;
+};
+
+/**
  * The GET handler behind AppRoute.SESSION_EXPIRED. It deletes the cookie only
  * after the backend confirms it rejects the token, so a link to this URL from
  * another site cannot sign a user out of a live session. With a live session,
@@ -176,16 +210,14 @@ const endSession = async (): Promise<void> => {
  * session, the cookie stays and the user goes back to the root, where the
  * error page offers a retry and sign-out. With no cookie, to sign-in.
  *
- * The request's `?next=` goes on to sign-in, checked again: anyone can build
- * a link to this URL. A live session ignores it — the page that sent the user
- * here got a 401 for it, and going back would only loop. Next always passes
- * the request; a call without one has no `next`.
+ * The request's `next` (getSessionExpiredNext: the query, else the Referer)
+ * goes on to sign-in, checked again: anyone can build a link to this URL. A
+ * live session ignores it — the page that sent the user here got a 401 for
+ * it, and going back would only loop. Next always passes the request; a call
+ * without one has no `next`.
  */
 const closeRejectedSession = async (request?: Request): Promise<never> => {
-  const next =
-    request === undefined
-      ? null
-      : new URL(request.url).searchParams.get("next");
+  const next = request === undefined ? null : getSessionExpiredNext(request);
   const token = await getSessionToken();
 
   if (token === undefined) {

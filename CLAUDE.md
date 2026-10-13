@@ -350,7 +350,12 @@ The return path `next` (ADR-0008, decision 2) is read in three places — the
 `/sign-in` and `/sign-up` pages (from `searchParams`, passed to the form and
 to the link between the two screens), the forms (which navigate there after
 success, else to `/`) and `/session-expired` (which passes it on to
-`/sign-in`) — and each goes through `getSafeNextPath`
+`/sign-in`; from its query, else from the `next` of a Referer that is a
+`/session-expired` URL: after a server action's 401, Next 16's router puts
+`/session-expired?next=…` into the address bar and fetches
+`/session-expired?_rsc=…` without the query; a Referer naming any other
+page gives no `next`; ticket collaboration-debt/01) — and each goes through
+`getSafeNextPath`
 (`frontend/src/libs/helpers/`): a string that starts with `/`, not `//` or
 `/\`, with no control characters, else `null`. `getPathWithNext` builds the
 `?next=` URLs with the same check. The sign-in and sign-up actions do not

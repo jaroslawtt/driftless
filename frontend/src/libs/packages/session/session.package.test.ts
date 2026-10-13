@@ -55,8 +55,19 @@ const getRequest = (
 };
 
 // The GET request the /session-expired route handler receives.
-const getSessionExpiredRequest = (search = ""): Request => {
-  return new Request(`http://localhost:3000/session-expired${search}`);
+const getSessionExpiredRequest = (search = "", referer?: string): Request => {
+  return new Request(`http://localhost:3000/session-expired${search}`, {
+    ...(referer === undefined ? {} : { headers: { referer } }),
+  });
+};
+
+// What the browser sends after a server action's redirect to
+// /session-expired?next=…: Next's router has already put that URL into the
+// address bar (so it is the Referer) and fetches /session-expired?_rsc=…
+// without the query (ticket collaboration-debt/01).
+const ROUTER_REQUEST_SEARCH = "?_rsc=2Md0sTUZcnjCijMr";
+const getRouterReferer = (search: string): string => {
+  return `http://localhost:3000/session-expired${search}`;
 };
 
 const DELETED_COOKIE = {
@@ -356,5 +367,134 @@ describe("closeRejectedSession", () => {
       closeRejectedSession(getSessionExpiredRequest()),
     ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Тикет collaboration-debt/01: после redirect из server action роутер Next
+  // запрашивает /session-expired без query, а next остаётся только в Referer
+  // — адресе /session-expired?next=…, который роутер уже поставил в строку.
+  describe("next из Referer, когда роутер Next выбросил query", () => {
+    it("отвергнутая cookie: удаляет и уводит на sign-in с next из Referer", async () => {
+      useCookie(TOKEN);
+      stubFetch(() =>
+        Response.json({ message: "Authentication required" }, { status: 401 }),
+      );
+
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            getRouterReferer("?next=%2Fdocuments%2Fabc"),
+          ),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fdocuments%2Fabc$/);
+      expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(
+        DELETED_COOKIE,
+      );
+    });
+
+    it("без cookie: на sign-in с next из Referer", async () => {
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            getRouterReferer("?next=%2Fdocuments%2Fabc"),
+          ),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fdocuments%2Fabc$/);
+    });
+
+    // Referer — такой же ввод снаружи, как query: next из него проходит ту
+    // же getSafeNextPath.
+    it.each([
+      "?next=%2F%2Fevil.com",
+      "?next=%2F%5Cevil.com",
+      "?next=https%3A%2F%2Fevil.com",
+      "?next=%2F%09%2Fevil.com",
+      "?next=javascript%3Aalert(1)",
+    ])("опасный next в Referer (%s) отбрасывает", async (search) => {
+      useCookie(TOKEN);
+      stubFetch(() =>
+        Response.json({ message: "Authentication required" }, { status: 401 }),
+      );
+
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            getRouterReferer(search),
+          ),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
+    });
+
+    // Страница, которая не передала next, по-прежнему ведёт на главную:
+    // Referer, указывающий на неё саму, а не на /session-expired, — не next.
+    it.each([
+      "http://localhost:3000/documents/abc",
+      "http://localhost:3000/documents/abc?next=%2Fshare%2Fabc",
+      "http://localhost:3000/session-expired-not?next=%2Fshare%2Fabc",
+      "not a url",
+    ])("Referer %s next не даёт", async (referer) => {
+      useCookie(TOKEN);
+      stubFetch(() =>
+        Response.json({ message: "Authentication required" }, { status: 401 }),
+      );
+
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(ROUTER_REQUEST_SEARCH, referer),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
+    });
+
+    // Origin Referer'а не сравнивается («Решения» тикета): чужой сайт даёт
+    // только тот next, который мог бы положить в query сам, а результат —
+    // всегда локальный путь.
+    it.each([
+      [
+        "?next=%2Fdocuments%2Fabc",
+        /^NEXT_REDIRECT \/sign-in\?next=%2Fdocuments%2Fabc$/,
+      ],
+      ["?next=%2F%2Fevil", /^NEXT_REDIRECT \/sign-in$/],
+    ])("Referer с чужого origin (%s)", async (search, redirect) => {
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            `https://evil.example/session-expired${search}`,
+          ),
+        ),
+      ).rejects.toThrow(redirect);
+    });
+
+    it("next в query важнее Referer", async () => {
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            "?next=%2Fshare%2Fabc",
+            getRouterReferer("?next=%2Fdocuments%2Fabc"),
+          ),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fshare%2Fabc$/);
+    });
+
+    it("действующая cookie: на главную и с next в Referer", async () => {
+      useCookie(TOKEN);
+      stubFetch(() =>
+        Response.json({
+          user: { id: "1", email: "ada@example.com", fullName: "Ada" },
+        }),
+      );
+
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            getRouterReferer("?next=%2Fdocuments%2Fabc"),
+          ),
+        ),
+      ).rejects.toThrow(/^NEXT_REDIRECT \/$/);
+      expect(cookieStore.delete).not.toHaveBeenCalled();
+    });
   });
 });
