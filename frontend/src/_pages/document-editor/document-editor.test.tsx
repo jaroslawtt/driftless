@@ -1498,6 +1498,98 @@ describe("создание нового документа", () => {
     },
   );
 
+  // collaboration-debt/02: POST дошёл до backend, документ создан, а ответ
+  // потерян (обрыв, исключение server action). Повтор несёт тот же ключ —
+  // id черновика из ?draft=, — и backend отдаёт уже созданный документ, а не
+  // второй.
+  describe("ключ черновика (идемпотентное создание)", () => {
+    const DRAFT_ID = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+    const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
+
+    const getDraftIds = (): unknown[] => {
+      return vi
+        .mocked(documentCreateAction)
+        .mock.calls.map(([payload]) => payload.draftId);
+    };
+
+    it("ответ потерян, затем Retry: оба POST с id черновика из ?draft=, страница — на документе из ответа", async () => {
+      vi.mocked(documentCreateAction).mockRejectedValueOnce(
+        new TypeError("Failed to fetch"),
+      );
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await settle();
+
+      expect(getDraftIds()).toEqual([DRAFT_ID, DRAFT_ID]);
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(room.connections).toHaveLength(1);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    it("ответ потерян, затем следующая правка: тот же ключ", async () => {
+      vi.mocked(documentCreateAction).mockRejectedValueOnce(
+        new TypeError("Failed to fetch"),
+      );
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      type(editor, "x");
+      await settle();
+
+      expect(getDraftIds()).toEqual([DRAFT_ID, DRAFT_ID]);
+    });
+
+    it.each([
+      ["без ?draft=", undefined],
+      ["?draft= не UUID", "first"],
+    ])(
+      "%s: ключ — свой UUID, один на всю жизнь страницы",
+      async (_case, draft) => {
+        vi.mocked(documentCreateAction).mockRejectedValueOnce(
+          new TypeError("Failed to fetch"),
+        );
+
+        const { editor } = await renderNewDocument(draft);
+
+        type(editor, "Mine");
+        await settle();
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        await settle();
+
+        const [first, second] = getDraftIds();
+
+        expect(first).toMatch(UUID);
+        expect(second).toBe(first);
+      },
+    );
+
+    // Повтор с тем же ключом из другого Y.Doc (черновик открыт заново по
+    // тому же адресу) получает документ, построенный не из этого Y.Doc.
+    // Его sync step 2 удвоил бы текст: соединение должно ждать в комнате
+    // клиента, создавшего документ, — того, чей Y.Doc ушёл в первом POST.
+    it("после создания соединение знает клиента Y.Doc черновика", async () => {
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      const { options } = getConnection();
+
+      expect([...options.knownClientIds]).toContain(
+        options.document.clientID,
+      );
+    });
+  });
+
   // Переход на другую страницу приложения размонтирует редактор: после
   // неудачного создания оно уходит ещё раз, а адрес уже открытой страницы
   // не трогается.
