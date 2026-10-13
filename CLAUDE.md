@@ -995,8 +995,10 @@ pointer is on it. No part of a caret takes the pointer, so a click or a
 drag there reaches the text; the plugin view tells the hover from the
 tab's and the open label's boxes on `pointermove` over the editor
 (`createCaretLabelHover`). Escape anywhere (a capturing `keydown` on the
-document) or a press in the editor closes the name
-(`data-label-dismissed`) until the pointer leaves that caret. A
+document) or a press in the editor closes the name, or cancels one
+still waiting (`data-label-dismissed`), until the pointer leaves that
+caret; a name opens only for the caret still hovered, still in the
+editor and still at `"line"`. A
 selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
