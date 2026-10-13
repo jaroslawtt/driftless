@@ -59,3 +59,31 @@ Frontend lint (`frontend/eslint.config.mjs`, `eslint-config-next`) не вход
   200 первой попытки — без изменений.
 
 ## Решения
+
+- **Счётчики `pendingChanges` и `knownClientIds` — в `useRef`, не в `useState`.** Оба
+  меняются только в callbacks и эффектах и ни во что не рендерятся; `useState` для
+  изменяемого объекта — то, что правило `react-hooks/immutability` запрещает. Объект
+  тот же всю жизнь страницы (ref, как и state, переживает повторный render StrictMode),
+  callbacks и эффекты берут `ref.current` в начале и работают с ним как раньше, из
+  массивов зависимостей они ушли. `knownClientIds` правило не отмечало (вызов `add`), но
+  это тот же случай, и он переехал вместе.
+- **Awareness страницы — `getAwareness` объекта страницы**, который `useState` создаёт
+  вместе с Y.Doc (`createPageDocument`): Awareness создаётся при первом вызове из render
+  и дальше возвращается тот же. Ленивый `useRef` тикета collaboration/04 нарушал
+  `react-hooks/refs` (чтение `ref.current` в render). Инициализатор `useState` в
+  StrictMode вызывается дважды, но выброшенная копия Awareness не создаёт: render её не
+  спрашивает. На сервере `null`, как раньше. Тест StrictMode в
+  `document-save-provider.test.tsx` ловит регрессию: Awareness, созданное прямо в
+  `createPageDocument`, даёт два таймера и красный тест (проверено мутацией).
+  Отвергнутый вариант — `WeakMap` по Y.Doc на уровне модуля: Fast Refresh этого файла
+  сбросил бы карту при сохранённом state и создал бы второе Awareness.
+- **`eslint-disable` нет.**
+- **Frontend lint — в корневом `pnpm lint`**: `eslint "**/*.{ts,tsx}" --fix && pnpm
+  --filter @driftless/frontend lint`. Gate запускает `pnpm lint`, отдельной правки gate
+  не нужно. Frontend-конфиг теперь игнорирует `.agents/**`, как корневой: без этого
+  вендорные скрипты skills давали 17 предупреждений.
+- **Остаются предупреждения** (не ошибки, не из этого тикета): `incompatible-library` в
+  форме регистрации (`watch` react-hook-form; записано в `CLAUDE.md`), неиспользуемые
+  `_text` и `_state` в `share-dialog.test.tsx` и `share-link-join.action.ts`,
+  `eslint-disable no-control-regex` в `get-safe-next-path.helper.ts`, лишний для
+  frontend-конфига, но нужный корневому.
