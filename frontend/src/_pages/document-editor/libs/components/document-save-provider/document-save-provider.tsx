@@ -234,7 +234,13 @@ const DocumentSaveProvider: FC<Properties> = ({
   const router = useRouter();
   const isNew = initialDocument === null;
   const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
-  const [draftId] = useState(initialDraftId);
+  // The key every create of this draft carries; a new one when the first
+  // create finds it taken by another Y.Doc (`create`).
+  const draftKey = useRef(initialDraftId);
+  // A create of this page ended without an answer it could read (an error
+  // or a lost answer): it may have reached the backend and made the
+  // document. Until then a 200 cannot be this page's own document.
+  const hasUncertainCreate = useRef(false);
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
@@ -309,22 +315,48 @@ const DocumentSaveProvider: FC<Properties> = ({
     isCreating.current = true;
     setDraftStatus("saving");
 
-    const carried = pendingChanges.made;
-    let result: DocumentCreateActionResult;
+    // One request with the whole Y.Doc and the draft's current key.
+    const send = async (): Promise<DocumentCreateActionResult> => {
+      const draftId = draftKey.current;
 
-    try {
-      result = await documentCreateAction({
-        state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
-        ...(draftId === undefined ? {} : { draftId }),
-      });
-    } catch {
-      // The action could not be reached (the Next server is down).
-      result = { status: "error", message: "" };
+      try {
+        return await documentCreateAction({
+          state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
+          ...(draftId === undefined ? {} : { draftId }),
+        });
+      } catch {
+        // The action could not be reached (the Next server is down), or
+        // its answer was lost on the way back.
+        return { status: "error", message: "" };
+      }
+    };
+
+    let carried = pendingChanges.made;
+    let result = await send();
+
+    // The key already had a document (200) although no create of this page
+    // can have made it: another Y.Doc did — the same `?draft=` opened again
+    // by Back, a second tab, a link drawn once and followed twice. Its text
+    // is not this one, and this Y.Doc's sync step 2 would merge a second
+    // copy into it. This draft becomes a document of its own under a new
+    // key, at once, with everything typed so far (ticket
+    // collaboration-debt/02, review of PR #50). After an uncertain create
+    // a 200 may be this page's own document, whose answer was lost: the
+    // page connects, and the room tells which (knownClientIds below).
+    if (
+      result.status === "success" &&
+      !result.created &&
+      !hasUncertainCreate.current
+    ) {
+      draftKey.current = crypto.randomUUID();
+      carried = pendingChanges.made;
+      result = await send();
     }
 
     isCreating.current = false;
 
     if (result.status !== "success") {
+      hasUncertainCreate.current ||= result.status === "error";
       setDraftStatus(result.status);
 
       return;
@@ -381,7 +413,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [draftId, knownClientIds, pendingChanges, yDocument]);
+  }, [knownClientIds, pendingChanges, yDocument]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
