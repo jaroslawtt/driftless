@@ -32,7 +32,11 @@
 //    surrogate pair: at most 43, counted as 48. An Item that can split
 //    anything costs the update at least 4 bytes (info, a client and a
 //    clock, a content byte); a client header at least 3. So at most
-//    (2 × 48) / 4 + 1 = 25 per byte, headers 8 per byte.
+//    (2 × 48) / 4 + 1 = 25 per byte, headers 8 per byte. An Item whose
+//    parent is missing or already collected is integrated as a GC struct
+//    instead (`structs/Item.js:529-531`): that adds a delete run to the
+//    state outside `transaction.deleteSet`, at most 34 bytes for an Item of
+//    at least 4, so under 9 per byte more — within the same per-byte charge.
 // 2. A GC struct of the update (at least 2 bytes): itself, as in the
 //    update, and one delete range in the state (below, at most 34): 17 per
 //    byte.
