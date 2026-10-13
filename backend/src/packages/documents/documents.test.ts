@@ -843,6 +843,41 @@ describe("POST /documents with a draft id", () => {
     expect(await ownedIds(grace)).toEqual([graces.id]);
   });
 
+  // The read after a conflict is scoped by owner: another owner's row with
+  // the same draft id is never the answer, whichever of the two came first.
+  test.each([
+    ["Ada first", ["ada", "grace"]],
+    ["Grace first", ["grace", "ada"]],
+  ] as const)(
+    "a repeat gets the caller's own document, never another owner's (%s)",
+    async (_name, order) => {
+      const authors = { ada: await signUp(), grace: await signUp() };
+      const draftId = crypto.randomUUID();
+      const ids: Record<string, string> = {};
+
+      for (const name of order) {
+        const response = await postDocument(authors[name], {
+          state: stateOf(doc(paragraph(`${name}'s`))),
+          draftId,
+        });
+
+        expect(response.status).toBe(201);
+        ids[name] = ((await response.json()) as DocumentBody).id;
+      }
+
+      const repeat = await postDocument(authors.ada, {
+        state: stateOf(doc(paragraph("ada's"))),
+        draftId,
+      });
+      const body = (await repeat.json()) as DocumentBody;
+
+      expect(repeat.status).toBe(200);
+      expect(body.id).toBe(ids["ada"] ?? "");
+      expect(body.id).not.toBe(ids["grace"]);
+      expect(body.content).toEqual(doc(paragraph("ada's")));
+    },
+  );
+
   test("without a draft id every create is a new document, as before", async () => {
     const author = await signUp();
     const body = { state: stateOf(doc(paragraph("x"))) };
