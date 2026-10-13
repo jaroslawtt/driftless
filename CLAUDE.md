@@ -980,11 +980,25 @@ negative margins that takes no width, with the name above it; after
 each redraw a plugin places every label against what would clip it (a
 table's wrapper, a code block's `pre`, else the page's scroll area;
 `getCaretLabelPlacement`): `data-placement="below"` on a container's
-first line, `"line"` (over the line) with no room either way, and
-`data-align="end"` (leftwards) near the right edge, so a label is never
-cut off and never grows a scroll area (measured against the scroll
-content, not its on-screen box, so a scroll changes nothing; all carets
-are measured before any is written, and only a changed value is); a
+first line, `"line"` with no room either way (a one-line code block, a
+one-row table; ticket collaboration-debt/03), and `data-align="end"`
+(leftwards) near the right edge, so a label is never cut off and never
+grows a scroll area (measured against the scroll content, not its
+on-screen box, so a scroll changes nothing; all carets are measured
+before any is written, and only a changed value is). At `"line"` the
+label would hide the text to the caret's right, so the caret shows a
+6px tab in its colour at the top of the line instead
+(`span.collaboration-caret__tab`) and the label, `visibility: hidden`
+(its size still measured), opens over the line once the pointer has
+rested on the tab for 300 ms (`data-label-open`) and stays while the
+pointer is on it. No part of a caret takes the pointer, so a click or a
+drag there reaches the text; the plugin view tells the hover from the
+tab's and the open label's boxes on `pointermove` over the editor
+(`createCaretLabelHover`). Escape anywhere (a capturing `keydown` on the
+document) or a press in the editor closes the name, or cancels one
+still waiting (`data-label-dismissed`), until the pointer leaves that
+caret; a name opens only for the caret still hovered, still in the
+editor and still at `"line"`. A
 selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
