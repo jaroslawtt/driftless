@@ -961,12 +961,16 @@ on-screen box, so a scroll changes nothing; all carets are measured
 before any is written, and only a changed value is). At `"line"` the
 label would hide the text to the caret's right, so the caret shows a
 6px tab in its colour at the top of the line instead
-(`span.collaboration-caret__tab`, the only part that takes the pointer)
-and the label, `visibility: hidden` (its size still measured), opens
-over the line while the pointer is on the caret (`data-label-open`);
-Escape anywhere closes it (`data-label-dismissed`, a capturing
-`keydown` on the document from the plugin view) until the pointer
-leaves. A selection is
+(`span.collaboration-caret__tab`) and the label, `visibility: hidden`
+(its size still measured), opens over the line once the pointer has
+rested on the tab for 300 ms (`data-label-open`) and stays while the
+pointer is on it. No part of a caret takes the pointer, so a click or a
+drag there reaches the text; the plugin view tells the hover from the
+tab's and the open label's boxes on `pointermove` over the editor
+(`createCaretLabelHover`). Escape anywhere (a capturing `keydown` on the
+document) or a press in the editor closes the name
+(`data-label-dismissed`) until the pointer leaves that caret. A
+selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
 `CollaboratorPresence` (`libs/components/collaborator-presence/`) lists
