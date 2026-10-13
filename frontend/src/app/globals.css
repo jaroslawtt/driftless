@@ -907,7 +907,10 @@
         color: CanvasText;
       }
 
-      & .collaboration-caret__tab {
+      /* As specific as the tab's own rule, which would win otherwise. */
+      &
+        .collaboration-caret[data-placement="line"]
+        > .collaboration-caret__tab {
         forced-color-adjust: none;
         background-color: CanvasText;
       }
