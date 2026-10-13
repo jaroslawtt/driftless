@@ -16,6 +16,7 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 import {
+  dismissOpenCaretLabels,
   getCaretLabelPlacement,
   getScrollContentBox,
   getCollaborationSelectionAttributes,
@@ -69,6 +70,54 @@ describe("renderCollaborationCaret", () => {
     expect(caret).toHaveAttribute("aria-hidden", "true");
     expect(caret).not.toHaveAttribute("role");
     expect(caret).not.toHaveAttribute("aria-label");
+  });
+
+  // collaboration-debt/03: where neither above nor below the line has room
+  // (a one-line code block, a one-row table), a coloured tab stands in for
+  // the label, and the name opens over the line only while the pointer is
+  // on the caret, so it no longer covers the code or the cell for good.
+  it("язычок без текста рядом с подписью; имя открывается наведением и закрывается уходом", () => {
+    const caret = renderCollaborationCaret({
+      name: "Grace Hopper",
+      color: "#000000",
+      presenceColor: "teal",
+    });
+    const tab = caret.querySelector(".collaboration-caret__tab");
+
+    expect(tab).not.toBeNull();
+    expect(tab).toHaveTextContent("");
+    expect(caret).toHaveTextContent("Grace Hopper");
+    expect(caret).not.toHaveAttribute("data-label-open");
+
+    caret.dispatchEvent(new Event("pointerenter"));
+
+    expect(caret).toHaveAttribute("data-label-open");
+
+    caret.dataset["labelDismissed"] = "";
+    caret.dispatchEvent(new Event("pointerleave"));
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+    // Dismissed with Escape, it opens again on the next hover.
+    expect(caret).not.toHaveAttribute("data-label-dismissed");
+  });
+
+  it("dismissOpenCaretLabels закрывает только открытые подписи", () => {
+    const root = document.createElement("div");
+    const open = renderCollaborationCaret({
+      name: "Grace Hopper",
+      presenceColor: "teal",
+    });
+    const closed = renderCollaborationCaret({
+      name: "Alan Turing",
+      presenceColor: "red",
+    });
+
+    root.append(open, closed);
+    open.dispatchEvent(new Event("pointerenter"));
+    dismissOpenCaretLabels(root);
+
+    expect(open).toHaveAttribute("data-label-dismissed");
+    expect(closed).not.toHaveAttribute("data-label-dismissed");
   });
 
   it("без ключа палитры — пустая скрытая метка, без имени", () => {
@@ -194,6 +243,38 @@ describe("DocumentCollaborationCaret в редакторе", () => {
     // Текст документа не изменился: курсор — декорация.
     expect(setup.editor.getText()).toBe("Hello world");
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  // WCAG 1.4.13: a name that opened over the text on hover closes with
+  // Escape without moving the pointer; the editor need not have focus.
+  it("Escape закрывает открытую наведением подпись; после destroy слушателя нет", async () => {
+    const setup = await createEditor();
+
+    addRemote(
+      setup,
+      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      { anchor: 3, head: 3 },
+    );
+    await nextTask();
+
+    const caret = setup.editor.view.dom.querySelector<HTMLElement>(
+      ".collaboration-caret",
+    );
+
+    caret?.dispatchEvent(new Event("pointerenter"));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+
+    expect(caret).not.toHaveAttribute("data-label-dismissed");
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    expect(caret).toHaveAttribute("data-label-dismissed");
+
+    const removed = vi.spyOn(document, "removeEventListener");
+
+    setup.editor.destroy();
+
+    expect(removed).toHaveBeenCalledWith("keydown", expect.any(Function), true);
   });
 
   it("состояние без `user` от комнаты курсора не рисует; своё имя уходит в присутствие", async () => {
