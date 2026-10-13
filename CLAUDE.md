@@ -1033,13 +1033,17 @@ pause: `encodeCollaborationState(Y.encodeStateAsUpdate(doc))` and the
 draft's key — `?draft=` when it is a UUID, else a UUID the page makes
 (`NewDocumentEditorPage`); the provider keeps the first one for its life,
 so a repeat after a lost answer (Retry, the next change, the unmount's
-send) gets the same document back (200) instead of a second one. Once
-created, the provider adds its Y.Doc's client id (the client of the blank
-title and paragraph every create carries) to `knownClientIds`: a draft
-opened again at the same `?draft=` has another Y.Doc, its create gets the
-document the first Y.Doc made, and its connection stops with "This
-document was reloaded elsewhere" + Reload instead of merging a second
-copy of the text (what was typed in that second draft is lost); the action checks
+send) gets the same document back (200) instead of a second one. The
+action returns `created` (201 → `true`, 200 → `false`). A 200 while no
+earlier create of the page ended uncertainly (an error or a lost answer)
+means another Y.Doc holds the key — the same `?draft=` opened again by
+Back, Cmd-click or a copied tab — so the page takes a new key
+(`crypto.randomUUID()`) and creates its own document at once. A 200 after
+an uncertain create may be the page's own document: it connects, and once
+created the provider has its Y.Doc's client id (the client of the blank
+title and paragraph every create carries) in `knownClientIds`, so a room
+built from another Y.Doc stops the page with "This document was reloaded
+elsewhere" + Reload instead of merging a second copy of the text; the action checks
 the payload and the answer with the shared Zod schemas and adds the
 session through `requestApiWithSession` (401 → `/session-expired`); the
 browser gets only `{ id, version, createdAt, updatedAt }`. One request at
