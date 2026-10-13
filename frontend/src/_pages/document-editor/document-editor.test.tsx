@@ -1652,6 +1652,63 @@ describe("создание нового документа", () => {
       expect(getConnection().options.documentId).toBe(CREATED_ID);
     });
 
+    // 422 — определённый отказ: документа нет, попытка не неясная. 200 на
+    // следующую правку значит чужой Y.Doc, как и на самый первый POST.
+    it("422, затем 200 на следующую правку: новый ключ и свой документ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({ status: "invalid" })
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      type(editor, "x");
+      await settle();
+
+      const [first, second, third] = getDraftIds();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(3);
+      expect([first, second]).toEqual([DRAFT_ID, DRAFT_ID]);
+      expect(third).toMatch(UUID);
+      expect(third).not.toBe(DRAFT_ID);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    // Новый ключ остаётся у страницы: Retry после ошибки создания под ним
+    // идёт с ним же, а не с ?draft=, занятым чужим Y.Doc.
+    it("200 → новый ключ → ошибка → Retry: повтор несёт новый ключ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        })
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await settle();
+
+      const [first, second, third] = getDraftIds();
+
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(third).toBe(second);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
     it("ответ потерян, затем следующая правка: тот же ключ", async () => {
       vi.mocked(documentCreateAction).mockRejectedValueOnce(
         new TypeError("Failed to fetch"),
