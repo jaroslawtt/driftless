@@ -50,6 +50,15 @@ const MAX_WINDOW_SECONDS = 5;
 
 const WARM_UP_MESSAGES = isQuick ? 5 : 20;
 
+// The production limits, but the sync bucket counts wall-clock time, and
+// the benchmark hands over a scenario's messages faster than their
+// simulated arrival: without this a writer past 300 messages would be
+// closed with RATE_LIMITED and the rest of its messages would cost nothing.
+const LIMITS = {
+  ...YJS_ROOM_LIMITS,
+  syncRate: { capacity: Number.MAX_SAFE_INTEGER, rate: Number.MAX_SAFE_INTEGER },
+};
+
 type Size = (typeof SIZES)[number];
 
 type Scenario = { rate: number; size: Size; writers: number };
@@ -265,7 +274,7 @@ const runScenario = (state: Uint8Array, scenario: Scenario): Result => {
       state,
       version: 1,
     },
-    YJS_ROOM_LIMITS,
+    LIMITS,
   );
   const windowSeconds = Math.min(
     MAX_WINDOW_SECONDS,
