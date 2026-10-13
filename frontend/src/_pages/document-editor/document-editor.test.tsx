@@ -1127,7 +1127,7 @@ const PAUSE = 1000;
 
 // Таймеры подменяются, когда редактор уже создан: findByRole ждёт его на
 // настоящих. Подменяются только setTimeout и clearTimeout.
-const useFakeTimeouts = (): void => {
+const enableFakeTimeouts = (): void => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 };
 
@@ -1206,7 +1206,7 @@ const isLeavingStopped = (): boolean => {
 describe("создание нового документа", () => {
   it("без правок ничего не отправляется и соединения нет", async () => {
     await renderNewDocument();
-    useFakeTimeouts();
+    enableFakeTimeouts();
 
     await advance(5 * PAUSE);
 
@@ -1291,7 +1291,7 @@ describe("создание нового документа", () => {
     replaceState.mockClear();
     // Макрозадача провайдера ждёт на подменённом setTimeout: async act
     // мог пропустить настоящий таймер вперёд проверок ниже.
-    useFakeTimeouts();
+    enableFakeTimeouts();
 
     // Ответ пришёл, микрозадачи за ним выполнены — макрозадачи ещё не было.
     await act(async () => {
@@ -1436,7 +1436,7 @@ describe("создание нового документа", () => {
       expect(window.location.pathname).toBe("/");
 
       // Сама ошибка не повторяется.
-      useFakeTimeouts();
+      enableFakeTimeouts();
       await advance(5 * PAUSE);
       vi.useRealTimers();
       expect(documentCreateAction).toHaveBeenCalledOnce();
@@ -1861,7 +1861,7 @@ describe("создание нового документа", () => {
     type(editor, " after the request");
     await settle();
     cleanup();
-    useFakeTimeouts();
+    enableFakeTimeouts();
 
     await act(async () => {
       pending.resolve({
@@ -1933,7 +1933,7 @@ describe("создание нового документа", () => {
     await settle();
     // Отложенный колбэк ждёт на подменённом setTimeout, пока его не
     // пустит advance: окно не зависит от загрузки машины.
-    useFakeTimeouts();
+    enableFakeTimeouts();
 
     await act(async () => {
       pending.resolve({
@@ -2207,7 +2207,7 @@ describe("роль в редакторе (ADR-0008)", () => {
     const fragment = getConnection().options.document.getXmlFragment("default");
     const before = fragment.toString();
 
-    useFakeTimeouts();
+    enableFakeTimeouts();
     // Команды Tiptap работают и в режиме чтения; с Collaboration правка
     // ушла бы в Y.Doc и на сервер — CollaborationReadOnly её отбрасывает.
     type(editor, "Mine: ");
@@ -2274,7 +2274,7 @@ describe("роль в редакторе (ADR-0008)", () => {
       access: "editor",
     });
 
-    useFakeTimeouts();
+    enableFakeTimeouts();
     type(editor, "Theirs: ");
     await advance(5 * PAUSE);
 
@@ -2305,7 +2305,7 @@ describe("роль в редакторе (ADR-0008)", () => {
 
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
 
-    useFakeTimeouts();
+    enableFakeTimeouts();
     type(editor, "Q4 planning");
     await advance(PAUSE);
 
@@ -2424,7 +2424,7 @@ describe("роль в редакторе (ADR-0008)", () => {
 
     const { editor } = await renderNewDocument();
 
-    useFakeTimeouts();
+    enableFakeTimeouts();
     type(editor, "Q4 planning");
     await advance(PAUSE);
 
