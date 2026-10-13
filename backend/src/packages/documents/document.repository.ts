@@ -107,6 +107,56 @@ class DocumentRepository implements Pick<
     return DocumentEntity.initialize(row);
   }
 
+  // A new document created from the draft `draftId` (ticket
+  // collaboration-debt/02), once per owner: the INSERT skips a row whose
+  // (owner_id, draft_id) is taken, and the document already made from
+  // that draft is read instead. `isCreated` says which. ON CONFLICT names
+  // the partial unique index's columns and predicate; a concurrent INSERT
+  // of the same pair waits for the other to commit and then skips, so the
+  // read that follows finds that row.
+  public async createForDraft({
+    collaborationState,
+    document,
+    draftId,
+  }: {
+    collaborationState: Uint8Array;
+    document: DocumentEntity;
+    draftId: string;
+  }): Promise<{ document: DocumentEntity; isCreated: boolean }> {
+    const [inserted] = await this.client
+      .insert(documentModel)
+      .values({ ...document.toNewObject(), collaborationState, draftId })
+      .onConflictDoNothing({
+        target: [documentModel.ownerId, documentModel.draftId],
+        where: sql`${documentModel.draftId} is not null`,
+      })
+      .returning(documentColumns);
+
+    if (inserted) {
+      return { document: DocumentEntity.initialize(inserted), isCreated: true };
+    }
+
+    const { ownerId } = document.toNewObject();
+    const [existing] = await this.client
+      .select(documentColumns)
+      .from(documentModel)
+      .where(
+        and(
+          eq(documentModel.ownerId, ownerId),
+          eq(documentModel.draftId, draftId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      throw new Error(
+        "A document's draft id conflicted, but no document has it.",
+      );
+    }
+
+    return { document: DocumentEntity.initialize(existing), isCreated: false };
+  }
+
   // The document and the caller's access to it, or null when the caller is
   // neither its owner nor a member.
   public async findAccessible(

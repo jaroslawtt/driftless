@@ -9,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 // The model file, not the users barrel: drizzle-kit loads models in Node and
@@ -49,6 +50,12 @@ const documentModel = pgTable(
     // first writes it. Never read for a list or a document answer: only the
     // room reads it.
     collaborationState: bytea("collaboration_state"),
+    // The draft's id (`?draft=` of /documents/new) the document was created
+    // from, unique per owner: a repeat of the create with the same id gets
+    // this document instead of a second one (ticket collaboration-debt/02).
+    // NULL for a document created without one, and for every document
+    // older than the column.
+    draftId: uuid("draft_id"),
     // Raised by one on every write of the room: a count of writes, no
     // longer a guard against overwriting (ADR-0010, decisions 5 and 11).
     version: integer("version").notNull().default(1),
@@ -67,6 +74,12 @@ const documentModel = pgTable(
       // NULLS FIRST, as ORDER BY … DESC has it, so the index serves that order.
       table.updatedAt.desc().nullsFirst(),
     ),
+    // One document per owner and draft; only rows that have a draft id, so
+    // the rows without one stay out of the index. POST /documents inserts
+    // with ON CONFLICT on exactly this target and predicate.
+    uniqueIndex("documents_owner_id_draft_id_unique")
+      .on(table.ownerId, table.draftId)
+      .where(sql`${table.draftId} is not null`),
     check("documents_version_positive", sql`${table.version} >= 1`),
   ],
 );
