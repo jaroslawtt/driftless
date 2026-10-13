@@ -272,14 +272,17 @@ attributes on a Y.XmlText, JSON that fails
 `documentContentValidationSchema` once repaired, a link `getLinkHref`
 refuses; refused with 4413: a state past 4 MiB (deletions included; a
 deletion that splits a run grows the state up to about six times the
-update, so the update's bytes are no estimate). The room keeps an upper
-bound on its state: exact after each measurement, raised by
-`getStateGrowthBound` (`yjs-protocol/libs/helpers/`: 64 bytes per update
-byte + 128, from Yjs's encoding, worst case under 49) for every accepted
-change and its repair; while the bound is within 4 MiB nothing is
-encoded, once it might not be, the trial copy is encoded and measured
-exactly, and that resets the bound (ticket collaboration-debt/04). The
-content is sanitized when read (`getContent`), not per change. Repaired instead (rules a merge breaks: child counts, the
+update, and deleting a type deletes all its descendants, each a delete
+range of its own, so the update's bytes are no estimate). The room keeps
+an upper bound on its state: exact after each measurement, raised for
+every accepted change and its repair by `getStateGrowthBound`
+(`yjs-protocol/libs/helpers/`: 128 + 64 per update byte + 48 per range
+of the trial transactions' `deleteSet`, derived in its comment from
+Yjs's encoder); while the bound is within 4 MiB nothing is encoded, once
+it might not be, the trial copy is encoded and measured exactly, and that
+resets the bound (ticket collaboration-debt/04, corrected after the
+review of PR #49). The content is sanitized when read (`getContent`, inside
+the registry's write `try`), not per change. Repaired instead (rules a merge breaks: child counts, the
 paragraph a list item or callout opens with, a cell's colwidth against
 its colspan): shared `getDocumentContentRepairs` /
 `repairDocumentContent` / `applyDocumentContentRepairs` only add — an
