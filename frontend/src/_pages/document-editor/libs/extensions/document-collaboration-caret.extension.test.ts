@@ -162,6 +162,7 @@ describe("createCaretLabelHover", () => {
   ): {
     caret: HTMLElement;
     hover: ReturnType<typeof createCaretLabelHover>;
+    root: HTMLElement;
   } => {
     const root = document.createElement("div");
     const caret = renderCollaborationCaret({
@@ -194,7 +195,7 @@ describe("createCaretLabelHover", () => {
       hover.destroy();
     });
 
-    return { caret, hover };
+    return { caret, hover, root };
   };
 
   it("имя открывается, только когда указатель задержался на язычке 300 ms", () => {
@@ -270,6 +271,72 @@ describe("createCaretLabelHover", () => {
     vi.advanceTimersByTime(1000);
 
     expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  // PR #51 re-review: a press or Escape during the delay cancels it, so a
+  // click on the tab does not open the name over the caret just placed.
+  it("dismiss во время ожидания отменяет открытие", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(100);
+    hover.dismiss();
+    vi.advanceTimersByTime(1000);
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  // PR #51 re-review: the name opens only for the caret still hovered,
+  // still in the document and still without room above or below.
+  it("курсор сменил место за время ожидания — имя не открывается", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(100);
+    caret.dataset["placement"] = "above";
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("курсор убран из документа за время ожидания — имя не открывается", () => {
+    const { caret, hover } = setUp();
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(100);
+    caret.remove();
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  // PR #51 re-review: an opened name lying over another caret's tab keeps
+  // its own caret hovered instead of handing the hover to the other one.
+  it("открытое имя над чужим язычком остаётся открытым", () => {
+    const { caret, hover, root } = setUp();
+    const other = renderCollaborationCaret({
+      name: "Alan Turing",
+      presenceColor: "red",
+    });
+    const otherTab = other.querySelector<HTMLElement>(
+      ".collaboration-caret__tab",
+    )!;
+
+    other.dataset["placement"] = "line";
+    // Under Grace's label, and first in the document.
+    otherTab.getBoundingClientRect = (): DOMRect =>
+      ({ left: 150, right: 156, top: 55, bottom: 61 }) as DOMRect;
+    root.prepend(other);
+
+    hover.move(ON_TAB);
+    vi.advanceTimersByTime(300);
+    hover.move({ x: 153, y: 58 });
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).toHaveAttribute("data-label-open");
+    expect(other).not.toHaveAttribute("data-label-open");
   });
 
   it("destroy отменяет ожидающее открытие", () => {
@@ -433,6 +500,91 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
     expect(caret).toHaveAttribute("data-label-dismissed");
     expect(press.defaultPrevented).toBe(false);
+  });
+
+  // PR #51 re-review: a press or Escape while the pointer rests on the tab
+  // cancels the pending open, not only an opened name.
+  const hoverTabInEditor = async (): Promise<{
+    caret: HTMLElement;
+    root: HTMLElement;
+  }> => {
+    const setup = await createEditor();
+
+    addRemote(
+      setup,
+      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      { anchor: 3, head: 3 },
+    );
+    await nextTask();
+
+    const root = setup.editor.view.dom;
+    const caret = root.querySelector<HTMLElement>(".collaboration-caret")!;
+
+    caret.dataset["placement"] = "line";
+    caret.querySelector<HTMLElement>(
+      ".collaboration-caret__tab",
+    )!.getBoundingClientRect = (): DOMRect =>
+      ({ left: 100, right: 106, top: 50, bottom: 56 }) as DOMRect;
+    vi.useFakeTimers();
+    root.dispatchEvent(
+      new MouseEvent("pointermove", { clientX: 103, clientY: 53 }),
+    );
+    vi.advanceTimersByTime(100);
+
+    return { caret, root };
+  };
+
+  it("нажатие во время ожидания отменяет открытие имени", async () => {
+    const { caret, root } = await hoverTabInEditor();
+
+    root
+      .querySelector("p")!
+      .dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("Escape во время ожидания отменяет открытие имени", async () => {
+    const { caret } = await hoverTabInEditor();
+
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  // PR #51 re-review: destroy removes the pointer listeners it added to the
+  // editor, by reference.
+  it("destroy снимает с редактора те самые слушатели указателя", async () => {
+    const added = vi.spyOn(EventTarget.prototype, "addEventListener");
+    const setup = await createEditor();
+    const root = setup.editor.view.dom;
+    const ours = added.mock.calls.filter(
+      ([type], index) =>
+        added.mock.contexts[index] === root &&
+        ["pointermove", "pointerleave", "pointerdown"].includes(type),
+    );
+    const removed = vi.spyOn(EventTarget.prototype, "removeEventListener");
+
+    expect(ours.map(([type]) => type).sort()).toEqual([
+      "pointerdown",
+      "pointerleave",
+      "pointermove",
+    ]);
+
+    setup.editor.destroy();
+
+    for (const [type, listener, options] of ours) {
+      const index = removed.mock.calls.findIndex(
+        ([removedType, removedListener]) =>
+          removedType === type && removedListener === listener,
+      );
+
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(removed.mock.contexts[index]).toBe(root);
+      expect(removed.mock.calls[index]?.[2]).toEqual(options);
+    }
   });
 
   // PR #51 review: destroy removes the very listener the editor added.
