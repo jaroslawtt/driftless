@@ -100,6 +100,36 @@ describe("documentCreateAction", () => {
     expect(JSON.stringify(result)).not.toContain(TOKEN);
   });
 
+  // collaboration-debt/02: повтор с тем же ключом черновика backend
+  // отвечает 200 с уже созданным документом — для клиента это тот же успех.
+  it("ключ черновика уходит в теле; повтор (200) — тот же успех, что 201", async () => {
+    const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+    const fetchMock = stubFetch(200, { ...BACKEND_DOCUMENT, version: 1 });
+
+    const result = await documentCreateAction({ state: STATE, draftId });
+
+    expect(result).toEqual({
+      status: "success",
+      data: { ...SAVE_RESPONSE, version: 1 },
+    });
+    expect(JSON.parse(getRequest(fetchMock).init.body as string)).toEqual({
+      state: STATE,
+      draftId,
+    });
+  });
+
+  it("ключ черновика не UUID — invalid без запроса", async () => {
+    const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
+
+    const result = await documentCreateAction({
+      state: STATE,
+      draftId: "draft-1",
+    });
+
+    expect(result).toEqual({ status: "invalid" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("state не base64 — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 

@@ -1,4 +1,4 @@
-import { DocumentAccess } from "@shared/index";
+import { DocumentAccess, documentCreateValidationSchema } from "@shared/index";
 import { type Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
@@ -149,6 +149,13 @@ type NewDocumentProperties = {
 // it, so "New document" clicked here — a link with another id — remounts the
 // draft: title, text, templates and its Y.Doc start over. The bare route is
 // a draft too.
+//
+// The same id is the key that makes creating the document idempotent
+// (ticket collaboration-debt/02): every create of this draft carries it,
+// so a repeat after a lost answer gets the document the first one made.
+// The bare route, or a `?draft=` that is not a UUID (which the backend
+// refuses), gets a UUID made here. The provider keeps the first one it
+// gets: a later render of the same draft makes another, which it ignores.
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
@@ -161,6 +168,11 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   const draftId = typeof draft === "string" ? draft : "";
   const draftPath =
     draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId);
+  const createKey = documentCreateValidationSchema.shape.draftId.safeParse(
+    draftId,
+  ).success
+    ? draftId
+    : crypto.randomUUID();
 
   return (
     <DraftDocumentProvider key={draftId}>
@@ -168,6 +180,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
         document={null}
         access={DocumentAccess.OWNER}
         user={{ id: userId, name: fullName }}
+        draftId={createKey}
       >
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar

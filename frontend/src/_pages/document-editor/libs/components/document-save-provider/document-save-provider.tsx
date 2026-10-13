@@ -93,6 +93,11 @@ type Properties = PropsWithChildren<{
   access: DocumentAccessValue;
   // The signed-in user (GET /auth/me): the first avatar in the top bar.
   user: { id: string; name: string };
+  // The new document's draft id (`?draft=`, else one the page made), sent
+  // with every create of this draft: a repeat whose first answer was lost
+  // gets the document the first one made (ticket collaboration-debt/02).
+  // The first value is kept for the page's life.
+  draftId?: string;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -223,11 +228,13 @@ const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
   user: { id: userId, name: userName },
+  draftId: initialDraftId,
   children,
 }) => {
   const router = useRouter();
   const isNew = initialDocument === null;
   const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
+  const [draftId] = useState(initialDraftId);
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
@@ -308,6 +315,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     try {
       result = await documentCreateAction({
         state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
+        ...(draftId === undefined ? {} : { draftId }),
       });
     } catch {
       // The action could not be reached (the Next server is down).
@@ -324,6 +332,14 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
+    // The document was made from a Y.Doc holding this tab's client: its
+    // blank title and paragraph (createDocument) are in every create this
+    // page sends. A room without that client was built from another Y.Doc —
+    // the same draft opened again, whose repeat got the document its first
+    // create made — and this Y.Doc's sync step 2 would double the text, so
+    // every connection of the page refuses it (knownClientIds,
+    // reloaded-elsewhere).
+    knownClientIds.add(yDocument.clientID);
 
     const created = { id: result.data.id, version: result.data.version };
 
@@ -365,7 +381,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [knownClientIds, pendingChanges, yDocument]);
+  }, [draftId, knownClientIds, pendingChanges, yDocument]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
