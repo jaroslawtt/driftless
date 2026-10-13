@@ -167,7 +167,7 @@ const createCaretLabelHover = (
 
   const findHovered = (point: Point): HTMLElement | null => {
     for (const caret of root.querySelectorAll<HTMLElement>(
-      '.collaboration-caret[data-placement="line"]',
+      ".collaboration-caret[data-placement=line]",
     )) {
       const tab = caret.querySelector(".collaboration-caret__tab");
       const label = caret.querySelector(".collaboration-caret__label");
