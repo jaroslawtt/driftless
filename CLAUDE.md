@@ -247,7 +247,10 @@ A change that lands between the upgrade's read of the role and Bun's
 change for a minute (`<documentId>:<userId>`), the upgrade puts the time
 it began reading into `ws.data.accessReadAt`, and `join` closes a
 connection whose user's access changed after that time (4403 removed,
-4000 another role). Deleting or regenerating the share link closes
+4000 another role). Both times are `performance.now()` (monotonic: a step
+of the system clock back cannot hide a change); remembered changes are
+dropped from the oldest end of the insertion-ordered map, the sweep
+stopping at the first one still fresh. Deleting or regenerating the share link closes
 nothing.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
@@ -267,10 +270,16 @@ valid edits breaks): updates waiting for missing structs or deletions,
 root types other than `"default"`, keys on the fragment itself,
 attributes on a Y.XmlText, JSON that fails
 `documentContentValidationSchema` once repaired, a link `getLinkHref`
-refuses; refused with 4413: a state past 4 MiB (deletions included;
-measured exactly on the trial copy after every change and its repair, not
-estimated from the update's bytes, since a deletion that splits a run grows
-the state up to about six times the update). Repaired instead (rules a merge breaks: child counts, the
+refuses; refused with 4413: a state past 4 MiB (deletions included; a
+deletion that splits a run grows the state up to about six times the
+update, so the update's bytes are no estimate). The room keeps an upper
+bound on its state: exact after each measurement, raised by
+`getStateGrowthBound` (`yjs-protocol/libs/helpers/`: 64 bytes per update
+byte + 128, from Yjs's encoding, worst case under 49) for every accepted
+change and its repair; while the bound is within 4 MiB nothing is
+encoded, once it might not be, the trial copy is encoded and measured
+exactly, and that resets the bound (ticket collaboration-debt/04). The
+content is sanitized when read (`getContent`), not per change. Repaired instead (rules a merge breaks: child counts, the
 paragraph a list item or callout opens with, a cell's colwidth against
 its colspan): shared `getDocumentContentRepairs` /
 `repairDocumentContent` / `applyDocumentContentRepairs` only add — an
@@ -279,7 +288,13 @@ row of one cell, a quote, callout, item, cell or the document an empty
 paragraph — or drop the colwidth, as a server Y update sent to every
 connection, the author included; they never delete what a client wrote.
 A refused change is neither applied nor sent; the copy is rebuilt (about
-10 ms per change on an 840 KB document). Presence goes to every other
+10 ms per change on an 840 KB document). An accepted keystroke costs the
+room about 0.6 ms on a 100 KB document, 5.5 ms on 1 MB and 8.5 ms on 3 MB
+of state (`pnpm --filter @driftless/backend bench:collaboration-room`,
+`backend/src/scripts/benchmark-collaboration-room.ts`, not part of `bun
+test`; the table is in ticket collaboration-debt/04): one room keeps up
+with 3 writers × 30 updates a second on 3 MB, not with 3 × 100 or 10 × 30
+on 1 MB. Presence goes to every other
 connection, not back to its author (≤ 64 KiB a message, else 4413; past
 60 at once or 30 a second only the latest waits for the next token, the
 rest are dropped; queries answered once per 5 s); an empty presence
@@ -429,6 +444,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend db:generate`          | Generate a migration from `*.model.ts`      |
 | `pnpm --filter @driftless/backend db:migrate`           | Apply migrations to `DATABASE_URL`          |
 | `pnpm --filter @driftless/backend db:backfill-excerpts` | Fill `documents.excerpt` left `''` by 0004  |
+| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB) |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
