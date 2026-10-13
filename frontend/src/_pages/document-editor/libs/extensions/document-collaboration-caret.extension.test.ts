@@ -50,6 +50,7 @@ afterEach(() => {
   }
 
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("renderCollaborationCaret", () => {
@@ -74,31 +75,92 @@ describe("renderCollaborationCaret", () => {
 
   // collaboration-debt/03: where neither above nor below the line has room
   // (a one-line code block, a one-row table), a coloured tab stands in for
-  // the label, and the name opens over the line only while the pointer is
-  // on the caret, so it no longer covers the code or the cell for good.
-  it("язычок без текста рядом с подписью; имя открывается наведением и закрывается уходом", () => {
+  // the label, and the name opens over the line only after the pointer has
+  // rested on the tab, so it no longer covers the code or the cell for good.
+  const renderTealCaret = (): {
+    caret: HTMLElement;
+    tab: HTMLElement;
+    label: HTMLElement;
+  } => {
     const caret = renderCollaborationCaret({
       name: "Grace Hopper",
       color: "#000000",
       presenceColor: "teal",
     });
-    const tab = caret.querySelector(".collaboration-caret__tab");
 
-    expect(tab).not.toBeNull();
+    return {
+      caret,
+      tab: caret.querySelector<HTMLElement>(".collaboration-caret__tab")!,
+      label: caret.querySelector<HTMLElement>(".collaboration-caret__label")!,
+    };
+  };
+
+  it("язычок без текста рядом с подписью", () => {
+    const { caret, tab } = renderTealCaret();
+
     expect(tab).toHaveTextContent("");
     expect(caret).toHaveTextContent("Grace Hopper");
     expect(caret).not.toHaveAttribute("data-label-open");
+  });
 
-    caret.dispatchEvent(new Event("pointerenter"));
+  // PR #51 review: a pointer only crossing the 6px tab on its way into the
+  // code must not open the name over the text.
+  it("имя открывается, только когда указатель задержался на язычке 300 ms", () => {
+    vi.useFakeTimers();
+    const { caret, tab } = renderTealCaret();
+
+    tab.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(299);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+
+    vi.advanceTimersByTime(1);
 
     expect(caret).toHaveAttribute("data-label-open");
+  });
 
+  it("указатель ушёл раньше 300 ms — имя не открывается", () => {
+    vi.useFakeTimers();
+    const { caret, tab } = renderTealCaret();
+
+    tab.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(200);
+    caret.dispatchEvent(new Event("pointerleave"));
+    vi.advanceTimersByTime(1000);
+
+    expect(caret).not.toHaveAttribute("data-label-open");
+  });
+
+  it("уход с курсора закрывает имя и снимает закрытие по Escape", () => {
+    vi.useFakeTimers();
+    const { caret, tab } = renderTealCaret();
+
+    tab.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(300);
     caret.dataset["labelDismissed"] = "";
     caret.dispatchEvent(new Event("pointerleave"));
 
     expect(caret).not.toHaveAttribute("data-label-open");
     // Dismissed with Escape, it opens again on the next hover.
     expect(caret).not.toHaveAttribute("data-label-dismissed");
+  });
+
+  // PR #51 review: a press on the opened name closes it before ProseMirror
+  // reads the point under the pointer, so the click and a drag-select land
+  // in the text beneath, not on the widget.
+  it("нажатие на открытое имя закрывает его и не отменяет событие", () => {
+    vi.useFakeTimers();
+    const { caret, tab, label } = renderTealCaret();
+
+    tab.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(300);
+
+    const press = new Event("pointerdown", { bubbles: true, cancelable: true });
+
+    label.dispatchEvent(press);
+
+    expect(caret).toHaveAttribute("data-label-dismissed");
+    expect(press.defaultPrevented).toBe(false);
   });
 
   it("dismissOpenCaretLabels закрывает только открытые подписи", () => {
@@ -113,7 +175,7 @@ describe("renderCollaborationCaret", () => {
     });
 
     root.append(open, closed);
-    open.dispatchEvent(new Event("pointerenter"));
+    open.dataset["labelOpen"] = "";
     dismissOpenCaretLabels(root);
 
     expect(open).toHaveAttribute("data-label-dismissed");
@@ -247,7 +309,7 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
   // WCAG 1.4.13: a name that opened over the text on hover closes with
   // Escape without moving the pointer; the editor need not have focus.
-  it("Escape закрывает открытую наведением подпись; после destroy слушателя нет", async () => {
+  it("Escape на document закрывает открытое имя, другие клавиши — нет", async () => {
     const setup = await createEditor();
 
     addRemote(
@@ -261,7 +323,7 @@ describe("DocumentCollaborationCaret в редакторе", () => {
       ".collaboration-caret",
     );
 
-    caret?.dispatchEvent(new Event("pointerenter"));
+    caret!.dataset["labelOpen"] = "";
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 
     expect(caret).not.toHaveAttribute("data-label-dismissed");
@@ -269,12 +331,22 @@ describe("DocumentCollaborationCaret в редакторе", () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
     expect(caret).toHaveAttribute("data-label-dismissed");
+  });
 
+  // PR #51 review: destroy removes the very listener the editor added.
+  it("destroy снимает тот самый слушатель Escape, который добавил редактор", async () => {
+    const added = vi.spyOn(document, "addEventListener");
+    const setup = await createEditor();
+    const listener = added.mock.calls.find(
+      ([type, , options]) => type === "keydown" && options === true,
+    )?.[1];
     const removed = vi.spyOn(document, "removeEventListener");
+
+    expect(listener).toBeTypeOf("function");
 
     setup.editor.destroy();
 
-    expect(removed).toHaveBeenCalledWith("keydown", expect.any(Function), true);
+    expect(removed).toHaveBeenCalledWith("keydown", listener, true);
   });
 
   it("состояние без `user` от комнаты курсора не рисует; своё имя уходит в присутствие", async () => {
