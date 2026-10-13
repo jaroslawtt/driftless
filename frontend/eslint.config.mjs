@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored agent skills (pinned in skills-lock.json), not our code: the
+    // root config ignores them too.
+    ".agents/**",
   ]),
 ]);
 

@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "test": "vitest run && pnpm --filter @driftless/backend test",
-    "lint": "eslint \"**/*.{ts,tsx}\" --fix",
+    "lint": "eslint \"**/*.{ts,tsx}\" --fix && pnpm --filter @driftless/frontend lint",
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck"
   },

@@ -446,7 +446,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | Command                                                 | What it does                                |
 | ------------------------------------------------------- | ------------------------------------------- |
 | `pnpm install`                                          | Install all workspace deps                  |
-| `pnpm lint`                                             | Root ESLint over `**/*.{ts,tsx}` `--fix`    |
+| `pnpm lint`                                             | Root ESLint `--fix`, then frontend lint     |
 | `pnpm prettify`                                         | Prettier `--write` across the repo          |
 | `pnpm --filter @driftless/backend dev`                  | Bun with hot reload → http://localhost:3001 |
 | `pnpm --filter @driftless/frontend dev`                 | Next dev server → http://localhost:3000     |
@@ -1179,7 +1179,19 @@ Two ESLint configs coexist:
   `frontend/src/libs/components/ui/**` (vendored shadcn) and `**/.agents/**`
   (vendored skills).
 - **`frontend/eslint.config.mjs`** — `eslint-config-next` (core-web-vitals +
-  typescript), only applied by the frontend's own `lint` script.
+  typescript), applied by the frontend's own `lint` script, which the root
+  `pnpm lint` runs after the root config (`eslint … --fix && pnpm --filter
+  @driftless/frontend lint`; the frontend run does not fix), so the gate
+  and every `pnpm lint` fail on its errors. It ignores `.agents/**` as the
+  root does. It carries `eslint-plugin-react-hooks`' React Compiler rules
+  (`react-hooks/refs`, `immutability`, `rules-of-hooks`, …) although the
+  compiler is not enabled in `next.config.ts`: no `ref.current` read during
+  render, no assignment to a value from `useState` (mutable data that
+  nothing renders, such as `DocumentSaveProvider`'s pending-change counts,
+  goes in a `useRef`), and a helper named `use…` is a hook. Its one
+  warning, `react-hooks/incompatible-library` on react-hook-form's
+  `watch` in the sign-up form, is expected: the compiler would skip that
+  component; a warning does not fail the run.
 
 Root rules that bite most often:
 

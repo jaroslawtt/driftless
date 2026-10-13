@@ -222,6 +222,35 @@ const createDocument = (isNew: boolean): Doc => {
   return document;
 };
 
+type PageDocument = {
+  yDocument: Doc;
+  getAwareness: () => Awareness | null;
+};
+
+// The page's Y.Doc and its presence (ticket collaboration/04), kept
+// together for the page's life. The Awareness is made the first time a
+// render asks for it, and every later call returns the same object. Only
+// in the browser: an Awareness runs a 3 s timer, which a server render
+// would leave behind. Not made with the Y.Doc: React calls a useState
+// initializer twice in StrictMode, and the Awareness of the copy it drops
+// would keep its timer; this copy makes none, since no render asks it.
+const createPageDocument = (isNew: boolean): PageDocument => {
+  const yDocument = createDocument(isNew);
+  let awareness: Awareness | null | undefined;
+
+  return {
+    yDocument,
+    getAwareness: (): Awareness | null => {
+      if (awareness === undefined) {
+        awareness =
+          typeof window === "undefined" ? null : new Awareness(yDocument);
+      }
+
+      return awareness;
+    },
+  };
+};
+
 // The page's document and its saving (ADR-0010), in a context around the
 // whole editor page: the workspace edits the Y.Doc, the top bar shows
 // where saving stands, and they sit in different server-rendered parts of
@@ -273,31 +302,24 @@ const DocumentSaveProvider: FC<Properties> = ({
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
-  const [yDocument] = useState(() => createDocument(isNew));
+  const [{ yDocument, getAwareness }] = useState(() =>
+    createPageDocument(isNew),
+  );
   // This tab's unconfirmed changes belong with the Y.Doc, not with one
   // connection: a connection created again on the same Y.Doc must still
   // count them (createPendingChanges), and the new document counts its
-  // changes before any connection exists.
-  const [pendingChanges] = useState(createPendingChanges);
+  // changes before any connection exists. A ref, not state: the counts
+  // change in callbacks and nothing renders from them.
+  const pendingChangesRef = useRef(createPendingChanges());
   // The client ids this page has seen in the room's state, next to its
   // Y.Doc for the same reason: every connection on this Y.Doc refuses a
   // room rebuilt from the stored JSON (createCollaborationConnection).
-  const [knownClientIds] = useState(() => new Set<number>());
+  const knownClientIdsRef = useRef(new Set<number>());
   // This tab's presence, next to its Y.Doc for the same reason: every
   // connection of the page sends it (createCollaborationConnection), and
   // the editor's carets need it from the editor's first render, which on
-  // /documents/new comes before any connection. Only in the browser: an
-  // Awareness runs a timer, which a server render would leave behind.
-  // A ref, not a useState initializer: React calls an initializer twice in
-  // StrictMode, and the copy it drops would keep its 3 s timer running.
-  const awarenessRef = useRef<Awareness | null | undefined>(undefined);
-
-  if (awarenessRef.current === undefined) {
-    awarenessRef.current =
-      typeof window === "undefined" ? null : new Awareness(yDocument);
-  }
-
-  const awareness = awarenessRef.current;
+  // /documents/new comes before any connection (createPageDocument).
+  const awareness = getAwareness();
   const awarenessDestroy = useRef<null | ReturnType<typeof setTimeout>>(null);
   const user = useMemo(
     (): CollaborationUser => ({
@@ -340,6 +362,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (isCreating.current || createdId.current !== null) {
       return;
     }
+
+    const pendingChanges = pendingChangesRef.current;
+    const knownClientIds = knownClientIdsRef.current;
 
     isCreating.current = true;
     setDraftStatus("saving");
@@ -442,7 +467,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [knownClientIds, pendingChanges, yDocument]);
+  }, [yDocument]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -469,6 +494,8 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (!isNew) {
       return;
     }
+
+    const pendingChanges = pendingChangesRef.current;
 
     isMounted.current = true;
 
@@ -499,7 +526,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         void create();
       }
     };
-  }, [isNew, yDocument, pendingChanges, create]);
+  }, [isNew, yDocument, create]);
 
   const documentId = document?.id ?? null;
 
@@ -508,6 +535,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       return;
     }
 
+    const pendingChanges = pendingChangesRef.current;
+    const knownClientIds = knownClientIdsRef.current;
     let lastConnectionStatus: CollaborationConnectionState["status"] =
       CONNECTING.status;
     const current = createCollaborationConnection({
@@ -552,15 +581,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         });
       }
     };
-  }, [
-    yDocument,
-    pendingChanges,
-    awareness,
-    knownClientIds,
-    documentId,
-    access,
-    router,
-  ]);
+  }, [yDocument, awareness, documentId, access, router]);
 
   const isGuarded =
     draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;
