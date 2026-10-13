@@ -5,6 +5,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:backfill-excerpts": "bun run src/scripts/backfill-document-excerpts.ts",
+    "bench:collaboration-room": "bun run src/scripts/benchmark-collaboration-room.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
