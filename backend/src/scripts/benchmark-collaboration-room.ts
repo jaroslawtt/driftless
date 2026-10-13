@@ -56,7 +56,10 @@ const WARM_UP_MESSAGES = isQuick ? 5 : 20;
 // closed with RATE_LIMITED and the rest of its messages would cost nothing.
 const LIMITS = {
   ...YJS_ROOM_LIMITS,
-  syncRate: { capacity: Number.MAX_SAFE_INTEGER, rate: Number.MAX_SAFE_INTEGER },
+  syncRate: {
+    capacity: Number.MAX_SAFE_INTEGER,
+    rate: Number.MAX_SAFE_INTEGER,
+  },
 };
 
 type Size = (typeof SIZES)[number];

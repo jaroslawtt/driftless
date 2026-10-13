@@ -1434,6 +1434,6 @@ describe("YjsRoom: the state limit without encoding the state on every change (t
     }
 
     expect(client.closes).toEqual([4413]);
-    expect(room.getState().length).toBe(sizes[crossing - 1]);
+    expect(room.getState().length).toBe(sizes[crossing - 1] ?? -1);
   });
 });
