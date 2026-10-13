@@ -18,6 +18,7 @@ import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import { type ICollaborationConnection } from "./libs/interfaces/interfaces";
 import {
   getSeedClientId,
+  getStateGrowthBound,
   SEED_CONVERTER_VERSION,
 } from "./libs/packages/yjs-protocol/libs/helpers/helpers";
 import {
@@ -1259,5 +1260,180 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
     ).user;
 
     expect(user.name).toBe("x".repeat(UserValidationRule.FULL_NAME_MAX_LENGTH));
+  });
+});
+
+describe("YjsRoom: the state limit without encoding the state on every change (ticket collaboration-debt/04)", () => {
+  // A plain Y.Doc's state growth from one update, against the bound the
+  // room sums instead of measuring.
+  const growthOf = (doc: Y.Doc, update: Uint8Array): number => {
+    const before = Y.encodeStateAsUpdate(doc).length;
+
+    Y.applyUpdate(doc, update);
+
+    return Y.encodeStateAsUpdate(doc).length - before;
+  };
+
+  const changeOf = (doc: Y.Doc, change: () => void): Uint8Array => {
+    const updates: Uint8Array[] = [];
+    const collect = (update: Uint8Array): void => {
+      updates.push(update);
+    };
+
+    doc.on("update", collect);
+    doc.transact(change);
+    doc.off("update", collect);
+
+    return Y.mergeUpdates(updates);
+  };
+
+  // A long run of one client at large clocks, seen by a second client:
+  // both ids take the most bytes a client id can.
+  const createRun = (): { base: Y.Doc; other: Y.Doc; text: Y.XmlText } => {
+    const base = new Y.Doc();
+    const other = new Y.Doc();
+    const fragment = base.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+    base.clientID = 4_294_967_295;
+    base.transact(() => {
+      const filler = new Y.XmlText();
+
+      fragment.insert(0, [filler]);
+      filler.insert(0, "f".repeat(70_000));
+    });
+    base.transact(() => {
+      (fragment.get(0) as Y.XmlText).delete(0, 70_000);
+    });
+    base.transact(() => {
+      const element = new Y.XmlElement("paragraph");
+
+      fragment.insert(1, [element]);
+      element.insert(0, [new Y.XmlText("x".repeat(20_000))]);
+    });
+    other.clientID = 4_294_967_294;
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(base));
+
+    const element = other.getXmlFragment(COLLABORATION_FRAGMENT_NAME).get(1);
+    const text = element instanceof Y.XmlElement ? element.get(0) : null;
+
+    if (!(text instanceof Y.XmlText)) {
+      throw new TypeError("No run.");
+    }
+
+    return { base, other, text };
+  };
+
+  test("no update grows the state past getStateGrowthBound of its size", () => {
+    const cases: Record<string, (text: Y.XmlText) => void> = {
+      "alternate deletions": (text) => {
+        for (let index = 19_999; index >= 0; index -= 2) {
+          text.delete(index, 1);
+        }
+      },
+      "insertions and deletions interleaved": (text) => {
+        for (let index = 19_990; index > 10; index -= 9) {
+          text.delete(index, 2);
+          text.insert(index - 3, "z");
+        }
+      },
+      "insertions inside the run": (text) => {
+        for (let index = 19_000; index > 0; index -= 7) {
+          text.insert(index, "y");
+        }
+      },
+      "one deletion in the middle": (text) => {
+        text.delete(10_000, 1);
+      },
+    };
+
+    for (const [name, change] of Object.entries(cases)) {
+      const { base, other, text } = createRun();
+      const update = changeOf(other, () => {
+        change(text);
+      });
+      const growth = growthOf(base, update);
+
+      expect({
+        fits: growth <= getStateGrowthBound(update.length),
+        name,
+      }).toEqual({ fits: true, name });
+    }
+  });
+
+  test("changes whose summed bounds pass the limit are measured exactly and accepted", () => {
+    const long: DocumentContent = {
+      type: "doc",
+      content: [paragraph("x".repeat(2000))],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, long);
+    const before = probe.room.getState().length;
+    const writer = join(probe.room);
+    const updates = Array.from({ length: 40 }, (_, key) => {
+      const update = edit(writer, (fragment) => {
+        const run = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+
+        run.insert(run.length, String(key % 10));
+      });
+
+      probe.room.message(writer, updateMessage(update));
+
+      return update;
+    });
+    const after = probe.room.getState().length;
+    const bounds = updates.reduce(
+      (sum, update) => sum + getStateGrowthBound(update.length),
+      0,
+    );
+    const limit = after + 10;
+
+    expect(before + bounds).toBeGreaterThan(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, long);
+    const client = join(room);
+
+    for (const update of updates) {
+      room.message(client, updateMessage(update));
+    }
+
+    expect(client.closes).toEqual([]);
+    expect(room.getState().length).toBe(after);
+  });
+
+  test("small deletions that pass the limit only together: the one that crosses is closed with 4413", () => {
+    const long: DocumentContent = {
+      type: "doc",
+      content: [paragraph("x".repeat(4000))],
+    };
+    const probe = createRoom({ maxStateBytes: Number.MAX_SAFE_INTEGER }, long);
+    const writer = join(probe.room);
+    const sizes: number[] = [];
+    const updates = Array.from({ length: 120 }, (_, key) => {
+      const update = edit(writer, (fragment) => {
+        const run = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
+
+        run.delete(3999 - key * 2, 1);
+      });
+
+      probe.room.message(writer, updateMessage(update));
+      sizes.push(probe.room.getState().length);
+
+      return update;
+    });
+    const crossing = 100;
+    const limit = (sizes[crossing] ?? 0) - 1;
+
+    expect(sizes[crossing - 1]).toBeLessThanOrEqual(limit);
+
+    const { room } = createRoom({ maxStateBytes: limit }, long);
+    const client = join(room);
+
+    for (const update of updates) {
+      room.message(client, updateMessage(update));
+
+      expect(room.getState().length).toBeLessThanOrEqual(limit);
+    }
+
+    expect(client.closes).toEqual([4413]);
+    expect(room.getState().length).toBe(sizes[crossing - 1]);
   });
 });
