@@ -217,8 +217,7 @@ const getSessionExpiredNext = (request: Request): null | string => {
  * without one has no `next`.
  */
 const closeRejectedSession = async (request?: Request): Promise<never> => {
-  const next =
-    request === undefined ? null : getSessionExpiredNext(request);
+  const next = request === undefined ? null : getSessionExpiredNext(request);
   const token = await getSessionToken();
 
   if (token === undefined) {
