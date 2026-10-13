@@ -953,12 +953,20 @@ negative margins that takes no width, with the name above it; after
 each redraw a plugin places every label against what would clip it (a
 table's wrapper, a code block's `pre`, else the page's scroll area;
 `getCaretLabelPlacement`): `data-placement="below"` on a container's
-first line, `"line"` (over the line) with no room either way, and
-`data-align="end"` (leftwards) near the right edge, so a label is never
-cut off and never grows a scroll area (measured against the scroll
-content, not its on-screen box, so a scroll changes nothing; all carets
-are measured before any is written, and only a changed value is); a
-selection is
+first line, `"line"` with no room either way (a one-line code block, a
+one-row table; ticket collaboration-debt/03), and `data-align="end"`
+(leftwards) near the right edge, so a label is never cut off and never
+grows a scroll area (measured against the scroll content, not its
+on-screen box, so a scroll changes nothing; all carets are measured
+before any is written, and only a changed value is). At `"line"` the
+label would hide the text to the caret's right, so the caret shows a
+6px tab in its colour at the top of the line instead
+(`span.collaboration-caret__tab`, the only part that takes the pointer)
+and the label, `visibility: hidden` (its size still measured), opens
+over the line while the pointer is on the caret (`data-label-open`);
+Escape anywhere closes it (`data-label-dismissed`, a capturing
+`keydown` on the document from the plugin view) until the pointer
+leaves. A selection is
 `span.collaboration-selection[data-color]`; colours from the
 `--presence-*` tokens in `.document-content`. The top bar's
 `CollaboratorPresence` (`libs/components/collaborator-presence/`) lists
