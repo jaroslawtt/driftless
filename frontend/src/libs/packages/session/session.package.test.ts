@@ -447,6 +447,26 @@ describe("closeRejectedSession", () => {
       ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in$/);
     });
 
+    // Origin Referer'а не сравнивается («Решения» тикета): чужой сайт даёт
+    // только тот next, который мог бы положить в query сам, а результат —
+    // всегда локальный путь.
+    it.each([
+      [
+        "?next=%2Fdocuments%2Fabc",
+        /^NEXT_REDIRECT \/sign-in\?next=%2Fdocuments%2Fabc$/,
+      ],
+      ["?next=%2F%2Fevil", /^NEXT_REDIRECT \/sign-in$/],
+    ])("Referer с чужого origin (%s)", async (search, redirect) => {
+      await expect(
+        closeRejectedSession(
+          getSessionExpiredRequest(
+            ROUTER_REQUEST_SEARCH,
+            `https://evil.example/session-expired${search}`,
+          ),
+        ),
+      ).rejects.toThrow(redirect);
+    });
+
     it("next в query важнее Referer", async () => {
       await expect(
         closeRejectedSession(
