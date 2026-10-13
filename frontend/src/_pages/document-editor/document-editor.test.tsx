@@ -350,6 +350,7 @@ beforeEach(() => {
   });
   vi.mocked(documentCreateAction).mockResolvedValue({
     status: "success",
+    created: true,
     data: getSaveResponse(CREATED_ID, 1),
   });
 });
@@ -1296,6 +1297,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1345,6 +1347,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1498,6 +1501,269 @@ describe("создание нового документа", () => {
     },
   );
 
+  // collaboration-debt/02: POST дошёл до backend, документ создан, а ответ
+  // потерян (обрыв, исключение server action). Повтор несёт тот же ключ —
+  // id черновика из ?draft=, — и backend отдаёт уже созданный документ, а не
+  // второй.
+  describe("ключ черновика (идемпотентное создание)", () => {
+    const DRAFT_ID = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+    const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
+
+    const getDraftIds = (): unknown[] => {
+      return vi
+        .mocked(documentCreateAction)
+        .mock.calls.map(([payload]) => payload.draftId);
+    };
+
+    // Повтор после неясного исхода: backend отвечает 200 (документ уже
+    // создан первым POST'ом) — это тот же документ, страница подключается к
+    // нему, второго не создаёт.
+    it("ответ потерян, затем Retry: оба POST с id черновика из ?draft=, 200 — тот же документ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse(CREATED_ID, 1),
+        });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await settle();
+
+      expect(getDraftIds()).toEqual([DRAFT_ID, DRAFT_ID]);
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(room.connections).toHaveLength(1);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    // Ревью PR #50: ссылка New document несёт ?draft=, сделанный при
+    // рендере, и Back (или Cmd-click дважды, копия вкладки) открывает тот же
+    // ключ в новом Y.Doc. 200 на самый первый POST страницы значит, что ключ
+    // занят чужим Y.Doc: ни одна прежняя попытка этой страницы не могла
+    // дойти. Страница берёт новый ключ и создаёт свой документ — текст не
+    // теряется, «reloaded elsewhere» нет.
+    it("200 на первый POST страницы: новый ключ, второй POST создаёт свой документ, текст на месте", async () => {
+      const OTHER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse(OTHER_ID, 1),
+        })
+        .mockResolvedValueOnce({
+          status: "success",
+          created: true,
+          data: getSaveResponse(CREATED_ID, 1),
+        });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      const [first, second] = getDraftIds();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(textOfDocument(getCreatedDocument(1))).toContain("Mine");
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(room.connections).toHaveLength(1);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+      expect(screen.queryByText(/reloaded elsewhere/)).toBeNull();
+
+      // Новый ключ остаётся: следующий повтор этой страницы шёл бы с ним.
+      expect(editor.state.doc.textContent).toContain("Mine");
+    });
+
+    it("200 на первый POST страницы: правки во время второго POST тоже уходят в комнату", async () => {
+      const pending = createDeferred<DocumentCreateActionResult>();
+
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        })
+        .mockReturnValueOnce(pending.promise);
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      type(editor, " more");
+      await settle();
+
+      pending.resolve({
+        status: "success",
+        created: true,
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await settle();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(2);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+      expect(textOfDocument(getConnection().options.document)).toContain(
+        "Mine more",
+      );
+    });
+
+    // Вне secure context (http на адресе в сети) crypto.randomUUID нет:
+    // новый ключ берётся из crypto.getRandomValues, иначе статус навсегда
+    // остался бы «Saving…» и ничего бы не сохранялось (повторное ревью
+    // PR #50).
+    it("200 на первый POST страницы без crypto.randomUUID: новый ключ всё равно есть, документ создаётся", async () => {
+      vi.mocked(documentCreateAction).mockResolvedValueOnce({
+        status: "success",
+        created: false,
+        data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+      });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+      const randomUUID = vi
+        .spyOn(crypto, "randomUUID")
+        .mockImplementation(() => {
+          throw new TypeError("crypto.randomUUID is not a function");
+        });
+
+      try {
+        type(editor, "Mine");
+        await settle();
+      } finally {
+        randomUUID.mockRestore();
+      }
+
+      const [first, second] = getDraftIds();
+
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    // 422 — определённый отказ: документа нет, попытка не неясная. 200 на
+    // следующую правку значит чужой Y.Doc, как и на самый первый POST.
+    it("422, затем 200 на следующую правку: новый ключ и свой документ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({ status: "invalid" })
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      type(editor, "x");
+      await settle();
+
+      const [first, second, third] = getDraftIds();
+
+      expect(documentCreateAction).toHaveBeenCalledTimes(3);
+      expect([first, second]).toEqual([DRAFT_ID, DRAFT_ID]);
+      expect(third).toMatch(UUID);
+      expect(third).not.toBe(DRAFT_ID);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    // Новый ключ остаётся у страницы: Retry после ошибки создания под ним
+    // идёт с ним же, а не с ?draft=, занятым чужим Y.Doc.
+    it("200 → новый ключ → ошибка → Retry: повтор несёт новый ключ", async () => {
+      vi.mocked(documentCreateAction)
+        .mockResolvedValueOnce({
+          status: "success",
+          created: false,
+          data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+        })
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      expect(getSaveAlert()).toHaveTextContent("Couldn't save");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await settle();
+
+      const [first, second, third] = getDraftIds();
+
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(third).toBe(second);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
+    it("ответ потерян, затем следующая правка: тот же ключ", async () => {
+      vi.mocked(documentCreateAction).mockRejectedValueOnce(
+        new TypeError("Failed to fetch"),
+      );
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+      type(editor, "x");
+      await settle();
+
+      expect(getDraftIds()).toEqual([DRAFT_ID, DRAFT_ID]);
+    });
+
+    it.each([
+      ["без ?draft=", undefined],
+      ["?draft= не UUID", "first"],
+    ])(
+      "%s: ключ — свой UUID, один на всю жизнь страницы",
+      async (_case, draft) => {
+        vi.mocked(documentCreateAction).mockRejectedValueOnce(
+          new TypeError("Failed to fetch"),
+        );
+
+        const { editor } = await renderNewDocument(draft);
+
+        type(editor, "Mine");
+        await settle();
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        await settle();
+
+        const [first, second] = getDraftIds();
+
+        expect(first).toMatch(UUID);
+        expect(second).toBe(first);
+      },
+    );
+
+    // Повтор с тем же ключом из другого Y.Doc (черновик открыт заново по
+    // тому же адресу) получает документ, построенный не из этого Y.Doc.
+    // Его sync step 2 удвоил бы текст: соединение должно ждать в комнате
+    // клиента, создавшего документ, — того, чей Y.Doc ушёл в первом POST.
+    it("после создания соединение знает клиента Y.Doc черновика", async () => {
+      const { editor } = await renderNewDocument(DRAFT_ID);
+
+      type(editor, "Mine");
+      await settle();
+
+      const { options } = getConnection();
+
+      expect([...options.knownClientIds]).toContain(options.document.clientID);
+    });
+  });
+
   // Переход на другую страницу приложения размонтирует редактор: после
   // неудачного создания оно уходит ещё раз, а адрес уже открытой страницы
   // не трогается.
@@ -1541,6 +1807,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1599,6 +1866,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1670,6 +1938,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1711,6 +1980,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1769,6 +2039,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;
@@ -1814,6 +2085,7 @@ describe("создание нового документа", () => {
     await act(async () => {
       pending.resolve({
         status: "success",
+        created: true,
         data: getSaveResponse(CREATED_ID, 1),
       });
       await pending.promise;

@@ -39,6 +39,7 @@ type Constructor = {
     | "countOwned"
     | "countShared"
     | "create"
+    | "createForDraft"
     | "findAccessible"
     | "findOwnedPage"
     | "findSharedPage"
@@ -161,14 +162,35 @@ class DocumentService {
   }: {
     ownerId: string;
     payload: DocumentCreateRequestDto;
-  }): Promise<DocumentResponseDto> {
+  }): Promise<{ document: DocumentResponseDto; isCreated: boolean }> {
+    // Checked first, a repeat too: a request the schema and the state check
+    // refuse is refused whether or not its draft has a document.
     const { collaborationState, ...stored } = toStored(payload);
-    const document = await this.documentRepository.create(
-      DocumentEntity.initializeNew({ ...stored, ownerId }),
-      collaborationState,
-    );
+    const document = DocumentEntity.initializeNew({ ...stored, ownerId });
 
-    return toDocumentResponse(document, DocumentAccess.OWNER);
+    if (payload.draftId === undefined) {
+      return {
+        document: toDocumentResponse(
+          await this.documentRepository.create(document, collaborationState),
+          DocumentAccess.OWNER,
+        ),
+        isCreated: true,
+      };
+    }
+
+    // A repeat gets the document as stored; its own state is not written.
+    // The draft's changes since the first request reach the room when the
+    // draft connects (sync step 2 of the same Y.Doc).
+    const created = await this.documentRepository.createForDraft({
+      collaborationState,
+      document,
+      draftId: payload.draftId,
+    });
+
+    return {
+      document: toDocumentResponse(created.document, DocumentAccess.OWNER),
+      isCreated: created.isCreated,
+    };
   }
 
   // `owned` (the default) lists the user's own documents, `shared` those the

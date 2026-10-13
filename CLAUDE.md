@@ -131,8 +131,16 @@ one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
 `updated_at`) fills them. `POST /documents { state }` (ADR-0010, decision
 6; `documentCreateValidationSchema`: `state` is the new document's
 `Y.encodeStateAsUpdate` in standard base64, 1 to
-`DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, nothing
-else in the body) answers 201 with the document at version 1;
+`DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, and an
+optional `draftId`, a UUID, nothing else in the body) answers 201 with the
+document at version 1. `draftId` (ticket collaboration-debt/02) is the
+draft's `?draft=` id, stored in `documents.draft_id` (uuid, nullable,
+migration 0007) under a partial unique index `(owner_id, draft_id) where
+draft_id is not null`: the INSERT skips a taken pair (`ON CONFLICT … DO
+NOTHING`, `DocumentRepository.createForDraft`) and the answer is 200 with
+the document that draft already made, as stored — the repeat's own state
+is checked (a bad one is still 422) but not written; another owner's
+`draftId` never matches, and without one every create is new;
 `GET /documents/:id` 200; each document answer carries the caller's
 `access`: `"owner" | "editor" | "viewer"`. Every query is scoped by access,
 owner or member (ADR-0008): a document the caller has no access to, a
@@ -1039,8 +1047,22 @@ Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 `NewDocumentWorkspace` binds the editor to it from the start
 (`collaboration: { document, onContentError }`, so undo is Yjs's there
 too). The first change of the Y.Doc, a template included, calls the
-server action `documentCreateAction({ state })` at once, no pause:
-`encodeCollaborationState(Y.encodeStateAsUpdate(doc))`; the action checks
+server action `documentCreateAction({ state, draftId })` at once, no
+pause: `encodeCollaborationState(Y.encodeStateAsUpdate(doc))` and the
+draft's key — `?draft=` when it is a UUID, else a UUID the page makes
+(`NewDocumentEditorPage`); the provider keeps the first one for its life,
+so a repeat after a lost answer (Retry, the next change, the unmount's
+send) gets the same document back (200) instead of a second one. The
+action returns `created` (201 → `true`, 200 → `false`). A 200 while no
+earlier create of the page ended uncertainly (an error or a lost answer)
+means another Y.Doc holds the key — the same `?draft=` opened again by
+Back, Cmd-click or a copied tab — so the page takes a new key
+(`crypto.randomUUID()`) and creates its own document at once. A 200 after
+an uncertain create may be the page's own document: it connects, and once
+created the provider has its Y.Doc's client id (the client of the blank
+title and paragraph every create carries) in `knownClientIds`, so a room
+built from another Y.Doc stops the page with "This document was reloaded
+elsewhere" + Reload instead of merging a second copy of the text; the action checks
 the payload and the answer with the shared Zod schemas and adds the
 session through `requestApiWithSession` (401 → `/session-expired`); the
 browser gets only `{ id, version, createdAt, updatedAt }`. One request at
