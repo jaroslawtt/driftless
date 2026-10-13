@@ -79,8 +79,10 @@ class FakeConnection implements ICollaborationConnection {
 
 const createProtocol = (
   name: string,
-  { stateBytes = 1, unreadable = false } = {},
+  { contentFailures = 0, stateBytes = 1, unreadable = false } = {},
 ) => {
+  // getContent throws this many times first.
+  let failuresLeft = contentFailures;
   const created: CreateRoomParameters[] = [];
   // Every setRole the registry called, in order.
   const roleChanges: [ICollaborationConnection, DocumentAccessValue][] = [];
@@ -96,15 +98,23 @@ const createProtocol = (
 
       return {
         destroy: () => {},
-        getContent: () => ({
-          type: "doc",
-          content: [
-            {
-              type: "paragraph",
-              content: [{ type: "text", text: `v${version}` }],
-            },
-          ],
-        }),
+        getContent: () => {
+          if (failuresLeft > 0) {
+            failuresLeft -= 1;
+
+            throw new Error("Content could not be read");
+          }
+
+          return {
+            type: "doc",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: `v${version}` }],
+              },
+            ],
+          };
+        },
         getState: () => new Uint8Array(stateBytes).fill(version),
         join: () => {},
         leave: () => {},
@@ -511,6 +521,27 @@ describe("CollaborationRoomRegistry", () => {
 
     expect(repository.writes).toHaveLength(1);
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain("v1");
+    consoleError.mockRestore();
+  });
+
+  // Review of PR #49: the room sanitizes its content when read, so the read
+  // belongs to the write's try.
+  test("content that cannot be read for a write is logged and written on the retry", async () => {
+    const consoleError = spyOn(console, "error").mockImplementation(() => {});
+    const { connect, registry, repository } = setUp([
+      createProtocol("yjs", { contentFailures: 1 }),
+    ]);
+    const connection = connect();
+
+    await Bun.sleep(20);
+    change(registry, connection);
+    await Bun.sleep(TIMING.saveDelay * 2 + 40);
+
+    expect(repository.writes).toHaveLength(1);
+    expect(consoleError).toHaveBeenCalledWith(
+      "Collaboration room could not write",
+      expect.anything(),
+    );
     consoleError.mockRestore();
   });
 

@@ -772,18 +772,21 @@ class CollaborationRoomRegistry
     entry.isDirty = false;
     entry.firstUnsavedAt = null;
 
-    const content = room.getContent();
-    const state = room.getState();
-
-    // The room refuses changes past the limit, so this only guards it.
-    if (state !== null && state.length > this.limits.maxStateBytes) {
-      console.error("Collaboration room state is past its limit");
-      void this.close(entry, CollaborationCloseCode.DOCUMENT_TOO_LARGE, true);
-
-      return;
-    }
-
     try {
+      // Inside the try: the room sanitizes its content when read
+      // (getContent), and a throw there must be logged and retried like a
+      // failed write, not lose the room's changes (review of PR #49).
+      const content = room.getContent();
+      const state = room.getState();
+
+      // The room refuses changes past the limit, so this only guards it.
+      if (state !== null && state.length > this.limits.maxStateBytes) {
+        console.error("Collaboration room state is past its limit");
+        void this.close(entry, CollaborationCloseCode.DOCUMENT_TOO_LARGE, true);
+
+        return;
+      }
+
       const result = await this.documentRepository.saveCollaborationState({
         id: entry.documentId,
         initialVersion,

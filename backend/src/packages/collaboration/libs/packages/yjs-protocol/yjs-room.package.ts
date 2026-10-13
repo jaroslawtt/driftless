@@ -473,13 +473,30 @@ class YjsRoom implements ICollaborationRoom {
   ): AcceptedChange | null {
     let closeCode: number = CollaborationCloseCode.INVALID_CHANGE;
     let accepted: AcceptedChange | null = null;
+    // Delete ranges the trial's transactions (the change and its repair)
+    // really made, the recursive deletion of a type's descendants
+    // included: what an update's bytes cannot bound.
+    let deletedRanges = 0;
+    const countDeletions = (transaction: Y.Transaction): void => {
+      for (const ranges of transaction.deleteSet.clients.values()) {
+        deletedRanges += ranges.length;
+      }
+    };
 
     try {
+      this.trial.on("afterTransaction", countDeletions);
       Y.applyUpdate(this.trial, update);
       accepted = this.checkTrial();
+      this.trial.off("afterTransaction", countDeletions);
 
       const stateBound =
-        accepted === null ? null : this.getStateBound(update, accepted.repair);
+        accepted === null
+          ? null
+          : this.getStateBound({
+              deletedRanges,
+              repair: accepted.repair,
+              update,
+            });
 
       if (accepted !== null && stateBound === null) {
         accepted = null;
@@ -646,23 +663,33 @@ class YjsRoom implements ICollaborationRoom {
   }
 
   // The bound on the trial's state, with the change and its repair applied;
-  // null when the state is past maxStateBytes. A deletion in the middle of
-  // a run splits a struct, and the state grows by more than the update
-  // says (alternate deletions in one run: about six times), so the bound
-  // adds getStateGrowthBound, worked out from the encoding, not the
-  // update's bytes. While the summed bound stays within the limit the
-  // state cannot be past it and is not encoded; once it might be, the
-  // state is encoded and measured exactly, which also resets the bound
-  // (ticket collaboration-debt/04: the encoding was 25–60% of a change's
-  // cost, 2.4 ms on a 1 MB state, 16 ms on 3.5 MB of deletion history).
-  private getStateBound(
-    update: Uint8Array,
-    repair: null | Uint8Array,
-  ): null | number {
+  // null when the state is past maxStateBytes. The update's bytes are no
+  // estimate: a deletion in the middle of a run splits a struct (alternate
+  // deletions: about six times the update), and deleting a type deletes
+  // all its descendants, each a delete range of its own (review of PR #49:
+  // 6 bytes grew the state by 300 KB). getStateGrowthBound charges the
+  // update's bytes and the delete ranges the trial's transactions made
+  // (see its comment for why that is an upper bound). While the summed
+  // bound stays within the limit the state cannot be past it and is not
+  // encoded; once it might be, the state is encoded and measured exactly,
+  // which also resets the bound (ticket collaboration-debt/04: the
+  // encoding was 25–60% of a change's cost, 2.4 ms on a 1 MB state, 16 ms
+  // on 3.5 MB of deletion history).
+  private getStateBound({
+    deletedRanges,
+    repair,
+    update,
+  }: {
+    deletedRanges: number;
+    repair: null | Uint8Array;
+    update: Uint8Array;
+  }): null | number {
     const estimate =
       this.stateBound +
-      getStateGrowthBound(update.length) +
-      (repair === null ? 0 : getStateGrowthBound(repair.length));
+      getStateGrowthBound({
+        deletedRanges,
+        updateBytes: update.length + (repair?.length ?? 0),
+      });
 
     if (estimate <= this.limits.maxStateBytes) {
       return estimate;
