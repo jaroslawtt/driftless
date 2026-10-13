@@ -17,6 +17,11 @@ import { z } from "zod";
 // in `presenceColor`, which the class and the theme tokens draw.
 const CARET_LIBRARY_COLOR = "#000000";
 
+// How long the pointer rests on a caret's tab before the name opens over
+// the line (the "line" placement): long enough that a pointer crossing the
+// 6px tab on its way into the text opens nothing.
+const CARET_LABEL_OPEN_DELAY = 300;
+
 const caretUserSchema = z.object({
   name: z.string(),
   presenceColor: z.enum(PRESENCE_COLORS),
@@ -88,10 +93,15 @@ const getCaretAwareness = (awareness: Awareness): CaretAwareness => {
 // a one-line code block, a one-row table) the label would cover the text to
 // the caret's right for as long as the person stays there. There the caret
 // shows a small tab in their colour instead, and the name opens over the
-// line only while the pointer is on the caret (`data-label-open`); Escape
-// closes it without moving the pointer (`data-label-dismissed`, WCAG
-// 1.4.13), and leaving the caret clears both. The label keeps its layout
-// while hidden, so it is measured at its full size in every placement.
+// line once the pointer has rested on the tab for CARET_LABEL_OPEN_DELAY
+// (`data-label-open`), so a pointer passing over the tab on its way into
+// the text opens nothing. The opened name stays while the pointer is on it
+// (WCAG 1.4.13, hoverable); Escape closes it without moving the pointer
+// (`data-label-dismissed`, dismissible), and so does a press on it, before
+// ProseMirror reads the point under the pointer, so a click or a drag-select
+// started there lands in the text beneath. Leaving the caret clears both.
+// The label keeps its layout while hidden, so it is measured at its full
+// size in every placement.
 const renderCollaborationCaret = (
   user: Record<string, unknown>,
 ): HTMLElement => {
@@ -113,12 +123,25 @@ const renderCollaborationCaret = (
   label.className = "collaboration-caret__label";
   label.textContent = parsed.data.name;
   caret.append(tab, label);
-  caret.addEventListener("pointerenter", () => {
-    caret.dataset["labelOpen"] = "";
+
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+
+  tab.addEventListener("pointerenter", () => {
+    clearTimeout(openTimer);
+    openTimer = setTimeout(() => {
+      caret.dataset["labelOpen"] = "";
+    }, CARET_LABEL_OPEN_DELAY);
   });
   caret.addEventListener("pointerleave", () => {
+    clearTimeout(openTimer);
     delete caret.dataset["labelOpen"];
     delete caret.dataset["labelDismissed"];
+  });
+  // Not prevented and not stopped: hidden synchronously, the label is no
+  // longer under the pointer when ProseMirror's mousedown asks
+  // elementFromPoint where the press was.
+  label.addEventListener("pointerdown", () => {
+    caret.dataset["labelDismissed"] = "";
   });
 
   return caret;
