@@ -810,8 +810,21 @@
     /* Where the label would be clipped by its scroll container (a table's
        wrapper, a code block, the page) or grow it, the editor moves it
        (getCaretLabelPlacement): under the line on a container's first line,
-       over the line itself when there is no room either way, leftwards near
-       the right edge. */
+       leftwards near the right edge. With no room either way (a one-line
+       code block, a one-row table) a label over the line would hide the
+       text to the caret's right for as long as the person stays there, so
+       the caret shows a 6px tab in their colour at the top of the line
+       (the bar's 700 steps: 5.02:1 or more on white, 4.60:1 or more on
+       --muted, the code block's and the header row's fill; a mark needs
+       3:1), and the name opens over the line
+       only while the pointer is on the caret (data-label-open, set by the
+       editor) until Escape (data-label-dismissed). The hidden label keeps
+       its layout, so the editor measures it at full size; it stays inside
+       the container, so nothing grows. */
+    & .collaboration-caret__tab {
+      display: none;
+    }
+
     &
       .collaboration-caret[data-placement="below"]
       > .collaboration-caret__label {
@@ -820,18 +833,54 @@
       border-radius: 0 3px 3px 3px;
     }
 
+    & .collaboration-caret[data-placement="line"] > .collaboration-caret__tab {
+      position: absolute;
+      top: 0;
+      left: -1px;
+      display: block;
+      width: 6px;
+      height: 6px;
+      border-radius: 0 2px 2px 0;
+      background-color: var(--presence-color);
+      pointer-events: auto;
+    }
+
     &
       .collaboration-caret[data-placement="line"]
       > .collaboration-caret__label {
       top: 0;
       bottom: auto;
+      visibility: hidden;
       border-radius: 0 3px 3px 0;
+    }
+
+    &
+      .collaboration-caret[data-placement="line"][data-label-open]:not(
+        [data-label-dismissed]
+      )
+      > .collaboration-caret__label {
+      visibility: visible;
+      pointer-events: auto;
     }
 
     & .collaboration-caret[data-align="end"] > .collaboration-caret__label {
       right: -1px;
       left: auto;
       border-radius: 3px 3px 0 3px;
+    }
+
+    &
+      .collaboration-caret[data-placement="line"][data-align="end"]
+      > .collaboration-caret__tab {
+      right: -1px;
+      left: auto;
+      border-radius: 2px 0 0 2px;
+    }
+
+    &
+      .collaboration-caret[data-placement="line"][data-align="end"]
+      > .collaboration-caret__label {
+      border-radius: 3px 0 0 3px;
     }
 
     & .collaboration-selection {
@@ -856,6 +905,11 @@
         border: 1px solid CanvasText;
         background-color: Canvas;
         color: CanvasText;
+      }
+
+      & .collaboration-caret__tab {
+        forced-color-adjust: none;
+        background-color: CanvasText;
       }
 
       & .collaboration-selection {

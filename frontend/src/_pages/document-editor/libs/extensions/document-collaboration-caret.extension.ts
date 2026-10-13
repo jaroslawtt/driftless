@@ -83,6 +83,15 @@ const getCaretAwareness = (awareness: Awareness): CaretAwareness => {
 // and hidden from screen readers: inside the text box anything it said would
 // be read into the text and split its words; who is here is the top bar's
 // avatar list.
+//
+// Where neither above nor below the line has room (`data-placement="line"`:
+// a one-line code block, a one-row table) the label would cover the text to
+// the caret's right for as long as the person stays there. There the caret
+// shows a small tab in their colour instead, and the name opens over the
+// line only while the pointer is on the caret (`data-label-open`); Escape
+// closes it without moving the pointer (`data-label-dismissed`, WCAG
+// 1.4.13), and leaving the caret clears both. The label keeps its layout
+// while hidden, so it is measured at its full size in every placement.
 const renderCollaborationCaret = (
   user: Record<string, unknown>,
 ): HTMLElement => {
@@ -96,14 +105,33 @@ const renderCollaborationCaret = (
     return caret;
   }
 
+  const tab = document.createElement("span");
   const label = document.createElement("span");
 
   caret.dataset["color"] = parsed.data.presenceColor;
+  tab.className = "collaboration-caret__tab";
   label.className = "collaboration-caret__label";
   label.textContent = parsed.data.name;
-  caret.append(label);
+  caret.append(tab, label);
+  caret.addEventListener("pointerenter", () => {
+    caret.dataset["labelOpen"] = "";
+  });
+  caret.addEventListener("pointerleave", () => {
+    delete caret.dataset["labelOpen"];
+    delete caret.dataset["labelDismissed"];
+  });
 
   return caret;
+};
+
+// Escape closes every name a hover opened over the text, until the pointer
+// leaves that caret.
+const dismissOpenCaretLabels = (root: HTMLElement): void => {
+  for (const caret of root.querySelectorAll<HTMLElement>(
+    ".collaboration-caret[data-label-open]:not([data-label-dismissed])",
+  )) {
+    caret.dataset["labelDismissed"] = "";
+  }
 };
 
 // Another person's selection, tinted in their colour.
@@ -129,8 +157,9 @@ const getCollaborationSelectionAttributes = (
 type Box = Pick<DOMRect, "bottom" | "left" | "right" | "top">;
 
 type CaretLabelPlacement = {
-  // Above the line; below it (the first line of a container); over the line
-  // itself (no room either way: a one-line code block, a one-row table).
+  // Above the line; below it (the first line of a container); no room
+  // either way (a one-line code block, a one-row table): a tab on the caret,
+  // the name over the line only on hover.
   placement: "above" | "below" | "line";
   // From the caret rightwards, or leftwards near the container's right edge.
   align: "end" | "start";
@@ -277,11 +306,25 @@ const DocumentCollaborationCaret = CollaborationCaret.extend({
             return pageScroller;
           };
 
+          // On the document, not the editor: the pointer can rest on a
+          // caret while focus is elsewhere. Captured, so a handler that
+          // stops Escape's propagation does not keep the name open.
+          const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.key === "Escape") {
+              dismissOpenCaretLabels(view.dom);
+            }
+          };
+
+          document.addEventListener("keydown", onKeyDown, true);
+
           return {
             update: (): void => {
               if (view.dom.querySelector(".collaboration-caret") !== null) {
                 placeCaretLabels(view.dom, getPageScroller);
               }
+            },
+            destroy: (): void => {
+              document.removeEventListener("keydown", onKeyDown, true);
             },
           };
         },
@@ -304,6 +347,7 @@ const getDocumentCollaborationCaret = ({
 };
 
 export {
+  dismissOpenCaretLabels,
   getCaretLabelPlacement,
   getCollaborationSelectionAttributes,
   getDocumentCollaborationCaret,
