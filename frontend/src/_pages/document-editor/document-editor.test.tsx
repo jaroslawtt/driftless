@@ -1618,6 +1618,40 @@ describe("создание нового документа", () => {
       );
     });
 
+    // Вне secure context (http на адресе в сети) crypto.randomUUID нет:
+    // новый ключ берётся из crypto.getRandomValues, иначе статус навсегда
+    // остался бы «Saving…» и ничего бы не сохранялось (повторное ревью
+    // PR #50).
+    it("200 на первый POST страницы без crypto.randomUUID: новый ключ всё равно есть, документ создаётся", async () => {
+      vi.mocked(documentCreateAction).mockResolvedValueOnce({
+        status: "success",
+        created: false,
+        data: getSaveResponse("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", 1),
+      });
+
+      const { editor } = await renderNewDocument(DRAFT_ID);
+      const randomUUID = vi
+        .spyOn(crypto, "randomUUID")
+        .mockImplementation(() => {
+          throw new TypeError("crypto.randomUUID is not a function");
+        });
+
+      try {
+        type(editor, "Mine");
+        await settle();
+      } finally {
+        randomUUID.mockRestore();
+      }
+
+      const [first, second] = getDraftIds();
+
+      expect(first).toBe(DRAFT_ID);
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(DRAFT_ID);
+      expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+      expect(getConnection().options.documentId).toBe(CREATED_ID);
+    });
+
     it("ответ потерян, затем следующая правка: тот же ключ", async () => {
       vi.mocked(documentCreateAction).mockRejectedValueOnce(
         new TypeError("Failed to fetch"),
