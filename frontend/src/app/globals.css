@@ -817,12 +817,12 @@
        (the bar's 700 steps: 5.02:1 or more on white, 4.60:1 or more on
        --muted, the code block's and the header row's fill; a mark needs
        3:1), and the name opens over the line once the pointer has rested
-       on the tab for 300 ms (data-label-open, set by the editor). The
-       opened name takes the pointer so it stays while the pointer is on it
-       (WCAG 1.4.13); Escape or a press on it closes it
-       (data-label-dismissed), and a press then lands in the text beneath.
-       Neither the tab nor the label starts a text selection of its own
-       (user-select: none). The hidden label keeps its layout, so the
+       on the tab for 300 ms (data-label-open, set by the editor). Neither
+       takes the pointer (the caret's pointer-events: none), so a click or
+       a drag-select there lands in the text beneath; the editor tells the
+       hover from their boxes and keeps the opened name while the pointer
+       is on it (WCAG 1.4.13). Escape or a press closes it
+       (data-label-dismissed). The hidden label keeps its layout, so the
        editor measures it at full size; it stays inside the container, so
        nothing grows. */
     & .collaboration-caret__tab {
@@ -846,7 +846,6 @@
       height: 6px;
       border-radius: 0 2px 2px 0;
       background-color: var(--presence-color);
-      pointer-events: auto;
       user-select: none;
     }
 
@@ -865,7 +864,6 @@
       )
       > .collaboration-caret__label {
       visibility: visible;
-      pointer-events: auto;
     }
 
     & .collaboration-caret[data-align="end"] > .collaboration-caret__label {

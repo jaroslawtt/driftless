@@ -95,13 +95,13 @@ const getCaretAwareness = (awareness: Awareness): CaretAwareness => {
 // shows a small tab in their colour instead, and the name opens over the
 // line once the pointer has rested on the tab for CARET_LABEL_OPEN_DELAY
 // (`data-label-open`), so a pointer passing over the tab on its way into
-// the text opens nothing. The opened name stays while the pointer is on it
-// (WCAG 1.4.13, hoverable); Escape closes it without moving the pointer
-// (`data-label-dismissed`, dismissible), and so does a press on it, before
-// ProseMirror reads the point under the pointer, so a click or a drag-select
-// started there lands in the text beneath. Leaving the caret clears both.
-// The label keeps its layout while hidden, so it is measured at its full
-// size in every placement.
+// the text opens nothing. Nothing of the caret takes the pointer: a click
+// or a drag-select on the tab or the opened name lands in the text beneath,
+// and the hover is worked out from their boxes (createCaretLabelHover). The
+// opened name stays while the pointer is on it (WCAG 1.4.13, hoverable);
+// Escape or a press closes it (`data-label-dismissed`, dismissible), and
+// leaving it clears both. The label keeps its layout while hidden, so it is
+// measured at its full size in every placement.
 const renderCollaborationCaret = (
   user: Record<string, unknown>,
 ): HTMLElement => {
@@ -124,37 +124,101 @@ const renderCollaborationCaret = (
   label.textContent = parsed.data.name;
   caret.append(tab, label);
 
-  let openTimer: ReturnType<typeof setTimeout> | undefined;
-
-  tab.addEventListener("pointerenter", () => {
-    clearTimeout(openTimer);
-    openTimer = setTimeout(() => {
-      caret.dataset["labelOpen"] = "";
-    }, CARET_LABEL_OPEN_DELAY);
-  });
-  caret.addEventListener("pointerleave", () => {
-    clearTimeout(openTimer);
-    delete caret.dataset["labelOpen"];
-    delete caret.dataset["labelDismissed"];
-  });
-  // Not prevented and not stopped: hidden synchronously, the label is no
-  // longer under the pointer when ProseMirror's mousedown asks
-  // elementFromPoint where the press was.
-  label.addEventListener("pointerdown", () => {
-    caret.dataset["labelDismissed"] = "";
-  });
-
   return caret;
 };
 
-// Escape closes every name a hover opened over the text, until the pointer
-// leaves that caret.
+// Escape or a press closes every name a hover opened over the text, until
+// the pointer leaves that caret.
 const dismissOpenCaretLabels = (root: HTMLElement): void => {
   for (const caret of root.querySelectorAll<HTMLElement>(
     ".collaboration-caret[data-label-open]:not([data-label-dismissed])",
   )) {
     caret.dataset["labelDismissed"] = "";
   }
+};
+
+type Point = { x: number; y: number };
+
+const isPointInBox = ({ x, y }: Point, box: Box): boolean => {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+};
+
+const closeCaretLabel = (caret: HTMLElement): void => {
+  delete caret.dataset["labelOpen"];
+  delete caret.dataset["labelDismissed"];
+};
+
+// The hover of the "line" carets' tabs and opened names, from the pointer's
+// position over the editor: the caret's parts take no pointer events, so
+// that a press there reaches the text. A caret is hovered while the
+// pointer is on its tab, or on its name once the name is open and not
+// dismissed; resting on the tab for CARET_LABEL_OPEN_DELAY opens the name,
+// leaving the caret closes it and forgets a dismissal. Each move reads
+// every box first and writes after, and only a change.
+const createCaretLabelHover = (
+  root: HTMLElement,
+): {
+  move: (point: Point) => void;
+  leave: () => void;
+  destroy: () => void;
+} => {
+  let hovered: HTMLElement | null = null;
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const findHovered = (point: Point): HTMLElement | null => {
+    for (const caret of root.querySelectorAll<HTMLElement>(
+      '.collaboration-caret[data-placement="line"]',
+    )) {
+      const tab = caret.querySelector(".collaboration-caret__tab");
+      const label = caret.querySelector(".collaboration-caret__label");
+      const isLabelShown =
+        caret.dataset["labelOpen"] !== undefined &&
+        caret.dataset["labelDismissed"] === undefined;
+
+      if (
+        (tab !== null && isPointInBox(point, tab.getBoundingClientRect())) ||
+        (isLabelShown &&
+          label !== null &&
+          isPointInBox(point, label.getBoundingClientRect()))
+      ) {
+        return caret;
+      }
+    }
+
+    return null;
+  };
+
+  const leave = (): void => {
+    clearTimeout(openTimer);
+
+    if (hovered !== null) {
+      closeCaretLabel(hovered);
+      hovered = null;
+    }
+  };
+
+  return {
+    move: (point): void => {
+      const caret = findHovered(point);
+
+      if (caret === hovered) {
+        return;
+      }
+
+      leave();
+
+      if (caret !== null) {
+        hovered = caret;
+        openTimer = setTimeout(() => {
+          caret.dataset["labelOpen"] = "";
+        }, CARET_LABEL_OPEN_DELAY);
+      }
+    },
+    leave,
+    destroy: (): void => {
+      clearTimeout(openTimer);
+    },
+  };
 };
 
 // Another person's selection, tinted in their colour.
@@ -338,7 +402,24 @@ const DocumentCollaborationCaret = CollaborationCaret.extend({
             }
           };
 
+          // The pointer over the editor: the tabs and names it is on. A
+          // press closes the opened names and goes on to the text as it
+          // is, neither prevented nor stopped.
+          const hover = createCaretLabelHover(view.dom);
+          const onPointerMove = (event: PointerEvent): void => {
+            hover.move({ x: event.clientX, y: event.clientY });
+          };
+          const onPointerLeave = (): void => {
+            hover.leave();
+          };
+          const onPointerDown = (): void => {
+            dismissOpenCaretLabels(view.dom);
+          };
+
           document.addEventListener("keydown", onKeyDown, true);
+          view.dom.addEventListener("pointermove", onPointerMove);
+          view.dom.addEventListener("pointerleave", onPointerLeave);
+          view.dom.addEventListener("pointerdown", onPointerDown, true);
 
           return {
             update: (): void => {
@@ -348,6 +429,10 @@ const DocumentCollaborationCaret = CollaborationCaret.extend({
             },
             destroy: (): void => {
               document.removeEventListener("keydown", onKeyDown, true);
+              view.dom.removeEventListener("pointermove", onPointerMove);
+              view.dom.removeEventListener("pointerleave", onPointerLeave);
+              view.dom.removeEventListener("pointerdown", onPointerDown, true);
+              hover.destroy();
             },
           };
         },
@@ -370,6 +455,7 @@ const getDocumentCollaborationCaret = ({
 };
 
 export {
+  createCaretLabelHover,
   dismissOpenCaretLabels,
   getCaretLabelPlacement,
   getCollaborationSelectionAttributes,
