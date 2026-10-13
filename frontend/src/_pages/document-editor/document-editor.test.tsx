@@ -1584,9 +1584,7 @@ describe("создание нового документа", () => {
 
       const { options } = getConnection();
 
-      expect([...options.knownClientIds]).toContain(
-        options.document.clientID,
-      );
+      expect([...options.knownClientIds]).toContain(options.document.clientID);
     });
   });
 

@@ -858,7 +858,10 @@ describe("POST /documents with a draft id", () => {
     const author = await signUp();
     const draftId = crypto.randomUUID();
     const created = (await (
-      await postDocument(author, { state: stateOf(doc(paragraph("x"))), draftId })
+      await postDocument(author, {
+        state: stateOf(doc(paragraph("x"))),
+        draftId,
+      })
     ).json()) as DocumentBody;
 
     const response = await postDocument(author, {
@@ -876,17 +879,20 @@ describe("POST /documents with a draft id", () => {
     ["an empty string", ""],
     ["a number", 1],
     ["null", null],
-  ])("422: a draft id that is %s, nothing is stored", async (_name, draftId) => {
-    const author = await signUp();
+  ])(
+    "422: a draft id that is %s, nothing is stored",
+    async (_name, draftId) => {
+      const author = await signUp();
 
-    const response = await postDocument(author, {
-      state: stateOf(doc(paragraph("x"))),
-      draftId,
-    });
+      const response = await postDocument(author, {
+        state: stateOf(doc(paragraph("x"))),
+        draftId,
+      });
 
-    expect(response.status).toBe(422);
-    expect(await ownedIds(author)).toEqual([]);
-  });
+      expect(response.status).toBe(422);
+      expect(await ownedIds(author)).toEqual([]);
+    },
+  );
 });
 
 describe("GET /documents", () => {
