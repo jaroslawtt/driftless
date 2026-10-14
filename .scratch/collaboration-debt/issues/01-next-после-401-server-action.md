@@ -1,7 +1,7 @@
 # 01 — `?next=` теряется после `401` в server action
 
 Type: task
-Status: claimed — 2026-10-13
+Status: done — 2026-10-13, PR #48
 Blocked by: —
 Source: [тикет collaboration/05](../../collaboration/issues/05-смена-доступа-переподключение-и-отказы.md),
 «Открытые вопросы»; [ADR-0008](../../../docs/adr/0008-document-sharing-by-link.md), решение 2

@@ -1,7 +1,7 @@
 # 05 — Ошибки frontend lint (правила React Compiler) и lint в общих проверках
 
 Type: task
-Status: claimed — 2026-10-14
+Status: done — 2026-10-14, PR #52
 Blocked by: —
 Source: `pnpm --filter @driftless/frontend lint` на `main` (f631d56) выходит с кодом 1:
 12 ошибок правил `eslint-plugin-react-hooks`, которые понимают React Compiler; тикеты
