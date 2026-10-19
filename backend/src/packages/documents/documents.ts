@@ -1,6 +1,8 @@
 import { DocumentController } from "./document.controller";
 import { DocumentRepository } from "./document.repository";
 import { DocumentService } from "./document.service";
+import { TrashPurgeRule } from "./libs/constants/constants";
+import { DocumentTrashPurger } from "./libs/packages/trash-purger/trash-purger";
 import { database } from "~/libs/packages/database/database";
 import { sessionPlugin } from "~/packages/auth/auth";
 
@@ -11,7 +13,16 @@ const documentController = new DocumentController({
   sessionPlugin,
 });
 
-export { documentController, documentService };
+// Started and stopped by src/index.ts, never by a test: deleting what is
+// 30 days in Trash is the process's job, not the module's.
+const documentTrashPurger = new DocumentTrashPurger({
+  batchSize: TrashPurgeRule.BATCH_SIZE,
+  documentRepository,
+  interval: TrashPurgeRule.INTERVAL,
+});
+
+export { documentController, documentService, documentTrashPurger };
+export { startTrashPurger } from "./libs/packages/trash-purger/trash-purger";
 export { DocumentNotFoundError } from "./libs/exceptions/exceptions";
 export {
   type IDocumentLifecycleListener,

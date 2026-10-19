@@ -1,7 +1,7 @@
 # 01 — Архив и корзина: состояние, доступ, списки и маршруты (backend)
 
 Type: task
-Status: claimed — 2026-10-19
+Status: done — 2026-10-19, PR #54
 Blocked by: none
 Source: [ADR-0011](../../../docs/adr/0011-document-archive-and-trash.md), решения
 владельца 1–3

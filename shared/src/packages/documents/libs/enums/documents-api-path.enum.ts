@@ -7,6 +7,8 @@ const DocumentsApiPath = {
   UNARCHIVE: "/unarchive",
   TRASH: "/trash",
   RESTORE: "/restore",
+  // Delete forever: only documents already in Trash (ADR-0011, decision 5).
+  PURGE: "/purge",
   // Owner only (ADR-0008, decision 1): the share link and the members.
   $ID_SHARING: "/:id/sharing",
   $ID_SHARE_LINK: "/:id/share-link",

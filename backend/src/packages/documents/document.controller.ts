@@ -16,6 +16,7 @@ import {
   DocumentForbiddenError,
   DocumentInTrashError,
   DocumentNotFoundError,
+  DocumentNotInTrashError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
 import { type DocumentLifecycleAction } from "./libs/types/types";
@@ -26,13 +27,14 @@ import { type SessionPlugin } from "~/libs/plugins/plugins";
 type Constructor = {
   documentService: Pick<
     DocumentService,
-    "create" | "find" | "findAll" | DocumentLifecycleAction
+    "create" | "find" | "findAll" | "purge" | DocumentLifecycleAction
   >;
   sessionPlugin: SessionPlugin;
 };
 
-// The body of the archive, unarchive, trash and restore routes: at most
-// BULK_IDS_MAX ids of 36 characters with quotes and commas is under 2 KiB.
+// The body of the archive, unarchive, trash, restore and purge routes: at
+// most BULK_IDS_MAX ids of 36 characters with quotes and commas is under
+// 2 KiB.
 // A larger body is refused before it is read (ADR-0011, decision 5).
 const BULK_BODY_MAX_BYTES = 4096;
 
@@ -42,7 +44,11 @@ const LIFECYCLE_ROUTES = [
   [DocumentsApiPath.UNARCHIVE, "unarchive"],
   [DocumentsApiPath.TRASH, "trash"],
   [DocumentsApiPath.RESTORE, "restore"],
-] as const satisfies readonly (readonly [string, DocumentLifecycleAction])[];
+  [DocumentsApiPath.PURGE, "purge"],
+] as const satisfies readonly (readonly [
+  string,
+  "purge" | DocumentLifecycleAction,
+])[];
 
 // Room for the base64 state of POST /documents, up to
 // DocumentValidationRule.STATE_MAX_LENGTH characters. A larger body is
@@ -75,9 +81,9 @@ const readId = (id: string): string => {
 
 // The service's domain errors become the answers ADR-0007, ADR-0008,
 // ADR-0010 and ADR-0011 fix: a missing document or one the caller has no
-// access to is one 404, a member's archive or trash a 403, an archive of a
-// document in Trash a 409, a new document's state that is not a valid
-// document a 422.
+// access to is one 404, a member's archive, trash or purge a 403, an
+// archive of a document in Trash or a purge of one out of it a 409, a new
+// document's state that is not a valid document a 422.
 const toHttpError = (error: unknown): unknown => {
   if (error instanceof DocumentNotFoundError) {
     return notFound(error);
@@ -95,6 +101,14 @@ const toHttpError = (error: unknown): unknown => {
     return new HttpError({
       cause: error,
       message: DocumentErrorMessage.IN_TRASH,
+      status: HttpCode.CONFLICT,
+    });
+  }
+
+  if (error instanceof DocumentNotInTrashError) {
+    return new HttpError({
+      cause: error,
+      message: DocumentErrorMessage.NOT_IN_TRASH,
       status: HttpCode.CONFLICT,
     });
   }
@@ -134,8 +148,8 @@ class DocumentController {
       },
     });
 
-    // Archive, unarchive, trash, restore (ADR-0011, decision 5): one route
-    // each for one document and for a selection, all or nothing, 204.
+    // Archive, unarchive, trash, restore, purge (ADR-0011, decision 5): one
+    // route each for one document and for a selection, all or nothing, 204.
     for (const [path, method] of LIFECYCLE_ROUTES) {
       this.routes.post(path, sessionPlugin, limitBulkBody, async (context) => {
         const payload = await context.req.json().catch(() => null);

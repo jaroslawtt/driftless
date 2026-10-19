@@ -11,6 +11,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   or,
   type SQL,
   sql,
@@ -540,6 +541,75 @@ class DocumentRepository implements Pick<
           pending,
         ),
       );
+  }
+
+  // Delete forever (ADR-0011, decision 5): one DELETE of the owner's
+  // documents with these ids that are in Trash, after the caller locked
+  // and checked them with findLifecycleForUpdate in the same transaction.
+  // Their share link and members go by cascade (ADR-0008, decision 6).
+  public async deleteTrashed(
+    { ids, ownerId }: { ids: readonly string[]; ownerId: string },
+    executor: DatabaseExecutor,
+  ): Promise<void> {
+    await executor
+      .delete(documentModel)
+      .where(
+        and(
+          inArray(documentModel.id, [...ids]),
+          eq(documentModel.ownerId, ownerId),
+          isNotNull(documentModel.trashedAt),
+        ),
+      );
+  }
+
+  // One batch of the purge (ADR-0011, decision 7): at most `limit` rows
+  // trashed before `cutoff`, oldest first, through the partial index on
+  // trashed_at; returns how many went. One transaction of two statements:
+  // the SELECT locks the batch FOR UPDATE SKIP LOCKED, so a row a user's
+  // restore or purge holds is left for the next run instead of waited for
+  // and the purge never deadlocks with a request that locks in id order;
+  // then the DELETE takes those ids. Not one DELETE … IN (SELECT … SKIP
+  // LOCKED LIMIT): PostgreSQL may run such a subquery again for each outer
+  // row, and every rerun skips the rows this statement already deleted and
+  // returns the next ones, past the limit. The condition stands on the
+  // DELETE as well, as a second guard against a restored document.
+  public async deleteTrashedBefore({
+    cutoff,
+    limit,
+  }: {
+    cutoff: Date;
+    limit: number;
+  }): Promise<number> {
+    const isExpired = lt(documentModel.trashedAt, cutoff);
+
+    return await this.client.transaction(async (executor) => {
+      const batch = await executor
+        .select({ id: documentModel.id })
+        .from(documentModel)
+        .where(isExpired)
+        .orderBy(documentModel.trashedAt)
+        .limit(limit)
+        .for("update", { skipLocked: true });
+
+      if (batch.length === 0) {
+        return 0;
+      }
+
+      const deleted = await executor
+        .delete(documentModel)
+        .where(
+          and(
+            isExpired,
+            inArray(
+              documentModel.id,
+              batch.map(({ id }) => id),
+            ),
+          ),
+        )
+        .returning({ id: documentModel.id });
+
+      return deleted.length;
+    });
   }
 }
 
