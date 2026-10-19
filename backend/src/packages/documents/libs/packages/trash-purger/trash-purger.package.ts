@@ -17,7 +17,10 @@ type Constructor = {
 // What a purger from an earlier evaluation of the modules looks like to
 // startTrashPurger: `bun --hot` evaluates them again, so its class is not
 // this one and `instanceof` cannot tell.
-type RunningTrashPurger = Pick<DocumentTrashPurger, "getNextRunDelay" | "stop">;
+type PreviousTrashPurger = Pick<
+  DocumentTrashPurger,
+  "getNextRunDelay" | "stop"
+>;
 
 // Deletes for good the documents in Trash for over
 // DOCUMENT_TRASH_RETENTION_DAYS (ADR-0011, decision 7), in batches of
@@ -33,6 +36,11 @@ type RunningTrashPurger = Pick<DocumentTrashPurger, "getNextRunDelay" | "stop">;
 // next one comes at the next interval.
 class DocumentTrashPurger {
   private readonly batchSize: number;
+
+  // Bumped by every start and stop: a run reschedules only while its chain
+  // is still the current one, so a run that outlives a stop (and a start
+  // after it) sets no second timer.
+  private chain = 0;
 
   private readonly documentRepository: Constructor["documentRepository"];
 
@@ -97,12 +105,14 @@ class DocumentTrashPurger {
     }
 
     this.isStarted = true;
-    this.schedule(delay);
+    this.chain += 1;
+    this.schedule(this.chain, delay);
   }
 
   // A run already under way finishes; no other follows.
   public stop(): void {
     this.isStarted = false;
+    this.chain += 1;
     this.nextRunAt = null;
 
     if (this.timer !== null) {
@@ -111,7 +121,7 @@ class DocumentTrashPurger {
     }
   }
 
-  private async run(): Promise<void> {
+  private async run(chain: number): Promise<void> {
     this.timer = null;
     this.nextRunAt = null;
 
@@ -124,22 +134,22 @@ class DocumentTrashPurger {
       );
     }
 
-    // Stopped meanwhile, or stopped and started again (which set a timer).
-    if (this.isStarted && this.timer === null) {
-      this.schedule(this.interval);
+    // Stopped meanwhile, or stopped and started again: that chain goes on.
+    if (chain === this.chain) {
+      this.schedule(chain, this.interval);
     }
   }
 
-  private schedule(delay: number): void {
+  private schedule(chain: number, delay: number): void {
     this.nextRunAt = performance.now() + delay;
     this.timer = setTimeout(() => {
-      void this.run();
+      void this.run(chain);
     }, delay);
     this.timer.unref();
   }
 }
 
-const isRunningTrashPurger = (value: unknown): value is RunningTrashPurger => {
+const isTrashPurger = (value: unknown): value is PreviousTrashPurger => {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -152,8 +162,11 @@ const isRunningTrashPurger = (value: unknown): value is RunningTrashPurger => {
 
 // Starts `purger` in place of `previous`, the purger an earlier evaluation
 // of the modules started (`bun --hot` keeps its timer running): that one
-// stops and this one takes its schedule, so a reload adds no run. Anything
-// else in `previous` (nothing on a cold start) starts it at once.
+// stops and this one takes its schedule, so a reload adds no run. A
+// previous purger already stopped means the process is shutting down
+// (shutDown in src/index.ts is the only caller of stop): a reload in those
+// 10 s starts nothing. Anything else in `previous` (nothing on a cold
+// start) starts it at once.
 const startTrashPurger = ({
   previous,
   purger,
@@ -161,7 +174,7 @@ const startTrashPurger = ({
   previous: unknown;
   purger: Pick<DocumentTrashPurger, "start">;
 }): void => {
-  if (!isRunningTrashPurger(previous)) {
+  if (!isTrashPurger(previous)) {
     purger.start();
 
     return;
@@ -169,7 +182,10 @@ const startTrashPurger = ({
 
   const delay = previous.getNextRunDelay();
   previous.stop();
-  purger.start(typeof delay === "number" ? delay : 0);
+
+  if (typeof delay === "number") {
+    purger.start(delay);
+  }
 };
 
 export { DocumentTrashPurger, startTrashPurger };

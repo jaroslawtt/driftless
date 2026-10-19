@@ -224,18 +224,26 @@ The purge after `DOCUMENT_TRASH_RETENTION_DAYS` is `DocumentTrashPurger`
 (`documents/libs/packages/trash-purger/`, built in the documents barrel
 as `documentTrashPurger`; `TrashPurgeRule` in `documents/libs/constants/`:
 `INTERVAL` 1 hour, `BATCH_SIZE` 100): `purgeExpired(now)` runs
-`deleteTrashedBefore({ cutoff, limit })` — `DELETE … WHERE trashed_at <
-cutoff AND id IN (SELECT id … WHERE trashed_at < cutoff ORDER BY
-trashed_at LIMIT 100)`, the condition on the DELETE too, so a row a
-restore held and cleared is skipped after the wait — until a batch is
-short. `src/index.ts` starts it (a run at once, then one an hour after
-each run ends, on an unref'd `setTimeout` chain, so runs never overlap)
+`deleteTrashedBefore({ cutoff, limit })` — one transaction: `SELECT id …
+WHERE trashed_at < cutoff ORDER BY trashed_at LIMIT 100 FOR UPDATE SKIP
+LOCKED`, then `DELETE` of those ids with the same condition. A row a
+user's restore or purge holds is left for the next run, so the purge
+(locking in `trashed_at` order) never deadlocks with a request (locking
+in id order). Not a single `DELETE … IN (SELECT … SKIP LOCKED LIMIT)`:
+PostgreSQL may rerun that subquery, each rerun skipping the rows already
+deleted, and the batch grows past its limit. Batches repeat until one
+is short. `src/index.ts` starts it (a run at once, then one an hour after
+each run ends, on an unref'd `setTimeout` chain, so runs never overlap;
+every `start` and `stop` begins a new chain, and a run reschedules only
+while its chain is current; ADR-0011, «Уточнение 2026-10-19»)
 and stops it on SIGTERM and SIGINT; a failed run is logged
 (`toSafeLogEntry`) and retried next hour; a success logs nothing. Under
 `bun --hot` the module is evaluated again but `globalThis` stays: the
 purger is kept under `Symbol.for("driftless.documentTrashPurger")`, and
 `startTrashPurger` stops the previous evaluation's purger and starts the
-new one on its schedule, so a reload adds no run. Tests never run
+new one on its schedule, so a reload adds no run; a previous purger
+already stopped (only `shutDown` stops it) starts nothing, so a reload
+during the 10 s shutdown purges nothing. Tests never run
 `index.ts`, so nothing purges `driftless_test` on its own; the purge
 tests use the real clock (a future `now` would purge other worktrees'
 rows in Trash). The frontend has no

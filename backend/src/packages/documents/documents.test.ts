@@ -12,6 +12,7 @@ import {
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
@@ -1687,9 +1688,11 @@ describe("archive and Trash", () => {
       { ids: document.id },
       "not json",
     ]) {
-      const response = await bulk(owner, "trash", body);
-      expect(response.status).toBe(422);
-      expect(await response.json()).toEqual(INVALID_IDS_BODY);
+      for (const action of ["trash", "purge"] as const) {
+        const response = await bulk(owner, action, body);
+        expect([action, response.status]).toEqual([action, 422]);
+        expect(await response.json()).toEqual(INVALID_IDS_BODY);
+      }
     }
 
     expect(await lifecycle(document.id)).toEqual(before);
@@ -2281,9 +2284,209 @@ describe("archive and Trash", () => {
         purger.stop();
         expect(attempts).toBeGreaterThanOrEqual(2);
         expect(logged.mock.calls.length).toBe(attempts);
+        // Only the safe entry: an error's message may carry row data.
+        const [message, entry] = logged.mock.calls[0] ?? [];
+        expect(message).toBe("Purging documents from Trash failed");
+        expect(entry).toEqual(toSafeLogEntry(new Error("database is down")));
+        expect(JSON.stringify(entry)).not.toContain("database is down");
       } finally {
         logged.mockRestore();
       }
+    });
+
+    // A deleteTrashedBefore whose calls wait until the test releases them,
+    // one by one, in call order.
+    const heldRepository = () => {
+      const releases: (() => void)[] = [];
+
+      return {
+        releases,
+        repository: {
+          deleteTrashedBefore: () => {
+            return new Promise<number>((resolve) => {
+              releases.push(() => {
+                resolve(0);
+              });
+            });
+          },
+        },
+      };
+    };
+
+    test("stop during a run: the run finishes and no other follows", async () => {
+      const { releases, repository } = heldRepository();
+      const purger = purgerOver(repository, { interval: 10 });
+
+      purger.start();
+      await Bun.sleep(5);
+      expect(releases).toHaveLength(1);
+      purger.stop();
+      releases[0]?.();
+      await Bun.sleep(60);
+
+      expect(releases).toHaveLength(1);
+      expect(purger.getNextRunDelay()).toBeNull();
+    });
+
+    test("stop and start during a run: one chain of runs, the old run schedules nothing", async () => {
+      const { releases, repository } = heldRepository();
+      const purger = purgerOver(repository, { interval: 10 });
+
+      try {
+        purger.start();
+        await Bun.sleep(5);
+        purger.stop();
+        purger.start();
+        await Bun.sleep(5);
+        // The new chain's first run, while the old one still waits.
+        expect(releases).toHaveLength(2);
+
+        releases[0]?.();
+        await Bun.sleep(60);
+        // The old run ended without setting a timer: the new run still
+        // waits, so nothing else ran.
+        expect(releases).toHaveLength(2);
+
+        releases[1]?.();
+        await Bun.sleep(25);
+        expect(releases).toHaveLength(3);
+      } finally {
+        purger.stop();
+
+        for (const release of releases) {
+          release();
+        }
+      }
+    });
+
+    test("startTrashPurger after the previous purger was stopped (a reload during shutdown) starts nothing", async () => {
+      const calls: string[] = [];
+      const previous = purgerOver(
+        {
+          deleteTrashedBefore: () => {
+            calls.push("previous");
+
+            return Promise.resolve(0);
+          },
+        },
+        { interval: 60_000 },
+      );
+      const next = purgerOver(
+        {
+          deleteTrashedBefore: () => {
+            calls.push("next");
+
+            return Promise.resolve(0);
+          },
+        },
+        { interval: 60_000 },
+      );
+
+      try {
+        previous.start(30_000);
+        previous.stop();
+        startTrashPurger({ previous, purger: next });
+        await Bun.sleep(20);
+
+        expect(calls).toEqual([]);
+        expect(next.getNextRunDelay()).toBeNull();
+      } finally {
+        next.stop();
+      }
+    });
+
+    test("the 30 days end exactly at the cutoff: trashed at it stays, a millisecond before it goes", async () => {
+      const owner = await signUp();
+      const atCutoff = await createDocument(owner);
+      const beforeCutoff = await createDocument(owner);
+      const now = new Date();
+      const cutoff = now.getTime() - 30 * DAY;
+      await database.client
+        .update(documentModel)
+        .set({ trashedAt: new Date(cutoff) })
+        .where(eq(documentModel.id, atCutoff.id));
+      await database.client
+        .update(documentModel)
+        .set({ trashedAt: new Date(cutoff - 1) })
+        .where(eq(documentModel.id, beforeCutoff.id));
+
+      await purgerOver(new DocumentRepository(database.client)).purgeExpired(
+        now,
+      );
+
+      expect((await storedRow(atCutoff.id))?.id).toBe(atCutoff.id);
+      expect(await storedRow(beforeCutoff.id)).toBeUndefined();
+    });
+
+    test("a batch takes the longest trashed first", async () => {
+      const owner = await signUp();
+      const older = await createDocument(owner);
+      const newer = await createDocument(owner);
+      // Far older than any other test's rows in driftless_test, so the
+      // batch of one is one of these two.
+      await trashedDaysAgo([older.id], 3651);
+      await trashedDaysAgo([newer.id], 3650);
+
+      expect(
+        await new DocumentRepository(database.client).deleteTrashedBefore({
+          cutoff: new Date(Date.now() - 30 * DAY),
+          limit: 1,
+        }),
+      ).toBe(1);
+
+      expect(await storedRow(older.id)).toBeUndefined();
+      expect((await storedRow(newer.id))?.id).toBe(newer.id);
+    });
+
+    test("a batch skips a row a user's transaction holds instead of waiting for it", async () => {
+      const owner = await signUp();
+      const held = await createDocument(owner);
+      await bulkOk(owner, "trash", [held.id]);
+      await trashedDaysAgo([held.id], 31);
+      const repository = new DocumentRepository(database.client);
+      let release = (): void => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let locked = (): void => {};
+      const isLocked = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+
+      // As a restore or purge of it holds the row: FOR UPDATE in id order.
+      const holder = database.transaction(async (executor) => {
+        await repository.findLifecycleForUpdate(
+          { ids: [held.id], userId: owner.id },
+          executor,
+        );
+        locked();
+        await released;
+      });
+
+      try {
+        await isLocked;
+        const batch = repository.deleteTrashedBefore({
+          cutoff: new Date(Date.now() - 30 * DAY),
+          limit: 100,
+        });
+        const answer = await Promise.race([
+          batch.then(() => "done"),
+          Bun.sleep(1000).then(() => "waiting"),
+        ]);
+
+        expect(answer).toBe("done");
+        expect((await storedRow(held.id))?.id).toBe(held.id);
+      } finally {
+        release();
+        await holder;
+      }
+
+      // Once the user lets go, the next run takes it.
+      await repository.deleteTrashedBefore({
+        cutoff: new Date(Date.now() - 30 * DAY),
+        limit: 100,
+      });
+      expect(await storedRow(held.id)).toBeUndefined();
     });
 
     test("startTrashPurger takes over a previous purger's schedule (bun --hot): the old one stops, the new one waits for the old next run", async () => {
