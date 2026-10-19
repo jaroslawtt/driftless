@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type FC } from "react";
+import { type FC, type ReactNode } from "react";
 import { type DocumentListItem } from "../../types/types";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
@@ -20,7 +20,41 @@ type Properties = {
 // the list has no owner's name to draw an avatar from. It has no "Shared"
 // badge: every row on "Shared with me" is shared, so the badge would mark
 // nothing (the design uses it for others' documents among the user's own).
+// A document in Trash shows, in the avatar's place, when it will be deleted
+// forever and, in place of the edit time, when it was deleted: the order
+// of that list. It is the user's own, so the avatar would add nothing.
 const RecentDocumentRow: FC<Properties> = ({ document, owner }) => {
+  const renderDetails = (): ReactNode => {
+    if (document.trash !== null) {
+      return (
+        <>
+          <span className="w-[200px] shrink-0 truncate text-right text-xs text-muted-foreground">
+            {document.trash.purgeLabel}
+          </span>
+          <span className="w-[140px] shrink-0 truncate text-right text-xs text-muted-foreground">
+            {document.trash.deletedLabel}
+          </span>
+        </>
+      );
+    }
+
+    return (
+      <>
+        {document.sharing === null ? (
+          <CollaboratorAvatars collaborators={[owner]} />
+        ) : (
+          <SharedByLabel
+            sharing={document.sharing}
+            className="w-[220px] shrink-0 justify-end text-xs text-muted-foreground"
+          />
+        )}
+        <span className="w-[96px] shrink-0 text-right text-xs text-muted-foreground">
+          {document.editedLabel}
+        </span>
+      </>
+    );
+  };
+
   return (
     <li className="relative flex h-[58px] items-center gap-3.5 border-b border-muted px-4 transition-colors last:border-b-0 hover:bg-muted/50 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 has-[a:focus-visible]:ring-inset">
       <Icon
@@ -37,17 +71,7 @@ const RecentDocumentRow: FC<Properties> = ({ document, owner }) => {
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
         {document.excerpt}
       </span>
-      {document.sharing === null ? (
-        <CollaboratorAvatars collaborators={[owner]} />
-      ) : (
-        <SharedByLabel
-          sharing={document.sharing}
-          className="w-[220px] shrink-0 justify-end text-xs text-muted-foreground"
-        />
-      )}
-      <span className="w-[96px] shrink-0 text-right text-xs text-muted-foreground">
-        {document.editedLabel}
-      </span>
+      {renderDetails()}
     </li>
   );
 };

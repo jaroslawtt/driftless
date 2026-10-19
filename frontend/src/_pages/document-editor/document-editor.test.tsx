@@ -3247,6 +3247,10 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
   );
 
   it("удалённый у владельца: без соединения, статичный текст, полоса корзины", async () => {
+    // 20 марта: срок 9 апреля ещё впереди. После срока полоса назвала бы
+    // сегодняшнюю дату (getTrashPurgeDays не уходит ниже нуля).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(TRASHED_AT.replace("03-10T10", "03-20T12")));
     await renderDocument({ trashedAt: TRASHED_AT });
 
     expect(createCollaborationConnection).not.toHaveBeenCalled();

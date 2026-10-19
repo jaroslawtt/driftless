@@ -4,21 +4,30 @@ import {
   type DocumentSummaryDto,
 } from "@shared/index";
 import { type DOCUMENTS_VIEWS } from "../constants/constants";
+import { type ValueOf } from "~/libs/types/types";
 
 type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
 
 // Which documents the screen lists, as the `tab` search parameter spells
-// it: the user's own (no parameter) or those shared with them
-// (`?tab=shared`). The values are the `scope` of GET /documents; the
-// archive and Trash scopes (ADR-0011) get their tabs in ticket
-// archive-and-trash/04.
-type DocumentsTab = (typeof DocumentListScope)["OWNED" | "SHARED"];
+// it: the user's own (no parameter), those shared with them
+// (`?tab=shared`), the user's archive (`?tab=archived`) or their Trash
+// (`?tab=trashed`; ADR-0011, decision 9). The values are the `scope` of
+// GET /documents.
+type DocumentsTab = ValueOf<typeof DocumentListScope>;
 
 // Who shared a document with the user and what they may do in it, or `null`
 // for one of the user's own documents.
 type DocumentListItemSharing = {
   ownerEmail: string;
   role: DocumentRoleValue;
+} | null;
+
+// When a document in Trash was moved there ("Deleted 2 days ago") and when
+// the purge deletes it ("Deleted forever in 28 days"), or `null` for a
+// document not in Trash.
+type DocumentListItemTrash = {
+  deletedLabel: string;
+  purgeLabel: string;
 } | null;
 
 // One document as the Documents lists draw it: the list item from
@@ -31,11 +40,13 @@ type DocumentListItem = Pick<
   href: string;
   editedLabel: string;
   sharing: DocumentListItemSharing;
+  trash: DocumentListItemTrash;
 };
 
 export {
   type DocumentListItem,
   type DocumentListItemSharing,
+  type DocumentListItemTrash,
   type DocumentsTab,
   type DocumentsView,
 };

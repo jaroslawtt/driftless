@@ -47,8 +47,10 @@ type Properties = {
 // spaces. Its "Shared with" column (the members of the user's own document)
 // is left out too: GET /documents does not list members. On "Shared with
 // me" a "Shared by" column names the owner and the user's role instead.
+// On Trash the sorted column is "Deleted", the order of that list.
 const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
   const hasSharedByColumn = tab === DocumentListScope.SHARED;
+  const isTrash = tab === DocumentListScope.TRASHED;
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
@@ -119,10 +121,14 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
               <TableHead
                 scope="col"
                 aria-sort="descending"
-                className={cn(HEAD_CLASS, "w-[170px] text-foreground")}
+                className={cn(
+                  HEAD_CLASS,
+                  isTrash ? "w-[200px]" : "w-[170px]",
+                  "text-foreground",
+                )}
               >
                 <span className="flex items-center gap-[5px]">
-                  Last edited
+                  {isTrash ? "Deleted" : "Last edited"}
                   <Icon
                     name="chevronDown"
                     strokeWidth={2.4}
