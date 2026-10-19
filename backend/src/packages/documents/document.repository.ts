@@ -11,6 +11,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   or,
   type SQL,
   sql,
@@ -540,6 +541,54 @@ class DocumentRepository implements Pick<
           pending,
         ),
       );
+  }
+
+  // Delete forever (ADR-0011, decision 5): one DELETE of the owner's
+  // documents with these ids that are in Trash, after the caller locked
+  // and checked them with findLifecycleForUpdate in the same transaction.
+  // Their share link and members go by cascade (ADR-0008, decision 6).
+  public async deleteTrashed(
+    { ids, ownerId }: { ids: readonly string[]; ownerId: string },
+    executor: DatabaseExecutor,
+  ): Promise<void> {
+    await executor
+      .delete(documentModel)
+      .where(
+        and(
+          inArray(documentModel.id, [...ids]),
+          eq(documentModel.ownerId, ownerId),
+          isNotNull(documentModel.trashedAt),
+        ),
+      );
+  }
+
+  // One batch of the purge (ADR-0011, decision 7): at most `limit` rows
+  // trashed before `cutoff`, oldest first, through the partial index on
+  // trashed_at; returns how many went. The condition stands on the DELETE
+  // as well as in the subquery: a row a restore holds is waited for, and
+  // PostgreSQL then checks the DELETE's own condition against the
+  // restored row, not the subquery's answer from before the wait, so a
+  // document restored meanwhile stays.
+  public async deleteTrashedBefore({
+    cutoff,
+    limit,
+  }: {
+    cutoff: Date;
+    limit: number;
+  }): Promise<number> {
+    const isExpired = lt(documentModel.trashedAt, cutoff);
+    const batch = this.client
+      .select({ id: documentModel.id })
+      .from(documentModel)
+      .where(isExpired)
+      .orderBy(documentModel.trashedAt)
+      .limit(limit);
+    const deleted = await this.client
+      .delete(documentModel)
+      .where(and(isExpired, inArray(documentModel.id, batch)))
+      .returning({ id: documentModel.id });
+
+    return deleted.length;
   }
 }
 

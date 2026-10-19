@@ -14,10 +14,17 @@ import { eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
+import { documentShareLinkModel } from "~/packages/document-sharing/document-share-link.model";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
 import { DocumentService } from "~/packages/documents/document.service";
 import { backfillDocumentExcerpts } from "~/packages/documents/documents";
+import { TrashPurgeRule } from "~/packages/documents/libs/constants/constants";
+import {
+  DocumentTrashPurger,
+  startTrashPurger,
+} from "~/packages/documents/libs/packages/trash-purger/trash-purger";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -1317,7 +1324,7 @@ describe("without a session", () => {
 
 // Archive and Trash (ADR-0011; ticket archive-and-trash/01).
 describe("archive and Trash", () => {
-  type BulkAction = "archive" | "restore" | "trash" | "unarchive";
+  type BulkAction = "archive" | "purge" | "restore" | "trash" | "unarchive";
 
   type ListBody = {
     items: (Record<string, unknown> & { id: string })[];
@@ -1328,6 +1335,7 @@ describe("archive and Trash", () => {
     message: "You do not have permission to do this with the document",
   };
   const IN_TRASH_BODY = { message: "Document is in Trash" };
+  const NOT_IN_TRASH_BODY = { message: "Document is not in Trash" };
   const INVALID_IDS_BODY = { message: "Invalid document ids" };
 
   const bulk = async (
@@ -1416,6 +1424,19 @@ describe("archive and Trash", () => {
       updatedAt: row?.updatedAt,
       version: row?.version,
     };
+  };
+
+  const sharingRows = async (documentId: string) => {
+    const links = await database.client
+      .select()
+      .from(documentShareLinkModel)
+      .where(eq(documentShareLinkModel.documentId, documentId));
+    const members = await database.client
+      .select()
+      .from(documentMemberModel)
+      .where(eq(documentMemberModel.documentId, documentId));
+
+    return { links: links.length, members: members.length };
   };
 
   test("archive hides a document from owned and from the members' shared, keeps it open and editable; unarchive brings it back", async () => {
@@ -1583,6 +1604,10 @@ describe("archive and Trash", () => {
       // A document in Trash is neither archived nor unarchived: 409.
       ["archive", [mine.id, inTrash.id], 409, IN_TRASH_BODY],
       ["unarchive", [inTrash.id], 409, IN_TRASH_BODY],
+      // Delete forever, in the same order, with nothing deleted.
+      ["purge", [inTrash.id, theirs.id], 404, NOT_FOUND_BODY],
+      ["purge", [inTrash.id, shared.id], 403, FORBIDDEN_BODY],
+      ["purge", [inTrash.id, mine.id], 409, NOT_IN_TRASH_BODY],
     ];
 
     for (const [action, ids, status, body] of cases) {
@@ -1610,6 +1635,7 @@ describe("archive and Trash", () => {
       "unarchive",
       "trash",
       "restore",
+      "purge",
     ] as const) {
       const response = await bulk(member, action, { ids: [document.id] });
       expect(response.status).toBe(404);
@@ -1678,6 +1704,7 @@ describe("archive and Trash", () => {
       "unarchive",
       "trash",
       "restore",
+      "purge",
     ] as const) {
       const large = await bulk(owner, action, {
         ids: [document.id],
@@ -1692,6 +1719,7 @@ describe("archive and Trash", () => {
       "unarchive",
       "trash",
       "restore",
+      "purge",
     ] as const) {
       const response = await bulk(null, action, { ids: [document.id] });
       expect(response.status).toBe(401);
@@ -1915,5 +1943,384 @@ describe("archive and Trash", () => {
         message: "Invalid page or page size",
       });
     }
+  });
+
+  test("purge deletes documents in Trash for good: 204, then 404 for the owner too, a repeat is 404; the share link and the members go with them", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    const archived = await createDocument(owner);
+    const kept = await createDocument(owner);
+    await share(owner, member, document.id, "editor");
+    await bulkOk(owner, "archive", [archived.id]);
+    await bulkOk(owner, "trash", [document.id, archived.id, kept.id]);
+
+    await bulkOk(owner, "purge", [document.id, archived.id]);
+
+    for (const id of [document.id, archived.id]) {
+      const response = await read(owner, id);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(NOT_FOUND_BODY);
+      expect(await storedRow(id)).toBeUndefined();
+    }
+
+    expect(await sharingRows(document.id)).toEqual({ links: 0, members: 0 });
+    expect(await listIds(owner, "trashed")).toEqual([kept.id]);
+
+    const repeat = await bulk(owner, "purge", { ids: [document.id] });
+    expect(repeat.status).toBe(404);
+    expect(await repeat.json()).toEqual(NOT_FOUND_BODY);
+    expect((await lifecycle(kept.id)).trashedAt).toBeInstanceOf(Date);
+  });
+
+  test("purge of a document not in Trash is 409 and deletes nothing, the active and the archived one", async () => {
+    const owner = await signUp();
+    const active = await createDocument(owner);
+    const archived = await createDocument(owner);
+    const inTrash = await createDocument(owner);
+    await bulkOk(owner, "archive", [archived.id]);
+    await bulkOk(owner, "trash", [inTrash.id]);
+
+    for (const ids of [[active.id], [archived.id], [inTrash.id, active.id]]) {
+      const response = await bulk(owner, "purge", { ids });
+      expect([ids, response.status]).toEqual([ids, 409]);
+      expect(await response.json()).toEqual(NOT_IN_TRASH_BODY);
+    }
+
+    for (const { id } of [active, archived, inTrash]) {
+      expect((await storedRow(id))?.id).toBe(id);
+    }
+  });
+
+  test("a member's purge is 403 for a document they may read and 404 once it is in Trash; nothing is deleted", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    await share(owner, member, document.id, "editor");
+
+    const forbidden = await bulk(member, "purge", { ids: [document.id] });
+    expect(forbidden.status).toBe(403);
+    expect(await forbidden.json()).toEqual(FORBIDDEN_BODY);
+
+    await bulkOk(owner, "trash", [document.id]);
+    const missing = await bulk(member, "purge", { ids: [document.id] });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual(NOT_FOUND_BODY);
+
+    expect((await storedRow(document.id))?.id).toBe(document.id);
+    expect(await sharingRows(document.id)).toEqual({ links: 1, members: 1 });
+  });
+
+  test("the repository deletes only the owner's documents in Trash, whatever ids it is given", async () => {
+    const owner = await signUp();
+    const stranger = await signUp();
+    const active = await createDocument(owner);
+    const inTrash = await createDocument(owner);
+    const theirs = await createDocument(stranger);
+    await bulkOk(owner, "trash", [inTrash.id]);
+    await bulkOk(stranger, "trash", [theirs.id]);
+    const repository = new DocumentRepository(database.client);
+
+    await database.transaction(async (executor) => {
+      await repository.deleteTrashed(
+        { ids: [active.id, inTrash.id, theirs.id], ownerId: owner.id },
+        executor,
+      );
+    });
+
+    expect(await storedRow(inTrash.id)).toBeUndefined();
+    expect((await storedRow(active.id))?.id).toBe(active.id);
+    expect((await storedRow(theirs.id))?.id).toBe(theirs.id);
+  });
+
+  test("two purges of the same documents at once, ids in either order: one 204, one 404, no deadlock", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+    await bulkOk(owner, "trash", [a, b]);
+
+    const answers = await Promise.all([
+      bulk(owner, "purge", { ids: [a, b] }),
+      bulk(owner, "purge", { ids: [b, a] }),
+    ]);
+
+    expect(answers.map(({ status }) => status).sort()).toEqual([204, 404]);
+    const refused = answers.find(({ status }) => status === 404);
+    expect(await refused?.json()).toEqual(NOT_FOUND_BODY);
+    expect(await storedRow(a)).toBeUndefined();
+    expect(await storedRow(b)).toBeUndefined();
+  });
+
+  test("purge and restore of the same document at once: the end state matches the answers", async () => {
+    const owner = await signUp();
+    const { id } = await createDocument(owner);
+    await bulkOk(owner, "trash", [id]);
+
+    const [purged, restored] = await Promise.all([
+      bulk(owner, "purge", { ids: [id] }),
+      bulk(owner, "restore", { ids: [id] }),
+    ]);
+
+    // Restore first: the purge finds it out of Trash (409). Purge first:
+    // the restore finds no row (404).
+    expect([
+      [204, 404],
+      [409, 204],
+    ]).toContainEqual([purged.status, restored.status]);
+    expect(await storedRow(id)).toEqual(
+      purged.status === 204 ? undefined : expect.objectContaining({ id }),
+    );
+  });
+
+  describe("DocumentTrashPurger", () => {
+    const DAY = 86_400_000;
+
+    // Sets trashed_at of the owner's documents `days` ago, as if trashed
+    // then; the purge counts from it.
+    const trashedDaysAgo = async (
+      ids: string[],
+      days: number,
+    ): Promise<void> => {
+      await database.client
+        .update(documentModel)
+        .set({ trashedAt: new Date(Date.now() - days * DAY) })
+        .where(inArray(documentModel.id, ids));
+    };
+
+    const purgerOver = (
+      documentRepository: Pick<DocumentRepository, "deleteTrashedBefore">,
+      options: { interval?: number; now?: () => Date } = {},
+    ): DocumentTrashPurger => {
+      return new DocumentTrashPurger({
+        batchSize: TrashPurgeRule.BATCH_SIZE,
+        documentRepository,
+        interval: options.interval ?? TrashPurgeRule.INTERVAL,
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+    };
+
+    // The tests read the clock as it is: a `now` in the future would also
+    // purge what other worktrees' tests keep in Trash in driftless_test.
+    test("deletes what has been in Trash over 30 days, with its share link and members; 29 days, archived and active stay", async () => {
+      const owner = await signUp();
+      const member = await signUp();
+      const expired = await createDocument(owner);
+      const recent = await createDocument(owner);
+      const archived = await createDocument(owner);
+      const active = await createDocument(owner);
+      await share(owner, member, expired.id, "viewer");
+      await bulkOk(owner, "archive", [archived.id]);
+      await bulkOk(owner, "trash", [expired.id, recent.id]);
+      await trashedDaysAgo([expired.id], 31);
+      await trashedDaysAgo([recent.id], 29);
+
+      await purgerOver(new DocumentRepository(database.client)).purgeExpired(
+        new Date(),
+      );
+
+      expect(await storedRow(expired.id)).toBeUndefined();
+      expect(await sharingRows(expired.id)).toEqual({ links: 0, members: 0 });
+
+      for (const { id } of [recent, archived, active]) {
+        expect((await storedRow(id))?.id).toBe(id);
+      }
+
+      expect(await listIds(owner, "trashed")).toEqual([recent.id]);
+    });
+
+    test("250 expired documents go in batches of 100 until a batch is short", async () => {
+      const owner = await signUp();
+      const trashedAt = new Date(Date.now() - 31 * DAY);
+      const rows = await database.client
+        .insert(documentModel)
+        .values(
+          Array.from({ length: 250 }, () => ({
+            ownerId: owner.id,
+            title: "Untitled",
+            content: {
+              type: "doc",
+              content: [{ type: "paragraph" }],
+            } satisfies DocumentContent,
+            trashedAt,
+          })),
+        )
+        .returning({ id: documentModel.id });
+      const repository = new DocumentRepository(database.client);
+
+      // One statement takes no more than its limit.
+      expect(
+        await repository.deleteTrashedBefore({
+          cutoff: new Date(Date.now() - 30 * DAY),
+          limit: 2,
+        }),
+      ).toBe(2);
+
+      const deleteTrashedBefore = spyOn(repository, "deleteTrashedBefore");
+
+      await purgerOver(repository).purgeExpired(new Date());
+
+      expect(await ownedIds(owner)).toEqual([]);
+      expect(rows).toHaveLength(250);
+      // Other worktrees' expired rows may share the batches, never more
+      // than 100 a statement.
+      expect(deleteTrashedBefore.mock.calls.length).toBeGreaterThanOrEqual(3);
+
+      for (const [{ limit }] of deleteTrashedBefore.mock.calls) {
+        expect(limit).toBe(100);
+      }
+    });
+
+    test("a restored document is not purged: restored before the run, or while the run waits for its row", async () => {
+      const owner = await signUp();
+      const before = await createDocument(owner);
+      const during = await createDocument(owner);
+      await bulkOk(owner, "trash", [before.id, during.id]);
+      await trashedDaysAgo([before.id, during.id], 31);
+      await bulkOk(owner, "restore", [before.id]);
+      const purger = purgerOver(new DocumentRepository(database.client));
+      let release = (): void => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let restored = (): void => {};
+      const isRestored = new Promise<void>((resolve) => {
+        restored = resolve;
+      });
+
+      // A restore that holds its row until released: the purge's subquery
+      // still sees the row in Trash and waits for it.
+      const restore = database.transaction(async (executor) => {
+        await executor
+          .update(documentModel)
+          .set({ trashedAt: null })
+          .where(eq(documentModel.id, during.id));
+        restored();
+        await released;
+      });
+
+      await isRestored;
+      const purged = purger.purgeExpired(new Date());
+      await Bun.sleep(200);
+      release();
+      await restore;
+      await purged;
+
+      for (const { id } of [before, during]) {
+        expect(await storedRow(id)).toMatchObject({ id, trashedAt: null });
+      }
+    });
+
+    test("start runs the purge at once and then every interval, with its own clock; stop ends it; the timers are unref'd", async () => {
+      const calls: { cutoff: Date; limit: number }[] = [];
+      const fixed = new Date("2026-11-30T12:00:00.000Z");
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      const realSetTimeout = globalThis.setTimeout;
+      const setTimeoutSpy = spyOn(globalThis, "setTimeout").mockImplementation(
+        ((...args: Parameters<typeof setTimeout>) => {
+          const timer = realSetTimeout(...args);
+          timers.push(timer);
+
+          return timer;
+        }) as typeof setTimeout,
+      );
+      const purger = purgerOver(
+        {
+          deleteTrashedBefore: (options) => {
+            calls.push(options);
+
+            return Promise.resolve(0);
+          },
+        },
+        { interval: 10, now: () => fixed },
+      );
+
+      // The timer waiting for the next run, read before stop clears it: a
+      // fired or cleared timer holds no reference either way.
+      let isPendingTimerRefd: boolean | undefined;
+
+      try {
+        purger.start();
+        await Bun.sleep(60);
+        isPendingTimerRefd = timers.at(-1)?.hasRef();
+        purger.stop();
+      } finally {
+        setTimeoutSpy.mockRestore();
+      }
+
+      const count = calls.length;
+      expect(count).toBeGreaterThanOrEqual(2);
+      expect(calls[0]).toEqual({
+        cutoff: new Date(fixed.getTime() - 30 * DAY),
+        limit: 100,
+      });
+      expect(timers.length).toBeGreaterThanOrEqual(2);
+      expect(isPendingTimerRefd).toBe(false);
+      expect(purger.getNextRunDelay()).toBeNull();
+
+      await Bun.sleep(50);
+      expect(calls).toHaveLength(count);
+    });
+
+    test("a failed run is logged and retried at the next interval", async () => {
+      let attempts = 0;
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+      const purger = purgerOver(
+        {
+          deleteTrashedBefore: () => {
+            attempts += 1;
+
+            return Promise.reject(new Error("database is down"));
+          },
+        },
+        { interval: 10 },
+      );
+
+      try {
+        purger.start();
+        await Bun.sleep(50);
+        purger.stop();
+        expect(attempts).toBeGreaterThanOrEqual(2);
+        expect(logged.mock.calls.length).toBe(attempts);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+
+    test("startTrashPurger takes over a previous purger's schedule (bun --hot): the old one stops, the new one waits for the old next run", async () => {
+      const calls: string[] = [];
+      const purgerNamed = (name: string): DocumentTrashPurger => {
+        return purgerOver(
+          {
+            deleteTrashedBefore: () => {
+              calls.push(name);
+
+              return Promise.resolve(0);
+            },
+          },
+          { interval: 60_000 },
+        );
+      };
+      const previous = purgerNamed("previous");
+      const next = purgerNamed("next");
+      const fresh = purgerNamed("fresh");
+
+      try {
+        previous.start(30_000);
+        startTrashPurger({ previous, purger: next });
+
+        expect(previous.getNextRunDelay()).toBeNull();
+        expect(next.getNextRunDelay()).toBeGreaterThan(29_000);
+        expect(next.getNextRunDelay()).toBeLessThanOrEqual(30_000);
+
+        // Nothing that looks like a purger: start at once.
+        startTrashPurger({ previous: { stop: "no" }, purger: fresh });
+        await Bun.sleep(20);
+        expect(calls).toEqual(["fresh"]);
+      } finally {
+        previous.stop();
+        next.stop();
+        fresh.stop();
+      }
+    });
   });
 });

@@ -18,7 +18,7 @@ the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only
 through its collaboration room, there is no `PATCH`; and the owner's
-`POST /documents/{archive,unarchive,trash,restore}`, ADR-0011, which no
+`POST /documents/{archive,unarchive,trash,restore,purge}`, ADR-0011, which no
 screen calls yet), the owner's sharing
 routes under
 `/documents/:id/…` and the `share-links` controller
@@ -211,8 +211,34 @@ the registry's `closing` map —, so the stored content is final when the
 204 comes; a listener that throws after the commit is logged and the
 answer stays 204. Archive changes no access: an
 archived document opens and is edited as before, by its members too,
-and only leaves the `owned` and `shared` lists. The purge after 30 days
-and Delete forever are ticket archive-and-trash/02; the frontend has no
+and only leaves the `owned` and `shared` lists. Delete forever (ticket
+archive-and-trash/02, its «Решения») is `POST /documents/purge`, the
+same body, limits, 204 and order of refusals (404, then 403), then any
+document not in Trash 409 `{ message: "Document is not in Trash" }`
+(`DocumentNotInTrashError`), nothing deleted; then one DELETE
+(`deleteTrashed`: those ids, the owner's, `trashed_at is not null`) in
+the same locked transaction. The share link and members go by cascade;
+a repeat is 404 (no row). It tells no room: a document in Trash has none
+(were one left open, its next write finds no row and closes with 4404).
+The purge after `DOCUMENT_TRASH_RETENTION_DAYS` is `DocumentTrashPurger`
+(`documents/libs/packages/trash-purger/`, built in the documents barrel
+as `documentTrashPurger`; `TrashPurgeRule` in `documents/libs/constants/`:
+`INTERVAL` 1 hour, `BATCH_SIZE` 100): `purgeExpired(now)` runs
+`deleteTrashedBefore({ cutoff, limit })` — `DELETE … WHERE trashed_at <
+cutoff AND id IN (SELECT id … WHERE trashed_at < cutoff ORDER BY
+trashed_at LIMIT 100)`, the condition on the DELETE too, so a row a
+restore held and cleared is skipped after the wait — until a batch is
+short. `src/index.ts` starts it (a run at once, then one an hour after
+each run ends, on an unref'd `setTimeout` chain, so runs never overlap)
+and stops it on SIGTERM and SIGINT; a failed run is logged
+(`toSafeLogEntry`) and retried next hour; a success logs nothing. Under
+`bun --hot` the module is evaluated again but `globalThis` stays: the
+purger is kept under `Symbol.for("driftless.documentTrashPurger")`, and
+`startTrashPurger` stops the previous evaluation's purger and starts the
+new one on its schedule, so a reload adds no run. Tests never run
+`index.ts`, so nothing purges `driftless_test` on its own; the purge
+tests use the real clock (a future `now` would purge other worktrees'
+rows in Trash). The frontend has no
 archive or Trash yet (its `DocumentsTab` is `owned | shared`). Deploy the
 backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`.
@@ -291,7 +317,8 @@ a plain GET without upgrade headers is 426. `src/index.ts` exports `websocket`
 (`collaborationWebsocket`: `maxPayloadLength` 2 MiB, Bun's backpressure
 limit closes a slow reader, text frames closed with 1003, and per
 connection 1000 messages / 4 MiB at once, 300 messages / 1 MiB a second,
-else 4429) next to `fetch` and `port`; on SIGTERM and SIGINT
+else 4429) next to `fetch` and `port`; on SIGTERM and SIGINT the Trash
+purger stops and
 `collaborationRooms.shutDown()` stops new joins, writes every room and
 closes its connections with 1012 before the process exits (10 s at most).
 Access changes mid-session (ADR-0010, decision 10; ticket collaboration/05):

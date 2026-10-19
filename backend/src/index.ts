@@ -3,6 +3,10 @@ import {
   collaborationRooms,
   collaborationWebsocket,
 } from "~/packages/collaboration/collaboration";
+import {
+  documentTrashPurger,
+  startTrashPurger,
+} from "~/packages/documents/documents";
 
 // Rooms hold changes the database has not got yet (up to 10 s of typing):
 // on SIGTERM, and on SIGINT (Ctrl+C of the dev server), the registry stops
@@ -13,6 +17,7 @@ import {
 const SHUTDOWN_TIMEOUT = 10_000;
 
 const shutDown = (): void => {
+  documentTrashPurger.stop();
   setTimeout(() => {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT).unref();
@@ -28,6 +33,18 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.removeAllListeners(signal);
   process.once(signal, shutDown);
 }
+
+// The purge of documents 30 days in Trash (ADR-0011, decision 7): at once,
+// then hourly. `bun --hot` keeps globalThis but evaluates the modules
+// again, and the purger of the previous evaluation keeps its timer: the
+// new one stops it and takes its schedule, so a reload adds no run.
+const TRASH_PURGER_KEY = Symbol.for("driftless.documentTrashPurger");
+
+startTrashPurger({
+  previous: Reflect.get(globalThis, TRASH_PURGER_KEY),
+  purger: documentTrashPurger,
+});
+Reflect.set(globalThis, TRASH_PURGER_KEY, documentTrashPurger);
 
 // Bun.serve reads `websocket` next to `fetch`: the collaboration route
 // upgrades through the server Bun passes to `fetch` (ADR-0010, decision 2).

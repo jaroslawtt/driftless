@@ -21,6 +21,7 @@ import {
   DocumentForbiddenError,
   DocumentInTrashError,
   DocumentNotFoundError,
+  DocumentNotInTrashError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
 import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
@@ -48,6 +49,7 @@ type Constructor = {
     | "countShared"
     | "create"
     | "createForDraft"
+    | "deleteTrashed"
     | "findAccessible"
     | "findLifecycleForUpdate"
     | "findOwnedPage"
@@ -56,7 +58,7 @@ type Constructor = {
   >;
 };
 
-// Archive, unarchive, trash or restore of documents by one user.
+// Archive, unarchive, trash, restore or purge of documents by one user.
 type LifecycleChange = DocumentBulkRequestDto & { userId: string };
 
 // A document as one user asks for it: by id, as its owner or a member.
@@ -168,8 +170,9 @@ const toStored = ({ state }: DocumentCreateRequestDto) => {
 // Knows nothing about HTTP: a document the caller neither owns nor is a
 // member of rejects with DocumentNotFoundError, a new document's state that
 // is not a valid document with DocumentStateInvalidError, a member's
-// archive or trash with DocumentForbiddenError, an archive of a document in
-// Trash with DocumentInTrashError. Changes to a document's text go through
+// archive, trash or purge with DocumentForbiddenError, an archive of a
+// document in Trash with DocumentInTrashError, a purge of one out of Trash
+// with DocumentNotInTrashError. Changes to a document's text go through
 // its collaboration room, not through this service.
 class DocumentService {
   private readonly database: Constructor["database"];
@@ -235,6 +238,27 @@ class DocumentService {
 
   public async restore(change: LifecycleChange): Promise<void> {
     await this.changeLifecycle("restore", change);
+  }
+
+  // Delete forever (ADR-0011, decision 5): only documents in Trash, all or
+  // nothing in the order of the other lifecycle changes, then 409 for any
+  // document not in Trash. Their share link and members go by cascade. A
+  // document in Trash has no open room (it closed on trash and none
+  // opens), so no listener is told; were one left open, its next write
+  // finds no row and closes everyone with 4404 (ADR-0010).
+  public async purge({ ids, userId }: LifecycleChange): Promise<void> {
+    await this.database.transaction(async (executor) => {
+      const found = await this.lockOwned({ ids, userId }, executor);
+
+      if (found.some(({ trashedAt }) => trashedAt === null)) {
+        throw new DocumentNotInTrashError();
+      }
+
+      await this.documentRepository.deleteTrashed(
+        { ids, ownerId: userId },
+        executor,
+      );
+    });
   }
 
   public async create({
@@ -356,19 +380,7 @@ class DocumentService {
     { ids, userId }: LifecycleChange,
   ): Promise<void> {
     await this.database.transaction(async (executor) => {
-      const found = await this.documentRepository.findLifecycleForUpdate(
-        { ids, userId },
-        executor,
-      );
-
-      if (found.length < ids.length) {
-        throw new DocumentNotFoundError();
-      }
-
-      if (found.some(({ access }) => access !== DocumentAccess.OWNER)) {
-        throw new DocumentForbiddenError();
-      }
-
+      const found = await this.lockOwned({ ids, userId }, executor);
       const isTrashRefused = action === "archive" || action === "unarchive";
 
       if (isTrashRefused && found.some(({ trashedAt }) => trashedAt !== null)) {
@@ -380,6 +392,32 @@ class DocumentService {
         executor,
       );
     });
+  }
+
+  // The documents with these ids, locked FOR UPDATE until the transaction
+  // ends, once every one is the caller's: any id the caller may not read
+  // rejects with DocumentNotFoundError, then any document the caller does
+  // not own with DocumentForbiddenError.
+  private async lockOwned(
+    { ids, userId }: LifecycleChange,
+    executor: DatabaseExecutor,
+  ): Promise<
+    Awaited<ReturnType<DocumentRepository["findLifecycleForUpdate"]>>
+  > {
+    const found = await this.documentRepository.findLifecycleForUpdate(
+      { ids, userId },
+      executor,
+    );
+
+    if (found.length < ids.length) {
+      throw new DocumentNotFoundError();
+    }
+
+    if (found.some(({ access }) => access !== DocumentAccess.OWNER)) {
+      throw new DocumentForbiddenError();
+    }
+
+    return found;
   }
 
   // One read-only REPEATABLE READ transaction: the page and the total come
