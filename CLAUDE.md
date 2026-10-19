@@ -62,7 +62,9 @@ date — also once the moment has passed and the hourly purge has not yet
 run (never "1 day ago"). In the card view these take the avatar's and
 the edit time's places under the heading "Recently deleted", in the
 table the sorted column is "Deleted" (both labels) instead of "Last
-edited". Any other `tab` (a repeated one too) is the user's own; the
+edited", and the header's (inert) sort button says "Deleted". The days
+come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
+list and the banner name the same day. Any other `tab` (a repeated one too) is the user's own; the
 sidebar shows the count only on the current tab's item, from that list's
 `total`, so the screen makes one list request; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
@@ -1330,11 +1332,14 @@ no connection is made (its ticket would be a 404); once Restore's
 mounts in place of the static text. The top bar
 shows only the breadcrumb; under it `TrashedDocumentBanner`, a region
 named "Document in Trash": "This document is in Trash. It will be
-deleted forever on <date>." (`getTrashDeletionLabel`: `trashedAt` +
-`DOCUMENT_TRASH_RETENTION_DAYS`, a UTC date like the editor's other
-dates), Restore (`router.refresh()`) and Delete forever behind an
-`AlertDialog`, which purges and goes to `/?tab=trashed` (`TRASH_PATH`;
-until ticket 04 the Documents screen reads that `tab` as the user's own).
+deleted forever on <date>." (`getTrashDeletionLabel`: today plus
+`getTrashPurgeDays` (`frontend/src/libs/helpers/`: UTC calendar days to
+`trashedAt` + `DOCUMENT_TRASH_RETENTION_DAYS`, never below 0), a UTC date
+like the editor's other dates, so today's date once the deadline has
+passed and the hourly purge has not yet run; the Trash list counts the
+same days), Restore (`router.refresh()`) and Delete forever behind an
+`AlertDialog`, which purges and goes to `/?tab=trashed` (`TRASH_PATH`,
+the Documents screen's Trash tab).
 The text is `PendingDocumentWorkspace`, read-only. Toasts are sonner's
 (`Toaster` in `app/layout.tsx`).
 

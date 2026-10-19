@@ -1,5 +1,4 @@
 import {
-  DOCUMENT_TRASH_RETENTION_DAYS,
   type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
 } from "@shared/index";
@@ -11,24 +10,17 @@ import {
   capitalize,
   getDocumentPath,
   getRelativeTimeLabel,
+  getTrashPurgeDays,
 } from "~/libs/helpers/helpers";
-
-const DAY = 24 * 60 * 60 * 1000;
 
 const RELATIVE_DAYS = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-// When the purge deletes a document in Trash, counted like the editor's
-// banner dates it (getTrashDeletionLabel): DOCUMENT_TRASH_RETENTION_DAYS
-// after `trashedAt`, in UTC calendar days from today — "in 30 days" just
-// after the move, "tomorrow", then "today" on the date the banner names.
-// A deadline already past (the purge runs hourly, so it may come up to an
-// hour late) still reads "today", never "1 day ago".
+// When the purge deletes a document in Trash, in the days
+// getTrashPurgeDays counts — the day the editor's banner names: "in 30
+// days" just after the move, then "tomorrow" and "today" on that date,
+// also once the deadline has passed and the hourly purge has not yet run.
 const getPurgeLabel = (trashedAt: string, now: Date): string => {
-  const purgeAt =
-    new Date(trashedAt).getTime() + DOCUMENT_TRASH_RETENTION_DAYS * DAY;
-  const days = Math.floor(purgeAt / DAY) - Math.floor(now.getTime() / DAY);
-
-  return `Deleted forever ${RELATIVE_DAYS.format(Math.max(0, days), "day")}`;
+  return `Deleted forever ${RELATIVE_DAYS.format(getTrashPurgeDays(trashedAt, now), "day")}`;
 };
 
 const getTrashLabels = (

@@ -7,9 +7,11 @@ type Properties = {
   selectedCount: number;
 };
 
-// Shown above the table while at least one row is selected. The actions do
-// nothing yet (spaces, sharing and the archive have no screens), so they
-// are marked unavailable while keeping the design's look. The count is
+// Shown above the table while at least one row is selected, on every tab.
+// The actions do nothing yet (spaces and sharing from the list have no
+// screens; archiving, Trash and their reverse from here are ticket
+// archive-and-trash/05), so they are marked unavailable while keeping the
+// design's look. The count is
 // hidden from screen readers: the table's status line right before it
 // carries the same text and announces each change.
 const DocumentsSelectionBar: FC<Properties> = ({ selectedCount }) => {

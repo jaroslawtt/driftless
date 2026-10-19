@@ -90,6 +90,12 @@ vitest.
    удалённый 19 Oct в 00:30 UTC, удаляется 18 Nov в 00:30; 17 Nov в 01:00 полоса называет
    завтрашнюю дату «18 Nov», а список сказал бы «in less than a day». Календарный счёт
    говорит там «tomorrow».
+
+   По ревью PR #57 число дней считает один helper, `getTrashPurgeDays`
+   (`frontend/src/libs/helpers/`), а полоса редактора (`getTrashDeletionLabel`) берёт дату
+   как сегодня плюс это число. Поэтому после срока, пока очистка не прошла, полоса называет
+   сегодняшнюю дату, а не вчерашнюю, — как список говорит «today». Тесты закрепляют пояс
+   процесса Europe/Kyiv: счёт по местным дням дал бы другой ответ.
 2. **«Deleted … ago» — `getRelativeTimeLabel` как есть.** Дальше недели это дата: «Deleted
    21 Sep», не «Deleted 29 days ago», как и у «Edited» на остальных вкладках.
 3. **Строка корзины без аватара и без времени правки.** В «Recently edited» подписи корзины
@@ -100,8 +106,9 @@ vitest.
    остаётся. Архивная строка рисуется как своя на «All documents».
 4. **Заголовок карточного вида на корзине — «Recently deleted».** Порядок корзины — по
    удалению, и «Recently edited» над ним говорил бы неправду. Это правка в
-   `recent-documents/recent-documents.tsx`, вне следа тикета. Кнопка сортировки «Last
-   edited» в шапке (`documents-header`, ничего не делает) на корзине осталась как была.
+   `recent-documents/recent-documents.tsx`, вне следа тикета. По ревью PR #57 кнопка
+   сортировки в шапке (`documents-header`, ничего не делает) на корзине тоже называется
+   «Deleted», а не «Last edited».
 5. **`getDocuments(page, scope)`** берёт `owned | archived | trashed` (по умолчанию
    `owned`, адрес без `scope`, как раньше); `shared` остаётся у `getSharedDocuments` со своей
    схемой. Подписи корзины `getDocumentListItems` берёт из самого `trashedAt` строки, а не из

@@ -134,7 +134,7 @@ describe("getDocuments", () => {
 
       await expect(
         getDocuments({ page: 1, pageSize: 8 }, "trashed"),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Something went wrong. Please try again.");
     }
   });
 });

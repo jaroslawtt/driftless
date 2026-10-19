@@ -1,3 +1,4 @@
+import { DocumentListScope } from "@shared/index";
 import { type FC } from "react";
 import { DOCUMENTS_TAB_TITLES } from "../../constants/constants";
 import { type DocumentsTab, type DocumentsView } from "../../types/types";
@@ -17,7 +18,9 @@ type Properties = {
 };
 
 // The card view offers sorting, the table view Filter and Columns; none of
-// them does anything yet. The table's controls are marked unavailable.
+// them does anything yet. The table's controls are marked unavailable. The
+// sort button names the list's order: "Deleted" on Trash, which lists the
+// most recently deleted first, else "Last edited".
 const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
   return (
     <header
@@ -58,7 +61,7 @@ const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
           </>
         ) : (
           <Button type="button" variant="outline" className={TOOL_BUTTON_CLASS}>
-            Last edited
+            {tab === DocumentListScope.TRASHED ? "Deleted" : "Last edited"}
             <Icon name="chevronDown" className="size-[13px]" />
           </Button>
         )}

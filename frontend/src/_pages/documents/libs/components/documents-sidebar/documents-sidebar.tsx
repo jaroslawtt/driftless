@@ -19,9 +19,9 @@ type Properties = {
 const NAV_ITEM_CLASS =
   "flex h-[34px] items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors";
 
-// The shared sidebar with the Documents navigation: "All documents" and
-// "Shared with me" are the screen's two tabs. The design's "Spaces" section
-// is left out.
+// The shared sidebar with the Documents navigation: "All documents",
+// "Shared with me", "Archive" and "Trash" are the screen's four tabs;
+// "Recent" has no screen yet. The design's "Spaces" section is left out.
 const DocumentsSidebar: FC<Properties> = ({
   fullName,
   email,

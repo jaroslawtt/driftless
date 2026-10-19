@@ -1031,10 +1031,14 @@ describe("DocumentsPage", () => {
     // Корзина, новые удаления сверху (trashed_at desc), и подписи, которые
     // строка должна показать в NOW: когда удалён и когда удалится навсегда
     // (через 30 дней, по календарным дням UTC, как дата полосы редактора).
+    // Часовой пояс процесса — Europe/Kyiv (UTC+3): счёт по местным дням
+    // разошёлся бы с UTC на сроке 21:00–23:59 UTC.
     const TRASH = [
       ["2026-10-20T11:55:00.000Z", "Deleted 5 minutes ago", "in 30 days"],
       ["2026-10-19T12:30:00.000Z", "Deleted 23 hours ago", "in 29 days"],
       ["2026-10-18T08:00:00.000Z", "Deleted 2 days ago", "in 28 days"],
+      // Срок завтра в 22:00 UTC — в Киеве это уже послезавтра, 01:00.
+      ["2026-09-21T22:00:00.000Z", "Deleted 21 Sep", "tomorrow"],
       ["2026-09-21T09:00:00.000Z", "Deleted 21 Sep", "tomorrow"],
       // Удалится в 13:00 UTC сегодня.
       ["2026-09-20T13:00:00.000Z", "Deleted 20 Sep", "today"],
@@ -1044,27 +1048,61 @@ describe("DocumentsPage", () => {
       ["2026-09-19T20:00:00.000Z", "Deleted 19 Sep", "today"],
     ] as const;
 
+    const makeTrashedDocument = (
+      index: number,
+      trashedAt: string,
+    ): SummaryDocument => ({
+      id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
+      title: `Deleted document ${index + 1}`,
+      excerpt: `First lines of deleted document ${index + 1}`,
+      version: 10 + index,
+      createdAt: "2026-08-01T10:00:00.000Z",
+      updatedAt: "2026-09-01T10:00:00.000Z",
+      // Архивный, потом удалённый, — та же строка корзины.
+      archivedAt: index === 2 ? "2026-09-10T10:00:00.000Z" : null,
+      trashedAt,
+    });
+
     const makeTrashedDocuments = (): SummaryDocument[] => {
-      return TRASH.map(([trashedAt], index) => ({
-        id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
-        title: `Deleted document ${index + 1}`,
-        excerpt: `First lines of deleted document ${index + 1}`,
-        version: 10 + index,
-        createdAt: "2026-08-01T10:00:00.000Z",
-        updatedAt: "2026-09-01T10:00:00.000Z",
-        // Архивный, потом удалённый, — та же строка корзины.
-        archivedAt: index === 2 ? "2026-09-10T10:00:00.000Z" : null,
-        trashedAt,
-      }));
+      return TRASH.map(([trashedAt], index) =>
+        makeTrashedDocument(index, trashedAt),
+      );
     };
 
     beforeEach(() => {
+      vi.stubEnv("TZ", "Europe/Kyiv");
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(NOW);
     });
 
     afterEach(() => {
       vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it("часовой пояс процесса в этих тестах — не UTC", () => {
+      expect(NOW.getTimezoneOffset()).toBe(-180);
+    });
+
+    it("в 23:30 UTC срок в 00:30 UTC — «tomorrow», хотя до него час", async () => {
+      vi.setSystemTime(new Date("2026-10-20T23:30:00.000Z"));
+      stubBackend([], [], {
+        trashed: [
+          makeTrashedDocument(0, "2026-09-21T00:30:00.000Z"),
+          makeTrashedDocument(1, "2026-09-20T23:45:00.000Z"),
+        ],
+      });
+
+      render(await DocumentsPage(pageProperties({ tab: "trashed" })));
+
+      const [afterMidnight, beforeMidnight] = within(
+        screen.getByRole("region", { name: "Recently deleted" }),
+      ).getAllByRole("listitem");
+
+      // Срок 21 Oct 00:30 UTC — завтра по UTC.
+      expect(afterMidnight).toHaveTextContent("Deleted forever tomorrow");
+      // Срок 20 Oct 23:45 UTC — сегодня.
+      expect(beforeMidnight).toHaveTextContent("Deleted forever today");
     });
 
     it("карточный вид: Deleted … ago и Deleted forever in N days, один запрос списка", async () => {
@@ -1079,11 +1117,15 @@ describe("DocumentsPage", () => {
       expect(
         screen.getByRole("heading", { level: 1, name: "Trash" }),
       ).toBeVisible();
-      expect(screen.getByText("7 documents")).toBeVisible();
+      expect(screen.getByText("8 documents")).toBeVisible();
       // Порядок корзины — по удалению, не по правке.
       expect(
         screen.queryByRole("region", { name: "Recently edited" }),
       ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /^Deleted$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
 
       const recent = screen.getByRole("region", { name: "Recently deleted" });
       const rows = within(recent).getAllByRole("listitem");
@@ -1117,7 +1159,7 @@ describe("DocumentsPage", () => {
         screen.getByRole("navigation", { name: "Documents" }),
       ).getByRole("link", { current: "page" });
 
-      expect(current).toHaveAccessibleName("Trash, 7");
+      expect(current).toHaveAccessibleName("Trash, 8");
       expect(current).toHaveAttribute("href", "/?tab=trashed");
     });
 
