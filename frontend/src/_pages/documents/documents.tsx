@@ -3,6 +3,7 @@ import { type Metadata } from "next";
 import { redirect } from "next/navigation";
 import { type FC, type ReactNode } from "react";
 import {
+  DocumentActionsProvider,
   DocumentsEmptyState,
   DocumentsHeader,
   DocumentsSidebar,
@@ -138,8 +139,19 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         documentCount={list.total}
       />
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
-        <DocumentsHeader tab={tab} view={view} documentCount={list.total} />
-        {renderDocuments()}
+        {/* The rows' "…" menus and the selection bar run their archive and
+            Trash actions through it, one at a time; `path` is this URL,
+            where a rejected session returns after sign-in. */}
+        <DocumentActionsProvider
+          path={getDocumentsPath({
+            tab,
+            ...(view === "table" ? { view } : {}),
+            page,
+          })}
+        >
+          <DocumentsHeader tab={tab} view={view} documentCount={list.total} />
+          {renderDocuments()}
+        </DocumentActionsProvider>
       </main>
     </div>
   );

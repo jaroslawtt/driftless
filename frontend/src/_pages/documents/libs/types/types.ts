@@ -3,10 +3,17 @@ import {
   type DocumentRoleValue,
   type DocumentSummaryDto,
 } from "@shared/index";
-import { type DOCUMENTS_VIEWS } from "../constants/constants";
+import {
+  type DOCUMENT_ACTION_LABELS,
+  type DOCUMENTS_VIEWS,
+} from "../constants/constants";
 import { type ValueOf } from "~/libs/types/types";
 
 type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
+
+// An archive or Trash action of the Documents screen: archive, unarchive,
+// trash, restore or purge (Delete forever).
+type DocumentAction = keyof typeof DOCUMENT_ACTION_LABELS;
 
 // Which documents the screen lists, as the `tab` search parameter spells
 // it: the user's own (no parameter), those shared with them
@@ -43,7 +50,13 @@ type DocumentListItem = Pick<
   trash: DocumentListItemTrash;
 };
 
+// The documents an action is called for: their ids go to the backend, the
+// title names a single one in the Delete forever question.
+type DocumentActionTarget = Pick<DocumentListItem, "id" | "title">;
+
 export {
+  type DocumentAction,
+  type DocumentActionTarget,
   type DocumentListItem,
   type DocumentListItemSharing,
   type DocumentListItemTrash,

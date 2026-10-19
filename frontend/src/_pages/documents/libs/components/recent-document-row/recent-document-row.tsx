@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { type FC, type ReactNode } from "react";
-import { type DocumentListItem } from "../../types/types";
+import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { type Collaborator } from "~/libs/types/types";
 
 type Properties = {
+  tab: DocumentsTab;
   document: DocumentListItem;
   owner: Collaborator;
 };
@@ -23,7 +25,13 @@ type Properties = {
 // A document in Trash shows, in the avatar's place, when it will be deleted
 // forever and, in place of the edit time, when it was deleted: the order
 // of that list. It is the user's own, so the avatar would add nothing.
-const RecentDocumentRow: FC<Properties> = ({ document, owner }) => {
+//
+// The row ends with its "…" menu, the tab's archive and Trash actions
+// (none on "Shared with me"). The button is the link's sibling, not inside
+// it (no control inside an <a>), and sits above the link's ::after so a
+// click reaches it. It shows on hover, on keyboard focus, while its menu
+// is open and always on a device that cannot hover.
+const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
   const renderDetails = (): ReactNode => {
     if (document.trash !== null) {
       return (
@@ -56,7 +64,7 @@ const RecentDocumentRow: FC<Properties> = ({ document, owner }) => {
   };
 
   return (
-    <li className="relative flex h-[58px] items-center gap-3.5 border-b border-muted px-4 transition-colors last:border-b-0 hover:bg-muted/50 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 has-[a:focus-visible]:ring-inset">
+    <li className="group/row relative flex h-[58px] items-center gap-3.5 border-b border-muted px-4 transition-colors last:border-b-0 hover:bg-muted/50 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 has-[a:focus-visible]:ring-inset">
       <Icon
         name="file"
         strokeWidth={1.8}
@@ -72,6 +80,11 @@ const RecentDocumentRow: FC<Properties> = ({ document, owner }) => {
         {document.excerpt}
       </span>
       {renderDetails()}
+      <DocumentRowMenu
+        tab={tab}
+        document={document}
+        className="relative z-10 -mr-1.5 shrink-0 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+      />
     </li>
   );
 };

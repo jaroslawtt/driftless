@@ -1,6 +1,9 @@
 import { DocumentListScope } from "@shared/index";
 import { type FC } from "react";
-import { DOCUMENTS_TAB_TITLES } from "../../constants/constants";
+import {
+  DOCUMENTS_HEADING_ID,
+  DOCUMENTS_TAB_TITLES,
+} from "../../constants/constants";
 import { type DocumentsTab, type DocumentsView } from "../../types/types";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
@@ -30,7 +33,13 @@ const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
       )}
     >
       <div>
-        <h1 className="text-2xl font-semibold tracking-[-0.02em]">
+        {/* Focus comes here once an archive or Trash action took the rows
+            it was called from off the list. */}
+        <h1
+          id={DOCUMENTS_HEADING_ID}
+          tabIndex={-1}
+          className="text-2xl font-semibold tracking-[-0.02em] outline-none"
+        >
           {DOCUMENTS_TAB_TITLES[tab]}
         </h1>
         <p className="mt-[5px] text-[13px] text-muted-foreground">
