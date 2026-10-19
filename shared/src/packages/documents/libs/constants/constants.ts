@@ -6,6 +6,7 @@ export {
 } from "./code-block-languages.constant";
 export { DEFAULT_DOCUMENT_TITLE } from "./default-document-title.constant";
 export { DOCUMENT_EXCERPT_MAX_LENGTH } from "./document-excerpt-max-length.constant";
+export { DOCUMENT_TRASH_RETENTION_DAYS } from "./document-trash-retention-days.constant";
 export {
   HIGHLIGHT_COLORS,
   type HighlightColor,

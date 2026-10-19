@@ -13,7 +13,10 @@ const documentController = new DocumentController({
 
 export { documentController, documentService };
 export { DocumentNotFoundError } from "./libs/exceptions/exceptions";
-export { type ILiveDocumentSource } from "./libs/interfaces/interfaces";
+export {
+  type IDocumentLifecycleListener,
+  type ILiveDocumentSource,
+} from "./libs/interfaces/interfaces";
 export { DocumentRepository } from "./document.repository";
 export { DocumentEntity } from "./document.entity";
 export { backfillDocumentExcerpts } from "./libs/helpers/backfill-document-excerpts/backfill-document-excerpts.helper";

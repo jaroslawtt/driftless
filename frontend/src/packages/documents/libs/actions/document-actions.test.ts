@@ -36,6 +36,8 @@ const BACKEND_DOCUMENT = {
   version: 2,
   createdAt: "2026-09-24T10:00:00.000Z",
   updatedAt: "2026-09-25T09:30:00.000Z",
+  archivedAt: null,
+  trashedAt: null,
   access: "owner",
 };
 

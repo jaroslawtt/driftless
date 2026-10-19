@@ -2,6 +2,7 @@ import {
   DEFAULT_DOCUMENT_TITLE,
   DocumentAccess,
   type DocumentAccessValue,
+  type DocumentBulkRequestDto,
   type DocumentCreateRequestDto,
   type DocumentListQueryDto,
   type DocumentListResponseDto,
@@ -17,16 +18,23 @@ import {
 import { DocumentEntity } from "./document.entity";
 import { type DocumentRepository } from "./document.repository";
 import {
+  DocumentForbiddenError,
+  DocumentInTrashError,
   DocumentNotFoundError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
 import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
-import { type ILiveDocumentSource } from "./libs/interfaces/interfaces";
 import {
+  type IDocumentLifecycleListener,
+  type ILiveDocumentSource,
+} from "./libs/interfaces/interfaces";
+import {
+  type DocumentLifecycleAction,
   type DocumentSharedSummaryObject,
   type DocumentSummaryObject,
   type LiveDocumentObject,
 } from "./libs/types/types";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
   type Database,
   type DatabaseExecutor,
@@ -41,10 +49,15 @@ type Constructor = {
     | "create"
     | "createForDraft"
     | "findAccessible"
+    | "findLifecycleForUpdate"
     | "findOwnedPage"
     | "findSharedPage"
+    | "updateLifecycle"
   >;
 };
+
+// Archive, unarchive, trash or restore of documents by one user.
+type LifecycleChange = DocumentBulkRequestDto & { userId: string };
 
 // A document as one user asks for it: by id, as its owner or a member.
 type AccessedDocument = {
@@ -59,7 +72,16 @@ const toDocumentResponse = (
   access: DocumentAccessValue,
   live: LiveDocumentObject | null = null,
 ): DocumentResponseDto => {
-  const { content, createdAt, id, title, updatedAt, version } = {
+  const {
+    archivedAt,
+    content,
+    createdAt,
+    id,
+    title,
+    trashedAt,
+    updatedAt,
+    version,
+  } = {
     ...document.toObject(),
     ...live,
   };
@@ -71,6 +93,8 @@ const toDocumentResponse = (
     version,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
+    archivedAt: archivedAt?.toISOString() ?? null,
+    trashedAt: trashedAt?.toISOString() ?? null,
     access,
   };
 };
@@ -81,9 +105,17 @@ const NO_LIVE_DOCUMENTS: ILiveDocumentSource = {
   findLive: () => null,
 };
 
+// Until the collaboration barrel connects its room registry, no room is
+// told about documents moved to Trash.
+const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
+  onDocumentsTrashed: async () => {},
+};
+
 // A list row as the API sends it: ISO dates, the stored excerpt.
 const toDocumentSummary = ({
+  archivedAt,
   createdAt,
+  trashedAt,
   updatedAt,
   ...summary
 }: DocumentSummaryObject): DocumentSummaryDto => {
@@ -91,6 +123,8 @@ const toDocumentSummary = ({
     ...summary,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
+    archivedAt: archivedAt?.toISOString() ?? null,
+    trashedAt: trashedAt?.toISOString() ?? null,
   };
 };
 
@@ -130,15 +164,19 @@ const toStored = ({ state }: DocumentCreateRequestDto) => {
   };
 };
 
-// Documents and who may use them (ADR-0007, ADR-0008, ADR-0010). Knows
-// nothing about HTTP: a document the caller neither owns nor is a member
-// of rejects with DocumentNotFoundError, a new document's state that is
-// not a valid document with DocumentStateInvalidError. Changes to a
-// document go through its collaboration room, not through this service.
+// Documents and who may use them (ADR-0007, ADR-0008, ADR-0010, ADR-0011).
+// Knows nothing about HTTP: a document the caller neither owns nor is a
+// member of rejects with DocumentNotFoundError, a new document's state that
+// is not a valid document with DocumentStateInvalidError, a member's
+// archive or trash with DocumentForbiddenError, an archive of a document in
+// Trash with DocumentInTrashError. Changes to a document's text go through
+// its collaboration room, not through this service.
 class DocumentService {
   private readonly database: Constructor["database"];
 
   private readonly documentRepository: Constructor["documentRepository"];
+
+  private lifecycleListener: IDocumentLifecycleListener = NO_LIFECYCLE_LISTENER;
 
   private liveDocuments: ILiveDocumentSource = NO_LIVE_DOCUMENTS;
 
@@ -154,6 +192,50 @@ class DocumentService {
   // import collaboration.
   public setLiveDocumentSource(source: ILiveDocumentSource): void {
     this.liveDocuments = source;
+  }
+
+  // Called once, by the collaboration barrel with its room registry
+  // (ADR-0011, decision 6): from then on `trash` closes the rooms of the
+  // documents it moved. A setter for the reason above.
+  public setLifecycleListener(listener: IDocumentLifecycleListener): void {
+    this.lifecycleListener = listener;
+  }
+
+  // The owner's documents leave the active lists, theirs and the members'
+  // (ADR-0011, decision 2); they still open and change.
+  public async archive(change: LifecycleChange): Promise<void> {
+    await this.changeLifecycle("archive", change);
+  }
+
+  public async unarchive(change: LifecycleChange): Promise<void> {
+    await this.changeLifecycle("unarchive", change);
+  }
+
+  // Into Trash: the owner still reads them, nobody edits them, a member
+  // has no access. Once committed, their open rooms are closed and written
+  // before this resolves (ADR-0011, decision 6), so the stored content is
+  // final when the caller answers.
+  public async trash(change: LifecycleChange): Promise<void> {
+    const trashed = await this.changeLifecycle("trash", change);
+
+    if (trashed.length === 0) {
+      return;
+    }
+
+    try {
+      await this.lifecycleListener.onDocumentsTrashed(trashed);
+    } catch (error: unknown) {
+      // The trash is committed: the documents are in Trash whatever a room
+      // did on closing, so the caller is not told it failed.
+      console.error(
+        "Closing the rooms of documents moved to Trash failed",
+        toSafeLogEntry(error),
+      );
+    }
+  }
+
+  public async restore(change: LifecycleChange): Promise<void> {
+    await this.changeLifecycle("restore", change);
   }
 
   public async create({
@@ -193,8 +275,10 @@ class DocumentService {
     };
   }
 
-  // `owned` (the default) lists the user's own documents, `shared` those the
-  // user is a member of, with each owner and the user's role.
+  // `owned` (the default) lists the user's own active documents, `shared`
+  // the active ones the user is a member of, with each owner and the
+  // user's role, `archived` and `trashed` the user's own archived documents
+  // and those in Trash (ADR-0011, decision 4).
   public async findAll({
     page,
     pageSize,
@@ -227,10 +311,13 @@ class DocumentService {
     const [documents, total] = await this.readPage(async (executor) => {
       return [
         await this.documentRepository.findOwnedPage(
-          { ...window, ownerId: userId },
+          { ...window, ownerId: userId, scope },
           executor,
         ),
-        await this.documentRepository.countOwned(userId, executor),
+        await this.documentRepository.countOwned(
+          { ownerId: userId, scope },
+          executor,
+        ),
       ] as const;
     });
 
@@ -256,6 +343,44 @@ class DocumentService {
       found.access,
       this.liveDocuments.findLive(accessed.id),
     );
+  }
+
+  // All or nothing (ADR-0011, decision 5), in one transaction: the
+  // documents are read and locked with the caller's access, then changed
+  // by one UPDATE. Any id the caller may not read rejects the whole request
+  // with DocumentNotFoundError, then any document the caller does not own
+  // with DocumentForbiddenError, then, for archive and unarchive, any
+  // document in Trash with DocumentInTrashError; nothing is written then.
+  // Returns the ids it changed: a repeat changes none.
+  private async changeLifecycle(
+    action: DocumentLifecycleAction,
+    { ids, userId }: LifecycleChange,
+  ): Promise<string[]> {
+    return await this.database.transaction(async (executor) => {
+      const found = await this.documentRepository.findLifecycleForUpdate(
+        { ids, userId },
+        executor,
+      );
+
+      if (found.length < ids.length) {
+        throw new DocumentNotFoundError();
+      }
+
+      if (found.some(({ access }) => access !== DocumentAccess.OWNER)) {
+        throw new DocumentForbiddenError();
+      }
+
+      const isTrashRefused = action === "archive" || action === "unarchive";
+
+      if (isTrashRefused && found.some(({ trashedAt }) => trashedAt !== null)) {
+        throw new DocumentInTrashError();
+      }
+
+      return await this.documentRepository.updateLifecycle(
+        { action, ids, ownerId: userId },
+        executor,
+      );
+    });
   }
 
   // One read-only REPEATABLE READ transaction: the page and the total come

@@ -14,6 +14,11 @@ const documentResponse = z.object({
   // ISO 8601: JSON has no Date.
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  // When the owner archived the document and moved it to Trash, ISO 8601,
+  // or null (ADR-0011, decision 1). Only the owner reads a document in
+  // Trash; it is read-only then.
+  archivedAt: z.iso.datetime().nullable(),
+  trashedAt: z.iso.datetime().nullable(),
   // The caller's access (ADR-0008): the editor shows the toolbar and Share
   // and lets the caller edit by it.
   access: z.enum(DocumentAccess),

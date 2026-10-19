@@ -1,3 +1,4 @@
+export { documentBulk as documentBulkValidationSchema } from "./document-bulk.validation-schema";
 export { documentContent as documentContentValidationSchema } from "./document-content.validation-schema";
 export { documentCreate as documentCreateValidationSchema } from "./document-create.validation-schema";
 export { documentListQuery as documentListQueryValidationSchema } from "./document-list-query.validation-schema";

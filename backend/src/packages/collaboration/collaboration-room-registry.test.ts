@@ -775,6 +775,63 @@ describe("CollaborationRoomRegistry: access changes (ticket collaboration/05)", 
   });
 });
 
+describe("CollaborationRoomRegistry: documents moved to Trash (ticket archive-and-trash/01)", () => {
+  const OTHER_DOCUMENT_ID = "00000000-0000-4000-8000-000000000002";
+
+  test("onDocumentsTrashed closes the named documents' rooms with 4410 and writes their changes before it resolves; other rooms stay", async () => {
+    const { connect, registry, repository } = setUp();
+    const owner = connect({ role: "owner" });
+    const member = connect({ role: "viewer", userId: "member" });
+    const other = connect({ documentId: OTHER_DOCUMENT_ID, userId: "other" });
+
+    await Bun.sleep(30);
+    change(registry, owner);
+
+    await registry.onDocumentsTrashed([
+      DOCUMENT_ID,
+      "00000000-0000-4000-8000-000000000003",
+    ]);
+
+    expect(owner.closes).toEqual([CollaborationCloseCode.DOCUMENT_TRASHED]);
+    expect(member.closes).toEqual([CollaborationCloseCode.DOCUMENT_TRASHED]);
+    expect(other.closes).toEqual([]);
+    expect(repository.writes).toHaveLength(1);
+    expect(repository.writes[0]?.content).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "v1" }] }],
+    });
+    expect(registry.findLive(DOCUMENT_ID)).toBeNull();
+  });
+
+  test("a room still opening is closed with 4410 too", async () => {
+    const { connect, registry } = setUp();
+    const connection = connect();
+
+    await registry.onDocumentsTrashed([DOCUMENT_ID]);
+    await Bun.sleep(30);
+
+    expect(connection.closes).toEqual([
+      CollaborationCloseCode.DOCUMENT_TRASHED,
+    ]);
+  });
+
+  test("a connection admitted before the trash that joins after it opens a new room, which finds no access: 4404", async () => {
+    const { connect, registry, repository } = setUp();
+
+    connect();
+    await Bun.sleep(30);
+    await registry.onDocumentsTrashed([DOCUMENT_ID]);
+    // In Trash, findAccessibleCollaborationState finds no row for anyone.
+    repository.exists = false;
+
+    const late = connect();
+
+    await Bun.sleep(30);
+
+    expect(late.closes).toEqual([CollaborationCloseCode.DOCUMENT_DELETED]);
+  });
+});
+
 describe("CollaborationTicketStore", () => {
   const grant = {
     access: "editor" as const,

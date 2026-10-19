@@ -9,8 +9,10 @@ type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
 
 // Which documents the screen lists, as the `tab` search parameter spells
 // it: the user's own (no parameter) or those shared with them
-// (`?tab=shared`). The values are the `scope` of GET /documents.
-type DocumentsTab = (typeof DocumentListScope)[keyof typeof DocumentListScope];
+// (`?tab=shared`). The values are the `scope` of GET /documents; the
+// archive and Trash scopes (ADR-0011) get their tabs in ticket
+// archive-and-trash/04.
+type DocumentsTab = (typeof DocumentListScope)["OWNED" | "SHARED"];
 
 // Who shared a document with the user and what they may do in it, or `null`
 // for one of the user's own documents.

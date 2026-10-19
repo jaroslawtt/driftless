@@ -1,5 +1,5 @@
 import { DocumentRole, type DocumentRoleValue } from "@shared/index";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { documentMemberModel } from "./document-member.model";
 import { documentShareLinkModel } from "./document-share-link.model";
 import {
@@ -152,7 +152,8 @@ class DocumentSharingRepository {
   // decision 3), in one statement: a new member gets the link's role, a
   // member keeps the higher of their role and the link's, so a link never
   // lowers a role. Returns null and writes nothing when no link has the
-  // token or the user owns the document.
+  // token, the user owns the document or it is in Trash (ADR-0011,
+  // decision 3: its link opens nothing until it is restored).
   public async join({
     token,
     userId,
@@ -172,6 +173,7 @@ class DocumentSharingRepository {
       inner join ${documentModel} on ${documentModel.id} = ${documentShareLinkModel.documentId}
       where ${documentShareLinkModel.token} = ${token}
         and ${documentModel.ownerId} <> ${userId}::uuid
+        and ${documentModel.trashedAt} is null
       on conflict (document_id, user_id) do update
         set role = case
           when ${documentMemberModel}.role = ${DocumentRole.EDITOR}
@@ -185,7 +187,8 @@ class DocumentSharingRepository {
     return rows[0] ?? null;
   }
 
-  // The document a token opens and its owner, or null for an unknown token.
+  // The document a token opens and its owner, or null for an unknown token
+  // and for one whose document is in Trash (ADR-0011, decision 3).
   public async findLinkDocument(
     token: string,
   ): Promise<null | { documentId: string; ownerId: string }> {
@@ -199,7 +202,12 @@ class DocumentSharingRepository {
         documentModel,
         eq(documentModel.id, documentShareLinkModel.documentId),
       )
-      .where(eq(documentShareLinkModel.token, token))
+      .where(
+        and(
+          eq(documentShareLinkModel.token, token),
+          isNull(documentModel.trashedAt),
+        ),
+      )
       .limit(1);
 
     return row ?? null;

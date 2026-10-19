@@ -66,6 +66,12 @@ const documentModel = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // When the owner archived the document and moved it to Trash, NULL
+    // otherwise (ADR-0011, decision 1): a document is active while both are
+    // NULL. Independent of each other, so a document restored from Trash
+    // goes back where it was. Neither touches updated_at or version.
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    trashedAt: timestamp("trashed_at", { withTimezone: true }),
   },
   (table) => [
     // For the cascade on user delete and for a user's documents, newest first.
@@ -80,6 +86,11 @@ const documentModel = pgTable(
     uniqueIndex("documents_owner_id_draft_id_unique")
       .on(table.ownerId, table.draftId)
       .where(sql`${table.draftId} is not null`),
+    // For the purge of documents past their 30 days in Trash (ADR-0011,
+    // decisions 4 and 7); only rows in Trash.
+    index("documents_trashed_at_index")
+      .on(table.trashedAt)
+      .where(sql`${table.trashedAt} is not null`),
     check("documents_version_positive", sql`${table.version} >= 1`),
   ],
 );

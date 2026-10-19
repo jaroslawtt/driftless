@@ -1723,3 +1723,92 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
     expect(a.closes).toEqual([]);
   });
 });
+
+// Archive and Trash (ADR-0011, decisions 3 and 6; ticket
+// archive-and-trash/01).
+describe("a document moved to Trash", () => {
+  const move = async (
+    owner: User,
+    action: "archive" | "restore" | "trash",
+    documentId: string,
+  ): Promise<void> => {
+    const response = await request({
+      method: "POST",
+      path: `/documents/${action}`,
+      token: owner.token,
+      body: { ids: [documentId] },
+    });
+
+    expect(response.status).toBe(204);
+  };
+
+  test("closes the owner's and the members' connections with 4410, the change made before is written, and restore opens it again", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+
+    appendParagraph(b.doc, "Before trash");
+    await waitFor(() => b.acks.length > 0);
+    await move(owner, "trash", documentId);
+
+    // The answer comes after the room's write: the row holds the change.
+    const stored: unknown = (await readRow(documentId)).content;
+
+    expect(stored).toEqual({
+      type: "doc",
+      content: [heading("Plan"), paragraph("First"), paragraph("Before trash")],
+    });
+    await waitFor(() => a.closes.length > 0 && b.closes.length > 0);
+    expect(a.closes).toEqual([CollaborationCloseCode.DOCUMENT_TRASHED]);
+    expect(b.closes).toEqual([CollaborationCloseCode.DOCUMENT_TRASHED]);
+
+    for (const user of [owner, editor]) {
+      const response = await requestTicket({ documentId, user });
+
+      expect(response.status).toBe(404);
+    }
+
+    await move(owner, "restore", documentId);
+
+    const reopened = await connect({ documentId, user: editor });
+
+    expect(contentOf(reopened.doc)).toEqual({
+      type: "doc",
+      content: [heading("Plan"), paragraph("First"), paragraph("Before trash")],
+    });
+  });
+
+  test("a ticket taken before the trash no longer upgrades: 404", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const ticket = await issueTicket({ documentId, user: owner });
+
+    await move(owner, "trash", documentId);
+
+    expect(await tryUpgrade({ documentId, ticket })).toBe(404);
+  });
+
+  test("archive closes no connection, and the room goes on taking changes", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+
+    await move(owner, "archive", documentId);
+    appendParagraph(b.doc, "In the archive");
+    await waitFor(() => b.acks.length > 0);
+    await waitFor(() => textOf(a.doc).includes("In the archive"));
+
+    expect(a.closes).toEqual([]);
+    expect(b.closes).toEqual([]);
+  });
+});

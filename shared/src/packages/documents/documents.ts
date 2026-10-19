@@ -3,6 +3,7 @@ export {
   CODE_BLOCK_LANGUAGES,
   type CodeBlockLanguage,
   DEFAULT_DOCUMENT_TITLE,
+  DOCUMENT_TRASH_RETENTION_DAYS,
   HIGHLIGHT_COLORS,
   type HighlightColor,
   TEXT_ALIGNMENTS,
@@ -28,6 +29,7 @@ export {
 export {
   type DocumentAccessValue,
   type DocumentBlockNode,
+  type DocumentBulkRequestDto,
   type DocumentCalloutVariant,
   type DocumentContent,
   type DocumentContentPayload,
@@ -48,6 +50,7 @@ export {
   type ShareLinkResponseDto,
 } from "./libs/types/types";
 export {
+  documentBulkValidationSchema,
   documentContentValidationSchema,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,

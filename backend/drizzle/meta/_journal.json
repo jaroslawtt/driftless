@@ -57,6 +57,13 @@
       "when": 1791897722198,
       "tag": "0007_romantic_piledriver",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792415451750,
+      "tag": "0008_regular_azazel",
+      "breakpoints": true
     }
   ]
 }

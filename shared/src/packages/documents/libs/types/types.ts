@@ -7,6 +7,7 @@ export {
   type DocumentTableRowNode,
   type DocumentTaskItemNode,
 } from "./document-block-node.type";
+export { type DocumentBulkRequestDto } from "./document-bulk-request-dto.type";
 export { type DocumentCalloutVariant } from "./document-callout-variant.type";
 export { type DocumentContentPayload } from "./document-content-payload.type";
 export { type DocumentContent } from "./document-content.type";

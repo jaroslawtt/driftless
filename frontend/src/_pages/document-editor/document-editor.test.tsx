@@ -222,6 +222,8 @@ const getBackendDocument = (): Record<string, unknown> => ({
   version: 4,
   createdAt: `${new Date().getUTCFullYear()}-01-14T10:00:00.000Z`,
   updatedAt: new Date(Date.now() - 2 * MINUTE - 5000).toISOString(),
+  archivedAt: null,
+  trashedAt: null,
   access: "owner",
 });
 
@@ -249,6 +251,8 @@ const getSummary = (
   version: 3,
   createdAt: new Date(Date.now() - 30 * DAY).toISOString(),
   updatedAt: new Date(Date.now() - ago).toISOString(),
+  archivedAt: null,
+  trashedAt: null,
 });
 
 const OTHER_IDS = [

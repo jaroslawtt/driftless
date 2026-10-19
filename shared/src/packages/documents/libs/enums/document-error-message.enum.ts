@@ -3,11 +3,16 @@ const DocumentErrorMessage = {
   // A member may not do this with the document: a call to a route only the
   // owner may use (ADR-0008, decision 5).
   FORBIDDEN: "You do not have permission to do this with the document",
+  // An archive, unarchive, trash or restore body that is not 1 to
+  // BULK_IDS_MAX distinct UUIDs (ADR-0011, decision 5).
+  INVALID_IDS: "Invalid document ids",
+  // Archive or unarchive of a document in Trash (ADR-0011, decision 5).
+  IN_TRASH: "Document is in Trash",
   // A body the schema refuses, or a POST /documents state that is not a
   // valid document (ADR-0010, decision 6).
   INVALID_PAYLOAD: "Invalid document payload",
   // GET /documents with a `page` or `pageSize` out of range or not a number,
-  // or a `scope` other than owned and shared.
+  // or a `scope` that is not a DocumentListScope value.
   INVALID_QUERY: "Invalid page or page size",
   // The owner changed the role of a user who is not a member.
   MEMBER_NOT_FOUND: "Member not found",

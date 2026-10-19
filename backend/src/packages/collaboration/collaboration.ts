@@ -42,6 +42,8 @@ const collaborationRooms = new CollaborationRoomRegistry({
 });
 
 documentService.setLiveDocumentSource(collaborationRooms);
+// A document moved to Trash closes its room (ADR-0011, decision 6).
+documentService.setLifecycleListener(collaborationRooms);
 // Role changes, removed members and revoked sessions close the connections
 // they end (ADR-0010, decision 10).
 documentSharingService.setAccessListener(collaborationRooms);
