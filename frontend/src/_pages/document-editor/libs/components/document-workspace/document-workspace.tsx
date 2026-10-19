@@ -190,7 +190,11 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
           className,
         )}
       >
-        <div className="w-full max-w-[640px]">
+        {/* `relative` keeps absolutely placed children, such as the slash
+            menu's sr-only live region, inside this scroll area: placed
+            against <body>, it sat at the text's full height and made the
+            window itself scroll, shifting the whole frame up. */}
+        <div className="relative w-full max-w-[640px]">
           <DocumentBody
             editor={editor}
             name={summary.heading ?? title}
