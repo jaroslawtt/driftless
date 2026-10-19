@@ -9,6 +9,10 @@ import { cn } from "~/libs/helpers/helpers";
 const CELL_CLASS = "py-0 pr-0 pl-3.5";
 const TEXT_CELL_CLASS = cn(CELL_CLASS, "text-[12.5px] text-foreground-600");
 
+const getEditedText = ({ sharing, editedLabel }: DocumentListItem): string => {
+  return sharing === null ? `${editedLabel} · You` : editedLabel;
+};
+
 type Properties = {
   document: DocumentListItem;
   // The table's "Shared by" column, on "Shared with me".
@@ -21,7 +25,9 @@ type Properties = {
 // one. On the user's own document "Last edited" names the editor as "You":
 // the list does not say who saved last, and before sharing only the owner
 // could. A document shared with the user shows only the time: its last
-// editor may be anyone with access.
+// editor may be anyone with access. On Trash the column is "Deleted": when
+// the document was moved there, and under it when it will be deleted
+// forever.
 const DocumentsTableRow: FC<Properties> = ({
   document,
   hasSharedByColumn,
@@ -74,9 +80,16 @@ const DocumentsTableRow: FC<Properties> = ({
         {document.version}
       </TableCell>
       <TableCell className={TEXT_CELL_CLASS}>
-        {document.sharing === null
-          ? `${document.editedLabel} · You`
-          : document.editedLabel}
+        {document.trash === null ? (
+          getEditedText(document)
+        ) : (
+          <span className="flex flex-col">
+            <span className="truncate">{document.trash.deletedLabel}</span>
+            <span className="truncate text-[11.5px] text-muted-foreground">
+              {document.trash.purgeLabel}
+            </span>
+          </span>
+        )}
       </TableCell>
       <TableCell className="py-0 pr-3.5 pl-3.5">
         {/* The design shows it only on selected rows. Here it also shows

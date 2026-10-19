@@ -36,8 +36,8 @@ type SummaryDocument = {
   version: number;
   createdAt: string;
   updatedAt: string;
-  archivedAt: null;
-  trashedAt: null;
+  archivedAt: string | null;
+  trashedAt: string | null;
 };
 
 // Документы пользователя, новые сверху: первый правлен 5 минут назад,
@@ -102,13 +102,19 @@ const stubFetch = (response: (url: string) => Response): FetchMock => {
   return fetchMock;
 };
 
+type LifecycleLists = Partial<
+  Record<"archived" | "trashed", readonly SummaryDocument[]>
+>;
+
 // Backend страницы: пользователь на /auth/me и страница списка на
 // /documents?page=&pageSize= — как её режет backend: за последней
 // страницей пустой список и настоящий total. С `scope=shared` — список
-// документов, которыми поделились.
+// документов, которыми поделились; со `scope=archived` и `scope=trashed` —
+// архив и корзина.
 const stubBackend = (
   documents: readonly SummaryDocument[],
   sharedDocuments: readonly SharedDocument[] = [],
+  lifecycleLists: LifecycleLists = {},
 ): FetchMock => {
   return stubFetch((url) => {
     if (url.endsWith("/auth/me")) {
@@ -118,7 +124,22 @@ const stubBackend = (
     const query = new URL(url).searchParams;
     const page = Number(query.get("page"));
     const pageSize = Number(query.get("pageSize"));
-    const list = query.get("scope") === "shared" ? sharedDocuments : documents;
+    const scope = query.get("scope");
+    const getList = (): readonly SummaryDocument[] => {
+      switch (scope) {
+        case "shared": {
+          return sharedDocuments;
+        }
+        case "archived":
+        case "trashed": {
+          return lifecycleLists[scope] ?? [];
+        }
+        default: {
+          return documents;
+        }
+      }
+    };
+    const list = getList();
 
     return Response.json({
       items: list.slice((page - 1) * pageSize, page * pageSize),
@@ -232,6 +253,7 @@ describe("DocumentsPage", () => {
       "Shared with me",
       "Recent",
       "Archive",
+      "Trash",
     ]);
     expect(
       within(nav).getByRole("link", { current: "page" }),
@@ -250,13 +272,22 @@ describe("DocumentsPage", () => {
     expect(shared).not.toHaveAttribute("aria-current");
     expect(shared).not.toHaveAttribute("aria-disabled");
 
-    // Разделы без экранов: ссылки без href, вне порядка табуляции.
-    for (const name of ["Recent", "Archive"]) {
+    for (const [name, href] of [
+      ["Archive", "/?tab=archived"],
+      ["Trash", "/?tab=trashed"],
+    ] as const) {
       const link = within(nav).getByRole("link", { name });
 
-      expect(link).toHaveAttribute("aria-disabled", "true");
-      expect(link).not.toHaveAttribute("href");
+      expect(link).toHaveAttribute("href", href);
+      expect(link).not.toHaveAttribute("aria-current");
+      expect(link).not.toHaveAttribute("aria-disabled");
     }
+
+    // Раздел без экрана: ссылка без href, вне порядка табуляции.
+    const recent = within(nav).getByRole("link", { name: "Recent" });
+
+    expect(recent).toHaveAttribute("aria-disabled", "true");
+    expect(recent).not.toHaveAttribute("href");
 
     const activity = screen.getByRole("link", { name: "Activity" });
 
@@ -635,7 +666,13 @@ describe("DocumentsPage", () => {
         within(nav)
           .getAllByRole("link")
           .map((link) => link.textContent),
-      ).toEqual(["All documents", "Shared with me10", "Recent", "Archive"]);
+      ).toEqual([
+        "All documents",
+        "Shared with me10",
+        "Recent",
+        "Archive",
+        "Trash",
+      ]);
 
       const shared = within(nav).getByRole("link", { current: "page" });
 
@@ -848,6 +885,329 @@ describe("DocumentsPage", () => {
         ).toBeNull();
       },
     );
+  });
+
+  describe("?tab=archived — Archive", () => {
+    // Архив: те же документы владельца, с меткой архива.
+    const makeArchivedDocuments = (count: number): SummaryDocument[] => {
+      return makeDocuments(count).map((document, index) => ({
+        ...document,
+        id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
+        title: `Archived document ${index + 1}`,
+        archivedAt: new Date(Date.now() - 2 * 24 * HOUR).toISOString(),
+      }));
+    };
+
+    it("карточный вид: архив из GET /documents?scope=archived, один запрос списка", async () => {
+      const archived = makeArchivedDocuments(10);
+      const fetchMock = stubBackend(makeDocuments(12), makeSharedDocuments(3), {
+        archived,
+      });
+
+      render(await DocumentsPage(pageProperties({ tab: "archived" })));
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8&scope=archived",
+      ]);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Archive" }),
+      ).toBeVisible();
+      expect(screen.getByText("10 documents")).toBeVisible();
+
+      const recent = screen.getByRole("region", { name: "Recently edited" });
+      const rows = within(recent).getAllByRole("listitem");
+
+      expect(rows).toHaveLength(PAGE_SIZE);
+      archived.slice(0, PAGE_SIZE).forEach((document, index) => {
+        const row = rows[index];
+
+        expect(row).toBeDefined();
+        if (!row) {
+          return;
+        }
+
+        expect(
+          within(row).getByRole("link", { name: document.title }),
+        ).toHaveAttribute("href", `/documents/${document.id}`);
+        expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
+        // Свои документы: аватар пользователя, без подписей корзины.
+        expect(within(row).getByText("GH")).toBeVisible();
+        expect(within(row).queryByText(/^Deleted/)).toBeNull();
+      });
+
+      const nav = screen.getByRole("navigation", { name: "Documents" });
+
+      expect(
+        within(nav)
+          .getAllByRole("link")
+          .map((link) => link.textContent),
+      ).toEqual([
+        "All documents",
+        "Shared with me",
+        "Recent",
+        "Archive10",
+        "Trash",
+      ]);
+
+      const current = within(nav).getByRole("link", { current: "page" });
+
+      expect(current).toHaveAccessibleName("Archive, 10");
+      expect(current).toHaveAttribute("href", "/?tab=archived");
+      expect(screen.getByRole("link", { name: "Table view" })).toHaveAttribute(
+        "href",
+        "/?tab=archived&view=table",
+      );
+    });
+
+    it("таблица: Last edited и пагинация с tab", async () => {
+      const archived = makeArchivedDocuments(10);
+      const fetchMock = stubBackend(makeDocuments(12), [], { archived });
+
+      render(
+        await DocumentsPage(pageProperties({ tab: "archived", view: "table" })),
+      );
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8&scope=archived",
+      ]);
+
+      const table = screen.getByRole("table", { name: "Archive" });
+
+      expect(
+        within(table)
+          .getAllByRole("columnheader")
+          .map((header) => header.textContent),
+      ).toEqual(["", "Name", "Versions", "Last edited", "Actions"]);
+      expect(
+        within(table).getByText(`${getEditedLabel(0)} · You`),
+      ).toBeVisible();
+
+      const pagination = screen.getByRole("navigation", {
+        name: "Pagination",
+      });
+
+      expect(
+        within(pagination).getByRole("link", { name: "Next page" }),
+      ).toHaveAttribute("href", "/?tab=archived&view=table&page=2");
+    });
+
+    it("страница за последней уводит на последнюю, не теряя tab", async () => {
+      stubBackend(makeDocuments(3), [], {
+        archived: makeArchivedDocuments(10),
+      });
+
+      await expect(
+        DocumentsPage(
+          pageProperties({ tab: "archived", view: "table", page: "7" }),
+        ),
+      ).rejects.toThrow("NEXT_REDIRECT /?tab=archived&view=table&page=2");
+    });
+
+    it.each([
+      ["карточный вид", { tab: "archived" }],
+      ["таблица", { tab: "archived", view: "table" }],
+    ])(
+      "пусто — No archived documents без New document (%s)",
+      async (_, searchParameters) => {
+        await renderSignedIn(searchParameters, makeDocuments(12), []);
+
+        const empty = screen.getByRole("region", {
+          name: "No archived documents",
+        });
+
+        expect(within(empty).queryByRole("link")).toBeNull();
+        expect(within(empty).queryByRole("button")).toBeNull();
+        expect(
+          screen.getAllByRole("link", { name: "New document" }),
+        ).toHaveLength(1);
+        expect(screen.queryByRole("table")).toBeNull();
+      },
+    );
+  });
+
+  describe("?tab=trashed — Trash", () => {
+    const NOW = new Date("2026-10-20T12:00:00.000Z");
+
+    // Корзина, новые удаления сверху (trashed_at desc), и подписи, которые
+    // строка должна показать в NOW: когда удалён и когда удалится навсегда
+    // (через 30 дней, по календарным дням UTC, как дата полосы редактора).
+    const TRASH = [
+      ["2026-10-20T11:55:00.000Z", "Deleted 5 minutes ago", "in 30 days"],
+      ["2026-10-19T12:30:00.000Z", "Deleted 23 hours ago", "in 29 days"],
+      ["2026-10-18T08:00:00.000Z", "Deleted 2 days ago", "in 28 days"],
+      ["2026-09-21T09:00:00.000Z", "Deleted 21 Sep", "tomorrow"],
+      // Удалится в 13:00 UTC сегодня.
+      ["2026-09-20T13:00:00.000Z", "Deleted 20 Sep", "today"],
+      // Срок прошёл час назад, очистка ещё не дошла — всё равно «today».
+      ["2026-09-20T11:00:00.000Z", "Deleted 20 Sep", "today"],
+      // Срок прошёл вчера (очистка не шла): не «in -1 days».
+      ["2026-09-19T20:00:00.000Z", "Deleted 19 Sep", "today"],
+    ] as const;
+
+    const makeTrashedDocuments = (): SummaryDocument[] => {
+      return TRASH.map(([trashedAt], index) => ({
+        id: `00000000-0000-4000-b000-${String(index).padStart(12, "0")}`,
+        title: `Deleted document ${index + 1}`,
+        excerpt: `First lines of deleted document ${index + 1}`,
+        version: 10 + index,
+        createdAt: "2026-08-01T10:00:00.000Z",
+        updatedAt: "2026-09-01T10:00:00.000Z",
+        // Архивный, потом удалённый, — та же строка корзины.
+        archivedAt: index === 2 ? "2026-09-10T10:00:00.000Z" : null,
+        trashedAt,
+      }));
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("карточный вид: Deleted … ago и Deleted forever in N days, один запрос списка", async () => {
+      const trashed = makeTrashedDocuments();
+      const fetchMock = stubBackend(makeDocuments(12), [], { trashed });
+
+      render(await DocumentsPage(pageProperties({ tab: "trashed" })));
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8&scope=trashed",
+      ]);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Trash" }),
+      ).toBeVisible();
+      expect(screen.getByText("7 documents")).toBeVisible();
+      // Порядок корзины — по удалению, не по правке.
+      expect(
+        screen.queryByRole("region", { name: "Recently edited" }),
+      ).toBeNull();
+
+      const recent = screen.getByRole("region", { name: "Recently deleted" });
+      const rows = within(recent).getAllByRole("listitem");
+
+      expect(rows).toHaveLength(TRASH.length);
+      TRASH.forEach(([, deletedLabel, purgeLabel], index) => {
+        const row = rows[index];
+        const document = trashed[index];
+
+        expect(row).toBeDefined();
+        expect(document).toBeDefined();
+        if (!row || !document) {
+          return;
+        }
+
+        // Строка открывает вид удалённого документа (тикет 03).
+        expect(
+          within(row).getByRole("link", { name: document.title }),
+        ).toHaveAttribute("href", `/documents/${document.id}`);
+        expect(within(row).getByText(deletedLabel)).toBeVisible();
+        expect(
+          within(row).getByText(`Deleted forever ${purgeLabel}`),
+        ).toBeVisible();
+        // Когда правлен (1 Sep), корзина не пишет; аватар не нужен: всё
+        // в корзине — документы пользователя.
+        expect(within(row).queryByText("1 Sep")).toBeNull();
+        expect(within(row).queryByText("GH")).toBeNull();
+      });
+
+      const current = within(
+        screen.getByRole("navigation", { name: "Documents" }),
+      ).getByRole("link", { current: "page" });
+
+      expect(current).toHaveAccessibleName("Trash, 7");
+      expect(current).toHaveAttribute("href", "/?tab=trashed");
+    });
+
+    it("таблица: колонка Deleted с обеими подписями, без Last edited", async () => {
+      const trashed = makeTrashedDocuments();
+
+      stubBackend(makeDocuments(12), [], { trashed });
+      render(
+        await DocumentsPage(pageProperties({ tab: "trashed", view: "table" })),
+      );
+
+      const table = screen.getByRole("table", { name: "Trash" });
+      const [head, body] = within(table).getAllByRole("rowgroup");
+
+      expect(head).toBeDefined();
+      expect(body).toBeDefined();
+      if (!head || !body) {
+        return;
+      }
+
+      expect(
+        within(head)
+          .getAllByRole("columnheader")
+          .map((header) => header.textContent),
+      ).toEqual(["", "Name", "Versions", "Deleted", "Actions"]);
+      expect(
+        within(head).getByRole("columnheader", { name: "Deleted" }),
+      ).toHaveAttribute("aria-sort", "descending");
+
+      const rows = within(body).getAllByRole("row");
+
+      expect(rows).toHaveLength(TRASH.length);
+      TRASH.forEach(([, deletedLabel, purgeLabel], index) => {
+        const row = rows[index];
+
+        expect(row).toBeDefined();
+        if (!row) {
+          return;
+        }
+
+        expect(within(row).getByText(deletedLabel)).toBeVisible();
+        expect(
+          within(row).getByText(`Deleted forever ${purgeLabel}`),
+        ).toBeVisible();
+        expect(within(row).queryByText(/· You$/)).toBeNull();
+      });
+    });
+
+    it("страница за последней уводит на последнюю, не теряя tab", async () => {
+      stubBackend(makeDocuments(3), [], {
+        trashed: [...makeTrashedDocuments(), ...makeTrashedDocuments()],
+      });
+
+      await expect(
+        DocumentsPage(
+          pageProperties({ tab: "trashed", view: "table", page: "5" }),
+        ),
+      ).rejects.toThrow("NEXT_REDIRECT /?tab=trashed&view=table&page=2");
+    });
+
+    it.each([
+      ["карточный вид", { tab: "trashed" }],
+      ["таблица", { tab: "trashed", view: "table" }],
+    ])(
+      "пусто — Trash is empty с пояснением про 30 дней, без New document (%s)",
+      async (_, searchParameters) => {
+        await renderSignedIn(searchParameters, makeDocuments(12), []);
+
+        const empty = screen.getByRole("region", { name: "Trash is empty" });
+
+        expect(within(empty).getByText(/after 30 days/)).toBeVisible();
+        expect(within(empty).queryByRole("link")).toBeNull();
+        expect(within(empty).queryByRole("button")).toBeNull();
+        expect(
+          screen.getAllByRole("link", { name: "New document" }),
+        ).toHaveLength(1);
+        expect(screen.queryByRole("table")).toBeNull();
+      },
+    );
+  });
+
+  it.each([
+    ["tab=archived", { tab: "archived" }, "Archive · Syncpad"],
+    ["tab=trashed", { tab: "trashed" }, "Trash · Syncpad"],
+    ["повтор tab=trashed", { tab: ["trashed", "trashed"] }, "Syncpad"],
+    ["tab=trash", { tab: "trash" }, "Syncpad"],
+  ])("заголовок вкладки: %s", async (_, searchParameters, title) => {
+    await expect(
+      generateDocumentsMetadata(pageProperties(searchParameters)),
+    ).resolves.toEqual({ title });
   });
 
   it("выбор строк: счётчик, панель действий, Select all", async () => {

@@ -13,18 +13,24 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 
 type ListPage = Pick<DocumentListQueryDto, "page" | "pageSize">;
 
+type ListScope = NonNullable<DocumentListQueryDto["scope"]>;
+
+// The user's own lists: the active documents, the archive and Trash
+// (ADR-0011), all checked against the same list schema.
+type OwnListScope = Exclude<ListScope, typeof DocumentListScope.SHARED>;
+
 // The owned list leaves `scope` out: the backend reads a missing scope as
 // `owned`, so the request is the one it was before sharing existed.
 const getListApiPath = (
   { page, pageSize }: ListPage,
-  scope: DocumentListQueryDto["scope"],
+  scope: ListScope,
 ): string => {
   const query = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
   });
 
-  if (scope !== undefined) {
+  if (scope !== DocumentListScope.OWNED) {
     query.set("scope", scope);
   }
 
@@ -38,7 +44,7 @@ const getListApiPath = (
 // answers it with no items and the real total.
 const requestDocumentList = async <TSchema extends z.ZodType>(
   page: ListPage,
-  scope: DocumentListQueryDto["scope"],
+  scope: ListScope,
   schema: TSchema,
 ): Promise<z.output<TSchema>> => {
   const result = await requestApiWithSession(getListApiPath(page, scope), {
@@ -58,13 +64,18 @@ const requestDocumentList = async <TSchema extends z.ZodType>(
   return response.data;
 };
 
-// One page of the signed-in user's documents, from GET /documents, the most
-// recently edited first, with how many they have in all. For server
-// components only.
-const getDocuments = (query: ListPage): Promise<DocumentListResponseDto> => {
+// One page of the signed-in user's documents, from GET /documents, with how
+// many the list holds in all: the active ones by default, the most recently
+// edited first; with `archived` the archive, in the same order; with
+// `trashed` the documents in Trash, the most recently deleted first. For
+// server components only.
+const getDocuments = (
+  query: ListPage,
+  scope: OwnListScope = DocumentListScope.OWNED,
+): Promise<DocumentListResponseDto> => {
   return requestDocumentList(
     query,
-    undefined,
+    scope,
     documentListResponseValidationSchema,
   );
 };

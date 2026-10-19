@@ -87,6 +87,56 @@ describe("getDocuments", () => {
       "NEXT_REDIRECT /session-expired",
     );
   });
+
+  it.each([
+    ["archived", { archivedAt: "2026-10-01T08:00:00.000Z", trashedAt: null }],
+    ["trashed", { archivedAt: null, trashedAt: "2026-10-18T08:00:00.000Z" }],
+  ] as const)(
+    "scope=%s — в адресе запроса, ответ по той же схеме",
+    async (scope, lifecycle) => {
+      const list = {
+        ...LIST,
+        items: LIST.items.map((item) => ({ ...item, ...lifecycle })),
+      };
+      const fetchMock = stubFetch(200, list);
+
+      expect(await getDocuments({ page: 2, pageSize: 8 }, scope)).toEqual(list);
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+      expect(url).toBe(
+        `http://localhost:3001/documents?page=2&pageSize=8&scope=${scope}`,
+      );
+      expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+    },
+  );
+
+  it("scope=owned — адрес без scope, как до архива", async () => {
+    const fetchMock = stubFetch(200, LIST);
+
+    await getDocuments({ page: 1, pageSize: 8 }, "owned");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    );
+  });
+
+  it("строки без trashedAt или archivedAt — исключение", async () => {
+    for (const field of ["trashedAt", "archivedAt"] as const) {
+      stubFetch(200, {
+        ...LIST,
+        items: LIST.items.map((item) =>
+          Object.fromEntries(
+            Object.entries(item).filter(([key]) => key !== field),
+          ),
+        ),
+      });
+
+      await expect(
+        getDocuments({ page: 1, pageSize: 8 }, "trashed"),
+      ).rejects.toThrow();
+    }
+  });
 });
 
 describe("getSharedDocuments", () => {

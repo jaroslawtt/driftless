@@ -38,7 +38,9 @@ type DocumentList = {
 };
 
 // One page of the tab's documents from GET /documents, as the lists draw
-// them: the user's own, or (`scope=shared`) those shared with them.
+// them: the user's own, those shared with them (`scope=shared`), the
+// user's archive or Trash (`scope=archived`, `scope=trashed`). One request,
+// for the tab on screen.
 const getDocumentList = async (
   tab: DocumentsTab,
   page: number,
@@ -52,10 +54,10 @@ const getDocumentList = async (
     return { items: getSharedDocumentListItems(items, new Date()), total };
   }
 
-  const { items, total } = await getDocuments({
-    page,
-    pageSize: DOCUMENTS_PAGE_SIZE,
-  });
+  const { items, total } = await getDocuments(
+    { page, pageSize: DOCUMENTS_PAGE_SIZE },
+    tab,
+  );
 
   return { items: getDocumentListItems(items, new Date()), total };
 };
@@ -68,7 +70,9 @@ const getDocumentList = async (
 // streamed boundary is left to client-side code.
 //
 // `?tab=shared` lists the documents shared with the user instead ("Shared
-// with me", ADR-0008); any other `tab` is the user's own. `?view=table`
+// with me", ADR-0008), `?tab=archived` the user's archive and
+// `?tab=trashed` their Trash (ADR-0011); any other `tab` is the user's own
+// active documents. `?view=table`
 // shows the documents as a table, a page of them at a time (`&page=2`);
 // anything else shows the cards: the most recently edited documents. A page
 // past the last one redirects to the last page of the same tab, so the URL
@@ -118,6 +122,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
 
     return (
       <RecentDocuments
+        tab={tab}
         documents={list.items}
         owner={{ initials, tone: AvatarTone.DARK }}
       />
@@ -140,18 +145,20 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   );
 };
 
-// The tab's title: "Syncpad" for the user's own documents, as before,
-// "Shared with me · Syncpad" for those shared with them.
+// The tab's title: "Syncpad" for the user's own documents, as before, and
+// the tab's heading before it for the others ("Shared with me · Syncpad",
+// "Archive · Syncpad", "Trash · Syncpad").
 const generateDocumentsMetadata = async ({
   searchParams,
 }: Properties): Promise<Metadata> => {
-  const { tab } = await searchParams;
+  const { tab: tabParameter } = await searchParams;
+  const tab = getDocumentsTab(tabParameter);
 
   return {
     title:
-      getDocumentsTab(tab) === DocumentListScope.SHARED
-        ? `${DOCUMENTS_TAB_TITLES[DocumentListScope.SHARED]} · Syncpad`
-        : "Syncpad",
+      tab === DocumentListScope.OWNED
+        ? "Syncpad"
+        : `${DOCUMENTS_TAB_TITLES[tab]} · Syncpad`,
   };
 };
 

@@ -6,6 +6,8 @@ import { type DocumentsTab } from "../types/types";
 const DOCUMENTS_TAB_TITLES = {
   [DocumentListScope.OWNED]: "All documents",
   [DocumentListScope.SHARED]: "Shared with me",
+  [DocumentListScope.ARCHIVED]: "Archive",
+  [DocumentListScope.TRASHED]: "Trash",
 } as const satisfies Record<DocumentsTab, string>;
 
 export { DOCUMENTS_TAB_TITLES };

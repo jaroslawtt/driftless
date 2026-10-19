@@ -37,12 +37,32 @@ first eight) by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
 state with "New document" when there are none; at `/?tab=shared` (the
-sidebar's "Shared with me"; any other `tab` is the user's own) the
+sidebar's "Shared with me") the
 documents shared with the user from `GET /documents?scope=shared`
 (`getSharedDocuments`, the shared-list schema), in the
 same views and pages, each with its owner's email and the user's role
 ("Can view" / "Can edit"; the table's "Shared by" column), an empty state
-without "New document" and the page title "Shared with me · Syncpad"; the
+without "New document" and the page title "Shared with me · Syncpad"; at
+`/?tab=archived` (the sidebar's "Archive") the user's archive and at
+`/?tab=trashed` (its "Trash", under Archive) the user's documents in
+Trash (ADR-0011, decision 9; ticket archive-and-trash/04, its
+«Решения»), both from `getDocuments(page, scope)` with
+`scope=archived` / `scope=trashed` and the same list schema, in the same
+views and pages, with the headings and page titles "Archive" / "Archive ·
+Syncpad" and "Trash" / "Trash · Syncpad" and empty states without "New
+document" ("No archived documents"; "Trash is empty", which says Trash
+keeps a document `DOCUMENT_TRASH_RETENTION_DAYS` = 30 days). An archive
+row is drawn like an own one; a Trash row (it opens the deleted
+document's view) shows "Deleted <getRelativeTimeLabel>" ("Deleted 2 days
+ago", "Deleted 21 Sep") and "Deleted forever in N days": UTC calendar
+days from today to `trashedAt` + 30 days, the date the editor's Trash
+banner names, through `Intl.RelativeTimeFormat` (`numeric: "auto"`), so
+"in 30 days" right after the move, then "tomorrow" and "today" on that
+date — also once the moment has passed and the hourly purge has not yet
+run (never "1 day ago"). In the card view these take the avatar's and
+the edit time's places under the heading "Recently deleted", in the
+table the sorted column is "Deleted" (both labels) instead of "Last
+edited". Any other `tab` (a repeated one too) is the user's own; the
 sidebar shows the count only on the current tab's item, from that list's
 `total`, so the screen makes one list request; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
@@ -247,8 +267,10 @@ already stopped (only `shutDown` stops it) starts nothing, so a reload
 during the 10 s shutdown purges nothing. Tests never run
 `index.ts`, so nothing purges `driftless_test` on its own; the purge
 tests use the real clock (a future `now` would purge other worktrees'
-rows in Trash). The frontend has no
-archive or Trash yet (its `DocumentsTab` is `owned | shared`). Deploy the
+rows in Trash). The frontend's Documents
+screen has Archive and Trash tabs (its `DocumentsTab` is every
+`DocumentListScope`); the actions on their rows are ticket
+archive-and-trash/05. Deploy the
 backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`.
 

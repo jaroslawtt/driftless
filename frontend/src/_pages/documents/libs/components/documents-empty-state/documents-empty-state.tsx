@@ -1,4 +1,7 @@
-import { DocumentListScope } from "@shared/index";
+import {
+  DOCUMENT_TRASH_RETENTION_DAYS,
+  DocumentListScope,
+} from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
 import { type DocumentsTab } from "../../types/types";
@@ -21,6 +24,18 @@ const EMPTY_STATES = {
     text: "Documents others share with you show up here, the most recently edited first.",
     offersNewDocument: false,
   },
+  [DocumentListScope.ARCHIVED]: {
+    icon: "archive",
+    heading: "No archived documents",
+    text: "Documents you archive show up here. They stay out of your other lists and can still be opened and edited.",
+    offersNewDocument: false,
+  },
+  [DocumentListScope.TRASHED]: {
+    icon: "trash",
+    heading: "Trash is empty",
+    text: `Documents you move to Trash show up here and are deleted forever after ${String(DOCUMENT_TRASH_RETENTION_DAYS)} days.`,
+    offersNewDocument: false,
+  },
 } as const satisfies Record<
   DocumentsTab,
   {
@@ -36,9 +51,9 @@ type Properties = {
 };
 
 // In place of the lists while the tab has no documents. The user's own tab
-// offers the sidebar's "New document", with its own fresh draft id; "Shared
-// with me" offers nothing: a document is shared by its owner, and creating
-// one would not put it on this tab.
+// offers the sidebar's "New document", with its own fresh draft id; the
+// others offer nothing: a new document would not show up on "Shared with
+// me" (a document is shared by its owner), in the archive or in Trash.
 const DocumentsEmptyState: FC<Properties> = ({ tab }) => {
   const { icon, heading, text, offersNewDocument } = EMPTY_STATES[tab];
 
