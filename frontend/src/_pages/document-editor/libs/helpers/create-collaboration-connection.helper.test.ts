@@ -457,6 +457,7 @@ describe("createCollaborationConnection", () => {
     [CollaborationCloseCode.CANNOT_OPEN, "cannot-open"],
     [CollaborationCloseCode.ACCESS_REVOKED, "access-revoked"],
     [CollaborationCloseCode.DOCUMENT_DELETED, "deleted"],
+    [CollaborationCloseCode.DOCUMENT_TRASHED, "trashed"],
     [CollaborationCloseCode.PROTOCOL_CONFLICT, "protocol-conflict"],
     [CollaborationCloseCode.DOCUMENT_TOO_LARGE, "too-large"],
     [CollaborationCloseCode.INVALID_CHANGE, "invalid-change"],

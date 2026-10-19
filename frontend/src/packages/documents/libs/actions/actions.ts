@@ -10,3 +10,8 @@ export { shareLinkDeleteAction } from "./share-link-delete.action";
 export { shareLinkJoinAction } from "./share-link-join.action";
 export { shareLinkRegenerateAction } from "./share-link-regenerate.action";
 export { shareLinkUpdateAction } from "./share-link-update.action";
+export { documentsArchiveAction } from "./documents-archive.action";
+export { documentsPurgeAction } from "./documents-purge.action";
+export { documentsRestoreAction } from "./documents-restore.action";
+export { documentsTrashAction } from "./documents-trash.action";
+export { documentsUnarchiveAction } from "./documents-unarchive.action";

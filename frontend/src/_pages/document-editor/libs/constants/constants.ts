@@ -11,3 +11,4 @@ export { SHARE_ROLE_OPTIONS } from "./share-role-options.constant";
 export { TABLE_COLUMN_WIDTH } from "./table-column-width.constant";
 export { TOOLBAR_TOOL_CLASS } from "./toolbar-tool-class.constant";
 export { WEEKLY_PLAN_CONTENT } from "./weekly-plan-content.constant";
+export { TRASH_PATH } from "./trash-path.constant";

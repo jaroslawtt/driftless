@@ -18,8 +18,9 @@ the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only
 through its collaboration room, there is no `PATCH`; and the owner's
-`POST /documents/{archive,unarchive,trash,restore,purge}`, ADR-0011, which no
-screen calls yet), the owner's sharing
+`POST /documents/{archive,unarchive,trash,restore,purge}`, ADR-0011, which
+the editor's "More options" menu and its Trash view call, ticket
+archive-and-trash/03), the owner's sharing
 routes under
 `/documents/:id/…` and the `share-links` controller
 (`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
@@ -1013,7 +1014,7 @@ reconnects by itself (`shouldReconnect` false, every close turns
 between attempts and starts over after a sync. Close codes
 (`CollaborationCloseCode`): 4000, 1012, 4401, a close by the provider's own 30 s
 watchdog and any code outside 4400–4499 reconnect (4401's next ticket request redirects to
-`/session-expired`); 4400, 4403, 4404, 4409, 4413, 4422, 4426, 4429, any
+`/session-expired`); 4400, 4403, 4404, 4409, 4410 (`trashed`), 4413, 4422, 4426, 4429, any
 other 44xx, a ticket answered `not-found`, a ticket with another role
 whose `router.refresh()` did not redraw the page within 5 s, a second
 4000 in a row (no ack between them) whose ticket brought the page's own
@@ -1261,6 +1262,54 @@ ids checked as UUIDs, the answer against the shared schema, `joinedAt`
 kept on the server, a 401 to `/session-expired?next=/documents/<id>`. The
 sidebar's Recent stays the user's own documents; a shared document open in
 the editor is added on top as the current item.
+
+Archive and Trash in the editor (ADR-0011, decisions 6 and 9; ticket
+archive-and-trash/03, its «Решения»). Server actions
+`documentsArchiveAction`, `documentsUnarchiveAction`,
+`documentsTrashAction`, `documentsRestoreAction` and
+`documentsPurgeAction` (`frontend/src/packages/documents/`, each `(ids,
+next?)`) go through `requestDocumentLifecycle` (`libs/helpers/`): the ids
+checked with `documentBulkValidationSchema` (shared) before any request,
+`POST /documents/<route> { ids }` through `requestApiWithSession` (a 401
+to `/session-expired?next=<next>`), and the answer `{ status: "success"
+}` or `{ status: "error", reason, message }`, `reason` being `invalid`
+(the schema, 413, 422), `not-found`, `forbidden`, `conflict` (409) or
+`error`. The page passes `isArchived` and `isTrashed` (from `archivedAt`,
+`trashedAt`) to `DocumentSaveProvider`, and `isTrashed` to
+`EditorTopBar`. There "More options" is `DocumentOptionsMenu` (shadcn
+`DropdownMenu`): only the owner's opens, with Archive (Unarchive on an
+archived document) and Move to Trash; a member's, and a new document's
+before its first edit, stays `aria-disabled` with no menu. Archive and
+Unarchive set the provider's `isArchived` (`setArchived`; a new
+`isArchived` prop from the page wins again), toast "Document archived" /
+"Document unarchived" and call `router.refresh()` (the badge and the menu
+change at once, not after the refresh's round trip). Move to Trash asks nothing (the owner's decision): it
+first awaits the provider's `waitForSavedChanges()` — the room's ack of
+every change of this tab, or a final status, at most 10 s; past that it
+toasts "Your latest changes aren't saved yet…" and trashes nothing,
+since trashing closes the room with 4410 and a change still on its way
+would be lost —, then trashes, `router.push("/")` and toasts "Moved to
+Trash" for 8 s with Undo (`documentsRestoreAction` of that id, then
+`router.refresh()`). One request at a time: the button is
+`aria-disabled` and the menu shut meanwhile; a refusal is
+`toast.error(message)`. An archived document shows `ArchivedBadge`
+("Archived") after the breadcrumb, to members too, and is edited as
+usual. 4410 is the final status `trashed`, "This document was moved to
+Trash.", with Reload for the owner only (a member's reload is a 404).
+A document in Trash (only its owner gets it from `GET /documents/:id`)
+keeps `DocumentSaveProvider` (the sidebar needs it) with `isTrashed`, so
+no connection is made (its ticket would be a 404); once Restore's
+`router.refresh()` brings it back the provider connects and the editor
+mounts in place of the static text. The top bar
+shows only the breadcrumb; under it `TrashedDocumentBanner`, a region
+named "Document in Trash": "This document is in Trash. It will be
+deleted forever on <date>." (`getTrashDeletionLabel`: `trashedAt` +
+`DOCUMENT_TRASH_RETENTION_DAYS`, a UTC date like the editor's other
+dates), Restore (`router.refresh()`) and Delete forever behind an
+`AlertDialog`, which purges and goes to `/?tab=trashed` (`TRASH_PATH`;
+until ticket 04 the Documents screen reads that `tab` as the user's own).
+The text is `PendingDocumentWorkspace`, read-only. Toasts are sonner's
+(`Toaster` in `app/layout.tsx`).
 
 In tests, jsdom cannot type into
 `contenteditable` or measure a selection: they set the selection and insert
