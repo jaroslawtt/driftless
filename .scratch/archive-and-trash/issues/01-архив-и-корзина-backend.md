@@ -167,10 +167,21 @@ restore.
   `open(entry, previous)`; test «a room still opening is closed with 4410 too» висел до
   правки и проходит после.
 - **Повторный `trash` не продлевает срок — условием, а не `coalesce`.** `UPDATE … WHERE
-trashed_at IS NULL` (и так же `archived_at IS NULL` для archive, `IS NOT NULL` для
-  unarchive и restore): повтор не пишет строку вовсе, не только сохраняет время. Так же
-  слушателю передаются только реально перемещённые id (из `RETURNING`); повтор `trash`
-  комнат не трогает (их у документа в корзине и нет).
+  trashed_at IS NULL` (и так же `archived_at IS NULL` для archive, `IS NOT NULL` для
+  unarchive и restore): повтор не пишет строку вовсе, не только сохраняет время.
+- **`204` после записи — для всех запрошенных id, а не только перемещённых (после
+  ревью PR #54).** Сначала слушатель получал только id из `RETURNING`, и `204` мог
+  прийти раньше записи комнаты в двух случаях: второй из двух одновременных `trash`
+  одного документа (его `UPDATE` ничего не менял) и комната, которая уже закрывалась
+  сама (таймер закрытия, `closeAll`) и потому не лежала в `entries`. Теперь
+  `DocumentService.trash` всегда зовёт `onDocumentsTrashed(ids)` со всеми id, а реестр
+  для id без комнаты в `entries` ждёт `this.closing.get(id)`, то есть закрытие, которое
+  ещё пишет. Цена: повтор `trash` тоже проходит через реестр, а для документа без
+  комнаты это пара обращений к `Map`. Детерминированный test —
+  `collaboration-room-registry.test.ts` («a room already closing on its own is waited
+  for»): до правки он падал. Test двух параллельных HTTP-запросов в
+  `collaboration.test.ts` окно гонки не ловит (проходил и до правки) и оставлен как
+  проверка итогового поведения.
 - **Порядок проверок при смеси id: 404 → 403 → 409.** `findLifecycleForUpdate` берёт
   строки, которые вызывающий может читать (владелец — любые, участник — не в корзине),
   `FOR UPDATE OF documents` (участник присоединён `LEFT JOIN`, его сторону блокировать
@@ -187,7 +198,7 @@ trashed_at IS NULL` (и так же `archived_at IS NULL` для archive, `IS NO
   тоже фильтрует `trashed_at`): как неизвестный токен; после Restore ссылка и участники
   снова работают с прежними ролями.
 - **`DocumentsTab`** сужен индексным доступом `(typeof DocumentListScope)["OWNED" |
-"SHARED"]`, а не `Extract<…>`: тот же тип, короче.
+  "SHARED"]`, а не `Extract<…>`: тот же тип, короче.
 - **Порядок deploy:** backend раньше frontend. Схемы ответа shared теперь требуют
   `archivedAt` и `trashedAt`, и новый frontend отверг бы ответы старого backend. Старый
   frontend новый backend читает: Zod `z.object` лишние поля пропускает, а `4410` он

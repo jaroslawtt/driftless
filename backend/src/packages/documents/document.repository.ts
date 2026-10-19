@@ -515,8 +515,7 @@ class DocumentRepository implements Pick<
 
   // One UPDATE of the owner's documents with these ids: archive or trash
   // sets the time, unarchive or restore clears it, and a row already so is
-  // left alone. Neither `updated_at` nor `version` changes. Returns the ids
-  // it wrote.
+  // left alone. Neither `updated_at` nor `version` changes.
   public async updateLifecycle(
     {
       action,
@@ -528,9 +527,10 @@ class DocumentRepository implements Pick<
       ownerId: string;
     },
     executor: DatabaseExecutor,
-  ): Promise<string[]> {
+  ): Promise<void> {
     const { pending, set } = LIFECYCLE_CHANGES[action];
-    const rows = await executor
+
+    await executor
       .update(documentModel)
       .set(set)
       .where(
@@ -539,10 +539,7 @@ class DocumentRepository implements Pick<
           eq(documentModel.ownerId, ownerId),
           pending,
         ),
-      )
-      .returning({ id: documentModel.id });
-
-    return rows.map(({ id }) => id);
+      );
   }
 }
 

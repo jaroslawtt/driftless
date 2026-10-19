@@ -1,6 +1,7 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
   decodeCollaborationState,
+  type DocumentContent,
   documentContentToYXmlFragment,
   documentListResponseValidationSchema,
   documentResponseValidationSchema,
@@ -8,13 +9,14 @@ import {
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
+import { DocumentService } from "~/packages/documents/document.service";
 import { backfillDocumentExcerpts } from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
@@ -1671,11 +1673,19 @@ describe("archive and Trash", () => {
     const owner = await signUp();
     const document = await createDocument(owner);
 
-    const large = await bulk(owner, "trash", {
-      ids: [document.id],
-      padding: "x".repeat(4096),
-    });
-    expect(large.status).toBe(413);
+    for (const action of [
+      "archive",
+      "unarchive",
+      "trash",
+      "restore",
+    ] as const) {
+      const large = await bulk(owner, action, {
+        ids: [document.id],
+        padding: "x".repeat(4096),
+      });
+      expect([action, large.status]).toEqual([action, 413]);
+      expect(await large.json()).toEqual(INVALID_IDS_BODY);
+    }
 
     for (const action of [
       "archive",
@@ -1737,6 +1747,160 @@ describe("archive and Trash", () => {
     expect((await list(owner, "owned")).total).toBe(0);
   });
 
+  test("a member's shared list and its total drop an archived or trashed document and get it back; the member has no archive or Trash of the owner's", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    await share(owner, member, document.id, "viewer");
+    const shared = async () => {
+      const body = await list(member, "shared");
+
+      return { ids: body.items.map(({ id }) => id), total: body.total };
+    };
+
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+
+    await bulkOk(owner, "archive", [document.id]);
+    expect(await shared()).toEqual({ ids: [], total: 0 });
+    expect(await list(member, "archived")).toMatchObject({
+      items: [],
+      total: 0,
+    });
+
+    await bulkOk(owner, "unarchive", [document.id]);
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+
+    await bulkOk(owner, "trash", [document.id]);
+    expect(await shared()).toEqual({ ids: [], total: 0 });
+    expect(await list(member, "trashed")).toMatchObject({
+      items: [],
+      total: 0,
+    });
+
+    await bulkOk(owner, "restore", [document.id]);
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+  });
+
+  test("archive, unarchive and restore take several ids; 50 ids pass through the route", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+
+    await bulkOk(owner, "archive", [a, b]);
+    expect((await listIds(owner, "archived")).sort()).toEqual([a, b].sort());
+    await bulkOk(owner, "unarchive", [a, b]);
+    expect(await listIds(owner, "archived")).toEqual([]);
+    await bulkOk(owner, "trash", [a, b]);
+    await bulkOk(owner, "restore", [a, b]);
+    expect((await listIds(owner, "owned")).sort()).toEqual([a, b].sort());
+
+    const content: DocumentContent = {
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    };
+    const many = await database.client
+      .insert(documentModel)
+      .values(
+        Array.from({ length: 50 }, () => ({
+          ownerId: owner.id,
+          title: "Untitled",
+          content,
+        })),
+      )
+      .returning({ id: documentModel.id });
+    const ids = many.map(({ id }) => id);
+
+    await bulkOk(owner, "archive", ids);
+    expect((await list(owner, "archived", "&pageSize=50")).total).toBe(50);
+  });
+
+  test("a held lock on a document makes a trash wait for it: the rows are read FOR UPDATE", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = (): void => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+
+    const holder = database.transaction(async (executor) => {
+      await new DocumentRepository(database.client).findLifecycleForUpdate(
+        { ids: [document.id], userId: owner.id },
+        executor,
+      );
+      locked();
+      await released;
+    });
+
+    await isLocked;
+
+    let isAnswered = false;
+    const trashed = bulk(owner, "trash", { ids: [document.id] }).then(
+      (response) => {
+        isAnswered = true;
+
+        return response;
+      },
+    );
+
+    await Bun.sleep(200);
+    expect(isAnswered).toBe(false);
+
+    release();
+    await holder;
+    expect((await trashed).status).toBe(204);
+  });
+
+  test("trash and archive of the same documents at once, ids in either order: no deadlock, and the end state matches the answers", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+
+    const [trashed, archived] = await Promise.all([
+      bulk(owner, "trash", { ids: [a, b] }),
+      bulk(owner, "archive", { ids: [b, a] }),
+    ]);
+
+    expect(trashed.status).toBe(204);
+    expect([204, 409]).toContain(archived.status);
+
+    for (const id of [a, b]) {
+      const state = await lifecycle(id);
+
+      expect(state.trashedAt).toBeInstanceOf(Date);
+      // Archived only when the archive got its 204 (it ran first).
+      expect(state.archivedAt === null).toBe(archived.status === 409);
+    }
+  });
+
+  test("a listener that fails after the trash committed changes nothing for the caller: the documents are in Trash", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    const service = new DocumentService({
+      database,
+      documentRepository: new DocumentRepository(database.client),
+    });
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+
+    service.setLifecycleListener({
+      onDocumentsTrashed: () => Promise.reject(new Error("room failed")),
+    });
+
+    try {
+      expect(
+        await service.trash({ ids: [document.id], userId: owner.id }),
+      ).toBeUndefined();
+      expect(logged).toHaveBeenCalledTimes(1);
+    } finally {
+      logged.mockRestore();
+    }
+
+    expect((await lifecycle(document.id)).trashedAt).toBeInstanceOf(Date);
+  });
+
   test("422: a scope that is none of the four", async () => {
     const owner = await signUp();
 
@@ -1747,6 +1911,9 @@ describe("archive and Trash", () => {
         token: owner.token,
       });
       expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        message: "Invalid page or page size",
+      });
     }
   });
 });

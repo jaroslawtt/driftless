@@ -1783,6 +1783,42 @@ describe("a document moved to Trash", () => {
     });
   });
 
+  test("two trash requests at once: after either 204 the owner reads the last change", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const a = await connect({ documentId, user: owner });
+
+    appendParagraph(a.doc, "Last change");
+    await waitFor(() => a.acks.length > 0);
+
+    const expected = {
+      type: "doc",
+      content: [heading("Plan"), paragraph("First"), paragraph("Last change")],
+    };
+    const trashAndRead = async (): Promise<unknown> => {
+      const trashed = await request({
+        method: "POST",
+        path: "/documents/trash",
+        token: owner.token,
+        body: { ids: [documentId] },
+      });
+
+      expect(trashed.status).toBe(204);
+
+      const read = await request({
+        method: "GET",
+        path: `/documents/${documentId}`,
+        token: owner.token,
+      });
+
+      return ((await read.json()) as { content: unknown }).content;
+    };
+
+    const contents = await Promise.all([trashAndRead(), trashAndRead()]);
+
+    expect(contents).toEqual([expected, expected]);
+  });
+
   test("a ticket taken before the trash no longer upgrades: 404", async () => {
     const owner = await signUp();
     const documentId = await createDocument(owner);

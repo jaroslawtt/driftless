@@ -18,16 +18,15 @@ import {
   DocumentNotFoundError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
+import { type DocumentLifecycleAction } from "./libs/types/types";
 import { DocumentsApiPath, HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
 
-type LifecycleMethod = "archive" | "restore" | "trash" | "unarchive";
-
 type Constructor = {
   documentService: Pick<
     DocumentService,
-    "create" | "find" | "findAll" | LifecycleMethod
+    "create" | "find" | "findAll" | DocumentLifecycleAction
   >;
   sessionPlugin: SessionPlugin;
 };
@@ -43,7 +42,7 @@ const LIFECYCLE_ROUTES = [
   [DocumentsApiPath.UNARCHIVE, "unarchive"],
   [DocumentsApiPath.TRASH, "trash"],
   [DocumentsApiPath.RESTORE, "restore"],
-] as const satisfies readonly (readonly [string, LifecycleMethod])[];
+] as const satisfies readonly (readonly [string, DocumentLifecycleAction])[];
 
 // Room for the base64 state of POST /documents, up to
 // DocumentValidationRule.STATE_MAX_LENGTH characters. A larger body is

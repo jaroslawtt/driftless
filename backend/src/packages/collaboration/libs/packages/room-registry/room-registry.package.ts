@@ -394,7 +394,10 @@ class CollaborationRoomRegistry
   // The documents moved to Trash (ADR-0011, decision 6): each one's room,
   // if open, closes its connections with DOCUMENT_TRASHED, owner's and
   // members' alike, writes the changes they made before and is destroyed;
-  // this resolves once those writes are done. The room leaves `entries` at
+  // this resolves once those writes are done. A room already closing on its
+  // own (its close delay, closeAll), or closed by another trash of the same
+  // document, is out of `entries`: its close is awaited instead, so the
+  // caller's answer still comes after the write. The room leaves `entries` at
   // once, so a connection that joins later opens a new room, whose read of
   // the row finds no access (a document in Trash opens for no one) and
   // closes it with DOCUMENT_DELETED.
@@ -405,9 +408,9 @@ class CollaborationRoomRegistry
       documentIds.map(async (documentId) => {
         const entry = this.entries.get(documentId);
 
-        if (entry !== undefined) {
-          await this.close(entry, CollaborationCloseCode.DOCUMENT_TRASHED);
-        }
+        await (entry === undefined
+          ? this.closing.get(documentId)
+          : this.close(entry, CollaborationCloseCode.DOCUMENT_TRASHED));
       }),
     );
   }

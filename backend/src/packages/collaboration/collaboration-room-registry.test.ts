@@ -803,6 +803,21 @@ describe("CollaborationRoomRegistry: documents moved to Trash (ticket archive-an
     expect(registry.findLive(DOCUMENT_ID)).toBeNull();
   });
 
+  test("a room already closing on its own is waited for: the call resolves after its write", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+
+    await Bun.sleep(30);
+    change(registry, connection);
+
+    const closing = registry.closeAll();
+
+    await registry.onDocumentsTrashed([DOCUMENT_ID]);
+
+    expect(repository.writes).toHaveLength(1);
+    await closing;
+  });
+
   test("a room still opening is closed with 4410 too", async () => {
     const { connect, registry } = setUp();
     const connection = connect();

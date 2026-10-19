@@ -203,10 +203,13 @@ for archive, `trashed_at is null` for trash, …), so a second trash keeps
 the first `trashed_at` and never extends the 30 days
 (`DOCUMENT_TRASH_RETENTION_DAYS`, shared). After a trash commits,
 `DocumentService` calls `IDocumentLifecycleListener.onDocumentsTrashed`
-with the ids it moved (the room registry, handed over by
-`documentService.setLifecycleListener` in the collaboration barrel) and
-answers only once those rooms are closed and written, so the stored
-content is final when the 204 comes. Archive changes no access: an
+with every requested id, repeats included (the room registry, handed over
+by `documentService.setLifecycleListener` in the collaboration barrel),
+and answers only once those rooms are closed and written — a room already
+closing on its own or closed by a concurrent trash is awaited through
+the registry's `closing` map —, so the stored content is final when the
+204 comes; a listener that throws after the commit is logged and the
+answer stays 204. Archive changes no access: an
 archived document opens and is edited as before, by its members too,
 and only leaves the `owned` and `shared` lists. The purge after 30 days
 and Delete forever are ticket archive-and-trash/02; the frontend has no

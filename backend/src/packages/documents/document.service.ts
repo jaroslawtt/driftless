@@ -214,16 +214,15 @@ class DocumentService {
   // Into Trash: the owner still reads them, nobody edits them, a member
   // has no access. Once committed, their open rooms are closed and written
   // before this resolves (ADR-0011, decision 6), so the stored content is
-  // final when the caller answers.
+  // final when the caller answers. The listener gets every requested id,
+  // not only those this request moved: a repeat that raced another trash
+  // of the same document, or met a room closing on its own, still waits
+  // for that room's write.
   public async trash(change: LifecycleChange): Promise<void> {
-    const trashed = await this.changeLifecycle("trash", change);
-
-    if (trashed.length === 0) {
-      return;
-    }
+    await this.changeLifecycle("trash", change);
 
     try {
-      await this.lifecycleListener.onDocumentsTrashed(trashed);
+      await this.lifecycleListener.onDocumentsTrashed(change.ids);
     } catch (error: unknown) {
       // The trash is committed: the documents are in Trash whatever a room
       // did on closing, so the caller is not told it failed.
@@ -351,12 +350,12 @@ class DocumentService {
   // with DocumentNotFoundError, then any document the caller does not own
   // with DocumentForbiddenError, then, for archive and unarchive, any
   // document in Trash with DocumentInTrashError; nothing is written then.
-  // Returns the ids it changed: a repeat changes none.
+  // A repeat changes no row.
   private async changeLifecycle(
     action: DocumentLifecycleAction,
     { ids, userId }: LifecycleChange,
-  ): Promise<string[]> {
-    return await this.database.transaction(async (executor) => {
+  ): Promise<void> {
+    await this.database.transaction(async (executor) => {
       const found = await this.documentRepository.findLifecycleForUpdate(
         { ids, userId },
         executor,
@@ -376,7 +375,7 @@ class DocumentService {
         throw new DocumentInTrashError();
       }
 
-      return await this.documentRepository.updateLifecycle(
+      await this.documentRepository.updateLifecycle(
         { action, ids, ownerId: userId },
         executor,
       );
