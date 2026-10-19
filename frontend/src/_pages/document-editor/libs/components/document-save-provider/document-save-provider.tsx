@@ -86,7 +86,8 @@ type DocumentSave = {
   // Resolves once the room has acknowledged every change of this tab, or
   // the connection stopped for good (nothing more will be saved): true.
   // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
-  // (offline, a slow room). Move to Trash waits for it, since the room
+  // (offline, a slow room), and at once when the connection goes (the
+  // page was left). Move to Trash waits for it, since the room
   // closes with 4410 on trash and a change not yet in it would be lost
   // (ticket archive-and-trash/03, «Решения»).
   waitForSavedChanges: () => Promise<boolean>;
@@ -97,6 +98,10 @@ type DocumentSave = {
   // once, without waiting for router.refresh() to bring the page again
   // (until then the menu would still offer what was just done).
   setArchived: (isArchived: boolean) => void;
+  // Restore of a document in Trash: its banner, which held the focus, goes
+  // away, so the editor that mounts after the first sync takes it.
+  isTextFocusRequested: boolean;
+  requestTextFocus: () => void;
 };
 
 type Properties = PropsWithChildren<{
@@ -318,6 +323,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
   // Whether the document is archived: what the page last read, until this
   // page archives or unarchives it. A new reading of the page wins again.
+  const [isTextFocusRequested, setIsTextFocusRequested] = useState(false);
   const [archived, setArchivedState] = useState({
     read: isArchived,
     value: isArchived,
@@ -370,7 +376,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   const lastStatus = useRef<CollaborationConnectionState["status"]>(
     CONNECTING.status,
   );
-  const savedChangesWaiters = useRef(new Set<() => void>());
+  const savedChangesWaiters = useRef(new Set<(isCancelled: boolean) => void>());
   const editor = useRef<Editor | null>(null);
   const isCreating = useRef(false);
   const isMounted = useRef(false);
@@ -577,6 +583,7 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
+    const waiters = savedChangesWaiters.current;
     let lastConnectionStatus: CollaborationConnectionState["status"] =
       CONNECTING.status;
     const current = createCollaborationConnection({
@@ -592,8 +599,8 @@ const DocumentSaveProvider: FC<Properties> = ({
         lastStatus.current = state.status;
         setConnectionState(state);
 
-        for (const waiter of savedChangesWaiters.current) {
-          waiter();
+        for (const waiter of waiters) {
+          waiter(false);
         }
       },
       onAccessChange: () => {
@@ -607,6 +614,13 @@ const DocumentSaveProvider: FC<Properties> = ({
     return (): void => {
       current.destroy();
       connection.current = null;
+
+      // Nobody waits on a connection that is gone: the page was left, or
+      // the connection is made again. A Move to Trash still waiting gives
+      // up (false) at once, not 10 s later on whatever page is open then.
+      for (const waiter of waiters) {
+        waiter(true);
+      }
 
       // Left with changes the room has not acknowledged: they go on through
       // a connection of their own. Not after a refusal for good — the room
@@ -679,6 +693,10 @@ const DocumentSaveProvider: FC<Properties> = ({
         isReloadRequested.current = true;
         reloadPage();
       },
+      isTextFocusRequested,
+      requestTextFocus: (): void => {
+        setIsTextFocusRequested(true);
+      },
       isArchived: archived.value,
       setArchived: (value): void => {
         setArchivedState((current) => ({ ...current, value }));
@@ -703,8 +721,10 @@ const DocumentSaveProvider: FC<Properties> = ({
             waiters.delete(check);
             resolve(isSaved);
           };
-          const check = (): void => {
-            if (isSettled()) {
+          const check = (isCancelled: boolean): void => {
+            if (isCancelled) {
+              finish(false);
+            } else if (isSettled()) {
               finish(true);
             }
           };
@@ -720,6 +740,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       draftStatus,
       document,
       isNew,
+      isTextFocusRequested,
       archived.value,
       access,
       yDocument,

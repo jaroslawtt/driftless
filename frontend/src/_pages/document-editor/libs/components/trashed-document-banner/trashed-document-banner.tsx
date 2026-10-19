@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { type FC, useState } from "react";
 import { toast } from "sonner";
 import { TRASH_PATH } from "../../constants/constants";
+import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,8 +38,11 @@ const BUTTON_CLASS =
 // Trash", so it is found among the page's landmarks.
 //
 // Restore draws the page again (router.refresh): the document comes back
-// active (or archived) and the page's provider, keyed by the Trash state,
-// starts the editor over with a connection. Delete forever goes to the
+// active (or archived), the page's provider — the same one, its key
+// holds no Trash state — connects as `isTrashed` turns false, and the
+// editor mounts in place of the static text and takes the focus
+// (requestTextFocus), since the Restore button that held it is gone.
+// Delete forever goes to the
 // Documents screen's Trash tab. A failure is a toast with the backend's
 // message; one request at a time, both buttons aria-disabled meanwhile.
 const TrashedDocumentBanner: FC<Properties> = ({
@@ -47,6 +51,7 @@ const TrashedDocumentBanner: FC<Properties> = ({
   deletionLabel,
 }) => {
   const router = useRouter();
+  const { requestTextFocus } = useDocumentSave();
   const [isPending, setIsPending] = useState(false);
   const path = getDocumentPath(documentId);
 
@@ -68,6 +73,7 @@ const TrashedDocumentBanner: FC<Properties> = ({
     }
 
     toast.success("Document restored");
+    requestTextFocus();
     router.refresh();
   };
 

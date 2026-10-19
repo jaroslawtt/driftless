@@ -26,6 +26,9 @@ type Properties = {
 // when it was drawn. The status bar shows no version: it counts the room's
 // writes, not anyone's saves.
 //
+// After Restore of a document in Trash (requestTextFocus) the editor takes
+// the focus as it mounts: the banner's button that held it is gone.
+//
 // A viewer reads the document live, read-only (ADR-0008); so does everyone
 // once the connection was refused for good (the top bar says why).
 const CollaborativeDocumentWorkspace: FC<Properties> = ({
@@ -34,8 +37,14 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
   createdLabel,
   content,
 }) => {
-  const { access, collaboration, yDocument, presence, reportContentError } =
-    useDocumentSave();
+  const {
+    access,
+    collaboration,
+    yDocument,
+    presence,
+    reportContentError,
+    isTextFocusRequested,
+  } = useDocumentSave();
   const isEditable =
     access !== DocumentAccess.VIEWER &&
     (collaboration === null || !isCollaborationFinal(collaboration.status));
@@ -59,6 +68,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
       createdLabel={createdLabel}
       content={content}
       isEditable={isEditable}
+      autofocus={isTextFocusRequested}
       collaboration={{
         document: yDocument,
         presence,

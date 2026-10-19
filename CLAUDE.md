@@ -1281,21 +1281,26 @@ to `/session-expired?next=<next>`), and the answer `{ status: "success"
 archived document) and Move to Trash; a member's, and a new document's
 before its first edit, stays `aria-disabled` with no menu. Archive and
 Unarchive set the provider's `isArchived` (`setArchived`; a new
-`isArchived` prop from the page wins again), toast "Document archived" /
-"Document unarchived" and call `router.refresh()` (the badge and the menu
-change at once, not after the refresh's round trip). Move to Trash asks nothing (the owner's decision): it
+`isArchived` prop from the page wins again) and toast "Document archived"
+/ "Document unarchived", with no `router.refresh()`: on the page that
+created the document (still the `/documents/new` route) a refresh renders
+the `[id]` page in its place, with a new connection. Move to Trash asks nothing (the owner's decision): it
 first awaits the provider's `waitForSavedChanges()` — the room's ack of
 every change of this tab, or a final status, at most 10 s; past that it
 toasts "Your latest changes aren't saved yet…" and trashes nothing,
 since trashing closes the room with 4410 and a change still on its way
-would be lost —, then trashes, `router.push("/")` and toasts "Moved to
-Trash" for 8 s with Undo (`documentsRestoreAction` of that id, then
+would be lost; leaving the page releases the wait at once and nothing is
+trashed —, then trashes, `router.push("/")` (only while the page is still
+open) and toasts "Moved to Trash" for 8 s with Undo (one toast, id
+`trash:<id>`, "Moving to Trash…" while it waits) (`documentsRestoreAction` of that id, then
 `router.refresh()`). One request at a time: the button is
 `aria-disabled` and the menu shut meanwhile; a refusal is
 `toast.error(message)`. An archived document shows `ArchivedBadge`
 ("Archived") after the breadcrumb, to members too, and is edited as
 usual. 4410 is the final status `trashed`, "This document was moved to
 Trash.", with Reload for the owner only (a member's reload is a 404).
+After Restore the editor takes the focus as it mounts (`requestTextFocus`,
+`autofocus`): the button that held it is gone.
 A document in Trash (only its owner gets it from `GET /documents/:id`)
 keeps `DocumentSaveProvider` (the sidebar needs it) with `isTrashed`, so
 no connection is made (its ticket would be a 404); once Restore's
