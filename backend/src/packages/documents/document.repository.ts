@@ -1,20 +1,38 @@
-import { type DocumentAccessValue, type DocumentContent } from "@shared/index";
-import { and, count, desc, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  type DocumentAccessValue,
+  type DocumentContent,
+  DocumentListScope,
+} from "@shared/index";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
 import {
+  type DocumentLifecycleAction,
   type DocumentSharedSummaryObject,
   type DocumentSummaryObject,
+  type OwnedDocumentListScope,
 } from "./libs/types/types";
 import { type IRepository } from "~/libs/interfaces/interfaces";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
 // Every read and write of a document is scoped by the caller as well as by
-// id: its owner, or a member (ADR-0008, decision 5). A query can never
-// reach a document the caller has no access to.
+// id: its owner, or a member (ADR-0008, decision 5), and by Trash
+// (ADR-0011, decision 3). A query can never reach a document the caller has
+// no access to.
 type AccessedDocument = {
   id: string;
   userId: string;
@@ -50,7 +68,45 @@ const documentColumns = {
   version: documentModel.version,
   createdAt: documentModel.createdAt,
   updatedAt: documentModel.updatedAt,
+  archivedAt: documentModel.archivedAt,
+  trashedAt: documentModel.trashedAt,
 };
+
+// A list row's columns: never `content` (up to 1 MiB of JSON per row).
+const summaryColumns = {
+  id: documentModel.id,
+  title: documentModel.title,
+  excerpt: documentModel.excerpt,
+  version: documentModel.version,
+  createdAt: documentModel.createdAt,
+  updatedAt: documentModel.updatedAt,
+  archivedAt: documentModel.archivedAt,
+  trashedAt: documentModel.trashedAt,
+};
+
+// Active: neither archived nor in Trash (ADR-0011, decision 4).
+const isActive = and(
+  isNull(documentModel.archivedAt),
+  isNull(documentModel.trashedAt),
+);
+
+// The caller's own documents in one list (ADR-0011, decision 4).
+const OWNED_LIST_STATE = {
+  [DocumentListScope.OWNED]: isActive,
+  [DocumentListScope.ARCHIVED]: and(
+    isNotNull(documentModel.archivedAt),
+    isNull(documentModel.trashedAt),
+  ),
+  [DocumentListScope.TRASHED]: isNotNull(documentModel.trashedAt),
+} satisfies Record<OwnedDocumentListScope, SQL | undefined>;
+
+// Trash is ordered by when each document went there; the others by the
+// last edit, which the index (owner_id, updated_at DESC) serves.
+const OWNED_LIST_ORDER = {
+  [DocumentListScope.OWNED]: documentModel.updatedAt,
+  [DocumentListScope.ARCHIVED]: documentModel.updatedAt,
+  [DocumentListScope.TRASHED]: documentModel.trashedAt,
+} satisfies Record<OwnedDocumentListScope, unknown>;
 
 // The caller's membership of the row's document, joined on
 // (document_id, user_id): the primary key serves it.
@@ -67,16 +123,72 @@ const accessOf = (userId: string): SQL<DocumentAccessValue> => {
   return sql<DocumentAccessValue>`case when ${documentModel.ownerId} = ${userId} then 'owner' else ${documentMemberModel.role} end`;
 };
 
-// The document with this id, when the caller owns it or is a member.
-const accessibleBy = ({ id, userId }: AccessedDocument): SQL | undefined => {
+// Who may read a document (ADR-0011, decision 3): its owner in any state,
+// a member while it is not in Trash. Next to a left join of the caller's
+// membership.
+const readableBy = (userId: string): SQL | undefined => {
+  return or(
+    eq(documentModel.ownerId, userId),
+    and(
+      eq(documentMemberModel.userId, userId),
+      isNull(documentModel.trashedAt),
+    ),
+  );
+};
+
+// The document with this id, when the caller may read it: GET
+// /documents/:id.
+const readableDocument = ({
+  id,
+  userId,
+}: AccessedDocument): SQL | undefined => {
+  return and(eq(documentModel.id, id), readableBy(userId));
+};
+
+// The document with this id, when the caller may work with it: edit it in
+// a room, take a ticket, manage its sharing. Its owner or a member, and
+// never in Trash, for the owner neither (ADR-0011, decision 3).
+const workableDocument = ({
+  id,
+  userId,
+}: AccessedDocument): SQL | undefined => {
   return and(
     eq(documentModel.id, id),
     or(
       eq(documentModel.ownerId, userId),
       eq(documentMemberModel.userId, userId),
     ),
+    isNull(documentModel.trashedAt),
   );
 };
+
+// What each lifecycle action writes, and the rows it skips because they
+// already are so: a repeat writes nothing, and a second trash keeps the
+// first trashed_at, so it never extends the 30 days (ADR-0011, decision 5).
+const LIFECYCLE_CHANGES = {
+  archive: {
+    set: { archivedAt: sql`now()` },
+    pending: isNull(documentModel.archivedAt),
+  },
+  unarchive: {
+    set: { archivedAt: null },
+    pending: isNotNull(documentModel.archivedAt),
+  },
+  trash: {
+    set: { trashedAt: sql`now()` },
+    pending: isNull(documentModel.trashedAt),
+  },
+  restore: {
+    set: { trashedAt: null },
+    pending: isNotNull(documentModel.trashedAt),
+  },
+} satisfies Record<
+  DocumentLifecycleAction,
+  {
+    pending: SQL;
+    set: Partial<Record<"archivedAt" | "trashedAt", null | SQL>>;
+  }
+>;
 
 class DocumentRepository implements Pick<
   IRepository<DocumentEntity>,
@@ -169,7 +281,7 @@ class DocumentRepository implements Pick<
       })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
-      .where(accessibleBy(accessed))
+      .where(readableDocument(accessed))
       .limit(1);
 
     return row
@@ -182,7 +294,8 @@ class DocumentRepository implements Pick<
 
   // What a collaboration room opens a document from (ADR-0010, decisions 5
   // and 6): its content, its version and its Y.Doc state, null for a
-  // document no room has written yet. Scoped by access like every read.
+  // document no room has written yet. Scoped by access like every read;
+  // a document in Trash opens for no one (ADR-0011, decision 3).
   public async findAccessibleCollaborationState(
     accessed: AccessedDocument,
   ): Promise<null | {
@@ -200,7 +313,7 @@ class DocumentRepository implements Pick<
       })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
-      .where(accessibleBy(accessed))
+      .where(workableDocument(accessed))
       .limit(1);
 
     return row ?? null;
@@ -210,8 +323,9 @@ class DocumentRepository implements Pick<
   // title and excerpt derived from it, the version raised by one and
   // updated_at the time of the room's last change, in one UPDATE. Not
   // scoped by a caller: the room checked each connection's access when it
-  // joined. A room's first write of a document with no state yet (one
-  // saved before Yjs) carries the version the room read (`initialVersion`)
+  // joined; nor by Trash, so a room closed by a trash still writes the
+  // changes made before it (ADR-0011, decision 6). A room's first write of
+  // a document with no state yet (one saved before Yjs) carries the version the room read (`initialVersion`)
   // and matches only while the row still has no state and that version:
   // any other write in between wins, and the answer is `conflict`
   // (ADR-0010, «Уточнение 2026-10-06»). `missing`: the document no longer
@@ -262,50 +376,52 @@ class DocumentRepository implements Pick<
     return row === undefined ? "missing" : "conflict";
   }
 
-  // One page of an owner's documents, the most recently updated first. The
-  // order follows the index (owner_id, updated_at DESC NULLS FIRST), so the
-  // rows are read in index order with no full sort. `id` breaks ties between
-  // equal timestamps, so pages never swap rows between requests; PostgreSQL
-  // does that as an Incremental Sort inside each group of equal
-  // `updated_at` (Presorted Key: updated_at).
+  // One page of an owner's documents in one state (ADR-0011, decision 4):
+  // active (`owned`) and archived the most recently updated first, Trash
+  // the most recently trashed first. For the first two the order follows
+  // the index (owner_id, updated_at DESC NULLS FIRST), so the rows are read
+  // in index order with no full sort, those of another state skipped; the
+  // few rows of an owner's Trash are sorted. `id` breaks ties between equal
+  // timestamps, so pages never swap rows between requests; PostgreSQL does
+  // that as an Incremental Sort inside each group of equal `updated_at`
+  // (Presorted Key: updated_at).
   // Only the list columns: `content` (up to 1 MiB of JSON per row) is never
   // read for a list. `executor` lets the page and countOwned share one
   // snapshot inside the caller's transaction.
   public async findOwnedPage(
-    { limit, offset, ownerId }: ListParameters & { ownerId: string },
+    {
+      limit,
+      offset,
+      ownerId,
+      scope,
+    }: ListParameters & { ownerId: string; scope: OwnedDocumentListScope },
     executor: DatabaseExecutor = this.client,
   ): Promise<DocumentSummaryObject[]> {
     return await executor
-      .select({
-        id: documentModel.id,
-        title: documentModel.title,
-        excerpt: documentModel.excerpt,
-        version: documentModel.version,
-        createdAt: documentModel.createdAt,
-        updatedAt: documentModel.updatedAt,
-      })
+      .select(summaryColumns)
       .from(documentModel)
-      .where(eq(documentModel.ownerId, ownerId))
-      .orderBy(desc(documentModel.updatedAt), desc(documentModel.id))
+      .where(and(eq(documentModel.ownerId, ownerId), OWNED_LIST_STATE[scope]))
+      .orderBy(desc(OWNED_LIST_ORDER[scope]), desc(documentModel.id))
       .limit(limit)
       .offset(offset);
   }
 
   public async countOwned(
-    ownerId: string,
+    { ownerId, scope }: { ownerId: string; scope: OwnedDocumentListScope },
     executor: DatabaseExecutor = this.client,
   ): Promise<number> {
     const [row] = await executor
       .select({ total: count() })
       .from(documentModel)
-      .where(eq(documentModel.ownerId, ownerId));
+      .where(and(eq(documentModel.ownerId, ownerId), OWNED_LIST_STATE[scope]));
 
     return row?.total ?? 0;
   }
 
-  // One page of the documents the user is a member of, in the order of
-  // findOwnedPage, with each owner's email and the user's role. The
-  // members index (user_id) finds the rows; the sort runs over them.
+  // One page of the active documents the user is a member of, in the order
+  // of findOwnedPage, with each owner's email and the user's role. An
+  // archived document or one in Trash is not listed (ADR-0011, decision 4).
+  // The members index (user_id) finds the rows; the sort runs over them.
   // Never `content`.
   public async findSharedPage(
     { limit, offset, userId }: ListParameters & { userId: string },
@@ -313,12 +429,7 @@ class DocumentRepository implements Pick<
   ): Promise<DocumentSharedSummaryObject[]> {
     return await executor
       .select({
-        id: documentModel.id,
-        title: documentModel.title,
-        excerpt: documentModel.excerpt,
-        version: documentModel.version,
-        createdAt: documentModel.createdAt,
-        updatedAt: documentModel.updatedAt,
+        ...summaryColumns,
         ownerEmail: userModel.email,
         access: documentMemberModel.role,
       })
@@ -328,7 +439,7 @@ class DocumentRepository implements Pick<
         eq(documentModel.id, documentMemberModel.documentId),
       )
       .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
-      .where(eq(documentMemberModel.userId, userId))
+      .where(and(eq(documentMemberModel.userId, userId), isActive))
       .orderBy(desc(documentModel.updatedAt), desc(documentModel.id))
       .limit(limit)
       .offset(offset);
@@ -341,14 +452,19 @@ class DocumentRepository implements Pick<
     const [row] = await executor
       .select({ total: count() })
       .from(documentMemberModel)
-      .where(eq(documentMemberModel.userId, userId));
+      .innerJoin(
+        documentModel,
+        eq(documentModel.id, documentMemberModel.documentId),
+      )
+      .where(and(eq(documentMemberModel.userId, userId), isActive));
 
     return row?.total ?? 0;
   }
 
   // The stored version and the caller's access, or null when the caller has
-  // no access to such a document: the collaboration ticket and the sharing
-  // routes read the caller's role with it.
+  // no access to such a document or it is in Trash: the collaboration
+  // ticket, the upgrade and the sharing routes read the caller's role with
+  // it (ADR-0011, decision 3).
   public async findAccessibleVersion(
     accessed: AccessedDocument,
   ): Promise<null | { access: DocumentAccessValue; version: number }> {
@@ -359,10 +475,71 @@ class DocumentRepository implements Pick<
       })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
-      .where(accessibleBy(accessed))
+      .where(workableDocument(accessed))
       .limit(1);
 
     return row ?? null;
+  }
+
+  // The documents with these ids the caller may read, locked FOR UPDATE
+  // until the caller's transaction ends, with the caller's access and their
+  // state: what an archive, unarchive, trash or restore checks before it
+  // writes (ADR-0011, decision 5). An id the caller may not read (someone
+  // else's, a missing one, one in Trash for a member) has no row. Locked in
+  // id order, so two requests over the same documents never deadlock; only
+  // `documents` is locked, the joined membership being nullable.
+  public async findLifecycleForUpdate(
+    { ids, userId }: { ids: readonly string[]; userId: string },
+    executor: DatabaseExecutor,
+  ): Promise<
+    {
+      access: DocumentAccessValue;
+      archivedAt: Date | null;
+      id: string;
+      trashedAt: Date | null;
+    }[]
+  > {
+    return await executor
+      .select({
+        id: documentModel.id,
+        access: accessOf(userId),
+        archivedAt: documentModel.archivedAt,
+        trashedAt: documentModel.trashedAt,
+      })
+      .from(documentModel)
+      .leftJoin(documentMemberModel, membershipOf(userId))
+      .where(and(inArray(documentModel.id, [...ids]), readableBy(userId)))
+      .orderBy(documentModel.id)
+      .for("update", { of: documentModel });
+  }
+
+  // One UPDATE of the owner's documents with these ids: archive or trash
+  // sets the time, unarchive or restore clears it, and a row already so is
+  // left alone. Neither `updated_at` nor `version` changes.
+  public async updateLifecycle(
+    {
+      action,
+      ids,
+      ownerId,
+    }: {
+      action: DocumentLifecycleAction;
+      ids: readonly string[];
+      ownerId: string;
+    },
+    executor: DatabaseExecutor,
+  ): Promise<void> {
+    const { pending, set } = LIFECYCLE_CHANGES[action];
+
+    await executor
+      .update(documentModel)
+      .set(set)
+      .where(
+        and(
+          inArray(documentModel.id, [...ids]),
+          eq(documentModel.ownerId, ownerId),
+          pending,
+        ),
+      );
   }
 }
 

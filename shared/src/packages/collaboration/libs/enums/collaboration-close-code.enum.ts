@@ -15,6 +15,10 @@ const CollaborationCloseCode = {
   ACCESS_REVOKED: 4403,
   // The document no longer exists.
   DOCUMENT_DELETED: 4404,
+  // The owner moved the document to Trash (ADR-0011, decision 6): it still
+  // exists and may be restored, but no one edits it there, and a member
+  // has no access until it is restored. Final, like every 44xx.
+  DOCUMENT_TRASHED: 4410,
   // The document is open in a room of another protocol, or its row was
   // written by something else between the room's read and its first write.
   PROTOCOL_CONFLICT: 4409,

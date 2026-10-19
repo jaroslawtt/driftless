@@ -36,6 +36,8 @@ type SummaryDocument = {
   version: number;
   createdAt: string;
   updatedAt: string;
+  archivedAt: null;
+  trashedAt: null;
 };
 
 // Документы пользователя, новые сверху: первый правлен 5 минут назад,
@@ -50,6 +52,8 @@ const makeDocuments = (count: number): SummaryDocument[] => {
     version: 30 - index,
     createdAt: new Date(now - 30 * 24 * HOUR).toISOString(),
     updatedAt: new Date(now - index * HOUR - 5 * MINUTE).toISOString(),
+    archivedAt: null,
+    trashedAt: null,
   }));
 };
 

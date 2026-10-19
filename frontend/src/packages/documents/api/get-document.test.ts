@@ -28,6 +28,8 @@ const DOCUMENT = {
   version: 4,
   createdAt: "2026-09-14T10:00:00.000Z",
   updatedAt: "2026-09-25T09:30:00.000Z",
+  archivedAt: null,
+  trashedAt: null,
   access: "owner",
 };
 

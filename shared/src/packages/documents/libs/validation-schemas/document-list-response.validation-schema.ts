@@ -11,6 +11,10 @@ const documentSummary = z.object({
   // ISO 8601: JSON has no Date.
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  // ISO 8601 or null (ADR-0011, decision 4): Trash shows "Deleted … ago"
+  // from `trashedAt`.
+  archivedAt: z.iso.datetime().nullable(),
+  trashedAt: z.iso.datetime().nullable(),
 });
 
 const listPage = {

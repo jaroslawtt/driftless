@@ -17,7 +17,9 @@ session's user) and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only
-through its collaboration room, there is no `PATCH`), the owner's sharing
+through its collaboration room, there is no `PATCH`; and the owner's
+`POST /documents/{archive,unarchive,trash,restore}`, ADR-0011, which no
+screen calls yet), the owner's sharing
 routes under
 `/documents/:id/…` and the `share-links` controller
 (`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
@@ -107,17 +109,25 @@ entity, repository, service, controller; ADR-0007): `owner_id` (cascades on
 user delete), `title`, `excerpt` (text, default `''`), `content` (Tiptap
 JSON in `jsonb`), `collaboration_state` (below), `version` (from 1; it
 counts the room's writes, no longer a guard against overwriting),
-timestamps, index `(owner_id, updated_at desc)`. All three routes sit behind
-`sessionPlugin`, `POST` also behind a 2 MiB body limit (413).
+timestamps, `archived_at` and `trashed_at` (`timestamptz`, nullable,
+migration 0008; below), index `(owner_id, updated_at desc)` and a partial
+index `(trashed_at) where trashed_at is not null`. All its routes sit behind
+`sessionPlugin`, `POST /documents` also behind a 2 MiB body limit (413).
 `GET /documents?page=&pageSize=&scope=` (page from 1, default 1; pageSize
-1–50, default 8; scope `owned` or `shared`, absent means `owned`; anything
+1–50, default 8; scope `owned`, `shared`, `archived` or `trashed`
+(`DocumentListScope`), absent means `owned`; anything
 else, `1e1`, `""` and a repeated `page`, `pageSize` or `scope` included, is
 422 `{ message: "Invalid page or page size" }`) answers
 `{ items, total, page, pageSize }` (`documentListResponseValidationSchema`):
-the caller's documents by `updated_at desc, id desc` — the index serves the
+the caller's active documents (neither archived nor in Trash) by
+`updated_at desc, id desc` — the index serves the
 order, `id` adds only an Incremental Sort within equal timestamps — each item
-`{ id, title, excerpt, version, createdAt, updatedAt }`; with
-`scope=shared` the documents the caller is a member of, in the same order
+`{ id, title, excerpt, version, createdAt, updatedAt, archivedAt,
+trashedAt }` (the last two ISO or `null`); `scope=archived` the caller's
+archived documents not in Trash, in the same order (the same index, rows
+of another state skipped); `scope=trashed` the caller's documents in
+Trash by `trashed_at desc, id desc`; with
+`scope=shared` the active documents the caller is a member of, in the same order
 and page, each item adding `owner: { email }` and `access` (the member's
 role; `documentSharedListResponseValidationSchema`). The list query
 selects only those columns, never `content`, and the page and `total` are
@@ -142,8 +152,15 @@ the document that draft already made, as stored — the repeat's own state
 is checked (a bad one is still 422) but not written; another owner's
 `draftId` never matches, and without one every create is new;
 `GET /documents/:id` 200; each document answer carries the caller's
-`access`: `"owner" | "editor" | "viewer"`. Every query is scoped by access,
-owner or member (ADR-0008): a document the caller has no access to, a
+`access`: `"owner" | "editor" | "viewer"` and `archivedAt`, `trashedAt`.
+Every query is scoped by access,
+owner or member (ADR-0008), and by Trash (ADR-0011, decision 3): reading
+(`findAccessible`, `GET /documents/:id`) takes the owner in any state and
+a member only while `trashed_at` is null; working with it
+(`findAccessibleVersion`: the collaboration ticket, the upgrade, the
+owner's sharing routes; `findAccessibleCollaborationState`: opening a
+room) takes nobody while it is in Trash, the owner neither. A document
+the caller has no access to, a
 missing id and a malformed one all get the same 404
 `{ message: "Document not found" }` (the service's
 `DocumentNotFoundError`). The service decodes the state into a Y.Doc
@@ -162,6 +179,43 @@ the content (every link attribute but `href` dropped),
 as `collaboration_state`, so the room opens from the client's own structs
 and never rebuilds them from the JSON. A new editor extension needs a
 matching change to that schema, or documents that use it get 422.
+
+Archive and Trash (ADR-0011; ticket archive-and-trash/01, its «Решения»).
+`archived_at` and `trashed_at` are independent: a document is active while
+both are null, archived while only `archived_at` is set, in Trash while
+`trashed_at` is set, and a document archived and then trashed goes back
+to the archive on restore. Neither changes `updated_at` or `version`.
+`POST /documents/archive`, `/unarchive`, `/trash` and `/restore` (owner
+only, behind `sessionPlugin`, body ≤ 4 KiB else 413 before it is read)
+take `{ ids }` (`documentBulkValidationSchema`, `z.strictObject`: 1 to
+`DocumentValidationRule.BULK_IDS_MAX` = 50 UUIDs, lowercased, none
+twice; else 422 `{ message: "Invalid document ids" }`) and answer 204.
+All or nothing, in one transaction: `findLifecycleForUpdate` reads the
+ids the caller may read `FOR UPDATE OF documents` in id order, then
+`updateLifecycle` runs one UPDATE scoped by owner. Any id with no row
+(someone else's, missing, in Trash for a member) is 404 for the whole
+request, then any the caller only is a member of 403 `{ message: "You do
+not have permission to do this with the document" }`, then, for archive
+and unarchive, any in Trash 409 `{ message: "Document is in Trash" }`
+(`DocumentInTrashError`); nothing is written then. A repeat is a 204 that
+writes nothing: the UPDATE skips rows already so (`archived_at is null`
+for archive, `trashed_at is null` for trash, …), so a second trash keeps
+the first `trashed_at` and never extends the 30 days
+(`DOCUMENT_TRASH_RETENTION_DAYS`, shared). After a trash commits,
+`DocumentService` calls `IDocumentLifecycleListener.onDocumentsTrashed`
+with every requested id, repeats included (the room registry, handed over
+by `documentService.setLifecycleListener` in the collaboration barrel),
+and answers only once those rooms are closed and written — a room already
+closing on its own or closed by a concurrent trash is awaited through
+the registry's `closing` map —, so the stored content is final when the
+204 comes; a listener that throws after the commit is logged and the
+answer stays 204. Archive changes no access: an
+archived document opens and is edited as before, by its members too,
+and only leaves the `owned` and `shared` lists. The purge after 30 days
+and Delete forever are ticket archive-and-trash/02; the frontend has no
+archive or Trash yet (its `DocumentsTab` is `owned | shared`). Deploy the
+backend before the frontend: the frontend's response schemas require
+`archivedAt` and `trashedAt`.
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under
@@ -191,7 +245,11 @@ limited to 1 KiB (413 before the body is read). `POST
 member's role to the higher of the two (a link never lowers a role); the
 owner writes nothing and gets `access: "owner"`; an unknown, deleted or
 replaced token is 404, and so is one not shaped like `generate()`'s output
-(43 base64url characters), which never reaches the database.
+(43 base64url characters), which never reaches the database, and one whose
+document is in Trash (`trashed_at is null` in the `INSERT … SELECT` and in
+`findLinkDocument`; for the owner too): the link and the members stay and
+work again after restore. The owner's sharing routes on a document in
+Trash are 404.
 Deleting or regenerating a link stops new joins only: members keep access
 until the owner removes them. `HttpCode.FORBIDDEN` (403) exists for these
 answers.
@@ -259,7 +317,16 @@ connection whose user's access changed after that time (4403 removed,
 of the system clock back cannot hide a change); remembered changes are
 dropped from the oldest end of the insertion-ordered map, the sweep
 stopping at the first one still fresh. Deleting or regenerating the share link closes
-nothing.
+nothing. A document moved to Trash (ADR-0011, decision 6) closes every
+connection to its room, the owner's too, with 4410
+(`DOCUMENT_TRASHED`; the registry implements `IDocumentLifecycleListener`,
+`onDocumentsTrashed`), then the room writes its changes and is destroyed;
+archive closes nothing. A connection whose upgrade read the access before
+the trash and that joins after it opens a new room, whose read finds no
+row, and is closed with 4404. A room keeps the close of the document's
+previous room it must wait for from the moment it is created, not from
+the `closing` map when it opens: a trash or `closeAll` while a room
+opened would otherwise wait for itself.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
 speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
@@ -443,24 +510,24 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 
 ## Commands (run from repo root)
 
-| Command                                                 | What it does                                |
-| ------------------------------------------------------- | ------------------------------------------- |
-| `pnpm install`                                          | Install all workspace deps                  |
-| `pnpm lint`                                             | Root ESLint `--fix`, then frontend lint     |
-| `pnpm prettify`                                         | Prettier `--write` across the repo          |
-| `pnpm --filter @driftless/backend dev`                  | Bun with hot reload → http://localhost:3001 |
-| `pnpm --filter @driftless/frontend dev`                 | Next dev server → http://localhost:3000     |
-| `pnpm --filter @driftless/frontend build`               | Production Next build                       |
-| `pnpm --filter @driftless/frontend lint`                | Frontend-only `eslint-config-next` rules    |
-| `pnpm --filter @driftless/shared build`                 | `tsc && tsc-alias` → `shared/build`         |
-| `pnpm test`                                             | vitest, then `bun test` for backend         |
-| `pnpm typecheck`                                        | `tsc --noEmit` in every package             |
-| `docker compose up -d`                                  | Start PostgreSQL (both databases)           |
-| `pnpm --filter @driftless/backend test`                 | `bun test` against `driftless_test`         |
-| `pnpm --filter @driftless/backend db:generate`          | Generate a migration from `*.model.ts`      |
-| `pnpm --filter @driftless/backend db:migrate`           | Apply migrations to `DATABASE_URL`          |
-| `pnpm --filter @driftless/backend db:backfill-excerpts` | Fill `documents.excerpt` left `''` by 0004  |
-| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB) |
+| Command                                                     | What it does                                |
+| ----------------------------------------------------------- | ------------------------------------------- |
+| `pnpm install`                                              | Install all workspace deps                  |
+| `pnpm lint`                                                 | Root ESLint `--fix`, then frontend lint     |
+| `pnpm prettify`                                             | Prettier `--write` across the repo          |
+| `pnpm --filter @driftless/backend dev`                      | Bun with hot reload → http://localhost:3001 |
+| `pnpm --filter @driftless/frontend dev`                     | Next dev server → http://localhost:3000     |
+| `pnpm --filter @driftless/frontend build`                   | Production Next build                       |
+| `pnpm --filter @driftless/frontend lint`                    | Frontend-only `eslint-config-next` rules    |
+| `pnpm --filter @driftless/shared build`                     | `tsc && tsc-alias` → `shared/build`         |
+| `pnpm test`                                                 | vitest, then `bun test` for backend         |
+| `pnpm typecheck`                                            | `tsc --noEmit` in every package             |
+| `docker compose up -d`                                      | Start PostgreSQL (both databases)           |
+| `pnpm --filter @driftless/backend test`                     | `bun test` against `driftless_test`         |
+| `pnpm --filter @driftless/backend db:generate`              | Generate a migration from `*.model.ts`      |
+| `pnpm --filter @driftless/backend db:migrate`               | Apply migrations to `DATABASE_URL`          |
+| `pnpm --filter @driftless/backend db:backfill-excerpts`     | Fill `documents.excerpt` left `''` by 0004  |
+| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB)      |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
@@ -1181,7 +1248,7 @@ Two ESLint configs coexist:
 - **`frontend/eslint.config.mjs`** — `eslint-config-next` (core-web-vitals +
   typescript), applied by the frontend's own `lint` script, which the root
   `pnpm lint` runs after the root config (`eslint … --fix && pnpm --filter
-  @driftless/frontend lint`; the frontend run does not fix), so the gate
+@driftless/frontend lint`; the frontend run does not fix), so the gate
   and every `pnpm lint` fail on its errors. It ignores `.agents/**` as the
   root does. It carries `eslint-plugin-react-hooks`' React Compiler rules
   (`react-hooks/refs`, `immutability`, `rules-of-hooks`, …) although the

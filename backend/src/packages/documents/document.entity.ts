@@ -6,8 +6,10 @@ import {
 import { type IEntity } from "~/libs/interfaces/interfaces";
 
 type Saved = {
+  archivedAt: Date | null;
   createdAt: Date;
   id: string;
+  trashedAt: Date | null;
   updatedAt: Date;
   version: number;
 };
@@ -44,12 +46,14 @@ class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
 
   // A saved document, as the repository reads it back.
   public static initialize({
+    archivedAt,
     content,
     createdAt,
     excerpt,
     id,
     ownerId,
     title,
+    trashedAt,
     updatedAt,
     version,
   }: DocumentObject): DocumentEntity {
@@ -57,7 +61,7 @@ class DocumentEntity implements IEntity<DocumentObject, DocumentNewObject> {
       content,
       excerpt,
       ownerId,
-      saved: { createdAt, id, updatedAt, version },
+      saved: { archivedAt, createdAt, id, trashedAt, updatedAt, version },
       title,
     });
   }

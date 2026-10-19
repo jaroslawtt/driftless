@@ -23,6 +23,7 @@ import {
 } from "~/packages/document-sharing/document-sharing";
 import {
   type DocumentRepository,
+  type IDocumentLifecycleListener,
   type ILiveDocumentSource,
   type LiveDocumentObject,
 } from "~/packages/documents/documents";
@@ -109,10 +110,12 @@ const INTERNAL_ERROR_CLOSE_CODE = 1011;
 // connections an access change ends (decision 10): a member's new role
 // with ROLE_CHANGED, a removed member with ACCESS_REVOKED, a revoked
 // session, or one found expired by the check every
-// `sessionCheckInterval`, with SESSION_ENDED.
+// `sessionCheckInterval`, with SESSION_ENDED. A document moved to Trash
+// closes its room with DOCUMENT_TRASHED (ADR-0011, decision 6).
 class CollaborationRoomRegistry
   implements
     IDocumentAccessListener,
+    IDocumentLifecycleListener,
     ILiveDocumentSource,
     ISessionRevocationListener
 {
@@ -388,6 +391,30 @@ class CollaborationRoomRegistry
     }
   }
 
+  // The documents moved to Trash (ADR-0011, decision 6): each one's room,
+  // if open, closes its connections with DOCUMENT_TRASHED, owner's and
+  // members' alike, writes the changes they made before and is destroyed;
+  // this resolves once those writes are done. A room already closing on its
+  // own (its close delay, closeAll), or closed by another trash of the same
+  // document, is out of `entries`: its close is awaited instead, so the
+  // caller's answer still comes after the write. The room leaves `entries` at
+  // once, so a connection that joins later opens a new room, whose read of
+  // the row finds no access (a document in Trash opens for no one) and
+  // closes it with DOCUMENT_DELETED.
+  public async onDocumentsTrashed(
+    documentIds: readonly string[],
+  ): Promise<void> {
+    await Promise.all(
+      documentIds.map(async (documentId) => {
+        const entry = this.entries.get(documentId);
+
+        await (entry === undefined
+          ? this.closing.get(documentId)
+          : this.close(entry, CollaborationCloseCode.DOCUMENT_TRASHED));
+      }),
+    );
+  }
+
   // The member's role is now `role`: each of their connections to the
   // document admitted with another role is told so with ROLE_CHANGED, and
   // its room holds it to the new role until the socket is gone (a viewer's
@@ -567,10 +594,14 @@ class CollaborationRoomRegistry
   // Opens the room with the access of its first connection. A connection
   // whose user can no longer reach the document is closed alone with
   // DOCUMENT_DELETED (no access reads as missing), and the next one tries.
-  private async open(entry: RoomEntry): Promise<void> {
+  // `previous`: the close of this document's room before this one, which
+  // writes first.
+  private async open(
+    entry: RoomEntry,
+    previous: Promise<void> | undefined,
+  ): Promise<void> {
     try {
-      // A room of this document still closing writes first.
-      await this.closing.get(entry.documentId);
+      await previous;
 
       let room: ICollaborationRoom | null = null;
 
@@ -649,9 +680,14 @@ class CollaborationRoomRegistry
       saving: Promise.resolve(),
     };
 
+    // Read now, not in open(): once this room closes, `closing` holds its
+    // own close, which waits for this opening, and open() waiting for it
+    // would never end (a trash or closeAll while the room opens).
+    const previous = this.closing.get(documentId);
+
     this.entries.set(documentId, entry);
     // After join has added the connection that opens it.
-    entry.opening = Promise.resolve().then(() => this.open(entry));
+    entry.opening = Promise.resolve().then(() => this.open(entry, previous));
 
     return entry;
   }

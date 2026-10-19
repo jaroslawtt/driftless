@@ -1,4 +1,7 @@
 const DocumentValidationRule = {
+  // The ids of one archive, unarchive, trash or restore request: one page
+  // of the largest size (ADR-0011, decision 5).
+  BULK_IDS_MAX: 50,
   // 1 MiB of the content serialized as JSON, counted in UTF-8 bytes (ADR-0007).
   CONTENT_MAX_BYTES: 1_048_576,
   // Nesting of JSON objects and arrays in the content. A node costs two

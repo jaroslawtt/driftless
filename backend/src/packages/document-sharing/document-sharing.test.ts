@@ -393,6 +393,8 @@ describe("GET /documents?scope=", () => {
           version: 1,
           createdAt: document.createdAt,
           updatedAt: document.updatedAt,
+          archivedAt: null,
+          trashedAt: null,
           owner: { email: owner.email },
           access: "editor",
         },
@@ -1022,5 +1024,110 @@ describe("DocumentSharingService and its access listener (ticket collaboration/0
     expect(roles).toEqual([
       { documentId: DOCUMENT_ID, role: "viewer", userId: MEMBER_ID },
     ]);
+  });
+});
+
+// A document in Trash (ADR-0011, decisions 3 and 8): its link opens nothing
+// and the owner manages no sharing until it is restored; the link and the
+// members stay and work again after restore.
+describe("sharing a document in Trash", () => {
+  const moveTo = async (
+    owner: User,
+    action: "restore" | "trash",
+    documentId: string,
+  ): Promise<void> => {
+    const response = await request({
+      method: "POST",
+      path: `/documents/${action}`,
+      token: owner.token,
+      body: { ids: [documentId] },
+    });
+    expect(response.status).toBe(204);
+  };
+
+  test("join by its link is a 404 that writes no member, for the owner too; after restore it joins", async () => {
+    const [owner, user] = await Promise.all([signUp(), signUp()]);
+    const document = await createDocument(owner);
+    const link = await putShareLink(owner, document.id, "editor");
+
+    await moveTo(owner, "trash", document.id);
+
+    for (const caller of [user, owner]) {
+      const response = await join(caller, link.token);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(SHARE_LINK_NOT_FOUND_BODY);
+    }
+    expect(await memberRows(document.id)).toEqual([]);
+
+    await moveTo(owner, "restore", document.id);
+
+    const joined = await join(user, link.token);
+    expect(joined.status).toBe(200);
+    expect(await joined.json()).toEqual({
+      documentId: document.id,
+      access: "editor",
+    });
+  });
+
+  test("a member's join through the link does not raise their role while it is in Trash", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const link = await putShareLink(owner, document.id, "editor");
+
+    await moveTo(owner, "trash", document.id);
+
+    expect((await join(viewer, link.token)).status).toBe(404);
+    expect(await memberRole(document.id, viewer.id)).toBe("viewer");
+  });
+
+  test("the owner's sharing routes are 404 and change nothing; after restore they work", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+    const sharing = async (): Promise<Response> => {
+      return await request({
+        method: "GET",
+        path: `/documents/${document.id}/sharing`,
+        token: owner.token,
+      });
+    };
+    const before: unknown = await (await sharing()).json();
+
+    await moveTo(owner, "trash", document.id);
+
+    for (const { body, method, path } of [
+      { method: "GET", path: `/documents/${document.id}/sharing` },
+      {
+        method: "PUT",
+        path: `/documents/${document.id}/share-link`,
+        body: { role: "viewer" },
+      },
+      {
+        method: "POST",
+        path: `/documents/${document.id}/share-link/regenerate`,
+      },
+      { method: "DELETE", path: `/documents/${document.id}/share-link` },
+      {
+        method: "PATCH",
+        path: `/documents/${document.id}/members/${viewer.id}`,
+        body: { role: "editor" },
+      },
+      {
+        method: "DELETE",
+        path: `/documents/${document.id}/members/${viewer.id}`,
+      },
+    ] satisfies { body?: unknown; method: Method; path: string }[]) {
+      const response = await request({
+        body,
+        method,
+        path,
+        token: owner.token,
+      });
+      expect([method, path, response.status]).toEqual([method, path, 404]);
+      expect(await response.json()).toEqual(NOT_FOUND_BODY);
+    }
+
+    await moveTo(owner, "restore", document.id);
+
+    const after = await sharing();
+    expect(after.status).toBe(200);
+    expect(await after.json()).toEqual(before);
   });
 });

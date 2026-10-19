@@ -1,6 +1,12 @@
 const DocumentsApiPath = {
   ROOT: "/",
   $ID: "/:id",
+  // Owner only, on an array of ids (ADR-0011, decision 5): one route for
+  // one document and for a selection of rows.
+  ARCHIVE: "/archive",
+  UNARCHIVE: "/unarchive",
+  TRASH: "/trash",
+  RESTORE: "/restore",
   // Owner only (ADR-0008, decision 1): the share link and the members.
   $ID_SHARING: "/:id/sharing",
   $ID_SHARE_LINK: "/:id/share-link",

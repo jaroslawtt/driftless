@@ -1,18 +1,22 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
   decodeCollaborationState,
+  type DocumentContent,
   documentContentToYXmlFragment,
   documentListResponseValidationSchema,
+  documentResponseValidationSchema,
   encodeCollaborationState,
+  getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
+import { DocumentService } from "~/packages/documents/document.service";
 import { backfillDocumentExcerpts } from "~/packages/documents/documents";
 import { userModel } from "~/packages/users/user.model";
 
@@ -31,10 +35,12 @@ type Author = { id: string; token: string };
 
 type DocumentBody = {
   access: string;
+  archivedAt: null | string;
   content: unknown;
   createdAt: string;
   id: string;
   title: string;
+  trashedAt: null | string;
   updatedAt: string;
   version: number;
 };
@@ -249,6 +255,8 @@ describe("POST /documents", () => {
       version: 1,
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
+      archivedAt: null,
+      trashedAt: null,
       access: "owner",
     });
     expect(Object.keys(body)).not.toContain("ownerId");
@@ -1005,6 +1013,8 @@ describe("GET /documents", () => {
       version: 1,
       createdAt: oldest.createdAt,
       updatedAt: new Date(now - 3 * 60_000).toISOString(),
+      archivedAt: null,
+      trashedAt: null,
     });
     expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
       true,
@@ -1153,11 +1163,21 @@ describe("GET /documents", () => {
       limit: 8,
       offset: 0,
       ownerId: author.id,
+      scope: "owned",
     });
 
     expect(rows).toHaveLength(1);
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
-      ["createdAt", "excerpt", "id", "title", "updatedAt", "version"].sort(),
+      [
+        "archivedAt",
+        "createdAt",
+        "excerpt",
+        "id",
+        "title",
+        "trashedAt",
+        "updatedAt",
+        "version",
+      ].sort(),
     );
   });
 });
@@ -1291,6 +1311,609 @@ describe("without a session", () => {
       expect(response.status).toBe(401);
       expect(response.headers.get("www-authenticate")).toBe("Bearer");
       expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+    }
+  });
+});
+
+// Archive and Trash (ADR-0011; ticket archive-and-trash/01).
+describe("archive and Trash", () => {
+  type BulkAction = "archive" | "restore" | "trash" | "unarchive";
+
+  type ListBody = {
+    items: (Record<string, unknown> & { id: string })[];
+    total: number;
+  };
+
+  const FORBIDDEN_BODY = {
+    message: "You do not have permission to do this with the document",
+  };
+  const IN_TRASH_BODY = { message: "Document is in Trash" };
+  const INVALID_IDS_BODY = { message: "Invalid document ids" };
+
+  const bulk = async (
+    user: Author | null,
+    action: BulkAction,
+    body: unknown,
+  ): Promise<Response> => {
+    return await request({
+      method: "POST",
+      path: `/documents/${action}`,
+      body,
+      ...(user === null ? {} : { token: user.token }),
+    });
+  };
+
+  const bulkOk = async (
+    user: Author,
+    action: BulkAction,
+    ids: string[],
+  ): Promise<void> => {
+    const response = await bulk(user, action, { ids });
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+  };
+
+  const list = async (
+    user: Author,
+    scope: string,
+    query = "",
+  ): Promise<ListBody> => {
+    const response = await request({
+      method: "GET",
+      path: `/documents?scope=${scope}${query}`,
+      token: user.token,
+    });
+    expect(response.status).toBe(200);
+
+    return (await response.json()) as ListBody;
+  };
+
+  const listIds = async (
+    user: Author,
+    scope: string,
+    query = "",
+  ): Promise<string[]> => {
+    return (await list(user, scope, query)).items.map(({ id }) => id);
+  };
+
+  const read = async (user: Author, id: string): Promise<Response> => {
+    return await request({
+      method: "GET",
+      path: `/documents/${id}`,
+      token: user.token,
+    });
+  };
+
+  // `member` joins the owner's document through a share link with `role`.
+  const share = async (
+    owner: Author,
+    member: Author,
+    documentId: string,
+    role: "editor" | "viewer",
+  ): Promise<void> => {
+    const link = await request({
+      method: "PUT",
+      path: `/documents/${documentId}/share-link`,
+      token: owner.token,
+      body: { role },
+    });
+    expect(link.status).toBe(200);
+    const { token } = (await link.json()) as { token: string };
+    const joined = await request({
+      method: "POST",
+      path: `/share-links/${token}/join`,
+      token: member.token,
+    });
+    expect(joined.status).toBe(200);
+  };
+
+  const lifecycle = async (id: string) => {
+    const row = await storedRow(id);
+
+    return {
+      archivedAt: row?.archivedAt ?? null,
+      trashedAt: row?.trashedAt ?? null,
+      updatedAt: row?.updatedAt,
+      version: row?.version,
+    };
+  };
+
+  test("archive hides a document from owned and from the members' shared, keeps it open and editable; unarchive brings it back", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    const other = await createDocument(owner);
+    await share(owner, member, document.id, "editor");
+    const before = await lifecycle(document.id);
+
+    await bulkOk(owner, "archive", [document.id]);
+
+    expect(await listIds(owner, "owned")).toEqual([other.id]);
+    expect(await listIds(owner, "archived")).toEqual([document.id]);
+    expect(await listIds(member, "shared")).toEqual([]);
+
+    for (const [user, access] of [
+      [owner, "owner"],
+      [member, "editor"],
+    ] as const) {
+      const response = await read(user, document.id);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        access,
+        archivedAt: expect.any(String),
+        trashedAt: null,
+      });
+    }
+
+    const archived = await lifecycle(document.id);
+    expect(archived.archivedAt).toBeInstanceOf(Date);
+    expect(archived.updatedAt).toEqual(before.updatedAt);
+    expect(archived.version).toBe(before.version);
+    // Archive changes no access: the member still gets a ticket.
+    const ticket = await request({
+      method: "POST",
+      path: `/documents/${document.id}/collaboration-ticket`,
+      token: member.token,
+      body: { schemaVersion: getDocumentSchemaVersion() },
+    });
+    expect(ticket.status).toBe(200);
+
+    await bulkOk(owner, "unarchive", [document.id]);
+
+    expect((await listIds(owner, "owned")).sort()).toEqual(
+      [document.id, other.id].sort(),
+    );
+    expect(await listIds(owner, "archived")).toEqual([]);
+    expect(await listIds(member, "shared")).toEqual([document.id]);
+    expect(await lifecycle(document.id)).toEqual({
+      ...before,
+      archivedAt: null,
+    });
+  });
+
+  test("trash: the owner reads it read-only from Trash, a member gets 404 until restore gives the old role back", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    await share(owner, member, document.id, "viewer");
+    const before = await lifecycle(document.id);
+
+    await bulkOk(owner, "trash", [document.id]);
+
+    const ownerRead = await read(owner, document.id);
+    expect(ownerRead.status).toBe(200);
+    const ownerBody: unknown = await ownerRead.json();
+    // Before toMatchObject: Bun's matcher leaves its asymmetric matchers in
+    // the object it was given.
+    expect(documentResponseValidationSchema.safeParse(ownerBody).success).toBe(
+      true,
+    );
+    expect(ownerBody).toMatchObject({
+      access: "owner",
+      archivedAt: null,
+      trashedAt: expect.any(String),
+    });
+    expect(await listIds(owner, "trashed")).toEqual([document.id]);
+    expect(await listIds(owner, "owned")).toEqual([]);
+    expect(await listIds(owner, "archived")).toEqual([]);
+    expect(await listIds(member, "shared")).toEqual([]);
+
+    const memberRead = await read(member, document.id);
+    expect(memberRead.status).toBe(404);
+    expect(await memberRead.json()).toEqual(NOT_FOUND_BODY);
+
+    const trashed = await lifecycle(document.id);
+    expect(trashed.updatedAt).toEqual(before.updatedAt);
+    expect(trashed.version).toBe(before.version);
+
+    await bulkOk(owner, "restore", [document.id]);
+
+    const restored = await read(member, document.id);
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toMatchObject({
+      access: "viewer",
+      trashedAt: null,
+    });
+    expect(await listIds(owner, "owned")).toEqual([document.id]);
+    expect(await listIds(owner, "trashed")).toEqual([]);
+    expect(await lifecycle(document.id)).toEqual(before);
+  });
+
+  test("an archived document moved to Trash goes back to the archive on restore", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    await bulkOk(owner, "archive", [document.id]);
+    const { archivedAt } = await lifecycle(document.id);
+    await bulkOk(owner, "trash", [document.id]);
+
+    expect(await listIds(owner, "archived")).toEqual([]);
+    expect(await listIds(owner, "trashed")).toEqual([document.id]);
+
+    await bulkOk(owner, "restore", [document.id]);
+
+    expect(await listIds(owner, "archived")).toEqual([document.id]);
+    expect(await listIds(owner, "owned")).toEqual([]);
+    expect((await lifecycle(document.id)).archivedAt).toEqual(archivedAt);
+  });
+
+  test("several ids change together in one request", async () => {
+    const owner = await signUp();
+    const documents = [
+      await createDocument(owner),
+      await createDocument(owner),
+      await createDocument(owner),
+    ];
+    const ids = documents.map(({ id }) => id);
+
+    await bulkOk(owner, "trash", ids);
+
+    expect((await listIds(owner, "trashed")).sort()).toEqual([...ids].sort());
+    expect(await listIds(owner, "owned")).toEqual([]);
+  });
+
+  test("all or nothing: 404 before 403 before 409, and no row changes", async () => {
+    const owner = await signUp();
+    const stranger = await signUp();
+    const mine = await createDocument(owner);
+    const inTrash = await createDocument(owner);
+    const theirs = await createDocument(stranger);
+    const shared = await createDocument(stranger);
+    await share(stranger, owner, shared.id, "editor");
+    await bulkOk(owner, "trash", [inTrash.id]);
+    const rows = async () => {
+      return await Promise.all(
+        [mine, inTrash, theirs, shared].map(({ id }) => lifecycle(id)),
+      );
+    };
+    const before = await rows();
+
+    const cases: [BulkAction, string[], number, unknown][] = [
+      // Someone else's document: the whole request is a 404.
+      ["trash", [mine.id, theirs.id], 404, NOT_FOUND_BODY],
+      ["archive", [mine.id, crypto.randomUUID()], 404, NOT_FOUND_BODY],
+      // 404 wins over 403 and 409.
+      ["archive", [shared.id, inTrash.id, theirs.id], 404, NOT_FOUND_BODY],
+      // A member may not archive or trash the owner's document: 403.
+      ["trash", [mine.id, shared.id], 403, FORBIDDEN_BODY],
+      ["archive", [mine.id, shared.id], 403, FORBIDDEN_BODY],
+      ["restore", [shared.id], 403, FORBIDDEN_BODY],
+      // 403 wins over 409.
+      ["archive", [inTrash.id, shared.id], 403, FORBIDDEN_BODY],
+      // A document in Trash is neither archived nor unarchived: 409.
+      ["archive", [mine.id, inTrash.id], 409, IN_TRASH_BODY],
+      ["unarchive", [inTrash.id], 409, IN_TRASH_BODY],
+    ];
+
+    for (const [action, ids, status, body] of cases) {
+      const response = await bulk(owner, action, { ids });
+      expect({ action, ids, status: response.status }).toEqual({
+        action,
+        ids,
+        status,
+      });
+      expect(await response.json()).toEqual(body);
+    }
+
+    expect(await rows()).toEqual(before);
+  });
+
+  test("a member of a document in Trash gets 404 on every route, even restore", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    await share(owner, member, document.id, "editor");
+    await bulkOk(owner, "trash", [document.id]);
+
+    for (const action of [
+      "archive",
+      "unarchive",
+      "trash",
+      "restore",
+    ] as const) {
+      const response = await bulk(member, action, { ids: [document.id] });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(NOT_FOUND_BODY);
+    }
+  });
+
+  test("a repeat is a 204 that keeps the first time: a second trash does not extend the 30 days", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    const earlier = new Date(Date.now() - 5 * 24 * 60 * 60_000);
+
+    await bulkOk(owner, "archive", [document.id]);
+    await bulkOk(owner, "trash", [document.id]);
+    await database.client
+      .update(documentModel)
+      .set({ archivedAt: earlier, trashedAt: earlier })
+      .where(eq(documentModel.id, document.id));
+
+    await bulkOk(owner, "trash", [document.id]);
+    expect((await lifecycle(document.id)).trashedAt).toEqual(earlier);
+
+    await bulkOk(owner, "restore", [document.id]);
+    await bulkOk(owner, "restore", [document.id]);
+    await bulkOk(owner, "archive", [document.id]);
+    expect((await lifecycle(document.id)).archivedAt).toEqual(earlier);
+
+    await bulkOk(owner, "unarchive", [document.id]);
+    await bulkOk(owner, "unarchive", [document.id]);
+    expect(await lifecycle(document.id)).toMatchObject({
+      archivedAt: null,
+      trashedAt: null,
+    });
+  });
+
+  test("422: a body that is not 1 to 50 distinct UUIDs", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    const before = await lifecycle(document.id);
+
+    for (const body of [
+      {},
+      { ids: [] },
+      { ids: Array.from({ length: 51 }, () => crypto.randomUUID()) },
+      { ids: [document.id, document.id] },
+      { ids: [document.id, document.id.toUpperCase()] },
+      { ids: ["not-a-uuid"] },
+      { ids: [document.id], extra: true },
+      { ids: document.id },
+      "not json",
+    ]) {
+      const response = await bulk(owner, "trash", body);
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual(INVALID_IDS_BODY);
+    }
+
+    expect(await lifecycle(document.id)).toEqual(before);
+  });
+
+  test("413: a body over 4 KiB is refused before it is read; 401 without a session", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+
+    for (const action of [
+      "archive",
+      "unarchive",
+      "trash",
+      "restore",
+    ] as const) {
+      const large = await bulk(owner, action, {
+        ids: [document.id],
+        padding: "x".repeat(4096),
+      });
+      expect([action, large.status]).toEqual([action, 413]);
+      expect(await large.json()).toEqual(INVALID_IDS_BODY);
+    }
+
+    for (const action of [
+      "archive",
+      "unarchive",
+      "trash",
+      "restore",
+    ] as const) {
+      const response = await bulk(null, action, { ids: [document.id] });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+    }
+
+    expect((await lifecycle(document.id)).trashedAt).toBeNull();
+  });
+
+  test("archived and trashed lists page and count; Trash is ordered by when each was trashed", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+    const { id: c } = await createDocument(owner);
+    const ids = [a, b, c];
+    const now = Date.now();
+
+    await bulkOk(owner, "archive", ids);
+    await bulkOk(owner, "trash", ids);
+
+    // Trashed in the order b, a, c; edited in the order a, b, c.
+    for (const [id, trashedAgo, updatedAgo] of [
+      [a, 2, 3],
+      [b, 3, 2],
+      [c, 1, 1],
+    ] as const) {
+      await database.client
+        .update(documentModel)
+        .set({
+          trashedAt: new Date(now - trashedAgo * 60_000),
+          updatedAt: new Date(now - updatedAgo * 60_000),
+        })
+        .where(eq(documentModel.id, id));
+    }
+
+    const first = await list(owner, "trashed", "&pageSize=2");
+    expect(first.total).toBe(3);
+    expect(first.items.map(({ id }) => id)).toEqual([c, a]);
+    expect(documentListResponseValidationSchema.safeParse(first).success).toBe(
+      true,
+    );
+    expect(first.items[0]?.["trashedAt"]).toBe(
+      new Date(now - 60_000).toISOString(),
+    );
+    expect(await listIds(owner, "trashed", "&pageSize=2&page=2")).toEqual([b]);
+
+    await bulkOk(owner, "restore", ids);
+
+    const archived = await list(owner, "archived", "&pageSize=2");
+    expect(archived.total).toBe(3);
+    expect(archived.items.map(({ id }) => id)).toEqual([c, b]);
+    expect(await listIds(owner, "archived", "&pageSize=2&page=2")).toEqual([a]);
+    expect((await list(owner, "owned")).total).toBe(0);
+  });
+
+  test("a member's shared list and its total drop an archived or trashed document and get it back; the member has no archive or Trash of the owner's", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const document = await createDocument(owner);
+    await share(owner, member, document.id, "viewer");
+    const shared = async () => {
+      const body = await list(member, "shared");
+
+      return { ids: body.items.map(({ id }) => id), total: body.total };
+    };
+
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+
+    await bulkOk(owner, "archive", [document.id]);
+    expect(await shared()).toEqual({ ids: [], total: 0 });
+    expect(await list(member, "archived")).toMatchObject({
+      items: [],
+      total: 0,
+    });
+
+    await bulkOk(owner, "unarchive", [document.id]);
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+
+    await bulkOk(owner, "trash", [document.id]);
+    expect(await shared()).toEqual({ ids: [], total: 0 });
+    expect(await list(member, "trashed")).toMatchObject({
+      items: [],
+      total: 0,
+    });
+
+    await bulkOk(owner, "restore", [document.id]);
+    expect(await shared()).toEqual({ ids: [document.id], total: 1 });
+  });
+
+  test("archive, unarchive and restore take several ids; 50 ids pass through the route", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+
+    await bulkOk(owner, "archive", [a, b]);
+    expect((await listIds(owner, "archived")).sort()).toEqual([a, b].sort());
+    await bulkOk(owner, "unarchive", [a, b]);
+    expect(await listIds(owner, "archived")).toEqual([]);
+    await bulkOk(owner, "trash", [a, b]);
+    await bulkOk(owner, "restore", [a, b]);
+    expect((await listIds(owner, "owned")).sort()).toEqual([a, b].sort());
+
+    const content: DocumentContent = {
+      type: "doc",
+      content: [{ type: "paragraph" }],
+    };
+    const many = await database.client
+      .insert(documentModel)
+      .values(
+        Array.from({ length: 50 }, () => ({
+          ownerId: owner.id,
+          title: "Untitled",
+          content,
+        })),
+      )
+      .returning({ id: documentModel.id });
+    const ids = many.map(({ id }) => id);
+
+    await bulkOk(owner, "archive", ids);
+    expect((await list(owner, "archived", "&pageSize=50")).total).toBe(50);
+  });
+
+  test("a held lock on a document makes a trash wait for it: the rows are read FOR UPDATE", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    let release = (): void => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked = (): void => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+
+    const holder = database.transaction(async (executor) => {
+      await new DocumentRepository(database.client).findLifecycleForUpdate(
+        { ids: [document.id], userId: owner.id },
+        executor,
+      );
+      locked();
+      await released;
+    });
+
+    await isLocked;
+
+    let isAnswered = false;
+    const trashed = bulk(owner, "trash", { ids: [document.id] }).then(
+      (response) => {
+        isAnswered = true;
+
+        return response;
+      },
+    );
+
+    await Bun.sleep(200);
+    expect(isAnswered).toBe(false);
+
+    release();
+    await holder;
+    expect((await trashed).status).toBe(204);
+  });
+
+  test("trash and archive of the same documents at once, ids in either order: no deadlock, and the end state matches the answers", async () => {
+    const owner = await signUp();
+    const { id: a } = await createDocument(owner);
+    const { id: b } = await createDocument(owner);
+
+    const [trashed, archived] = await Promise.all([
+      bulk(owner, "trash", { ids: [a, b] }),
+      bulk(owner, "archive", { ids: [b, a] }),
+    ]);
+
+    expect(trashed.status).toBe(204);
+    expect([204, 409]).toContain(archived.status);
+
+    for (const id of [a, b]) {
+      const state = await lifecycle(id);
+
+      expect(state.trashedAt).toBeInstanceOf(Date);
+      // Archived only when the archive got its 204 (it ran first).
+      expect(state.archivedAt === null).toBe(archived.status === 409);
+    }
+  });
+
+  test("a listener that fails after the trash committed changes nothing for the caller: the documents are in Trash", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner);
+    const service = new DocumentService({
+      database,
+      documentRepository: new DocumentRepository(database.client),
+    });
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+
+    service.setLifecycleListener({
+      onDocumentsTrashed: () => Promise.reject(new Error("room failed")),
+    });
+
+    try {
+      expect(
+        await service.trash({ ids: [document.id], userId: owner.id }),
+      ).toBeUndefined();
+      expect(logged).toHaveBeenCalledTimes(1);
+    } finally {
+      logged.mockRestore();
+    }
+
+    expect((await lifecycle(document.id)).trashedAt).toBeInstanceOf(Date);
+  });
+
+  test("422: a scope that is none of the four", async () => {
+    const owner = await signUp();
+
+    for (const query of ["?scope=other", "?scope=archived&scope=trashed"]) {
+      const response = await request({
+        method: "GET",
+        path: `/documents${query}`,
+        token: owner.token,
+      });
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        message: "Invalid page or page size",
+      });
     }
   });
 });
