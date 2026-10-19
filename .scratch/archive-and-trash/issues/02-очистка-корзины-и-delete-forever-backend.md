@@ -1,7 +1,7 @@
 # 02 — Очистка корзины через 30 дней и Delete forever (backend)
 
 Type: task
-Status: claimed — 2026-10-19
+Status: done — 2026-10-19, PR #55
 Blocked by: 01
 Source: [ADR-0011](../../../docs/adr/0011-document-archive-and-trash.md), решения 5 и 7;
 решение владельца 1

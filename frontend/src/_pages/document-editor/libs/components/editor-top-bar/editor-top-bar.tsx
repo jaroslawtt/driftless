@@ -1,27 +1,32 @@
 import Link from "next/link";
 import { type FC, type ReactNode } from "react";
+import { ArchivedBadge } from "../archived-badge/archived-badge";
 import { CollaboratorPresence } from "../collaborator-presence/collaborator-presence";
+import { DocumentOptionsMenu } from "../document-options-menu/document-options-menu";
 import { DraftBadge } from "../draft-badge/draft-badge";
 import { SaveStatus } from "../save-status/save-status";
 import { ShareDialog } from "../share-dialog/share-dialog";
 import { ViewOnlyBadge } from "../view-only-badge/view-only-badge";
-import { Icon } from "~/libs/components/components";
-import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
 
 type Properties = {
   // The last breadcrumb: the document's name, as text or as a component
   // that follows a name being typed.
   title: ReactNode;
+  // The document is in Trash (ADR-0011): read-only, no connection.
+  isTrashed?: boolean;
 };
 
 // Breadcrumbs back to Documents, the Draft badge and the save state — or
 // "View only" for a member who may only read — (all from
 // DocumentSaveProvider, which the page puts around the top bar), who has the
 // document open now (CollaboratorPresence, from the room's presence), Share
-// with its dialog (the owner's, once the document exists) and More options,
-// which does nothing yet.
-const EditorTopBar: FC<Properties> = ({ title }) => {
+// with its dialog (the owner's, once the document exists) and More options
+// (DocumentOptionsMenu: the owner's Archive or Unarchive and Move to Trash).
+// An archived document shows "Archived" after the breadcrumb. A document
+// in Trash has no connection, so no save state, presence, Share or menu:
+// only the breadcrumb, and the page's Trash banner below.
+const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
   return (
     <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b px-5">
       <div className="flex min-w-0 items-center gap-2">
@@ -52,24 +57,18 @@ const EditorTopBar: FC<Properties> = ({ title }) => {
           </ol>
         </nav>
         <DraftBadge />
+        <ArchivedBadge />
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5">
-        <SaveStatus />
-        <ViewOnlyBadge />
-        <CollaboratorPresence />
-        <ShareDialog />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label="More options"
-          aria-disabled="true"
-          className="size-[30px] text-foreground-600"
-        >
-          <Icon name="more" className="size-[15px]" />
-        </Button>
-      </div>
+      {!isTrashed && (
+        <div className="flex shrink-0 items-center gap-2.5">
+          <SaveStatus />
+          <ViewOnlyBadge />
+          <CollaboratorPresence />
+          <ShareDialog />
+          <DocumentOptionsMenu />
+        </div>
+      )}
     </header>
   );
 };

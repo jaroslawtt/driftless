@@ -15,3 +15,7 @@ export {
   type ShareLinkActionResult,
 } from "./document-sharing.type";
 export { type ShareLinkJoinActionState } from "./share-link-join-action-state.type";
+export {
+  type DocumentLifecycleActionResult,
+  type DocumentLifecycleFailure,
+} from "./document-lifecycle-action-result.type";

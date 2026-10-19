@@ -38,7 +38,11 @@ type StoredDocument = {
 // editor's content check (contentError), a ticket refused with 404, or a
 // room rebuilt from the stored JSON while this tab was away
 // (reloaded-elsewhere: sending this tab's Y.Doc to it would double the
-// text), or a role change the page did not redraw for (access-changed). Each has its message and Reload; none reconnects by itself.
+// text), or a role change the page did not redraw for (access-changed).
+// trashed: the owner moved the document to Trash (4410, ADR-0011,
+// decision 6). Each has its message, and Reload — but trashed only for
+// the owner, whose reload shows the document in Trash; a member's would be
+// a 404. None reconnects by itself.
 type CollaborationFinalStatus =
   | "access-changed"
   | "access-revoked"
@@ -52,6 +56,7 @@ type CollaborationFinalStatus =
   | "reloaded-elsewhere"
   | "schema-mismatch"
   | "too-large"
+  | "trashed"
   | "unavailable";
 
 // Where a collaborative document's connection stands (ADR-0010, decision

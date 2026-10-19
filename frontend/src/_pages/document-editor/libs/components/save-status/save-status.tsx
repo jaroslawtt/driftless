@@ -1,5 +1,5 @@
 "use client";
-import { DocumentAccess } from "@shared/index";
+import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
 import { type FC, useState } from "react";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import {
@@ -29,6 +29,7 @@ const COLLABORATION_LABEL = {
   "access-revoked": "You no longer have access to this document.",
   unavailable: "This document is no longer available to you.",
   deleted: "This document was deleted.",
+  trashed: "This document was moved to Trash.",
   "cannot-open": "This document can't be opened for editing.",
   "protocol-conflict": "This document was changed elsewhere.",
   "too-large": "This document is too large to save.",
@@ -144,7 +145,7 @@ const StatusView: FC<StatusViewProperties> = ({
 
 type ConnectionStatusProperties = {
   status: CollaborationStatus;
-  isViewer: boolean;
+  access: DocumentAccessValue;
   // "Saved" once after a problem (useRecoveryAnnouncement in SaveStatus).
   announcement: string;
   onReload: () => void;
@@ -156,15 +157,20 @@ type ConnectionStatusProperties = {
 // while attempts go on, and a refusal for good — each with its message and
 // Reload, which starts over from the room's state. Offline and the
 // refusals are problems (alert). A viewer has no progress to show
-// (ViewOnlyBadge stands here), only a refusal.
+// (ViewOnlyBadge stands here), only a refusal. A document moved to Trash
+// (ADR-0011, decision 6) offers Reload to its owner only: the page loaded
+// again shows it in Trash, with Restore; a member's would be a 404.
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
-  isViewer,
+  access,
   announcement,
   onReload,
 }) => {
+  const isViewer = access === DocumentAccess.VIEWER;
   const isFinal = isCollaborationFinal(status);
   const isProblemStatus = isFinal || status === "offline";
+  const canReload =
+    isFinal && (status !== "trashed" || access === DocumentAccess.OWNER);
 
   if (isViewer && !isFinal) {
     return null;
@@ -176,7 +182,7 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
       problem={isProblemStatus ? COLLABORATION_LABEL[status] : ""}
       announcement={isViewer ? "" : announcement}
       onRetry={null}
-      onReload={isFinal ? onReload : null}
+      onReload={canReload ? onReload : null}
     />
   );
 };
@@ -238,7 +244,7 @@ const SaveStatus: FC = () => {
     return (
       <ConnectionStatus
         status={connectionStatus}
-        isViewer={access === DocumentAccess.VIEWER}
+        access={access}
         announcement={announcement}
         onReload={reloadWithoutPrompt}
       />

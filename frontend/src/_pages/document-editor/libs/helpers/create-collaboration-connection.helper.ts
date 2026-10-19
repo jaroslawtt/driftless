@@ -102,6 +102,9 @@ const getCloseOutcome = (code: number): CloseOutcome => {
     case CollaborationCloseCode.DOCUMENT_DELETED: {
       return "deleted";
     }
+    case CollaborationCloseCode.DOCUMENT_TRASHED: {
+      return "trashed";
+    }
     case CollaborationCloseCode.PROTOCOL_CONFLICT: {
       return "protocol-conflict";
     }

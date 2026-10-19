@@ -83,6 +83,25 @@ type DocumentSave = {
   // Reload after a connection refused for good): pressing it is the user's
   // choice to drop the edits that cannot be saved.
   reloadWithoutPrompt: () => void;
+  // Resolves once the room has acknowledged every change of this tab, or
+  // the connection stopped for good (nothing more will be saved): true.
+  // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
+  // (offline, a slow room), and at once when the connection goes (the
+  // page was left). Move to Trash waits for it, since the room
+  // closes with 4410 on trash and a change not yet in it would be lost
+  // (ticket archive-and-trash/03, «Решения»).
+  waitForSavedChanges: () => Promise<boolean>;
+  // The owner archived the document (ADR-0011): the "Archived" badge, and
+  // Unarchive instead of Archive in the menu.
+  isArchived: boolean;
+  // Archive or Unarchive went through: the badge and the menu follow at
+  // once, without waiting for router.refresh() to bring the page again
+  // (until then the menu would still offer what was just done).
+  setArchived: (isArchived: boolean) => void;
+  // Restore of a document in Trash: its banner, which held the focus, goes
+  // away, so the editor that mounts after the first sync takes it.
+  isTextFocusRequested: boolean;
+  requestTextFocus: () => void;
 };
 
 type Properties = PropsWithChildren<{
@@ -98,6 +117,11 @@ type Properties = PropsWithChildren<{
   // gets the document the first one made (ticket collaboration-debt/02).
   // The first value is kept for the page's life.
   draftId?: string;
+  // The document is in Trash (ADR-0011): the owner reads it, nobody edits
+  // it, and its ticket would be a 404, so the page opens no connection.
+  isTrashed?: boolean;
+  // The document is archived, as GET /documents/:id read it.
+  isArchived?: boolean;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -112,6 +136,9 @@ const CONNECTING: CollaborationConnectionState = {
 // How long a page that was left keeps trying to deliver its last changes
 // (sendAfterLeaving) before it gives up.
 const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
+
+// How long waitForSavedChanges waits for the room's acknowledgement.
+const SAVED_CHANGES_TIMEOUT = 10_000;
 
 // The page was left (a navigation inside the app) while this tab's changes
 // were not on the server: the new document was created after it was left,
@@ -287,11 +314,24 @@ const DocumentSaveProvider: FC<Properties> = ({
   access,
   user: { id: userId, name: userName },
   draftId: initialDraftId,
+  isTrashed = false,
+  isArchived = false,
   children,
 }) => {
   const router = useRouter();
   const isNew = initialDocument === null;
   const [draftStatus, setDraftStatus] = useState<DraftSaveStatus>("idle");
+  // Whether the document is archived: what the page last read, until this
+  // page archives or unarchives it. A new reading of the page wins again.
+  const [isTextFocusRequested, setIsTextFocusRequested] = useState(false);
+  const [archived, setArchivedState] = useState({
+    read: isArchived,
+    value: isArchived,
+  });
+
+  if (archived.read !== isArchived) {
+    setArchivedState({ read: isArchived, value: isArchived });
+  }
   // The key every create of this draft carries; a new one when the first
   // create finds it taken by another Y.Doc (`create`).
   const draftKey = useRef(initialDraftId);
@@ -331,6 +371,12 @@ const DocumentSaveProvider: FC<Properties> = ({
   );
   const [connectionState, setConnectionState] = useState(CONNECTING);
   const connection = useRef<CollaborationConnection | null>(null);
+  // The connection's last status, and who waits for this tab's changes to
+  // be acknowledged (waitForSavedChanges): each is told every new state.
+  const lastStatus = useRef<CollaborationConnectionState["status"]>(
+    CONNECTING.status,
+  );
+  const savedChangesWaiters = useRef(new Set<(isCancelled: boolean) => void>());
   const editor = useRef<Editor | null>(null);
   const isCreating = useRef(false);
   const isMounted = useRef(false);
@@ -531,12 +577,13 @@ const DocumentSaveProvider: FC<Properties> = ({
   const documentId = document?.id ?? null;
 
   useEffect(() => {
-    if (documentId === null) {
+    if (documentId === null || isTrashed) {
       return;
     }
 
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
+    const waiters = savedChangesWaiters.current;
     let lastConnectionStatus: CollaborationConnectionState["status"] =
       CONNECTING.status;
     const current = createCollaborationConnection({
@@ -549,7 +596,12 @@ const DocumentSaveProvider: FC<Properties> = ({
       getTicket: collaborationTicketAction,
       onStateChange: (state) => {
         lastConnectionStatus = state.status;
+        lastStatus.current = state.status;
         setConnectionState(state);
+
+        for (const waiter of waiters) {
+          waiter(false);
+        }
       },
       onAccessChange: () => {
         router.refresh();
@@ -562,6 +614,13 @@ const DocumentSaveProvider: FC<Properties> = ({
     return (): void => {
       current.destroy();
       connection.current = null;
+
+      // Nobody waits on a connection that is gone: the page was left, or
+      // the connection is made again. A Move to Trash still waiting gives
+      // up (false) at once, not 10 s later on whatever page is open then.
+      for (const waiter of waiters) {
+        waiter(true);
+      }
 
       // Left with changes the room has not acknowledged: they go on through
       // a connection of their own. Not after a refusal for good — the room
@@ -581,7 +640,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         });
       }
     };
-  }, [yDocument, awareness, documentId, access, router]);
+  }, [yDocument, awareness, documentId, isTrashed, access, router]);
 
   const isGuarded =
     draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;
@@ -634,11 +693,55 @@ const DocumentSaveProvider: FC<Properties> = ({
         isReloadRequested.current = true;
         reloadPage();
       },
+      isTextFocusRequested,
+      requestTextFocus: (): void => {
+        setIsTextFocusRequested(true);
+      },
+      isArchived: archived.value,
+      setArchived: (value): void => {
+        setArchivedState((current) => ({ ...current, value }));
+      },
+      waitForSavedChanges: (): Promise<boolean> => {
+        const pendingChanges = pendingChangesRef.current;
+        const waiters = savedChangesWaiters.current;
+        const isSettled = (): boolean => {
+          return (
+            pendingChanges.made <= pendingChanges.confirmed ||
+            isCollaborationFinal(lastStatus.current)
+          );
+        };
+
+        if (isSettled()) {
+          return Promise.resolve(true);
+        }
+
+        return new Promise((resolve) => {
+          const finish = (isSaved: boolean): void => {
+            clearTimeout(timer);
+            waiters.delete(check);
+            resolve(isSaved);
+          };
+          const check = (isCancelled: boolean): void => {
+            if (isCancelled) {
+              finish(false);
+            } else if (isSettled()) {
+              finish(true);
+            }
+          };
+          const timer = setTimeout(() => {
+            finish(false);
+          }, SAVED_CHANGES_TIMEOUT);
+
+          waiters.add(check);
+        });
+      },
     }),
     [
       draftStatus,
       document,
       isNew,
+      isTextFocusRequested,
+      archived.value,
       access,
       yDocument,
       awareness,

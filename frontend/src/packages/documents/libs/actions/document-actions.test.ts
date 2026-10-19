@@ -2,6 +2,11 @@ import { DocumentValidationRule } from "@shared/index";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentCreateAction } from "./document-create.action";
+import { documentsArchiveAction } from "./documents-archive.action";
+import { documentsPurgeAction } from "./documents-purge.action";
+import { documentsRestoreAction } from "./documents-restore.action";
+import { documentsTrashAction } from "./documents-trash.action";
+import { documentsUnarchiveAction } from "./documents-unarchive.action";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -224,5 +229,117 @@ describe("documentCreateAction", () => {
     await expect(documentCreateAction({ state: STATE })).rejects.toThrow(
       "NEXT_REDIRECT /session-expired",
     );
+  });
+});
+
+// Архив и корзина (ADR-0011, решение 5): один маршрут на действие, тело
+// { ids }, ответ 204.
+describe.each([
+  ["documentsArchiveAction", documentsArchiveAction, "/archive"],
+  ["documentsUnarchiveAction", documentsUnarchiveAction, "/unarchive"],
+  ["documentsTrashAction", documentsTrashAction, "/trash"],
+  ["documentsRestoreAction", documentsRestoreAction, "/restore"],
+  ["documentsPurgeAction", documentsPurgeAction, "/purge"],
+])("%s", (_name, action, path) => {
+  const OTHER_ID = "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a";
+  const stubNoContent = (): ReturnType<typeof vi.fn> => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    return fetchMock;
+  };
+
+  it(`POST /documents${path} с { ids } и токеном сессии; 204 — success`, async () => {
+    const fetchMock = stubNoContent();
+
+    expect(await action([ID, OTHER_ID], `/documents/${ID}`)).toEqual({
+      status: "success",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const { url, init } = getRequest(fetchMock);
+
+    expect(url).toBe(`http://localhost:3001/documents${path}`);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ ids: [ID, OTHER_ID] });
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      `Bearer ${TOKEN}`,
+    );
+  });
+
+  it.each([
+    ["не UUID", ["not-a-uuid"]],
+    ["пустой список", []],
+    ["повтор id", [ID, ID]],
+    [
+      "больше предела",
+      Array.from(
+        { length: DocumentValidationRule.BULK_IDS_MAX + 1 },
+        (_, index) =>
+          `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+      ),
+    ],
+    ["не массив", "oops"],
+  ])("%s — invalid без запроса", async (_case, ids) => {
+    const fetchMock = stubNoContent();
+
+    expect(await action(ids as string[])).toEqual({
+      status: "error",
+      reason: "invalid",
+      message: "Something went wrong. Please try again.",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("401 уводит на /session-expired с путём страницы", async () => {
+    stubFetch(401, { message: "Authentication required" });
+
+    await expect(action([ID], `/documents/${ID}`)).rejects.toThrow(
+      `NEXT_REDIRECT /session-expired?next=${encodeURIComponent(`/documents/${ID}`)}`,
+    );
+  });
+
+  it("401 с чужим адресом в next — /session-expired без next", async () => {
+    stubFetch(401, { message: "Authentication required" });
+
+    await expect(action([ID], "//evil.example")).rejects.toThrow(
+      /^NEXT_REDIRECT \/session-expired$/,
+    );
+  });
+
+  it.each([
+    [409, "conflict", "Document is in Trash"],
+    [404, "not-found", "Document not found"],
+    [
+      403,
+      "forbidden",
+      "You do not have permission to do this with the document",
+    ],
+    [422, "invalid", "Invalid document ids"],
+    [413, "invalid", "Payload too large"],
+    [500, "error", "Internal server error"],
+  ])(
+    "ответ %i — отказ %s с сообщением backend",
+    async (code, reason, message) => {
+      stubFetch(code, { message });
+
+      expect(await action([ID])).toEqual({ status: "error", reason, message });
+    },
+  );
+
+  it("backend недоступен — error с общим сообщением", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new TypeError("fetch failed"))),
+    );
+
+    expect(await action([ID])).toEqual({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong. Please try again.",
+    });
   });
 });

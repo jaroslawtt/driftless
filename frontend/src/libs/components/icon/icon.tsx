@@ -57,6 +57,14 @@ const ICON_PATHS = {
       <path d="M10 12h4" />
     </>
   ),
+  // A bin with a lid: Move to Trash and the Trash tab (ADR-0011).
+  trash: (
+    <>
+      <path d="M4 7h16" />
+      <path d="M9 7V4h6v3" />
+      <path d="M6 7l1 13h10l1-13" />
+    </>
+  ),
   chevronDown: <path d="M6 9l6 6 6-6" />,
   grid: (
     <>

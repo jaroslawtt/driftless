@@ -47,12 +47,32 @@ import {
   documentCreateAction,
   type DocumentSaveResponse,
   documentSharingGetAction,
+  documentsArchiveAction,
+  documentsPurgeAction,
+  documentsRestoreAction,
+  documentsTrashAction,
+  documentsUnarchiveAction,
 } from "~/packages/documents/documents";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 // Один объект на все вызовы, как у настоящего роутера.
-const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
+
+// Уведомления sonner: какое сообщение и с какой кнопкой страница показывает.
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+);
+
+vi.mock("sonner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("sonner")>()),
+  toast,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => router),
@@ -95,6 +115,13 @@ vi.mock("~/packages/documents/documents", () => ({
   shareLinkRegenerateAction: vi.fn(),
   documentMemberUpdateAction: vi.fn(),
   documentMemberDeleteAction: vi.fn(),
+  // Архив и корзина (archive-and-trash/03): маршруты проверяет
+  // document-actions.test.ts, здесь — кто и когда их зовёт.
+  documentsArchiveAction: vi.fn(() => Promise.resolve({ status: "success" })),
+  documentsUnarchiveAction: vi.fn(() => Promise.resolve({ status: "success" })),
+  documentsTrashAction: vi.fn(() => Promise.resolve({ status: "success" })),
+  documentsRestoreAction: vi.fn(() => Promise.resolve({ status: "success" })),
+  documentsPurgeAction: vi.fn(() => Promise.resolve({ status: "success" })),
 }));
 
 // jsdom не перезагружает страницу, а location.reload не подменить шпионом.
@@ -556,13 +583,13 @@ describe("DocumentEditorPage", () => {
     ).toHaveTextContent(`${USER.fullName} (you)`);
 
     // Share у владельца рабочая и открывает диалог (share-dialog.test.tsx);
-    // More options пока ничего не делает.
+    // More options — меню архива и корзины (archive-and-trash/03).
     expect(screen.getByRole("button", { name: "Share" })).not.toHaveAttribute(
       "aria-disabled",
     );
     expect(
       screen.getByRole("button", { name: "More options" }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled");
     expect(screen.queryByText("View only")).toBeNull();
 
     // Панель форматирования рабочая, как только редактор создан.
@@ -2570,6 +2597,8 @@ describe("совместная правка (ADR-0010)", () => {
     ["invalid-change", "This change couldn't be saved."],
     ["schema-mismatch", "A new version is available."],
     ["deleted", "This document was deleted."],
+    // Владельцу Reload открывает документ в корзине (archive-and-trash/03).
+    ["trashed", "This document was moved to Trash."],
     ["too-large", "This document is too large to save."],
     ["reloaded-elsewhere", "This document was reloaded elsewhere."],
     ["unavailable", "This document is no longer available to you."],
@@ -2670,5 +2699,792 @@ describe("совместная правка (ADR-0010)", () => {
     cleanup();
 
     expect(connection.destroy).toHaveBeenCalledOnce();
+  });
+});
+
+describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => {
+  const DOCUMENT_PATH = `/documents/${DOCUMENT_ID}`;
+  // Одно уведомление на Move to Trash: «Moving to Trash…», затем итог.
+  const TRASH_TOAST_ID = `trash:${DOCUMENT_ID}`;
+  // Удалён 10 марта этого года: навсегда — 9 апреля, без года.
+  const TRASHED_AT = `${new Date().getUTCFullYear()}-03-10T10:00:00.000Z`;
+
+  const renderDocument = async (
+    patch: Record<string, unknown>,
+  ): Promise<void> => {
+    stubBackend(
+      { ...getBackendDocument(), ...patch },
+      getRecentList({ withCurrent: false }),
+    );
+    render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+  };
+
+  const getMoreOptions = (): HTMLElement => {
+    return within(screen.getByRole("banner")).getByRole("button", {
+      name: "More options",
+    });
+  };
+
+  // Меню открывается клавиатурой, как у пользователя без мыши. Фокус
+  // сначала на кнопку: иначе jsdom шлёт окну blur, когда меню забирает
+  // фокус, и Radix закрывает меню.
+  const openMenu = async (): Promise<HTMLElement> => {
+    act(() => {
+      getMoreOptions().focus();
+    });
+    fireEvent.keyDown(getMoreOptions(), { key: "Enter" });
+
+    return await screen.findByRole("menu");
+  };
+
+  const getMenuItems = (menu: HTMLElement): string[] => {
+    return within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+  };
+
+  const chooseItem = async (name: string): Promise<void> => {
+    const menu = await openMenu();
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name }));
+  };
+
+  it("владелец активного документа: Archive и Move to Trash, без бейджа", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    expect(getMoreOptions()).toHaveAttribute("aria-haspopup", "menu");
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Archive",
+      "Move to Trash",
+    ]);
+    expect(screen.queryByText("Archived")).toBeNull();
+  });
+
+  it("Archive и перерисовка страницы с archivedAt не пересоздают соединение", async () => {
+    stubBackend(getBackendDocument(), getRecentList({ withCurrent: false }));
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+
+    const connection = getConnection();
+
+    await chooseItem("Archive");
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledOnce();
+    });
+    // Что принёс бы router.refresh: тот же документ, уже в архиве.
+    stubBackend(
+      { ...getBackendDocument(), archivedAt: "2026-10-19T10:00:00.000Z" },
+      getRecentList({ withCurrent: false }),
+    );
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+    await findEditor();
+
+    expect(createCollaborationConnection).toHaveBeenCalledOnce();
+    expect(connection.destroy).not.toHaveBeenCalled();
+    expect(getSaveStatus()).toHaveTextContent("Saved");
+  });
+
+  it("Archive: action с id и путём страницы, уведомление, без router.refresh", async () => {
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Archive");
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledOnce();
+    });
+    // Перерисовка страницы, создавшей документ, заменила бы её страницей
+    // [id] с новым соединением (archive-and-trash/03, «Решения»).
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      DOCUMENT_PATH,
+    );
+    expect(documentsUnarchiveAction).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Document archived");
+    // Бейдж и меню — из состояния провайдера.
+    expect(
+      within(screen.getByRole("banner")).getByText("Archived"),
+    ).toBeVisible();
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Unarchive",
+      "Move to Trash",
+    ]);
+  });
+
+  it("новое чтение страницы побеждает: refresh без archivedAt снимает бейдж", async () => {
+    stubBackend(
+      { ...getBackendDocument(), archivedAt: "2026-10-01T10:00:00.000Z" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    await findEditor();
+    expect(
+      within(screen.getByRole("banner")).getByText("Archived"),
+    ).toBeVisible();
+
+    stubBackend(getBackendDocument(), getRecentList({ withCurrent: false }));
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("banner")).queryByText("Archived"),
+      ).toBeNull();
+    });
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Archive",
+      "Move to Trash",
+    ]);
+  });
+
+  it("Archive отказан: сообщение backend, страница не перерисовывается, меню снова открывается", async () => {
+    vi.mocked(documentsArchiveAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "conflict",
+      message: "Document is in Trash",
+    });
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Archive");
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Document is in Trash",
+      );
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Archive",
+      "Move to Trash",
+    ]);
+  });
+
+  it("архивный документ: бейдж Archived у крошек, в меню Unarchive", async () => {
+    await renderDocument({ archivedAt: "2026-10-01T10:00:00.000Z" });
+    await findEditor();
+
+    const badge = within(screen.getByRole("banner")).getByText("Archived");
+
+    expect(badge.previousElementSibling).toBe(
+      screen.getByRole("navigation", { name: "Breadcrumb" }),
+    );
+    // Правится как обычно.
+    expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Unarchive",
+      "Move to Trash",
+    ]);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unarchive" }));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledOnce();
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole("banner")).queryByText("Archived"),
+    ).toBeNull();
+    expect(documentsUnarchiveAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      DOCUMENT_PATH,
+    );
+    expect(documentsArchiveAction).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      "Document unarchived",
+    );
+  });
+
+  it.each(["editor", "viewer"] as const)(
+    "участник (%s): More options неактивна, меню не открывается; бейдж архива виден",
+    async (access) => {
+      await renderDocument({
+        access,
+        archivedAt: "2026-10-01T10:00:00.000Z",
+      });
+      await findEditor();
+
+      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.keyDown(getMoreOptions(), { key: "Enter" });
+      fireEvent.pointerDown(getMoreOptions(), { button: 0 });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(
+        within(screen.getByRole("banner")).getByText("Archived"),
+      ).toBeVisible();
+    },
+  );
+
+  it("Move to Trash без вопроса: action, переход на /, уведомление с Undo, Undo восстанавливает", async () => {
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Move to Trash");
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(documentsTrashAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      DOCUMENT_PATH,
+    );
+    expect(toast).toHaveBeenCalledOnce();
+
+    const [message, options] = toast.mock.calls[0] as [
+      string,
+      { duration: number; action: { label: string; onClick: () => void } },
+    ];
+
+    expect(message).toBe("Moved to Trash");
+    expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Moving to Trash…", {
+      id: TRASH_TOAST_ID,
+    });
+    expect(options).toMatchObject({ id: TRASH_TOAST_ID });
+    expect(options.action.label).toBe("Undo");
+    expect(options.duration).toBe(8000);
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+
+    options.action.onClick();
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      "/",
+    );
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Document restored");
+  });
+
+  it("Undo отказан: сообщение, список не перерисовывается", async () => {
+    vi.mocked(documentsRestoreAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "not-found",
+      message: "Document not found",
+    });
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Move to Trash");
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+
+    const [, options] = toast.mock.calls[0] as [
+      string,
+      { action: { onClick: () => void } },
+    ];
+
+    options.action.onClick();
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Document not found");
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("Move to Trash отказан: сообщение, остаёмся на странице", async () => {
+    vi.mocked(documentsTrashAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong. Please try again.",
+    });
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Move to Trash");
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Something went wrong. Please try again.",
+        { id: TRASH_TOAST_ID },
+      );
+    });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("Move to Trash ждёт ack неподтверждённых правок этой вкладки, затем удаляет", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    const connection = getConnection();
+
+    connection.options.pendingChanges.made = 2;
+    connection.options.pendingChanges.confirmed = 1;
+    act(() => {
+      connection.emit({ status: "saving", hasUnconfirmedChanges: true });
+    });
+    await chooseItem("Move to Trash");
+    // Пока ждём, меню не открывается второй раз.
+    await waitFor(() => {
+      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
+    });
+    fireEvent.keyDown(getMoreOptions(), { key: "Enter" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(documentsTrashAction).not.toHaveBeenCalled();
+
+    // Состояние меняется, но ack покрыл не всё — ещё ждём.
+    act(() => {
+      connection.emit({ status: "saving" });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(documentsTrashAction).not.toHaveBeenCalled();
+
+    connection.options.pendingChanges.confirmed = 2;
+    act(() => {
+      connection.emit({ status: "saved", hasUnconfirmedChanges: false });
+    });
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+    });
+    expect(documentsTrashAction).toHaveBeenCalledOnce();
+  });
+
+  it("Move to Trash: ack не пришёл за 10 s — не удаляет, сообщение о несохранённых правках", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    const connection = getConnection();
+
+    connection.options.pendingChanges.made = 1;
+    act(() => {
+      connection.emit({ status: "offline", hasUnconfirmedChanges: true });
+    });
+    const menu = await openMenu();
+
+    // Часы подменены после открытия меню: findByRole ждёт на setTimeout.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(
+      within(menu).getByRole("menuitem", { name: "Move to Trash" }),
+    );
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "Your latest changes aren't saved yet. Try again once they are.",
+      { id: TRASH_TOAST_ID },
+    );
+    expect(documentsTrashAction).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("Move to Trash после отказа соединения насовсем не ждёт: правки уже не сохранить", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    const connection = getConnection();
+
+    connection.options.pendingChanges.made = 1;
+    act(() => {
+      connection.emit({ status: "too-large", hasUnconfirmedChanges: true });
+    });
+    await chooseItem("Move to Trash");
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+    });
+    expect(documentsTrashAction).toHaveBeenCalledOnce();
+  });
+
+  it("новый документ: More options неактивна до первой правки, потом меню владельца", async () => {
+    const { editor } = await renderNewDocument();
+
+    expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
+
+    act(() => {
+      editor.commands.insertContent("Plan");
+    });
+
+    await waitFor(() => {
+      expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+    });
+    expect(getMenuItems(await openMenu())).toEqual([
+      "Archive",
+      "Move to Trash",
+    ]);
+
+    // Страница, создавшая документ, остаётся маршрутом /documents/new:
+    // router.refresh нарисовал бы вместо неё страницу [id] с новым
+    // соединением. Бейдж — из состояния провайдера, соединение то же.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole("banner")).getByText("Archived"),
+      ).toBeVisible();
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(createCollaborationConnection).toHaveBeenCalledOnce();
+    expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+      [CREATED_ID],
+      `/documents/${CREATED_ID}`,
+    );
+  });
+
+  it.each(["editor", "viewer"] as const)(
+    "4410 у участника (%s): «moved to Trash» без Reload, редактор только для чтения",
+    async (access) => {
+      await renderDocument({ access });
+
+      const { editor } = await findEditor();
+
+      act(() => {
+        getConnection().emit({ status: "trashed" });
+      });
+
+      expect(getSaveAlert()).toHaveTextContent(
+        "This document was moved to Trash.",
+      );
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      expect(editor.isEditable).toBe(false);
+    },
+  );
+
+  it("уход со страницы, пока Move to Trash ждёт ack: ничего не удаляется, уведомление убрано", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    const connection = getConnection();
+
+    connection.options.pendingChanges.made = 1;
+    act(() => {
+      connection.emit({ status: "offline", hasUnconfirmedChanges: true });
+    });
+    await chooseItem("Move to Trash");
+    await waitFor(() => {
+      expect(toast.loading).toHaveBeenCalledOnce();
+    });
+
+    cleanup();
+
+    // Сразу, а не через 10 s на чужой странице.
+    await waitFor(() => {
+      expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith(TRASH_TOAST_ID);
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(documentsTrashAction).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("уход со страницы, пока запрос trash в пути: документ удалён, но страница не уводится на /", async () => {
+    let finish: (value: { status: "success" }) => void = () => {};
+
+    vi.mocked(documentsTrashAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Move to Trash");
+    await waitFor(() => {
+      expect(documentsTrashAction).toHaveBeenCalledOnce();
+    });
+
+    cleanup();
+    finish({ status: "success" });
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(toast.mock.calls[0]?.[0]).toBe("Moved to Trash");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("Archive в пути: кнопка aria-disabled, меню не открывается, второго запроса нет", async () => {
+    let finish: (value: { status: "success" }) => void = () => {};
+
+    vi.mocked(documentsArchiveAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Archive");
+    await waitFor(() => {
+      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
+    });
+
+    act(() => {
+      getMoreOptions().focus();
+    });
+    fireEvent.keyDown(getMoreOptions(), { key: "Enter" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(documentsArchiveAction).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      finish({ status: "success" });
+      await Promise.resolve();
+    });
+    expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+  });
+
+  it.each(["editor", "viewer"] as const)(
+    "участник (%s): неактивная More options выглядит как прежде, не бледнеет",
+    async (access) => {
+      await renderDocument({ access });
+      await findEditor();
+
+      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
+      // Как до меню: только `disabled:` кнопки, без бледности по aria-disabled.
+      expect(getMoreOptions().className).not.toContain(
+        "aria-disabled:opacity-50",
+      );
+    },
+  );
+
+  it("удалённый у владельца: без соединения, статичный текст, полоса корзины", async () => {
+    await renderDocument({ trashedAt: TRASHED_AT });
+
+    expect(createCollaborationConnection).not.toHaveBeenCalled();
+
+    const banner = screen.getByRole("region", { name: "Document in Trash" });
+
+    expect(banner).toHaveTextContent(
+      "This document is in Trash. It will be deleted forever on 9 Apr.",
+    );
+    expect(
+      within(banner)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Restore", "Delete forever"]);
+    // Текст на месте, только для чтения: редактора и панели нет.
+    expect(screen.getByRole("heading", { name: "Weekly plan" })).toBeVisible();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
+    // Ни статуса, ни присутствия, ни Share, ни меню: соединения нет.
+    const topBar = screen.getByRole("banner");
+
+    expect(within(topBar).queryByRole("button")).toBeNull();
+    expect(within(topBar).queryByRole("alert")).toBeNull();
+    expect(
+      within(topBar).queryByRole("list", { name: "People in this document" }),
+    ).toBeNull();
+    expect(screen.queryByText("Connecting…")).toBeNull();
+    // Пока ждём проверки: соединения нет и через макрозадачу.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(createCollaborationConnection).not.toHaveBeenCalled();
+  });
+
+  it("удалённый: Restore зовёт action и перерисовывает страницу; после неё редактор с соединением", async () => {
+    stubBackend(
+      { ...getBackendDocument(), trashedAt: TRASHED_AT },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      DOCUMENT_PATH,
+    );
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Document restored");
+
+    // router.refresh приносит документ уже не в корзине.
+    stubBackend(getBackendDocument(), getRecentList({ withCurrent: false }));
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    const { textbox } = await findEditor();
+
+    expect(createCollaborationConnection).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("region", { name: "Document in Trash" }),
+    ).toBeNull();
+    // Кнопка Restore с фокусом ушла: фокус в тексте, а не на body.
+    await waitFor(() => {
+      expect(textbox).toHaveFocus();
+    });
+  });
+
+  it("удалённый: Restore отказан — сообщение, без перерисовки", async () => {
+    vi.mocked(documentsRestoreAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong. Please try again.",
+    });
+    await renderDocument({ trashedAt: TRASHED_AT });
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Something went wrong. Please try again.",
+      );
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("удалённый: пока Restore в пути, второй Restore и Delete forever ничего не делают", async () => {
+    let finish: (value: { status: "success" }) => void = () => {};
+
+    vi.mocked(documentsRestoreAction).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await renderDocument({ trashedAt: TRASHED_AT });
+
+    const restore = screen.getByRole("button", { name: "Restore" });
+    const purge = screen.getByRole("button", { name: "Delete forever" });
+
+    fireEvent.click(restore);
+    await waitFor(() => {
+      expect(restore).toHaveAttribute("aria-disabled", "true");
+    });
+    expect(purge).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(restore);
+    fireEvent.click(purge);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(documentsRestoreAction).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await act(async () => {
+      finish({ status: "success" });
+      await Promise.resolve();
+    });
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("удалённый: пока Delete forever в пути, Restore ничего не делает", async () => {
+    vi.mocked(documentsPurgeAction).mockReturnValueOnce(new Promise(() => {}));
+    await renderDocument({ trashedAt: TRASHED_AT });
+    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete forever",
+      }),
+    );
+
+    const restore = screen.getByRole("button", { name: "Restore" });
+
+    await waitFor(() => {
+      expect(restore).toHaveAttribute("aria-disabled", "true");
+    });
+    fireEvent.click(restore);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("удалённый: диалог Delete forever с клавиатуры — фокус на Cancel, Escape закрывает без удаления", async () => {
+    await renderDocument({ trashedAt: TRASHED_AT });
+
+    const trigger = screen.getByRole("button", { name: "Delete forever" });
+
+    // Enter на кнопке — это её click: jsdom его сам не порождает.
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "Cancel" }),
+      ).toHaveFocus();
+    });
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+  });
+
+  it("удалённый: Delete forever сначала спрашивает; Cancel ничего не удаляет", async () => {
+    await renderDocument({ trashedAt: TRASHED_AT });
+    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete this document forever?",
+    });
+
+    expect(dialog).toHaveTextContent(
+      "“Weekly plan” will be deleted for everyone it’s shared with. This can’t be undone.",
+    );
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("удалённый: Delete forever подтверждён — action и переход на /?tab=trashed", async () => {
+    await renderDocument({ trashedAt: TRASHED_AT });
+    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete forever" }),
+    );
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/?tab=trashed");
+    });
+    expect(documentsPurgeAction).toHaveBeenCalledExactlyOnceWith(
+      [DOCUMENT_ID],
+      DOCUMENT_PATH,
+    );
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      "Document deleted forever",
+    );
+  });
+
+  it("удалённый: Delete forever отказан — сообщение, остаёмся на странице", async () => {
+    vi.mocked(documentsPurgeAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "conflict",
+      message: "Document is not in Trash",
+    });
+    await renderDocument({ trashedAt: TRASHED_AT });
+    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete forever",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Document is not in Trash",
+      );
+    });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
   });
 });

@@ -1,8 +1,12 @@
 export { CollaborativeDocumentWorkspace } from "./collaborative-document-workspace/collaborative-document-workspace";
 export { DocumentSaveProvider } from "./document-save-provider/document-save-provider";
-export { DocumentWorkspace } from "./document-workspace/document-workspace";
+export {
+  DocumentWorkspace,
+  PendingDocumentWorkspace,
+} from "./document-workspace/document-workspace";
 export { DraftDocumentProvider } from "./draft-document-provider/draft-document-provider";
 export { DraftDocumentTitle } from "./draft-document-title/draft-document-title";
 export { EditorTopBar } from "./editor-top-bar/editor-top-bar";
 export { NewDocumentWorkspace } from "./new-document-workspace/new-document-workspace";
 export { RecentDocumentsNav } from "./recent-documents-nav/recent-documents-nav";
+export { TrashedDocumentBanner } from "./trashed-document-banner/trashed-document-banner";

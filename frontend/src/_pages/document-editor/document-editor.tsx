@@ -9,10 +9,15 @@ import {
   DraftDocumentTitle,
   EditorTopBar,
   NewDocumentWorkspace,
+  PendingDocumentWorkspace,
   RecentDocumentsNav,
+  TrashedDocumentBanner,
 } from "./libs/components/components";
 import { RECENT_DOCUMENTS_LIMIT } from "./libs/constants/constants";
-import { getDocumentLabels } from "./libs/helpers/helpers";
+import {
+  getDocumentLabels,
+  getTrashDeletionLabel,
+} from "./libs/helpers/helpers";
 import { type EditorRecentDocument } from "./libs/types/types";
 import { AppSidebar } from "~/libs/components/components";
 import { AppRoute } from "~/libs/enums/enums";
@@ -70,6 +75,12 @@ const getRecentDocuments = async (
 // rejected session redirects before the first byte. An id
 // the backend does not know — malformed, missing or someone else's — is a
 // 404.
+//
+// A document in Trash reaches this page only for its owner (a member gets
+// the 404; ADR-0011, decision 2). It is read, not edited: its ticket would
+// be a 404, so the provider opens no connection (isTrashed), the text is
+// the static HTML, read-only, and a banner above it says when it goes for
+// good, with Restore and Delete forever (TrashedDocumentBanner).
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { id } = await params;
   const now = new Date();
@@ -88,17 +99,23 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     document,
     now,
   );
+  const isTrashed = document.trashedAt !== null;
 
   return (
     // Keyed by the access too: the provider decides once, when it is
     // created, whether this page saves at all. A soft navigation that brings
     // the same document with another role (the owner changed it) starts the
     // page's editing part over — the saver, the editor and its toolbar.
+    // Restore of a document in Trash (its router.refresh) needs no key of
+    // its own: the provider connects as soon as `isTrashed` turns false,
+    // and the editor mounts in place of the static text.
     <DocumentSaveProvider
       key={`${document.id}:${document.access}`}
       document={{ id: document.id, version: document.version }}
       access={document.access}
       user={{ id: userId, name: fullName }}
+      isTrashed={isTrashed}
+      isArchived={document.archivedAt !== null}
     >
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
@@ -118,13 +135,30 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
           />
         </AppSidebar>
         <main className="flex min-w-0 flex-1 flex-col">
-          <EditorTopBar title={document.title} />
-          <CollaborativeDocumentWorkspace
-            title={document.title}
-            editedLabel={editedLabel}
-            createdLabel={createdLabel}
-            content={document.content}
-          />
+          <EditorTopBar title={document.title} isTrashed={isTrashed} />
+          {document.trashedAt === null ? (
+            <CollaborativeDocumentWorkspace
+              title={document.title}
+              editedLabel={editedLabel}
+              createdLabel={createdLabel}
+              content={document.content}
+            />
+          ) : (
+            <>
+              <TrashedDocumentBanner
+                documentId={document.id}
+                title={document.title}
+                deletionLabel={getTrashDeletionLabel(document.trashedAt, now)}
+              />
+              <PendingDocumentWorkspace
+                title={document.title}
+                editedLabel={editedLabel}
+                createdLabel={createdLabel}
+                content={document.content}
+                isEditable={false}
+              />
+            </>
+          )}
         </main>
       </div>
     </DocumentSaveProvider>

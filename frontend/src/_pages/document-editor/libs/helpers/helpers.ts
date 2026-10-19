@@ -30,3 +30,4 @@ export {
   resetColumnWidths,
   resizeColumn,
 } from "./table-column-width.helper";
+export { getTrashDeletionLabel } from "./get-trash-deletion-label.helper";
