@@ -1224,7 +1224,12 @@ describe("GET /documents", () => {
 
     const setDates = async (
       id: string,
-      dates: { createdAt?: Date; trashedAt?: Date; updatedAt?: Date },
+      dates: {
+        archivedAt?: Date;
+        createdAt?: Date;
+        trashedAt?: Date;
+        updatedAt?: Date;
+      },
     ): Promise<void> => {
       await database.client
         .update(documentModel)
@@ -1259,14 +1264,15 @@ describe("GET /documents", () => {
       return documents.map(({ id }) => id).sort();
     };
 
-    test("edited: UTC calendar days, today and the 6 or 29 dates before it", async () => {
-      const author = await signUp();
-      const now = new Date();
-      const today = Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
+    // Six documents edited at the bounds of `edited`: 00:00 of the current
+    // UTC date and a minute before, the same 6 and 29 days earlier. Their
+    // ids newest first. "Today" is the database's, as the filter's is: a
+    // date from this process's clock would differ around midnight UTC.
+    const seedEditedBounds = async (author: Author): Promise<string[]> => {
+      const [row] = await database.client.execute<{ today: number }>(
+        sql`select extract(epoch from date_trunc('day', now(), 'UTC'))::float8 * 1000 as today`,
       );
+      const today = Number(row?.today);
       const moments = [
         today,
         today - 60_000,
@@ -1283,7 +1289,12 @@ describe("GET /documents", () => {
         documents.push(document);
       }
 
-      const expected = documents.map(({ id }) => id);
+      return documents.map(({ id }) => id);
+    };
+
+    test("edited: UTC calendar days, today and the 6 or 29 dates before it", async () => {
+      const author = await signUp();
+      const expected = await seedEditedBounds(author);
 
       for (const [edited, count] of [
         ["today", 1],
@@ -1297,6 +1308,34 @@ describe("GET /documents", () => {
       }
 
       expect(ids(await listBody(author))).toEqual(expected);
+    });
+
+    test("edited: the UTC date whatever the session's time zone", async () => {
+      const author = await signUp();
+      const expected = await seedEditedBounds(author);
+      const repository = new DocumentRepository(database.client);
+
+      // UTC+14: its midnight is never UTC's, so a day cut in the session's
+      // zone moves the bound past one of the two documents at it.
+      const [rows, total] = await database.transaction(async (executor) => {
+        await executor.execute(sql`set local time zone 'Pacific/Kiritimati'`);
+        const parameters = {
+          filters: { edited: "today" },
+          ownerId: author.id,
+          scope: "owned",
+        } as const;
+
+        return [
+          await repository.findOwnedPage(
+            { ...parameters, limit: 8, offset: 0, sort: "edited-desc" },
+            executor,
+          ),
+          await repository.countOwned(parameters, executor),
+        ] as const;
+      });
+
+      expect(rows.map(({ id }) => id)).toEqual(expected.slice(0, 1));
+      expect(total).toBe(1);
     });
 
     test("title: a case-insensitive substring; %, _ and \\ are literal", async () => {
@@ -1352,6 +1391,109 @@ describe("GET /documents", () => {
         page: 1,
         pageSize: 8,
       });
+    });
+
+    test("q: %, _ and \\ are literal in the title and in the excerpt", async () => {
+      const author = await signUp();
+      await titled(author, "100 items");
+      const done = await titled(author, "100% done");
+      const report = await titled(author, "Report", "see a_b inside");
+      await titled(author, "Notes", "see axb inside");
+      const path = await titled(author, "Paths", "C:\\temp");
+      await titled(author, "More paths", "C:temp");
+
+      expect(ids(await listBody(author, query({ q: "100%" })))).toEqual([
+        done.id,
+      ]);
+      expect(ids(await listBody(author, query({ q: "a_b" })))).toEqual([
+        report.id,
+      ]);
+      expect(ids(await listBody(author, query({ q: "C:\\t" })))).toEqual([
+        path.id,
+      ]);
+    });
+
+    test("owner: %, _ and \\ are literal in the email", async () => {
+      const reader = await signUp();
+      const suffix = crypto.randomUUID();
+      const owners: Author[] = [];
+
+      // `_` is common in an address; unescaped it would match any character.
+      for (const local of ["owner_one", "ownerxone"]) {
+        const response = await request({
+          method: "POST",
+          path: "/auth/sign-up",
+          body: {
+            fullName: "Ada Lovelace",
+            email: `${local}-${suffix}@example.com`,
+            password: "lovelace1",
+            hasAcceptedTerms: true,
+          },
+        });
+        const body = (await response.json()) as {
+          session: { token: string };
+          user: { id: string };
+        };
+        createdUserIds.push(body.user.id);
+        expect(response.status).toBe(200);
+        owners.push({ id: body.user.id, token: body.session.token });
+      }
+
+      const [underscored, plain] = owners as [Author, Author];
+      const fromUnderscored = await titled(underscored, "Budget");
+      const fromPlain = await titled(plain, "Agenda");
+      await addMember(fromUnderscored.id, reader);
+      await addMember(fromPlain.id, reader);
+
+      expect(
+        ids(
+          await listBody(
+            reader,
+            query({ scope: "shared", owner: `owner_one-${suffix}` }),
+          ),
+        ),
+      ).toEqual([fromUnderscored.id]);
+      expect(
+        await listBody(
+          reader,
+          query({ scope: "shared", owner: `owner%one-${suffix}` }),
+        ),
+      ).toMatchObject({ total: 0, unfilteredTotal: 2 });
+    });
+
+    test("unfilteredTotal counts the list's own scope on Archive and Trash", async () => {
+      const author = await signUp();
+      const now = new Date();
+      await titled(author, "Plan active");
+      const archived = [
+        await titled(author, "Plan archived"),
+        await titled(author, "Plan archived too"),
+        await titled(author, "Other archived"),
+      ];
+      const trashed = [
+        await titled(author, "Plan trashed"),
+        await titled(author, "Other trashed"),
+        await titled(author, "Other trashed too"),
+        await titled(author, "Last trashed"),
+      ];
+
+      for (const document of archived) {
+        await setDates(document.id, { archivedAt: now });
+      }
+
+      for (const document of trashed) {
+        await setDates(document.id, { trashedAt: now });
+      }
+
+      expect(
+        await listBody(author, query({ scope: "archived", title: "plan" })),
+      ).toMatchObject({ total: 2, unfilteredTotal: 3 });
+      expect(
+        await listBody(author, query({ scope: "trashed", title: "plan" })),
+      ).toMatchObject({ total: 1, unfilteredTotal: 4 });
+      expect(
+        await listBody(author, query({ scope: "owned", title: "plan" })),
+      ).toMatchObject({ total: 1, unfilteredTotal: 1 });
     });
 
     test("owner: part of the owner's email, on scope=shared only", async () => {

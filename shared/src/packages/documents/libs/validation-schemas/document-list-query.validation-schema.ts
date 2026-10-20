@@ -19,7 +19,9 @@ const positiveInteger = z
 // what was sent, then 1 to LIST_TEXT_MAX_LENGTH characters once trimmed, so
 // "", "   " and a value past the limit are refused rather than ignored.
 // The checks run in order: the control characters are looked for before
-// trim drops a tab or a line break at an end.
+// trim drops a tab or a line break at an end. Characters are code points,
+// not UTF-16 units: zod 4.6 measures a string's min and max that way, so an
+// emoji counts once (pinned by a test).
 const listText = z
   .string()
   .refine((value) => !hasControlCharacter(value))

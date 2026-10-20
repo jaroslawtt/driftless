@@ -79,6 +79,11 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
       expect(parse(scoped(` ${"a".repeat(200)} `)).data?.[key]).toBe(
         "a".repeat(200),
       );
+      // Code points, not UTF-16 units: an emoji is one character of two.
+      expect(parse(scoped("😀".repeat(200))).data?.[key]).toBe(
+        "😀".repeat(200),
+      );
+      expect(parse(scoped("😀".repeat(201))).success).toBe(false);
 
       for (const value of [
         "",

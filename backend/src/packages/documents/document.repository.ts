@@ -198,8 +198,8 @@ const listFiltersOf = ({ edited, q, title }: OwnedListFilters): SQL[] => {
   return conditions;
 };
 
-// The shared list's filters: those of every list, and the owner's email,
-// stored lowercased, next to a join of the owner's user row.
+// The shared list's filters: those of every list, and the owner's email
+// (ILIKE ignores case), next to a join of the owner's user row.
 const sharedListFiltersOf = ({
   owner,
   ...filters
@@ -207,7 +207,7 @@ const sharedListFiltersOf = ({
   const conditions = listFiltersOf(filters);
 
   if (owner !== undefined) {
-    conditions.push(ilike(userModel.email, containing(owner.toLowerCase())));
+    conditions.push(ilike(userModel.email, containing(owner)));
   }
 
   return conditions;

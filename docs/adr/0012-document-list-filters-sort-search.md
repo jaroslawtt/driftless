@@ -339,3 +339,11 @@ mount со сдвигом таблицы (решение владельца, 202
 - Вторая cookie frontend (`documents-hidden-columns`), первая, которую пишет клиентский код.
 - «Recent» в боковой панели редактора (`scope=owned`, 5 строк) не меняется: фильтров не
   передаёт.
+
+## Уточнение 2026-10-20
+
+Решение 2 и «Следствия» называют индексы частью миграции 0009. При реализации
+(тикет document-filters/01) вышло две миграции: `0009_pg_trgm.sql` — custom-миграция с
+`CREATE EXTENSION IF NOT EXISTS pg_trgm`, `0010_soft_nuke.sql` — два GIN-индекса
+(`title gin_trgm_ops`, `excerpt gin_trgm_ops`), сгенерированные из `document.model.ts`.
+drizzle-kit не сложил расширение и индексы в одну миграцию. Решения ADR это не меняет.
