@@ -1,7 +1,7 @@
 # 01 — Фильтры, сортировка и поиск в `GET /documents` (backend + shared)
 
 Type: task
-Status: open
+Status: claimed — 2026-10-20
 Blocked by: none
 Source: [ADR-0012](../../../docs/adr/0012-document-list-filters-sort-search.md), решения 1–4;
 решения владельца 1–3 и 6
