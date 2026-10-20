@@ -11,6 +11,7 @@ import {
   type DocumentSharedListResponseDto,
   type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
+  getDefaultDocumentListSort,
   getDocumentExcerpt,
   getDocumentTitle,
   sanitizeDocumentContent,
@@ -301,52 +302,89 @@ class DocumentService {
   // `owned` (the default) lists the user's own active documents, `shared`
   // the active ones the user is a member of, with each owner and the
   // user's role, `archived` and `trashed` the user's own archived documents
-  // and those in Trash (ADR-0011, decision 4).
+  // and those in Trash (ADR-0011, decision 4). The filters narrow the page
+  // and `total` alike; `unfilteredTotal` counts the list without them, by a
+  // second count in the same snapshot only when a filter is on: `sort`
+  // changes no number (ADR-0012, decision 4).
   public async findAll({
     page,
     pageSize,
     scope = DocumentListScope.OWNED,
+    sort,
     userId,
+    ...filters
   }: DocumentListQueryDto & {
     userId: string;
   }): Promise<DocumentListResponseDto | DocumentSharedListResponseDto> {
-    const window = { limit: pageSize, offset: (page - 1) * pageSize };
+    const window = {
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+      sort: sort ?? getDefaultDocumentListSort(scope),
+    };
+    const isFiltered = Object.values(filters).some(
+      (value) => value !== undefined,
+    );
 
     if (scope === DocumentListScope.SHARED) {
-      const [documents, total] = await this.readPage(async (executor) => {
-        return [
-          await this.documentRepository.findSharedPage(
-            { ...window, userId },
+      const [documents, total, unfilteredTotal] = await this.readPage(
+        async (executor) => {
+          const filtered = await this.documentRepository.countShared(
+            { filters, userId },
             executor,
-          ),
-          await this.documentRepository.countShared(userId, executor),
-        ] as const;
-      });
+          );
+
+          return [
+            await this.documentRepository.findSharedPage(
+              { ...window, filters, userId },
+              executor,
+            ),
+            filtered,
+            isFiltered
+              ? await this.documentRepository.countShared(
+                  { filters: {}, userId },
+                  executor,
+                )
+              : filtered,
+          ] as const;
+        },
+      );
 
       return {
         items: documents.map((document) => toDocumentSharedSummary(document)),
         total,
+        unfilteredTotal,
         page,
         pageSize,
       };
     }
 
-    const [documents, total] = await this.readPage(async (executor) => {
-      return [
-        await this.documentRepository.findOwnedPage(
-          { ...window, ownerId: userId, scope },
+    const [documents, total, unfilteredTotal] = await this.readPage(
+      async (executor) => {
+        const filtered = await this.documentRepository.countOwned(
+          { filters, ownerId: userId, scope },
           executor,
-        ),
-        await this.documentRepository.countOwned(
-          { ownerId: userId, scope },
-          executor,
-        ),
-      ] as const;
-    });
+        );
+
+        return [
+          await this.documentRepository.findOwnedPage(
+            { ...window, filters, ownerId: userId, scope },
+            executor,
+          ),
+          filtered,
+          isFiltered
+            ? await this.documentRepository.countOwned(
+                { filters: {}, ownerId: userId, scope },
+                executor,
+              )
+            : filtered,
+        ] as const;
+      },
+    );
 
     return {
       items: documents.map((document) => toDocumentSummary(document)),
       total,
+      unfilteredTotal,
       page,
       pageSize,
     };

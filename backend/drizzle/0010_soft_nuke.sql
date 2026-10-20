@@ -1,0 +1,2 @@
+CREATE INDEX "documents_title_trgm_index" ON "documents" USING gin ("title" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "documents_excerpt_trgm_index" ON "documents" USING gin ("excerpt" gin_trgm_ops);

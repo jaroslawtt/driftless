@@ -964,6 +964,7 @@ describe("GET /documents", () => {
     page: number;
     pageSize: number;
     total: number;
+    unfilteredTotal: number;
   };
 
   const list = async (author: Author, query = ""): Promise<Response> => {
@@ -1024,7 +1025,12 @@ describe("GET /documents", () => {
 
     const body = await listBody(author);
 
-    expect(body).toMatchObject({ total: 3, page: 1, pageSize: 8 });
+    expect(body).toMatchObject({
+      total: 3,
+      unfilteredTotal: 3,
+      page: 1,
+      pageSize: 8,
+    });
     expect(ids(body)).toEqual([newest.id, middle.id, oldest.id]);
     expect(body.items[2]).toEqual({
       id: oldest.id,
@@ -1118,6 +1124,7 @@ describe("GET /documents", () => {
     expect(await listBody(author)).toEqual({
       items: [],
       total: 0,
+      unfilteredTotal: 0,
       page: 1,
       pageSize: 8,
     });
@@ -1147,7 +1154,7 @@ describe("GET /documents", () => {
 
     expect(response.status).toBe(422);
     expect(await response.json()).toEqual({
-      message: "Invalid page or page size",
+      message: "Invalid list query",
     });
   });
 
@@ -1157,6 +1164,7 @@ describe("GET /documents", () => {
     expect(await listBody(author, "?view=table&view=cards&page=1")).toEqual({
       items: [],
       total: 0,
+      unfilteredTotal: 0,
       page: 1,
       pageSize: 8,
     });
@@ -1180,10 +1188,12 @@ describe("GET /documents", () => {
     await createDocument(author);
 
     const rows = await new DocumentRepository(database.client).findOwnedPage({
+      filters: {},
       limit: 8,
       offset: 0,
       ownerId: author.id,
       scope: "owned",
+      sort: "edited-desc",
     });
 
     expect(rows).toHaveLength(1);
@@ -1199,6 +1209,384 @@ describe("GET /documents", () => {
         "version",
       ].sort(),
     );
+  });
+  // Filters, sort and search (ADR-0012, decisions 1–4).
+  describe("filters, sort and search", () => {
+    const DAY = 24 * 60 * 60_000;
+
+    const titled = async (
+      author: Author,
+      title: string,
+      text = "x",
+    ): Promise<DocumentBody> => {
+      return await createDocument(author, doc(heading(title), paragraph(text)));
+    };
+
+    const setDates = async (
+      id: string,
+      dates: { createdAt?: Date; trashedAt?: Date; updatedAt?: Date },
+    ): Promise<void> => {
+      await database.client
+        .update(documentModel)
+        .set(dates)
+        .where(eq(documentModel.id, id));
+    };
+
+    const emailOf = async (author: Author): Promise<string> => {
+      const [row] = await database.client
+        .select({ email: userModel.email })
+        .from(userModel)
+        .where(eq(userModel.id, author.id));
+
+      return row?.email ?? "";
+    };
+
+    const addMember = async (
+      documentId: string,
+      member: Author,
+    ): Promise<void> => {
+      await database.client
+        .insert(documentMemberModel)
+        .values({ documentId, userId: member.id, role: "viewer" });
+    };
+
+    const query = (parameters: Record<string, string>): string => {
+      return `?${new URLSearchParams(parameters).toString()}`;
+    };
+
+    // Ties in a timestamp are broken by id in the same direction.
+    const byId = (...documents: DocumentBody[]): string[] => {
+      return documents.map(({ id }) => id).sort();
+    };
+
+    test("edited: UTC calendar days, today and the 6 or 29 dates before it", async () => {
+      const author = await signUp();
+      const now = new Date();
+      const today = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      );
+      const moments = [
+        today,
+        today - 60_000,
+        today - 6 * DAY,
+        today - 6 * DAY - 60_000,
+        today - 29 * DAY,
+        today - 29 * DAY - 60_000,
+      ];
+      const documents: DocumentBody[] = [];
+
+      for (const moment of moments) {
+        const document = await createDocument(author);
+        await setDates(document.id, { updatedAt: new Date(moment) });
+        documents.push(document);
+      }
+
+      const expected = documents.map(({ id }) => id);
+
+      for (const [edited, count] of [
+        ["today", 1],
+        ["7d", 3],
+        ["30d", 5],
+      ] as const) {
+        const body = await listBody(author, query({ edited }));
+
+        expect(ids(body)).toEqual(expected.slice(0, count));
+        expect(body).toMatchObject({ total: count, unfilteredTotal: 6 });
+      }
+
+      expect(ids(await listBody(author))).toEqual(expected);
+    });
+
+    test("title: a case-insensitive substring; %, _ and \\ are literal", async () => {
+      const author = await signUp();
+      const weekly = await titled(author, "Weekly plan");
+      await titled(author, "100 items");
+      const done = await titled(author, "100% done");
+      await titled(author, "axb");
+      const underscored = await titled(author, "a_b thing");
+      const path = await titled(author, "C:\\path");
+      await titled(author, "C:path");
+
+      expect(ids(await listBody(author, query({ title: "PLAN" })))).toEqual([
+        weekly.id,
+      ]);
+      expect(ids(await listBody(author, query({ title: "100%" })))).toEqual([
+        done.id,
+      ]);
+      expect(ids(await listBody(author, query({ title: "a_b" })))).toEqual([
+        underscored.id,
+      ]);
+      expect(ids(await listBody(author, query({ title: "C:\\p" })))).toEqual([
+        path.id,
+      ]);
+      expect(ids(await listBody(author, query({ title: "  plan " })))).toEqual([
+        weekly.id,
+      ]);
+    });
+
+    test("q: the title or the excerpt; every filter joins with AND", async () => {
+      const author = await signUp();
+      const alpha = await titled(author, "Alpha", "Notes about a zebra");
+      const zebra = await titled(author, "Zebra notes");
+      await titled(author, "Other", "nothing here");
+      await setDates(alpha.id, { updatedAt: new Date(Date.now() - 60_000) });
+
+      expect(ids(await listBody(author, query({ q: "ZEBRA" })))).toEqual([
+        zebra.id,
+        alpha.id,
+      ]);
+      expect(ids(await listBody(author, query({ title: "zebra" })))).toEqual([
+        zebra.id,
+      ]);
+      expect(
+        ids(await listBody(author, query({ title: "alpha", q: "zebra" }))),
+      ).toEqual([alpha.id]);
+      expect(
+        await listBody(author, query({ title: "alpha", q: "nothing" })),
+      ).toEqual({
+        items: [],
+        total: 0,
+        unfilteredTotal: 3,
+        page: 1,
+        pageSize: 8,
+      });
+    });
+
+    test("owner: part of the owner's email, on scope=shared only", async () => {
+      const reader = await signUp();
+      const first = await signUp();
+      const second = await signUp();
+      const fromFirst = await titled(first, "Budget");
+      const fromSecond = await titled(second, "Agenda");
+      await addMember(fromFirst.id, reader);
+      await addMember(fromSecond.id, reader);
+      // The random part of the address, in capitals: emails are stored
+      // lowercased and the filter ignores case.
+      const part = (await emailOf(first)).slice(10, 30).toUpperCase();
+
+      const body = await listBody(
+        reader,
+        query({ scope: "shared", owner: part }),
+      );
+
+      expect(ids(body)).toEqual([fromFirst.id]);
+      expect(body).toMatchObject({ total: 1, unfilteredTotal: 2 });
+      expect(body.items[0]?.["owner"]).toEqual({ email: await emailOf(first) });
+      expect(
+        ids(
+          await listBody(reader, query({ scope: "shared", sort: "title-asc" })),
+        ),
+      ).toEqual([fromSecond.id, fromFirst.id]);
+      expect(
+        ids(
+          await listBody(
+            reader,
+            query({ scope: "shared", owner: part, q: "agenda" }),
+          ),
+        ),
+      ).toEqual([]);
+
+      const owned = await list(first, query({ scope: "owned", owner: part }));
+
+      expect(owned.status).toBe(422);
+      expect(await owned.json()).toEqual({ message: "Invalid list query" });
+    });
+
+    test("sort: each value, id after an equal key in the same direction", async () => {
+      const author = await signUp();
+      const zebra = await titled(author, "Zebra");
+      const eclair = await titled(author, "Éclair");
+      const apple = await titled(author, "apple");
+      const eagle = await titled(author, "Eagle");
+      const now = Date.now();
+      await setDates(zebra.id, {
+        updatedAt: new Date(now - 60_000),
+        createdAt: new Date(now - 10 * 60_000),
+      });
+      await setDates(eclair.id, {
+        updatedAt: new Date(now - 2 * 60_000),
+        createdAt: new Date(now - 8 * 60_000),
+      });
+      // Apple and Eagle were last edited at the same moment.
+      await setDates(apple.id, {
+        updatedAt: new Date(now - 3 * 60_000),
+        createdAt: new Date(now - 9 * 60_000),
+      });
+      await setDates(eagle.id, {
+        updatedAt: new Date(now - 3 * 60_000),
+        createdAt: new Date(now - 7 * 60_000),
+      });
+      const tie = byId(apple, eagle);
+
+      const sorted = async (sort: string): Promise<unknown[]> => {
+        return ids(await listBody(author, query({ sort })));
+      };
+
+      expect(await sorted("edited-desc")).toEqual([
+        zebra.id,
+        eclair.id,
+        ...[...tie].reverse(),
+      ]);
+      expect(await sorted("edited-asc")).toEqual([...tie, eclair.id, zebra.id]);
+      expect(await sorted("created-desc")).toEqual([
+        eagle.id,
+        eclair.id,
+        apple.id,
+        zebra.id,
+      ]);
+      expect(await sorted("created-asc")).toEqual([
+        zebra.id,
+        apple.id,
+        eclair.id,
+        eagle.id,
+      ]);
+      // ICU's root collation: case is ignored before the accent counts.
+      expect(await sorted("title-asc")).toEqual([
+        apple.id,
+        eagle.id,
+        eclair.id,
+        zebra.id,
+      ]);
+      expect(await sorted("title-desc")).toEqual([
+        zebra.id,
+        eclair.id,
+        eagle.id,
+        apple.id,
+      ]);
+      expect(ids(await listBody(author))).toEqual(await sorted("edited-desc"));
+    });
+
+    test("sort on Trash: deleted-* by trashed_at, deleted-desc by default; filters apply", async () => {
+      const author = await signUp();
+      const first = await titled(author, "First plan");
+      const second = await titled(author, "Second plan");
+      const third = await titled(author, "Third");
+      const now = Date.now();
+      await setDates(first.id, { trashedAt: new Date(now - 3 * 60_000) });
+      await setDates(second.id, { trashedAt: new Date(now - 60_000) });
+      await setDates(third.id, { trashedAt: new Date(now - 2 * 60_000) });
+      // Last edited in the reverse order of the trash.
+      await setDates(first.id, { updatedAt: new Date(now - 10 * 60_000) });
+      await setDates(second.id, { updatedAt: new Date(now - 30 * 60_000) });
+      await setDates(third.id, { updatedAt: new Date(now - 20 * 60_000) });
+
+      const trashed = async (
+        parameters: Record<string, string> = {},
+      ): Promise<unknown[]> => {
+        return ids(
+          await listBody(author, query({ scope: "trashed", ...parameters })),
+        );
+      };
+
+      expect(await trashed()).toEqual([second.id, third.id, first.id]);
+      expect(await trashed({ sort: "deleted-desc" })).toEqual([
+        second.id,
+        third.id,
+        first.id,
+      ]);
+      expect(await trashed({ sort: "deleted-asc" })).toEqual([
+        first.id,
+        third.id,
+        second.id,
+      ]);
+      expect(await trashed({ sort: "edited-desc" })).toEqual([
+        first.id,
+        third.id,
+        second.id,
+      ]);
+      expect(await trashed({ title: "plan" })).toEqual([second.id, first.id]);
+      expect(await trashed({ sort: "title-desc" })).toEqual([
+        third.id,
+        second.id,
+        first.id,
+      ]);
+    });
+
+    test("total and the pages agree under a filter; unfilteredTotal without one", async () => {
+      const author = await signUp();
+      const plans = [
+        await titled(author, "Plan one"),
+        await titled(author, "Plan two"),
+        await titled(author, "Plan three"),
+      ];
+      await titled(author, "Other one");
+      await titled(author, "Other two");
+
+      const pages = [
+        await listBody(author, query({ title: "plan", pageSize: "2" })),
+        await listBody(
+          author,
+          query({ title: "plan", pageSize: "2", page: "2" }),
+        ),
+      ];
+
+      for (const body of pages) {
+        expect(body).toMatchObject({ total: 3, unfilteredTotal: 5 });
+      }
+
+      expect(pages.flatMap(ids).sort()).toEqual(byId(...plans));
+      expect(await listBody(author, query({ pageSize: "1" }))).toMatchObject({
+        total: 5,
+        unfilteredTotal: 5,
+      });
+      expect(
+        await listBody(author, query({ sort: "title-asc" })),
+      ).toMatchObject({ total: 5, unfilteredTotal: 5 });
+    });
+
+    test("a second count runs only when a filter is on, not for sort alone", async () => {
+      const author = await signUp();
+      await titled(author, "Plan");
+      const counts = spyOn(DocumentRepository.prototype, "countOwned");
+
+      try {
+        await listBody(author, query({ sort: "created-asc" }));
+        expect(counts).toHaveBeenCalledTimes(1);
+
+        await listBody(author, query({ title: "plan" }));
+        expect(counts).toHaveBeenCalledTimes(3);
+      } finally {
+        counts.mockRestore();
+      }
+    });
+
+    test.each([
+      "?q=a&q=b",
+      "?title=a&title=a",
+      "?edited=today&edited=7d",
+      "?sort=title-asc&sort=title-desc",
+      "?scope=shared&owner=a&owner=b",
+      "?title=",
+      "?title=%20%20%20",
+      `?title=${"a".repeat(201)}`,
+      "?title=a%00b",
+      "?q=plan%0A",
+      "?q=",
+      "?edited=1d",
+      "?edited=",
+      "?sort=newest",
+      "?sort=deleted-desc",
+      "?scope=archived&sort=deleted-asc",
+      "?owner=ada",
+      "?scope=trashed&owner=ada",
+    ])("422: %s", async (search) => {
+      const author = await signUp();
+
+      const response = await list(author, search);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ message: "Invalid list query" });
+    });
+
+    test("200: a text of 200 characters after trim", async () => {
+      const author = await signUp();
+
+      expect(
+        await listBody(author, query({ title: ` ${"a".repeat(200)} ` })),
+      ).toMatchObject({ total: 0, unfilteredTotal: 0 });
+    });
   });
 });
 
@@ -1808,6 +2196,7 @@ describe("archive and Trash", () => {
     expect(await list(member, "archived")).toMatchObject({
       items: [],
       total: 0,
+      unfilteredTotal: 0,
     });
 
     await bulkOk(owner, "unarchive", [document.id]);
@@ -1818,6 +2207,7 @@ describe("archive and Trash", () => {
     expect(await list(member, "trashed")).toMatchObject({
       items: [],
       total: 0,
+      unfilteredTotal: 0,
     });
 
     await bulkOk(owner, "restore", [document.id]);
@@ -1955,7 +2345,7 @@ describe("archive and Trash", () => {
       });
       expect(response.status).toBe(422);
       expect(await response.json()).toEqual({
-        message: "Invalid page or page size",
+        message: "Invalid list query",
       });
     }
   });

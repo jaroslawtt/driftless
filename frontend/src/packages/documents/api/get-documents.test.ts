@@ -25,6 +25,7 @@ const LIST = {
     },
   ],
   total: 9,
+  unfilteredTotal: 9,
   page: 2,
   pageSize: 8,
 };
@@ -70,6 +71,16 @@ describe("getDocuments", () => {
 
   it("ответ не по схеме и 500 — исключение для error.tsx", async () => {
     stubFetch(200, { ...LIST, total: "9" });
+
+    await expect(getDocuments({ page: 1, pageSize: 8 })).rejects.toThrow();
+
+    // ADR-0012, decision 4: the list answer carries unfilteredTotal.
+    stubFetch(
+      200,
+      Object.fromEntries(
+        Object.entries(LIST).filter(([key]) => key !== "unfilteredTotal"),
+      ),
+    );
 
     await expect(getDocuments({ page: 1, pageSize: 8 })).rejects.toThrow();
 

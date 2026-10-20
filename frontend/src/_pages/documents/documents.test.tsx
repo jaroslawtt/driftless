@@ -214,6 +214,7 @@ const stubBackend = (
     return Response.json({
       items: list.slice((page - 1) * pageSize, page * pageSize),
       total: list.length,
+      unfilteredTotal: list.length,
       page,
       pageSize,
     });
@@ -913,6 +914,7 @@ describe("DocumentsPage", () => {
           : Response.json({
               items: makeDocuments(3),
               total: 3,
+              unfilteredTotal: 3,
               page: 1,
               pageSize: 8,
             }),
@@ -1524,7 +1526,13 @@ describe("DocumentsPage", () => {
     stubFetch((url) =>
       url.endsWith("/auth/me")
         ? Response.json({ user: { email: "grace@example.com" } })
-        : Response.json({ items: [], total: 0, page: 1, pageSize: 8 }),
+        : Response.json({
+            items: [],
+            total: 0,
+            unfilteredTotal: 0,
+            page: 1,
+            pageSize: 8,
+          }),
     );
 
     await expect(DocumentsPage(pageProperties())).rejects.toThrow(
@@ -1536,7 +1544,13 @@ describe("DocumentsPage", () => {
     stubFetch((url) =>
       url.endsWith("/auth/me")
         ? Response.json({ user: USER })
-        : Response.json({ items: [], total: "0", page: 1, pageSize: 8 }),
+        : Response.json({
+            items: [],
+            total: "0",
+            unfilteredTotal: 0,
+            page: 1,
+            pageSize: 8,
+          }),
     );
 
     await expect(DocumentsPage(pageProperties())).rejects.toThrow(

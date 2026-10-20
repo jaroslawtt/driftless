@@ -86,6 +86,18 @@ const documentModel = pgTable(
     uniqueIndex("documents_owner_id_draft_id_unique")
       .on(table.ownerId, table.draftId)
       .where(sql`${table.draftId} is not null`),
+    // Substring search in any case (ILIKE '%…%') for the `title` and `q`
+    // filters of GET /documents (ADR-0012, decision 2); needs the pg_trgm
+    // extension (migration 0009). A pattern under three characters has no
+    // trigram and reads the owner's rows instead.
+    index("documents_title_trgm_index").using(
+      "gin",
+      table.title.op("gin_trgm_ops"),
+    ),
+    index("documents_excerpt_trgm_index").using(
+      "gin",
+      table.excerpt.op("gin_trgm_ops"),
+    ),
     // For the purge of documents past their 30 days in Trash (ADR-0011,
     // decisions 4 and 7); only rows in Trash.
     index("documents_trashed_at_index")

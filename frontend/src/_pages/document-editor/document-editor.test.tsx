@@ -302,7 +302,13 @@ const getRecentList = (
     ? [getSummary(DOCUMENT_ID, "Weekly plan", 2 * MINUTE + 5000), ...others]
     : others;
 
-  return { items, total: items.length, page: 1, pageSize: 5 };
+  return {
+    items,
+    total: items.length,
+    unfilteredTotal: items.length,
+    page: 1,
+    pageSize: 5,
+  };
 };
 
 const RECENT_OTHERS = [

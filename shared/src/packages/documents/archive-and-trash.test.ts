@@ -54,7 +54,7 @@ describe("documentBulkValidationSchema", () => {
 
 describe("archivedAt and trashedAt in document answers", () => {
   it("a list item and a shared list item carry both, ISO or null", () => {
-    const page = { total: 1, page: 1, pageSize: 8 };
+    const page = { total: 1, unfilteredTotal: 1, page: 1, pageSize: 8 };
     const withoutArchivedAt = Object.fromEntries(
       Object.entries(summary).filter(([key]) => key !== "archivedAt"),
     );

@@ -18,7 +18,12 @@ const documentSummary = z.object({
 });
 
 const listPage = {
+  // The documents that match the query's filters; the pages count these.
   total: z.int().min(0),
+  // The documents of the list without its filters (ADR-0012, decision 4):
+  // equal to `total` when the query has none. 0 is an empty list, a `total`
+  // of 0 above it a filter that matched nothing.
+  unfilteredTotal: z.int().min(0),
   page: z.int().min(1),
   pageSize: z.int().min(1).max(DocumentValidationRule.PAGE_SIZE_MAX),
 };
