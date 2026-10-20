@@ -37,6 +37,7 @@ const RecentDocuments: FC<Properties> = ({ tab, documents, owner }) => {
         {documents.map((document) => (
           <RecentDocumentRow
             key={document.id}
+            tab={tab}
             document={document}
             owner={owner}
           />

@@ -20,7 +20,8 @@ Documents screen and the editor sidebar call; a document changes only
 through its collaboration room, there is no `PATCH`; and the owner's
 `POST /documents/{archive,unarchive,trash,restore,purge}`, ADR-0011, which
 the editor's "More options" menu and its Trash view call, ticket
-archive-and-trash/03), the owner's sharing
+archive-and-trash/03, and the Documents screen's row menus and selection
+bar, ticket archive-and-trash/05), the owner's sharing
 routes under
 `/documents/:id/…` and the `share-links` controller
 (`POST /share-links/:token/join`; ADR-0008, called by `/share/[token]`),
@@ -66,7 +67,54 @@ edited", and the header's (inert) sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
 list and the banner name the same day. Any other `tab` (a repeated one too) is the user's own; the
 sidebar shows the count only on the current tab's item, from that list's
-`total`, so the screen makes one list request; and
+`total`, so the screen makes one list request. Every row of both views
+but those of "Shared with me" ends with a "…" button, "More options for
+<title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
+link's sibling above its `::after`, never inside the `<a>`), and the
+table's selection bar offers the same actions for every selected row
+(ADR-0011, decision 9; ticket archive-and-trash/05, its «Решения»): the
+tab's actions from `DOCUMENTS_TAB_ACTIONS` (`as const satisfies
+Record<DocumentsTab, …>`) — All documents: Archive, Move to Trash;
+Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever;
+"Shared with me": none, no "…" button and no actions column (a member
+neither archives nor trashes; "Leave document" is not in this epic). The
+bar keeps the inert "Move to space" and "Share" on All documents and
+"Shared with me" only. `DocumentActionsProvider` (around the header and
+the list in `documents.tsx`, with the URL on screen as `next`) runs them
+through ticket 03's server actions: one request for all the documents (a
+selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤
+`BULK_IDS_MAX` = 50, which a test holds), then `router.refresh()` in a
+transition. One request at a time on the screen, Undo included: while it
+or its refresh is out every "…" button and bar action is `aria-disabled`
+and ignored (refs for both, so a second click or an Undo in the same
+tick is refused too). A server action that throws (network, 500) is the
+generic error toast and frees the screen (`finally`); a Next navigation
+error (a redirect after a 401, told apart by `unstable_rethrow`) shows
+nothing and reads nothing again.
+Move to Trash asks nothing and toasts "Moved to Trash" ("3 documents
+moved to Trash") for 8 s with Undo, which restores every id it moved
+(pressed while another request is out, it sends nothing and calls
+`preventDefault`, so sonner keeps the toast open);
+Delete forever asks first (`DocumentPurgeDialog`, an `AlertDialog`:
+"Delete this document forever?" naming it, or "Delete N documents
+forever?"); the others toast "Document archived" / "3 documents
+archived" and so on. A refusal is `toast.error`: one document's with the
+backend's message, several with one per reason ("Some of the selected
+documents no longer exist. Nothing was changed.", the same for 403 and
+409); a 404, 403 or 409 also refreshes the list, and the selection and
+focus stay. After success the bar's selection is cleared, and the
+selection drops a row that left the list on a refresh (back after Undo,
+it is unselected). Focus still on the control the action came from (the
+"…" button or its menu, the bar) or lost on the body goes to the page's
+`h1` (`DOCUMENTS_HEADING_ID`, `tabIndex={-1}`) once the list is drawn
+again: when the provider's `isPending` turns false, or on the mount of
+the page drawn anew after the refresh redirected past the last page (the
+request is module state, used once and valid 5 s, so a later mount,
+Back from a document, moves nothing). The same happens after Undo and
+after a 404/403/409 of one row whose refresh removed it. Focus the user
+moved elsewhere stays. The row menu and the purge dialog return focus to
+their button on close only if it is lost (`returnFocusOnClose`): Radix
+closes the menu after its animation, which may end after the action; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
 edits it live with everyone who has it open (ADR-0010), read-only for a viewer, with Share and its dialog for
@@ -271,8 +319,9 @@ during the 10 s shutdown purges nothing. Tests never run
 tests use the real clock (a future `now` would purge other worktrees'
 rows in Trash). The frontend's Documents
 screen has Archive and Trash tabs (its `DocumentsTab` is every
-`DocumentListScope`); the actions on their rows are ticket
-archive-and-trash/05. Deploy the
+`DocumentListScope`), and each row's "…" menu and the table's selection
+bar archive, unarchive, trash, restore and purge (ticket
+archive-and-trash/05). Deploy the
 backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`.
 

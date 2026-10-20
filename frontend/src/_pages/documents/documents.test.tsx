@@ -1,15 +1,85 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { DocumentValidationRule } from "@shared/index";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
+import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
 import { closeRejectedSession } from "~/libs/packages/session/session";
+import {
+  type DocumentLifecycleActionResult,
+  documentsArchiveAction,
+  documentsPurgeAction,
+  documentsRestoreAction,
+  documentsTrashAction,
+  documentsUnarchiveAction,
+} from "~/packages/documents/documents";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+// Один объект на все вызовы, как у настоящего роутера.
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
+
+// Refresh, который ещё рисуется. Настоящий router.refresh() держит
+// transition страницы, пока новый список не отрисован; мок отвечает сразу.
+// Пока флаг поднят, useTransition провайдера действий говорит «pending».
+const transition = vi.hoisted(() => ({ isRefreshDrawing: false }));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+
+  return {
+    ...actual,
+    useTransition: (): ReturnType<typeof actual.useTransition> => {
+      const [isPending, startTransition] = actual.useTransition();
+
+      return [isPending || transition.isRefreshDrawing, startTransition];
+    },
+  };
+});
+
 vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => router),
+  // Пробрасывает только ошибки навигации Next, как настоящий.
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT")) {
+      throw error;
+    }
+  }),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT ${url}`);
   }),
+}));
+
+// Уведомления sonner: какое сообщение и с какой кнопкой страница показывает.
+const toast = vi.hoisted(() =>
+  Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+);
+
+vi.mock("sonner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("sonner")>()),
+  toast,
+}));
+
+// Server actions архива и корзины (archive-and-trash/03): здесь проверяется,
+// с какими id и откуда их зовут меню строки и панель выбора.
+vi.mock("~/packages/documents/documents", () => ({
+  documentsArchiveAction: vi.fn(),
+  documentsPurgeAction: vi.fn(),
+  documentsRestoreAction: vi.fn(),
+  documentsTrashAction: vi.fn(),
+  documentsUnarchiveAction: vi.fn(),
 }));
 
 // Действие выхода ходит в backend и удаляет cookie — здесь проверяется только,
@@ -182,7 +252,20 @@ const getPageLabel = (text: string): HTMLElement => {
   );
 };
 
+const LIFECYCLE_ACTIONS = [
+  documentsArchiveAction,
+  documentsPurgeAction,
+  documentsRestoreAction,
+  documentsTrashAction,
+  documentsUnarchiveAction,
+] as const;
+
 beforeEach(() => {
+  router.refresh.mockReset();
+  transition.isRefreshDrawing = false;
+  for (const action of LIFECYCLE_ACTIONS) {
+    vi.mocked(action).mockResolvedValue({ status: "success" });
+  }
   vi.mocked(cookies).mockResolvedValue(
     cookieStore as unknown as Awaited<ReturnType<typeof cookies>>,
   );
@@ -410,7 +493,9 @@ describe("DocumentsPage", () => {
         name: `More options for ${document.title}`,
       });
 
-      expect(moreOptions).toHaveAttribute("aria-disabled", "true");
+      // Меню действий вкладки (archive-and-trash/05).
+      expect(moreOptions).toHaveAttribute("aria-haspopup", "menu");
+      expect(moreOptions).not.toHaveAttribute("aria-disabled");
       // Скрыта до hover, но видна при фокусе с клавиатуры и на устройствах
       // без hover. jsdom не считает CSS, поэтому проверяются классы.
       expect(moreOptions).toHaveClass(
@@ -731,14 +816,7 @@ describe("DocumentsPage", () => {
         within(head)
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
-      ).toEqual([
-        "",
-        "Name",
-        "Shared by",
-        "Versions",
-        "Last edited",
-        "Actions",
-      ]);
+      ).toEqual(["", "Name", "Shared by", "Versions", "Last edited"]);
 
       const rows = within(body).getAllByRole("row");
 
@@ -1309,7 +1387,9 @@ describe("DocumentsPage", () => {
 
     expectSelected(1);
     expect(selectAll).toHaveAttribute("aria-checked", "mixed");
-    for (const name of ["Move to space", "Share", "Archive"]) {
+    // Пространств и общего доступа из списка ещё нет; архив и корзина —
+    // действия (archive-and-trash/05).
+    for (const name of ["Move to space", "Share"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute(
         "aria-disabled",
         "true",
@@ -1462,5 +1542,1124 @@ describe("DocumentsPage", () => {
     await expect(DocumentsPage(pageProperties())).rejects.toThrow(
       "Something went wrong. Please try again.",
     );
+  });
+});
+
+// Меню «…» строки и действия панели выбора (archive-and-trash/05).
+describe("действия архива и корзины", () => {
+  const padIndex = (index: number): string => String(index).padStart(12, "0");
+
+  const ARCHIVED = makeDocuments(10).map((document, index) => ({
+    ...document,
+    id: `00000000-0000-4000-a000-${padIndex(index)}`,
+    title: `Archived document ${index + 1}`,
+    archivedAt: new Date(Date.now() - 2 * 24 * HOUR).toISOString(),
+  }));
+
+  const TRASHED = makeDocuments(10).map((document, index) => ({
+    ...document,
+    id: `00000000-0000-4000-b000-${padIndex(index)}`,
+    title: `Trashed document ${index + 1}`,
+    trashedAt: new Date(Date.now() - (index + 1) * HOUR).toISOString(),
+  }));
+
+  const OWNED = makeDocuments(12);
+
+  const getOwnedId = (index: number): string => OWNED[index]?.id ?? "";
+
+  type UndoToastOptions = {
+    duration: number;
+    // Sonner hands over the click; preventDefault keeps the toast open.
+    action: {
+      label: string;
+      onClick: (event?: { preventDefault: () => void }) => void;
+    };
+  };
+
+  const renderTab = async (
+    searchParameters: SearchParameters,
+    documents: readonly SummaryDocument[] = OWNED,
+  ): Promise<ReturnType<typeof render>> => {
+    stubBackend(documents, makeSharedDocuments(10), {
+      archived: ARCHIVED,
+      trashed: TRASHED,
+    });
+
+    return render(await DocumentsPage(pageProperties(searchParameters)));
+  };
+
+  const getRowMenuButton = (title: string): HTMLElement => {
+    return screen.getByRole("button", { name: `More options for ${title}` });
+  };
+
+  // Меню открывается клавиатурой, как у пользователя без мыши. Фокус сначала
+  // на кнопку: иначе jsdom шлёт окну blur, когда меню забирает фокус, и Radix
+  // закрывает меню.
+  const openRowMenu = async (
+    title: string,
+    key = "Enter",
+  ): Promise<HTMLElement> => {
+    const trigger = getRowMenuButton(title);
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key });
+
+    return await screen.findByRole("menu");
+  };
+
+  const getMenuItems = (menu: HTMLElement): (string | null)[] => {
+    return within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+  };
+
+  const chooseRowItem = async (title: string, name: string): Promise<void> => {
+    const menu = await openRowMenu(title);
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name }));
+  };
+
+  const getHeading = (name: string): HTMLElement => {
+    return screen.getByRole("heading", { level: 1, name });
+  };
+
+  const getSelectionBar = (): HTMLElement => {
+    return screen.getByRole("group", { name: "Selected documents" });
+  };
+
+  const selectRows = (titles: readonly string[]): void => {
+    for (const title of titles) {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: `Select ${title}` }),
+      );
+    }
+  };
+
+  const getUndoToastOptions = (): UndoToastOptions => {
+    const [, options] = toast.mock.calls[0] as [string, UndoToastOptions];
+
+    return options;
+  };
+
+  // Ответ action, который ещё не пришёл.
+  const deferResult = (): {
+    promise: Promise<DocumentLifecycleActionResult>;
+    resolve: (result: DocumentLifecycleActionResult) => void;
+  } => {
+    let resolve: (result: DocumentLifecycleActionResult) => void = () => {};
+    const promise = new Promise<DocumentLifecycleActionResult>((done) => {
+      resolve = done;
+    });
+
+    return { promise, resolve };
+  };
+
+  it("выбор не длиннее одного запроса: страница таблицы ≤ BULK_IDS_MAX", () => {
+    // Выбор живёт на одной странице таблицы, поэтому массовое действие —
+    // всегда один запрос. Страница длиннее 50 строк потребовала бы делить
+    // выбор, и этот тест скажет о том первым.
+    expect(DOCUMENTS_PAGE_SIZE).toBeLessThanOrEqual(
+      DocumentValidationRule.BULK_IDS_MAX,
+    );
+  });
+
+  it.each([
+    [{}, "Document 1", ["Archive", "Move to Trash"]],
+    [{ view: "table" }, "Document 1", ["Archive", "Move to Trash"]],
+    [
+      { tab: "archived" },
+      "Archived document 1",
+      ["Unarchive", "Move to Trash"],
+    ],
+    [
+      { tab: "archived", view: "table" },
+      "Archived document 1",
+      ["Unarchive", "Move to Trash"],
+    ],
+    [{ tab: "trashed" }, "Trashed document 1", ["Restore", "Delete forever"]],
+    [
+      { tab: "trashed", view: "table" },
+      "Trashed document 1",
+      ["Restore", "Delete forever"],
+    ],
+  ])("меню строки %j: пункты вкладки", async (search, title, items) => {
+    await renderTab(search);
+
+    expect(
+      screen.getAllByRole("button", { name: /^More options for / }),
+    ).toHaveLength(PAGE_SIZE);
+    expect(getRowMenuButton(title)).toHaveAttribute("aria-haspopup", "menu");
+    expect(getRowMenuButton(title)).not.toHaveAttribute("aria-disabled");
+    expect(getMenuItems(await openRowMenu(title))).toEqual(items);
+  });
+
+  it.each([{ tab: "shared" }, { tab: "shared", view: "table" }])(
+    "Shared with me %j: у строк нет кнопки «…»",
+    async (search) => {
+      await renderTab(search);
+
+      expect(screen.getByText("Shared document 1")).toBeVisible();
+      expect(
+        screen.queryAllByRole("button", { name: /^More options for / }),
+      ).toEqual([]);
+      expect(
+        screen.queryByRole("columnheader", { name: "Actions" }),
+      ).toBeNull();
+    },
+  );
+
+  it("карточка: кнопка «…» не внутри ссылки строки", async () => {
+    await renderTab({});
+
+    expect(getRowMenuButton("Document 1").closest("a")).toBeNull();
+    expect(getRowMenuButton("Document 1").closest("li")).toContainElement(
+      screen.getByRole("link", { name: "Document 1" }),
+    );
+  });
+
+  it("Archive из меню строки: один id, refresh, уведомление, фокус на заголовок", async () => {
+    await renderTab({});
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(0)],
+      "/",
+    );
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Document archived");
+    // Строка уйдёт из списка вместе с кнопкой, которая держала фокус.
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it.each([
+    [
+      { tab: "archived" },
+      "Archived document 2",
+      "Unarchive",
+      documentsUnarchiveAction,
+      "Document unarchived",
+    ],
+    [
+      { tab: "trashed", view: "table" },
+      "Trashed document 2",
+      "Restore",
+      documentsRestoreAction,
+      "Document restored",
+    ],
+  ] as const)(
+    "%j: %s → %s из меню строки",
+    async (search, title, item, action, message) => {
+      await renderTab(search);
+
+      await chooseRowItem(title, item);
+
+      await waitFor(() => {
+        expect(router.refresh).toHaveBeenCalledOnce();
+      });
+      expect(action).toHaveBeenCalledExactlyOnceWith(
+        [title.startsWith("Archived") ? ARCHIVED[1]?.id : TRASHED[1]?.id],
+        search.tab === "archived"
+          ? "/?tab=archived"
+          : "/?tab=trashed&view=table",
+      );
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(message);
+    },
+  );
+
+  it("Move to Trash из меню строки: без вопроса, уведомление с Undo, Undo восстанавливает", async () => {
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 3", "Move to Trash");
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(documentsTrashAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(2)],
+      "/?view=table",
+    );
+    expect(toast.mock.calls[0]?.[0]).toBe("Moved to Trash");
+
+    const options = getUndoToastOptions();
+
+    expect(options.duration).toBe(8000);
+    expect(options.action.label).toBe("Undo");
+    expect(router.refresh).toHaveBeenCalledOnce();
+
+    options.action.onClick();
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Document restored",
+      );
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(2)],
+      "/?view=table",
+    );
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("Undo отказан: сообщение, список не перерисовывается", async () => {
+    vi.mocked(documentsRestoreAction).mockResolvedValue({
+      status: "error",
+      reason: "not-found",
+      message: "Document not found",
+    });
+    await renderTab({});
+
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    getUndoToastOptions().action.onClick();
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Document not found");
+    });
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("Delete forever из меню строки: сначала AlertDialog, отмена ничего не удаляет", async () => {
+    await renderTab({ tab: "trashed" });
+
+    await chooseRowItem("Trashed document 1", "Delete forever");
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete this document forever?",
+    });
+
+    expect(dialog).toHaveTextContent(
+      "“Trashed document 1” will be deleted for everyone it’s shared with. This can’t be undone.",
+    );
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(getRowMenuButton("Trashed document 1")).toHaveFocus();
+    });
+
+    await chooseRowItem("Trashed document 1", "Delete forever");
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete forever",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Document deleted forever",
+      );
+    });
+    expect(documentsPurgeAction).toHaveBeenCalledExactlyOnceWith(
+      [TRASHED[0]?.id],
+      "/?tab=trashed",
+    );
+    expect(router.refresh).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(getHeading("Trash")).toHaveFocus();
+    });
+  });
+
+  it("отказ из меню строки: сообщение backend, фокус на кнопке, список перечитан", async () => {
+    vi.mocked(documentsArchiveAction).mockResolvedValue({
+      status: "error",
+      reason: "conflict",
+      message: "Document is in Trash",
+    });
+    await renderTab({});
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Document is in Trash",
+      );
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveFocus();
+    });
+    // Документ изменился в другой вкладке: список показывает, как есть.
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("пока запрос в пути: кнопки «…» aria-disabled, меню не открывается", async () => {
+    const pending = deferResult();
+
+    vi.mocked(documentsArchiveAction).mockReturnValue(pending.promise);
+    await renderTab({ view: "table" });
+    selectRows(["Document 5"]);
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+    // Один запрос на экран: и другие строки, и панель выбора ждут.
+    expect(getRowMenuButton("Document 2")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.keyDown(getRowMenuButton("Document 2"), { key: "Enter" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+    expect(documentsArchiveAction).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      pending.resolve({ status: "success" });
+      await pending.promise;
+    });
+
+    expect(getRowMenuButton("Document 2")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("клавиатура: Space открывает меню, стрелки ходят по пунктам, Escape возвращает фокус на кнопку", async () => {
+    await renderTab({ tab: "archived", view: "table" });
+
+    const menu = await openRowMenu("Archived document 1", " ");
+    const [first, second] = within(menu).getAllByRole("menuitem");
+
+    await waitFor(() => {
+      expect(first).toHaveFocus();
+    });
+
+    fireEvent.keyDown(first as HTMLElement, { key: "ArrowDown" });
+    // Radix переводит фокус по стрелке задачей позже.
+    await waitFor(() => {
+      expect(second).toHaveFocus();
+    });
+
+    fireEvent.keyDown(second as HTMLElement, { key: "Escape" });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+    await waitFor(() => {
+      expect(getRowMenuButton("Archived document 1")).toHaveFocus();
+    });
+    expect(documentsUnarchiveAction).not.toHaveBeenCalled();
+    expect(documentsTrashAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      { view: "table" },
+      "Document 1",
+      ["Move to space", "Share"],
+      ["Archive", "Move to Trash"],
+    ],
+    [
+      { tab: "archived", view: "table" },
+      "Archived document 1",
+      [],
+      ["Unarchive", "Move to Trash"],
+    ],
+    [
+      { tab: "trashed", view: "table" },
+      "Trashed document 1",
+      [],
+      ["Restore", "Delete forever"],
+    ],
+    [
+      { tab: "shared", view: "table" },
+      "Shared document 1",
+      ["Move to space", "Share"],
+      [],
+    ],
+  ])(
+    "панель выбора %j (%s): неактивные %j, действия вкладки %j",
+    async (search, title, inert, actions) => {
+      await renderTab(search);
+      selectRows([title]);
+
+      const buttons = within(getSelectionBar()).getAllByRole("button");
+
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        ...inert,
+        ...actions,
+      ]);
+      buttons.forEach((button, index) => {
+        if (index < inert.length) {
+          expect(button).toHaveAttribute("aria-disabled", "true");
+        } else {
+          expect(button).not.toHaveAttribute("aria-disabled");
+        }
+      });
+    },
+  );
+
+  it("панель выбора: три строки → один запрос с тремя id, выбор сброшен, фокус на заголовке", async () => {
+    await renderTab({ view: "table" });
+    selectRows(["Document 1", "Document 2", "Document 4"]);
+
+    const archive = within(getSelectionBar()).getByRole("button", {
+      name: "Archive",
+    });
+
+    act(() => {
+      archive.focus();
+    });
+    fireEvent.click(archive);
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(0), getOwnedId(1), getOwnedId(3)],
+      "/?view=table",
+    );
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+      "3 documents archived",
+    );
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen.queryByRole("group", { name: "Selected documents" }),
+    ).toBeNull();
+    for (const title of ["Document 1", "Document 2", "Document 4"]) {
+      expect(
+        screen.getByRole("checkbox", { name: `Select ${title}` }),
+      ).not.toBeChecked();
+    }
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("панель выбора: Move to Trash трёх строк, Undo восстанавливает все три", async () => {
+    await renderTab({ tab: "archived", view: "table" });
+    selectRows([
+      "Archived document 1",
+      "Archived document 2",
+      "Archived document 3",
+    ]);
+
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Move to Trash" }),
+    );
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+
+    const ids = [ARCHIVED[0]?.id, ARCHIVED[1]?.id, ARCHIVED[2]?.id];
+
+    expect(documentsTrashAction).toHaveBeenCalledExactlyOnceWith(
+      ids,
+      "/?tab=archived&view=table",
+    );
+    expect(toast.mock.calls[0]?.[0]).toBe("3 documents moved to Trash");
+    // Undo ждёт, пока экран свободен: запрос и его refresh кончились.
+    await waitFor(() => {
+      expect(getRowMenuButton("Archived document 4")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+
+    getUndoToastOptions().action.onClick();
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "3 documents restored",
+      );
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      ids,
+      "/?tab=archived&view=table",
+    );
+  });
+
+  it.each([
+    [
+      "not-found",
+      "Document not found",
+      "Some of the selected documents no longer exist. Nothing was changed.",
+    ],
+    [
+      "forbidden",
+      "You do not have permission to do this with the document",
+      "Only the owner can do this with some of the selected documents. Nothing was changed.",
+    ],
+    [
+      "conflict",
+      "Document is in Trash",
+      "Some of the selected documents were moved to or from Trash elsewhere. Nothing was changed.",
+    ],
+  ] as const)(
+    "панель выбора, отказ %s: сообщение, выбор сохранён, список перечитан",
+    async (reason, backendMessage, message) => {
+      vi.mocked(documentsArchiveAction).mockResolvedValue({
+        status: "error",
+        reason,
+        message: backendMessage,
+      });
+      await renderTab({ view: "table" });
+      selectRows(["Document 1", "Document 2", "Document 3"]);
+
+      const archive = within(getSelectionBar()).getByRole("button", {
+        name: "Archive",
+      });
+
+      act(() => {
+        archive.focus();
+      });
+      fireEvent.click(archive);
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
+      });
+      expect(documentsArchiveAction).toHaveBeenCalledOnce();
+      expect(screen.getByRole("status")).toHaveTextContent("3 selected");
+      expect(
+        screen.getByRole("checkbox", { name: "Select Document 2" }),
+      ).toBeChecked();
+      expect(archive).toHaveFocus();
+      expect(archive).not.toHaveAttribute("aria-disabled");
+      expect(router.refresh).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("панель выбора, ошибка сети: сообщение как есть, список не перечитан", async () => {
+    vi.mocked(documentsArchiveAction).mockResolvedValue({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong. Please try again.",
+    });
+    await renderTab({ view: "table" });
+    selectRows(["Document 1", "Document 2"]);
+
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Something went wrong. Please try again.",
+      );
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("2 selected");
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("панель выбора, Delete forever: AlertDialog с числом, отмена сохраняет выбор, подтверждение — один запрос", async () => {
+    await renderTab({ tab: "trashed", view: "table" });
+    selectRows(["Trashed document 2", "Trashed document 5"]);
+
+    const purge = within(getSelectionBar()).getByRole("button", {
+      name: "Delete forever",
+    });
+
+    fireEvent.click(purge);
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Delete 2 documents forever?",
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(documentsPurgeAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("2 selected");
+
+    fireEvent.click(purge);
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete forever",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "2 documents deleted forever",
+      );
+    });
+    expect(documentsPurgeAction).toHaveBeenCalledExactlyOnceWith(
+      [TRASHED[1]?.id, TRASHED[4]?.id],
+      "/?tab=trashed&view=table",
+    );
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("строка ушла из списка после refresh: её нет в выборе, остальные выбраны", async () => {
+    const { rerender } = await renderTab({ view: "table" });
+
+    selectRows(["Document 1", "Document 2"]);
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Ответ refresh: список без архивированного документа.
+    stubBackend(OWNED.slice(1), makeSharedDocuments(10));
+    rerender(await DocumentsPage(pageProperties({ view: "table" })));
+
+    expect(screen.queryByText("Document 1")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("1 selected");
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    ).toBeChecked();
+
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+    await waitFor(() => {
+      expect(documentsArchiveAction).toHaveBeenCalledTimes(2);
+    });
+    expect(documentsArchiveAction).toHaveBeenLastCalledWith(
+      [getOwnedId(1)],
+      "/?view=table",
+    );
+  });
+
+  it("строка вернулась в список (Undo): выбранной она не становится", async () => {
+    const { rerender } = await renderTab({ view: "table" });
+
+    selectRows(["Document 1", "Document 2"]);
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    stubBackend(OWNED.slice(1), makeSharedDocuments(10));
+    rerender(await DocumentsPage(pageProperties({ view: "table" })));
+    expect(screen.getByRole("status")).toHaveTextContent("1 selected");
+
+    // Undo вернул документ: список снова полный.
+    stubBackend(OWNED, makeSharedDocuments(10));
+    rerender(await DocumentsPage(pageProperties({ view: "table" })));
+
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 1" }),
+    ).not.toBeChecked();
+    expect(screen.getByRole("status")).toHaveTextContent("1 selected");
+  });
+
+  // Страница, чей refresh рисуется, пока тест не отдаст новый список:
+  // finishRefresh опускает флаг и рисует ответ — как Next, у которого
+  // конец transition и новый список приходят одним commit.
+  const renderWithSlowRefresh = async (
+    search: SearchParameters,
+  ): Promise<{
+    finishRefresh: (documents: readonly SummaryDocument[]) => Promise<void>;
+  }> => {
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
+    const { rerender } = await renderTab(search);
+
+    return {
+      finishRefresh: async (documents): Promise<void> => {
+        transition.isRefreshDrawing = false;
+        stubBackend(documents, makeSharedDocuments(10), {
+          archived: ARCHIVED,
+          trashed: TRASHED,
+        });
+        rerender(await DocumentsPage(pageProperties(search)));
+      },
+    };
+  };
+
+  // Меню закрывается с анимацией, как в браузере: Radix снимает его и
+  // возвращает фокус на кнопку только по animationend.
+  const animateMenus = (): void => {
+    const getComputedStyleOriginal = globalThis.getComputedStyle;
+
+    vi.spyOn(globalThis, "getComputedStyle").mockImplementation(
+      (element, pseudo) => {
+        const styles = getComputedStyleOriginal(element, pseudo);
+
+        if (element.getAttribute("role") !== "menu") {
+          return styles;
+        }
+
+        return new Proxy(styles, {
+          get: (target, key): unknown => {
+            if (key === "animationName") {
+              return element.getAttribute("data-state") === "closed"
+                ? "exit"
+                : "enter";
+            }
+
+            const value: unknown = Reflect.get(target, key);
+
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
+    );
+  };
+
+  it("меню строки закрывается с анимацией после ответа: фокус на заголовке, а не на body", async () => {
+    animateMenus();
+
+    try {
+      const { rerender } = await renderTab({ tab: "archived" });
+
+      await chooseRowItem("Archived document 1", "Unarchive");
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+          "Document unarchived",
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // Ответ пришёл раньше, чем меню доиграло анимацию закрытия.
+      const menu = screen.getByRole("menu", { hidden: true });
+
+      // jsdom has neither AnimationEvent nor CSS.escape, which Radix reads.
+      vi.stubGlobal("CSS", { escape: (value: string) => value });
+      fireEvent(
+        menu,
+        Object.assign(new Event("animationend", { bubbles: true }), {
+          animationName: "exit",
+        }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("menu", { hidden: true })).toBeNull();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // Ответ refresh: строки на вкладке больше нет.
+      stubBackend(OWNED, makeSharedDocuments(10), {
+        archived: ARCHIVED.slice(1),
+        trashed: TRASHED,
+      });
+      rerender(await DocumentsPage(pageProperties({ tab: "archived" })));
+
+      expect(screen.queryByText("Archived document 1")).toBeNull();
+      await waitFor(() => {
+        expect(getHeading("Archive")).toHaveFocus();
+      });
+    } finally {
+      vi.mocked(globalThis.getComputedStyle).mockRestore();
+    }
+  });
+
+  it("строка уходит, пока refresh рисуется: фокус на заголовок после отрисовки", async () => {
+    const { finishRefresh } = await renderWithSlowRefresh({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Запрос кончился, refresh ещё идёт: экран по-прежнему занят.
+    expect(getRowMenuButton("Document 2")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    await finishRefresh(OWNED.slice(1));
+
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 2")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("отказ одной строки, refresh убрал её: фокус на заголовок, не на body", async () => {
+    vi.mocked(documentsArchiveAction).mockResolvedValue({
+      status: "error",
+      reason: "not-found",
+      message: "Document not found",
+    });
+
+    const { finishRefresh } = await renderWithSlowRefresh({});
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Document not found");
+    });
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveFocus();
+    });
+
+    await finishRefresh(OWNED.slice(1));
+
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("фокус, который пользователь увёл, пока шёл запрос, остаётся на месте", async () => {
+    const pending = deferResult();
+
+    vi.mocked(documentsArchiveAction).mockReturnValue(pending.promise);
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveFocus();
+    });
+
+    const elsewhere = screen.getByRole("link", { name: "Document 5" });
+
+    act(() => {
+      elsewhere.focus();
+    });
+    await act(async () => {
+      pending.resolve({ status: "success" });
+      await pending.promise;
+    });
+
+    expect(router.refresh).toHaveBeenCalledOnce();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("последняя строка последней страницы: после redirect фокус на заголовке новой страницы, повторный mount его не двигает", async () => {
+    // Refresh уводит redirect'ом и кончается вместе с новой страницей:
+    // старая так и не видит конец transition.
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
+    const documents = OWNED.slice(0, PAGE_SIZE + 1);
+    const { unmount } = await renderTab(
+      { view: "table", page: "2" },
+      documents,
+    );
+
+    selectRows([`Document ${PAGE_SIZE + 1}`]);
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    expect(getHeading("All documents")).not.toHaveFocus();
+
+    // Refresh увёл на последнюю страницу: Next рисует страницу заново.
+    unmount();
+    transition.isRefreshDrawing = false;
+
+    const { unmount: unmountNewPage } = await renderTab(
+      { view: "table" },
+      documents.slice(0, PAGE_SIZE),
+    );
+
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+
+    // Запрос фокуса исполнен: страница, нарисованная позже (Back из
+    // документа), фокус не двигает.
+    unmountNewPage();
+    await renderTab({ view: "table" }, documents.slice(0, PAGE_SIZE));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(globalThis.document.body).toHaveFocus();
+  });
+
+  it("запрос фокуса истекает: страница, нарисованная через 5 s после ухода, фокус не двигает", async () => {
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
+    const { unmount } = await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Пока список перерисовывался, пользователь ушёл в документ и
+    // вернулся через 6 s.
+    unmount();
+    transition.isRefreshDrawing = false;
+
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now + 6000);
+
+    try {
+      await renderTab({ view: "table" }, OWNED.slice(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(globalThis.document.body).toHaveFocus();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("redirect из server action (401): ни общей ошибки, ни refresh, экран свободен", async () => {
+    vi.mocked(documentsArchiveAction).mockRejectedValueOnce(
+      new Error("NEXT_REDIRECT /session-expired?next=%2F"),
+    );
+    await renderTab({});
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(documentsArchiveAction).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("Undo, пока рисуется refresh того же действия: ничего не шлёт, toast остаётся; после отрисовки срабатывает", async () => {
+    const { finishRefresh } = await renderWithSlowRefresh({ view: "table" });
+
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    const busyClick = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(busyClick);
+    expect(busyClick.preventDefault).toHaveBeenCalledOnce();
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+
+    await finishRefresh(OWNED.slice(1));
+
+    const click = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(click);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+        [getOwnedId(0)],
+        "/?view=table",
+      );
+    });
+  });
+
+  it("server action бросил (сеть, 500): общая ошибка, экран свободен", async () => {
+    vi.mocked(documentsArchiveAction).mockRejectedValueOnce(
+      new Error("Failed to fetch"),
+    );
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Something went wrong. Please try again.",
+      );
+    });
+    expect(getRowMenuButton("Document 1")).not.toHaveAttribute("aria-disabled");
+    expect(router.refresh).not.toHaveBeenCalled();
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Document archived",
+      );
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("два клика по действию панели в одном tick — один запрос", async () => {
+    await renderTab({ view: "table" });
+    selectRows(["Document 1", "Document 2"]);
+
+    const archive = within(getSelectionBar()).getByRole("button", {
+      name: "Archive",
+    });
+
+    act(() => {
+      archive.click();
+      archive.click();
+    });
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledOnce();
+  });
+
+  it("Undo, пока идёт другой запрос: ничего не шлёт, toast остаётся; потом срабатывает, фокус на заголовке", async () => {
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+
+    const pending = deferResult();
+
+    vi.mocked(documentsArchiveAction).mockReturnValue(pending.promise);
+    await chooseRowItem("Document 2", "Archive");
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 2")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+
+    const busyClick = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(busyClick);
+    expect(busyClick.preventDefault).toHaveBeenCalledOnce();
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.resolve({ status: "success" });
+      await pending.promise;
+    });
+
+    // Toast закрылся вместе с кнопкой Undo, фокус потерян.
+    act(() => {
+      (globalThis.document.activeElement as HTMLElement | null)?.blur();
+    });
+
+    const click = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(click);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenLastCalledWith("Document restored");
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(0)],
+      "/?view=table",
+    );
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
   });
 });

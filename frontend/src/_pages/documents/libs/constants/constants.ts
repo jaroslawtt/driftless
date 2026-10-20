@@ -1,5 +1,8 @@
+export { DOCUMENT_ACTION_LABELS } from "./document-action-labels.constant";
 export { DOCUMENT_ROLE_LABELS } from "./document-role-labels.constant";
+export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
 export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";
 export { DOCUMENTS_TAB_TITLES } from "./documents-tab-titles.constant";
+export { DOCUMENTS_TAB_ACTIONS } from "./documents-tab-actions.constant";
 export { DOCUMENTS_VIEWS } from "./documents-views.constant";
 export { SIDEBAR_NAV_ITEMS } from "./sidebar-nav.constant";

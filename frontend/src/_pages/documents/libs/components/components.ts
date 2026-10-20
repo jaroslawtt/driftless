@@ -1,3 +1,4 @@
+export { DocumentActionsProvider } from "./document-actions-provider/document-actions-provider";
 export { DocumentsEmptyState } from "./documents-empty-state/documents-empty-state";
 export { DocumentsHeader } from "./documents-header/documents-header";
 export { DocumentsSidebar } from "./documents-sidebar/documents-sidebar";

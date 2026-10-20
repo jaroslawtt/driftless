@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { type DocumentListItem } from "../../types/types";
+import { DOCUMENTS_TAB_ACTIONS } from "../../constants/constants";
+import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { Icon } from "~/libs/components/components";
-import { Button, Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
+import { Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
 const CELL_CLASS = "py-0 pr-0 pl-3.5";
@@ -14,6 +16,7 @@ const getEditedText = ({ sharing, editedLabel }: DocumentListItem): string => {
 };
 
 type Properties = {
+  tab: DocumentsTab;
   document: DocumentListItem;
   // The table's "Shared by" column, on "Shared with me".
   hasSharedByColumn: boolean;
@@ -27,8 +30,10 @@ type Properties = {
 // could. A document shared with the user shows only the time: its last
 // editor may be anyone with access. On Trash the column is "Deleted": when
 // the document was moved there, and under it when it will be deleted
-// forever.
+// forever. The last cell holds the row's "…" menu with the tab's actions;
+// on "Shared with me", which has none, there is no such cell.
 const DocumentsTableRow: FC<Properties> = ({
+  tab,
   document,
   hasSharedByColumn,
   isSelected,
@@ -91,21 +96,19 @@ const DocumentsTableRow: FC<Properties> = ({
           </span>
         )}
       </TableCell>
-      <TableCell className="py-0 pr-3.5 pl-3.5">
-        {/* The design shows it only on selected rows. Here it also shows
-            on hover, on keyboard focus, and always on a device that cannot
-            hover (touch), where hover would never reveal it. No menu yet. */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`More options for ${document.title}`}
-          aria-disabled="true"
-          className="rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          <Icon name="more" className="size-3.5" />
-        </Button>
-      </TableCell>
+      {DOCUMENTS_TAB_ACTIONS[tab].length > 0 && (
+        <TableCell className="py-0 pr-3.5 pl-3.5">
+          {/* The design shows it only on selected rows. Here it also shows
+              on hover, on keyboard focus, while its menu is open, and
+              always on a device that cannot hover (touch), where hover
+              would never reveal it. */}
+          <DocumentRowMenu
+            tab={tab}
+            document={document}
+            className="opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          />
+        </TableCell>
+      )}
     </TableRow>
   );
 };

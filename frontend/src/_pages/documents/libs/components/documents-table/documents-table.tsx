@@ -2,7 +2,10 @@
 
 import { DocumentListScope } from "@shared/index";
 import { type FC, useCallback, useMemo, useState } from "react";
-import { DOCUMENTS_TAB_TITLES } from "../../constants/constants";
+import {
+  DOCUMENTS_TAB_ACTIONS,
+  DOCUMENTS_TAB_TITLES,
+} from "../../constants/constants";
 import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
@@ -48,23 +51,55 @@ type Properties = {
 // is left out too: GET /documents does not list members. On "Shared with
 // me" a "Shared by" column names the owner and the user's role instead.
 // On Trash the sorted column is "Deleted", the order of that list.
+//
+// The selection bar and each row's "…" menu run the tab's archive and
+// Trash actions (ADR-0011, decision 9); "Shared with me" has none, and no
+// actions column. After the bar's action the selection is cleared. The
+// selection only ever holds rows on screen: a row that left the list when
+// router.refresh() read it again (its own menu's action, Undo elsewhere)
+// leaves the selection too, and the rest stay selected; should it come
+// back (Undo), it comes back unselected.
 const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
   const hasSharedByColumn = tab === DocumentListScope.SHARED;
+  const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<DocumentId>>(
+  const [checkedIds, setCheckedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
+  const [listedDocuments, setListedDocuments] = useState(documents);
   const allIds = useMemo(() => documents.map(({ id }) => id), [documents]);
 
-  const handleSelectAllChange = useCallback((): void => {
-    setSelectedIds((current) => {
-      return current.size === allIds.length ? new Set() : new Set(allIds);
+  // A new list (router.refresh) drops the ids no longer on it, during
+  // render, as React advises for state that follows a prop.
+  if (listedDocuments !== documents) {
+    setListedDocuments(documents);
+    setCheckedIds((current) => {
+      return new Set(allIds.filter((id) => current.has(id)));
     });
-  }, [allIds]);
+  }
+
+  const selectedDocuments = useMemo(
+    () => documents.filter(({ id }) => checkedIds.has(id)),
+    [documents, checkedIds],
+  );
+  const selectedIds = useMemo(
+    () => new Set(selectedDocuments.map(({ id }) => id)),
+    [selectedDocuments],
+  );
+
+  const handleSelectAllChange = useCallback((): void => {
+    setCheckedIds(
+      selectedIds.size === allIds.length ? new Set() : new Set(allIds),
+    );
+  }, [allIds, selectedIds]);
+
+  const handleSelectionClear = useCallback((): void => {
+    setCheckedIds(new Set());
+  }, []);
 
   const handleRowSelectedChange = useCallback(
     (id: DocumentId, isSelected: boolean): void => {
-      setSelectedIds((current) => {
+      setCheckedIds((current) => {
         const next = new Set(current);
 
         if (isSelected) {
@@ -90,7 +125,11 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
         {selectedIds.size > 0 ? `${selectedIds.size} selected` : ""}
       </p>
       {selectedIds.size > 0 && (
-        <DocumentsSelectionBar selectedCount={selectedIds.size} />
+        <DocumentsSelectionBar
+          tab={tab}
+          documents={selectedDocuments}
+          onActionSuccess={handleSelectionClear}
+        />
       )}
       <div className="overflow-hidden rounded-lg border">
         <Table aria-label={DOCUMENTS_TAB_TITLES[tab]} className="table-fixed">
@@ -136,15 +175,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
                   />
                 </span>
               </TableHead>
-              <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
-                <span className="sr-only">Actions</span>
-              </TableHead>
+              {hasActions && (
+                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
             {documents.map((document) => (
               <DocumentsTableRow
                 key={document.id}
+                tab={tab}
                 document={document}
                 hasSharedByColumn={hasSharedByColumn}
                 isSelected={selectedIds.has(document.id)}

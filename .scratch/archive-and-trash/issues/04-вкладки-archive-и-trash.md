@@ -1,7 +1,7 @@
 # 04 — Вкладки Archive и Trash на экране Documents (frontend)
 
 Type: task
-Status: claimed — 2026-10-19
+Status: done — 2026-10-19, PR #57
 Blocked by: 01, 02, 03
 Source: [ADR-0011](../../../docs/adr/0011-document-archive-and-trash.md), решения 4 и 9;
 решения владельца 2 и 4
