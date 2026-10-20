@@ -6,6 +6,7 @@ import {
   DocumentActionsProvider,
   DocumentsEmptyState,
   DocumentsHeader,
+  DocumentsNoResults,
   DocumentsSidebar,
   DocumentsTable,
   DocumentsTablePagination,
@@ -18,12 +19,18 @@ import {
 import {
   getDocumentListItems,
   getDocumentsPath,
+  getDocumentsQuery,
   getDocumentsTab,
   getDocumentsView,
   getPageNumber,
   getSharedDocumentListItems,
+  removeDocumentsFilters,
 } from "./libs/helpers/helpers";
-import { type DocumentListItem, type DocumentsTab } from "./libs/types/types";
+import {
+  type DocumentListItem,
+  type DocumentsQuery,
+  type DocumentsTab,
+} from "./libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts } from "~/libs/helpers/helpers";
 import { getDocuments, getSharedDocuments } from "~/packages/documents/api/api";
@@ -35,32 +42,48 @@ type Properties = {
 
 type DocumentList = {
   items: DocumentListItem[];
+  // The documents that match the filters, and the tab's without them.
   total: number;
+  unfilteredTotal: number;
 };
 
 // One page of the tab's documents from GET /documents, as the lists draw
 // them: the user's own, those shared with them (`scope=shared`), the
-// user's archive or Trash (`scope=archived`, `scope=trashed`). One request,
-// for the tab on screen.
+// user's archive or Trash (`scope=archived`, `scope=trashed`), with the
+// URL's filters, order and search. One request, for the tab on screen.
 const getDocumentList = async (
   tab: DocumentsTab,
   page: number,
+  query: DocumentsQuery,
 ): Promise<DocumentList> => {
+  const listQuery = { page, pageSize: DOCUMENTS_PAGE_SIZE };
+
   if (tab === DocumentListScope.SHARED) {
-    const { items, total } = await getSharedDocuments({
-      page,
-      pageSize: DOCUMENTS_PAGE_SIZE,
+    const { items, total, unfilteredTotal } = await getSharedDocuments({
+      ...listQuery,
+      ...query,
     });
 
-    return { items: getSharedDocumentListItems(items, new Date()), total };
+    return {
+      items: getSharedDocumentListItems(items, new Date()),
+      total,
+      unfilteredTotal,
+    };
   }
 
-  const { items, total } = await getDocuments(
-    { page, pageSize: DOCUMENTS_PAGE_SIZE },
+  // The user's own lists have no `owner` filter (getDocumentsQuery keeps
+  // it only on "Shared with me").
+  const { edited, title, q, sort } = query;
+  const { items, total, unfilteredTotal } = await getDocuments(
+    { ...listQuery, edited, title, q, sort },
     tab,
   );
 
-  return { items: getDocumentListItems(items, new Date()), total };
+  return {
+    items: getDocumentListItems(items, new Date()),
+    total,
+    unfilteredTotal,
+  };
 };
 
 // The first page behind sign-in: the signed-in user's documents from
@@ -77,32 +100,49 @@ const getDocumentList = async (
 // shows the documents as a table, a page of them at a time (`&page=2`);
 // anything else shows the cards: the most recently edited documents. A page
 // past the last one redirects to the last page of the same tab, so the URL
-// always names the rows on screen. With no documents at all, both views
-// show the tab's empty state instead.
+// always names the rows on screen. `edited`, `title`, `owner`, `q` and
+// `sort` filter, search and order the list (ADR-0012, decision 5;
+// getDocumentsQuery). With no documents at all, both views show the tab's
+// empty state instead; with documents none of which matches the filters,
+// "No documents match your filters".
 const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
+  const searchParameters = await searchParams;
   const {
     tab: tabParameter,
     view: viewParameter,
     page: pageParameter,
-  } = await searchParams;
+  } = searchParameters;
   const tab = getDocumentsTab(tabParameter);
   const view = getDocumentsView(viewParameter);
+  const query = getDocumentsQuery(searchParameters, tab);
   const page = view === "table" ? getPageNumber(pageParameter) : 1;
   const [{ fullName, email }, list] = await Promise.all([
     getCurrentUser(),
-    getDocumentList(tab, page),
+    getDocumentList(tab, page, query),
   ]);
   const pageCount = Math.max(1, Math.ceil(list.total / DOCUMENTS_PAGE_SIZE));
 
   if (list.items.length === 0 && page > pageCount) {
-    redirect(getDocumentsPath({ tab, view, page: pageCount }));
+    redirect(getDocumentsPath({ tab, view, query, page: pageCount }));
   }
 
   const { initials } = getNameParts(fullName);
 
   const renderDocuments = (): ReactNode => {
-    if (list.total === 0) {
+    if (list.unfilteredTotal === 0) {
       return <DocumentsEmptyState tab={tab} />;
+    }
+
+    if (list.total === 0) {
+      return (
+        <DocumentsNoResults
+          clearPath={getDocumentsPath({
+            tab,
+            ...(view === "table" ? { view } : {}),
+            query: removeDocumentsFilters(query),
+          })}
+        />
+      );
     }
 
     if (view === "table") {
@@ -111,6 +151,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
           <DocumentsTable key={page} tab={tab} documents={list.items} />
           <DocumentsTablePagination
             tab={tab}
+            query={query}
             page={page}
             pageCount={pageCount}
             pageSize={DOCUMENTS_PAGE_SIZE}
@@ -126,6 +167,8 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         tab={tab}
         documents={list.items}
         owner={{ initials, tone: AvatarTone.DARK }}
+        total={list.total}
+        tablePath={getDocumentsPath({ tab, view: "table", query })}
       />
     );
   };
@@ -136,7 +179,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         fullName={fullName}
         email={email}
         tab={tab}
-        documentCount={list.total}
+        documentCount={list.unfilteredTotal}
       />
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
         {/* The rows' "…" menus and the selection bar run their archive and
@@ -146,10 +189,17 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
           path={getDocumentsPath({
             tab,
             ...(view === "table" ? { view } : {}),
+            query,
             page,
           })}
         >
-          <DocumentsHeader tab={tab} view={view} documentCount={list.total} />
+          <DocumentsHeader
+            tab={tab}
+            view={view}
+            query={query}
+            documentCount={list.total}
+            unfilteredCount={list.unfilteredTotal}
+          />
           {renderDocuments()}
         </DocumentActionsProvider>
       </main>

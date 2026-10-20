@@ -4,7 +4,13 @@ import {
   DOCUMENTS_HEADING_ID,
   DOCUMENTS_TAB_TITLES,
 } from "../../constants/constants";
-import { type DocumentsTab, type DocumentsView } from "../../types/types";
+import { hasDocumentsFilters } from "../../helpers/helpers";
+import {
+  type DocumentsQuery,
+  type DocumentsTab,
+  type DocumentsView,
+} from "../../types/types";
+import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
@@ -16,15 +22,31 @@ const TOOL_BUTTON_CLASS =
 type Properties = {
   tab: DocumentsTab;
   view: DocumentsView;
-  // How many documents the tab lists in all, from GET /documents.
+  // The list's filters, order and search, from the URL.
+  query: DocumentsQuery;
+  // How many documents match the filters (`total` of GET /documents), and
+  // how many the tab holds without them (`unfilteredTotal`).
   documentCount: number;
+  unfilteredCount: number;
 };
 
-// The card view offers sorting, the table view Filter and Columns; none of
-// them does anything yet. The table's controls are marked unavailable. The
-// sort button names the list's order: "Deleted" on Trash, which lists the
-// most recently deleted first, else "Last edited".
-const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
+const getCountLabel = (count: number): string => {
+  return `${String(count)} ${count === 1 ? "document" : "documents"}`;
+};
+
+// Both views offer Filter (ADR-0012, decision 8); the card view also a sort
+// button and the table Columns, neither of which does anything yet: Columns
+// is marked unavailable. The sort button names the list's order: "Deleted"
+// on Trash, which lists the most recently deleted first, else "Last
+// edited". Under the heading, the tab's size, "3 of 12 documents" while a
+// filter or the search narrows it.
+const DocumentsHeader: FC<Properties> = ({
+  tab,
+  view,
+  query,
+  documentCount,
+  unfilteredCount,
+}) => {
   return (
     <header
       className={cn(
@@ -43,38 +65,35 @@ const DocumentsHeader: FC<Properties> = ({ tab, view, documentCount }) => {
           {DOCUMENTS_TAB_TITLES[tab]}
         </h1>
         <p className="mt-[5px] text-[13px] text-muted-foreground">
-          {`${documentCount} ${documentCount === 1 ? "document" : "documents"}`}
+          {hasDocumentsFilters(query)
+            ? `${String(documentCount)} of ${getCountLabel(unfilteredCount)}`
+            : getCountLabel(unfilteredCount)}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <DocumentsFilter
+          tab={tab}
+          view={view}
+          query={query}
+          className={TOOL_BUTTON_CLASS}
+        />
         {view === "table" ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              aria-disabled="true"
-              className={TOOL_BUTTON_CLASS}
-            >
-              <Icon name="filter" className="size-3.5" />
-              Filter
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              aria-disabled="true"
-              className={TOOL_BUTTON_CLASS}
-            >
-              Columns
-              <Icon name="chevronDown" className="size-[13px]" />
-            </Button>
-          </>
+          <Button
+            type="button"
+            variant="outline"
+            aria-disabled="true"
+            className={TOOL_BUTTON_CLASS}
+          >
+            Columns
+            <Icon name="chevronDown" className="size-[13px]" />
+          </Button>
         ) : (
           <Button type="button" variant="outline" className={TOOL_BUTTON_CLASS}>
             {tab === DocumentListScope.TRASHED ? "Deleted" : "Last edited"}
             <Icon name="chevronDown" className="size-[13px]" />
           </Button>
         )}
-        <DocumentsViewSwitch tab={tab} activeView={view} />
+        <DocumentsViewSwitch tab={tab} activeView={view} query={query} />
       </div>
     </header>
   );

@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { getDocumentsPath } from "../../helpers/helpers";
-import { type DocumentsTab, type DocumentsView } from "../../types/types";
+import {
+  type DocumentsQuery,
+  type DocumentsTab,
+  type DocumentsView,
+} from "../../types/types";
 import { Icon } from "~/libs/components/components";
 import { Button, ButtonGroup } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -18,12 +22,14 @@ const VIEW_LINKS = [
 type Properties = {
   tab: DocumentsTab;
   activeView: DocumentsView;
+  query: DocumentsQuery;
 };
 
 // Links rather than state, so the chosen view survives a reload and can be
-// shared: `/?view=table`, `/?tab=shared&view=table`. The active one is
-// marked with aria-current, as in the design.
-const DocumentsViewSwitch: FC<Properties> = ({ tab, activeView }) => {
+// shared: `/?view=table`, `/?tab=shared&view=table`. Both keep the filters,
+// order and search, from the first page. The active one is marked with
+// aria-current, as in the design.
+const DocumentsViewSwitch: FC<Properties> = ({ tab, activeView, query }) => {
   return (
     <ButtonGroup aria-label="View">
       {VIEW_LINKS.map(({ view, label, icon }) => {
@@ -43,7 +49,7 @@ const DocumentsViewSwitch: FC<Properties> = ({ tab, activeView }) => {
             )}
           >
             <Link
-              href={getDocumentsPath({ tab, view })}
+              href={getDocumentsPath({ tab, view, query })}
               aria-label={label}
               aria-current={isActive ? "true" : undefined}
             >

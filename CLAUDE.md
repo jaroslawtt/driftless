@@ -67,7 +67,44 @@ edited", and the header's (inert) sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
 list and the banner name the same day. Any other `tab` (a repeated one too) is the user's own; the
 sidebar shows the count only on the current tab's item, from that list's
-`total`, so the screen makes one list request. Every row of both views
+`unfilteredTotal`, so the screen makes one list request. Filters, order
+and search live in the URL (ADR-0012, decision 5; ticket
+document-filters/02): `edited` (`today`, `7d`, `30d`), `title`, `owner`
+(only on "Shared with me"), `q` and `sort`, the names and values of
+`GET /documents`, in the URL's fixed order `tab`, `view`, `q`, `edited`,
+`title`, `owner`, `sort`, `page` (`getDocumentsPath`, which leaves out
+defaults: empty or blank text, the tab's default sort
+`getDefaultDocumentListSort(tab)`, page 1; text trimmed).
+`getDocumentsQuery(searchParams, tab)` reads them key by key through
+`documentListQueryValidationSchema` with the tab as `scope`: an invalid,
+empty, repeated or misplaced key (`owner` off "Shared with me",
+`sort=deleted-*` off Trash) and the default sort are absent, the others
+stay, so the page never sends a query the backend refuses. The page
+passes them to `getDocuments` / `getSharedDocuments`, the redirect from a
+page past the last one keeps them, and so do the view switch, the page
+links and the row actions' return path; the sidebar's tab links drop
+them (and `view`, as before). The header's Filter button
+(`DocumentsFilter`, a client component: shadcn `Popover`, `RadioGroup`,
+`Input`; in both views, "Filter · N" with N active filters, named
+"Filter, N active") opens "Filter documents": "Edited" (Any time, Today,
+Last 7 days, Last 30 days; on Trash too the last edit), "Title contains",
+"Owner" on "Shared with me", and "Clear filters" (which also clears `q`
+and keeps `sort`). A change is `router.replace(path, { scroll: false })`
+with page 1: the period at once, a text 300 ms after the last keystroke
+(`DOCUMENTS_FILTER_DELAY`), and what is still waiting at once when the
+panel closes. The panel's fields are its own while it is open (the URL
+follows them, never back, so a trailing space survives); Next keeps the
+page's client components when only search parameters change, and
+`scroll: false` keeps it from focusing the segment, so the panel stays
+open with focus in its field. The header reads "3 of 12 documents"
+(`total` of `unfilteredTotal`) while a filter or `q` is set
+(`hasDocumentsFilters`), else "12 documents". With `unfilteredTotal` 0
+the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
+"No documents match your filters" and a "Clear filters" link (the URL
+without `q`, `edited`, `title`, `owner`; `sort` and `view` stay;
+`removeDocumentsFilters`), no "New document". The card view shows the
+first eight, and with `total` over eight a "Show all N in table" link
+under them to the table with the same state. Every row of both views
 but those of "Shared with me" ends with a "…" button, "More options for
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
 link's sibling above its `::after`, never inside the `<a>`), and the
@@ -355,8 +392,9 @@ bar archive, unarchive, trash, restore and purge (ticket
 archive-and-trash/05). Deploy the
 backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`, and the list schemas `unfilteredTotal`
-(ADR-0012, decision 4). The frontend sends no filter, sort or search yet
-(tickets document-filters/02–05).
+(ADR-0012, decision 4). The frontend sends the URL's filters, `sort` and
+`q` (ticket document-filters/02); the sort menu, the sidebar's search and
+Columns are still inert (tickets document-filters/03–05).
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under

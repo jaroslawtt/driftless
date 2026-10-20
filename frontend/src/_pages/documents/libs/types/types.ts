@@ -1,4 +1,5 @@
 import {
+  type DocumentListQueryDto,
   type DocumentListScope,
   type DocumentRoleValue,
   type DocumentSummaryDto,
@@ -21,6 +22,15 @@ type DocumentAction = keyof typeof DOCUMENT_ACTION_LABELS;
 // (`?tab=trashed`; ADR-0011, decision 9). The values are the `scope` of
 // GET /documents.
 type DocumentsTab = ValueOf<typeof DocumentListScope>;
+
+// The filters, the order and the search of the list on screen, as the URL
+// carries them (ADR-0012, decision 5): the same names and values as the
+// query of GET /documents. A key left out is no filter, or the tab's
+// default order.
+type DocumentsQuery = Pick<
+  DocumentListQueryDto,
+  "edited" | "owner" | "q" | "sort" | "title"
+>;
 
 // Who shared a document with the user and what they may do in it, or `null`
 // for one of the user's own documents.
@@ -60,6 +70,7 @@ export {
   type DocumentListItem,
   type DocumentListItemSharing,
   type DocumentListItemTrash,
+  type DocumentsQuery,
   type DocumentsTab,
   type DocumentsView,
 };

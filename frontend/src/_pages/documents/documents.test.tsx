@@ -24,7 +24,11 @@ import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 // Один объект на все вызовы, как у настоящего роутера.
-const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
+const router = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+}));
 
 // Refresh, который ещё рисуется. Настоящий router.refresh() держит
 // transition страницы, пока новый список не отрисован; мок отвечает сразу.
@@ -415,7 +419,10 @@ describe("DocumentsPage", () => {
     expect(
       screen.getByRole("button", { name: /^Last edited/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Filter/ })).toBeNull();
+    // Filter есть и в карточном виде (ADR-0012, решение 8).
+    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
 
     const cardView = screen.getByRole("link", { name: "Card view" });
     const tableView = screen.getByRole("link", { name: "Table view" });
@@ -524,12 +531,14 @@ describe("DocumentsPage", () => {
         "/?view=table&page=2",
       );
     }
-    for (const name of [/^Filter/, /^Columns/]) {
-      expect(screen.getByRole("button", { name })).toHaveAttribute(
-        "aria-disabled",
-        "true",
-      );
-    }
+    // Filter работает (document-filters/02), Columns — ещё нет.
+    expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(screen.getByRole("button", { name: /^Columns/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
 
     expect(screen.getByRole("link", { name: "Table view" })).toHaveAttribute(
@@ -2675,5 +2684,417 @@ describe("действия архива и корзины", () => {
     await waitFor(() => {
       expect(getHeading("All documents")).toHaveFocus();
     });
+  });
+});
+
+describe("фильтры в адресе и панель Filter (document-filters/02)", () => {
+  type ListBody = { total: number; unfilteredTotal: number };
+
+  // Backend, который отвечает на любой запрос списка одним и тем же числом
+  // документов: `total` с фильтрами и `unfilteredTotal` без них. Строки —
+  // столько, сколько даёт `total` на запрошенной странице.
+  const stubFilteredBackend = ({
+    total,
+    unfilteredTotal,
+  }: ListBody): FetchMock => {
+    const documents = makeDocuments(total);
+    const sharedDocuments = makeSharedDocuments(total);
+
+    return stubFetch((url) => {
+      if (url.endsWith("/auth/me")) {
+        return Response.json({ user: USER });
+      }
+
+      const query = new URL(url).searchParams;
+      const page = Number(query.get("page"));
+      const pageSize = Number(query.get("pageSize"));
+      const list =
+        query.get("scope") === "shared" ? sharedDocuments : documents;
+
+      return Response.json({
+        items: list.slice((page - 1) * pageSize, page * pageSize),
+        total,
+        unfilteredTotal,
+        page,
+        pageSize,
+      });
+    });
+  };
+
+  const renderFiltered = async (
+    searchParameters: SearchParameters,
+    body: ListBody = { total: 3, unfilteredTotal: 12 },
+  ): Promise<FetchMock> => {
+    const fetchMock = stubFilteredBackend(body);
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    return fetchMock;
+  };
+
+  const openFilter = async (): Promise<HTMLElement> => {
+    fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+
+    return await screen.findByRole("dialog", { name: "Filter documents" });
+  };
+
+  it("фильтры из адреса доходят до запроса; owner вне Shared with me не уходит", async () => {
+    const fetchMock = await renderFiltered({
+      view: "table",
+      page: "1",
+      sort: "title-asc",
+      owner: "ada",
+      title: " plan ",
+      edited: "7d",
+      q: "draft",
+    });
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8&q=draft&edited=7d&title=plan&sort=title-asc",
+    ]);
+  });
+
+  it("Shared with me: owner уходит в запрос", async () => {
+    const fetchMock = await renderFiltered({ tab: "shared", owner: "ada" });
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8&scope=shared&owner=ada",
+    ]);
+  });
+
+  it("неверные значения в адресе не доходят до запроса", async () => {
+    const fetchMock = await renderFiltered({
+      edited: "yesterday",
+      title: "   ",
+      sort: "deleted-desc",
+      q: ["a", "b"],
+    });
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    ]);
+  });
+
+  it("страница за последней с фильтром — redirect с тем же фильтром", async () => {
+    stubFilteredBackend({ total: 12, unfilteredTotal: 30 });
+
+    await expect(
+      DocumentsPage(
+        pageProperties({
+          view: "table",
+          page: "7",
+          title: "plan",
+          edited: "7d",
+          sort: "created-asc",
+        }),
+      ),
+    ).rejects.toThrow(
+      "NEXT_REDIRECT /?view=table&edited=7d&title=plan&sort=created-asc&page=2",
+    );
+  });
+
+  it("total = 0 при unfilteredTotal > 0 — «No results» с «Clear filters», без «New document»", async () => {
+    await renderFiltered(
+      {
+        view: "table",
+        q: "draft",
+        title: "plan",
+        edited: "today",
+        sort: "title-asc",
+      },
+      { total: 0, unfilteredTotal: 5 },
+    );
+
+    const main = screen.getByRole("main");
+    const noResults = within(main).getByRole("region", {
+      name: "No documents match your filters",
+    });
+
+    expect(
+      within(noResults).getByRole("link", { name: "Clear filters" }),
+    ).toHaveAttribute("href", "/?view=table&sort=title-asc");
+    expect(within(main).queryByRole("link", { name: "New document" })).toBe(
+      null,
+    );
+    expect(within(main).queryByText("No documents yet")).toBeNull();
+    expect(within(main).queryByRole("table")).toBeNull();
+    expect(screen.getByText("0 of 5 documents")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "All documents, 5" }),
+    ).toBeVisible();
+  });
+
+  it("unfilteredTotal = 0 — empty state вкладки, а не «No results»", async () => {
+    await renderFiltered({ title: "plan" }, { total: 0, unfilteredTotal: 0 });
+
+    const main = screen.getByRole("main");
+
+    expect(within(main).getByText("No documents yet")).toBeVisible();
+    expect(
+      within(main).getByRole("link", { name: "New document" }),
+    ).toBeVisible();
+    expect(
+      within(main).queryByRole("region", {
+        name: "No documents match your filters",
+      }),
+    ).toBeNull();
+  });
+
+  it("шапка «3 of 12 documents» при фильтре или поиске, счётчик сайдбара — unfilteredTotal", async () => {
+    await renderFiltered({ q: "draft" });
+
+    expect(screen.getByText("3 of 12 documents")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "All documents, 12" }),
+    ).toHaveTextContent("All documents12");
+  });
+
+  it("sort без фильтров — шапка «12 documents»", async () => {
+    await renderFiltered(
+      { sort: "title-asc" },
+      { total: 12, unfilteredTotal: 12 },
+    );
+
+    expect(screen.getByText("12 documents")).toBeVisible();
+  });
+
+  it("ссылки вкладок — без фильтров, sort и q; вид и страницы их сохраняют", async () => {
+    await renderFiltered(
+      {
+        tab: "shared",
+        view: "table",
+        page: "2",
+        q: "draft",
+        owner: "ada",
+        sort: "title-asc",
+      },
+      { total: 20, unfilteredTotal: 30 },
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Documents" });
+
+    expect(
+      within(nav).getByRole("link", { name: "All documents" }),
+    ).toHaveAttribute("href", "/");
+    expect(
+      within(nav).getByRole("link", { name: "Shared with me, 30" }),
+    ).toHaveAttribute("href", "/?tab=shared");
+    expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute(
+      "href",
+      "/?tab=trashed",
+    );
+
+    expect(screen.getByRole("link", { name: "Card view" })).toHaveAttribute(
+      "href",
+      "/?tab=shared&view=cards&q=draft&owner=ada&sort=title-asc",
+    );
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    expect(
+      within(pagination).getByRole("link", { name: "Next page" }),
+    ).toHaveAttribute(
+      "href",
+      "/?tab=shared&view=table&q=draft&owner=ada&sort=title-asc&page=3",
+    );
+    expect(
+      within(pagination).getByRole("link", { name: "First page" }),
+    ).toHaveAttribute(
+      "href",
+      "/?tab=shared&view=table&q=draft&owner=ada&sort=title-asc",
+    );
+  });
+
+  it("карточный вид: «Show all 12 in table» при total = 12 — на таблицу с тем же состоянием", async () => {
+    await renderFiltered(
+      { title: "plan", sort: "created-desc" },
+      { total: 12, unfilteredTotal: 20 },
+    );
+
+    const recent = screen.getByRole("region", { name: "Recently edited" });
+
+    expect(within(recent).getAllByRole("listitem")).toHaveLength(PAGE_SIZE);
+    expect(
+      screen.getByRole("link", { name: "Show all 12 in table" }),
+    ).toHaveAttribute("href", "/?view=table&title=plan&sort=created-desc");
+  });
+
+  it("карточный вид: при total = 8 ссылки «Show all» нет", async () => {
+    await renderFiltered({ title: "plan" }, { total: 8, unfilteredTotal: 20 });
+
+    expect(screen.queryByRole("link", { name: /^Show all/ })).toBeNull();
+  });
+
+  it.each([
+    ["карточный вид", {}],
+    ["таблица", { view: "table" }],
+  ])(
+    "%s: Filter открывает панель — Edited, Title contains, без Owner; Escape возвращает фокус",
+    async (_, searchParameters) => {
+      await renderFiltered(searchParameters);
+
+      const trigger = screen.getByRole("button", { name: "Filter" });
+
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+      const panel = await openFilter();
+
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+      const edited = within(panel).getByRole("radiogroup", { name: "Edited" });
+
+      // Радио подписаны через <label>: имя — из подписи, порядок — как в
+      // панели.
+      expect(within(edited).getAllByRole("radio")).toEqual(
+        ["Any time", "Today", "Last 7 days", "Last 30 days"].map((name) =>
+          within(edited).getByRole("radio", { name }),
+        ),
+      );
+      expect(
+        within(edited).getByRole("radio", { name: "Any time" }),
+      ).toBeChecked();
+      expect(
+        within(panel).getByRole("textbox", { name: "Title contains" }),
+      ).toHaveValue("");
+      expect(within(panel).queryByRole("textbox", { name: "Owner" })).toBe(
+        null,
+      );
+
+      fireEvent.keyDown(panel, { key: "Escape" });
+
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await waitFor(() => {
+        expect(trigger).toHaveFocus();
+      });
+    },
+  );
+
+  it("Shared with me: поле Owner; панель показывает фильтры из адреса, кнопка — их число", async () => {
+    await renderFiltered({
+      tab: "shared",
+      edited: "30d",
+      owner: "ada",
+      q: "draft",
+    });
+
+    const trigger = screen.getByRole("button", { name: "Filter, 2 active" });
+
+    expect(trigger).toHaveTextContent("Filter · 2");
+
+    const panel = await openFilter();
+
+    expect(
+      within(panel).getByRole("radio", { name: "Last 30 days" }),
+    ).toBeChecked();
+    expect(within(panel).getByRole("textbox", { name: "Owner" })).toHaveValue(
+      "ada",
+    );
+  });
+
+  it("смена периода — сразу router.replace на адрес без page", async () => {
+    await renderFiltered(
+      { view: "table", page: "2", title: "plan", sort: "title-asc" },
+      { total: 20, unfilteredTotal: 30 },
+    );
+
+    const panel = await openFilter();
+
+    fireEvent.click(within(panel).getByRole("radio", { name: "Last 7 days" }));
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?view=table&edited=7d&title=plan&sort=title-asc",
+      { scroll: false },
+    );
+  });
+
+  it("ввод в Title contains — один router.replace через 300 ms после последней буквы", async () => {
+    await renderFiltered({ edited: "today" });
+
+    const panel = await openFilter();
+    const title = within(panel).getByRole("textbox", {
+      name: "Title contains",
+    });
+
+    act(() => {
+      title.focus();
+    });
+    vi.useFakeTimers();
+
+    try {
+      for (const value of ["p", "pl", "pla", "plan "]) {
+        fireEvent.change(title, { target: { value } });
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
+      }
+
+      expect(title).toHaveValue("plan ");
+      expect(router.replace).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(99);
+      });
+      expect(router.replace).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?edited=today&title=plan",
+        { scroll: false },
+      );
+      // Поле не перезаписывается адресом: пробел в конце остаётся.
+      expect(title).toHaveValue("plan ");
+      expect(title).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("закрытие панели до 300 ms применяет набранное сразу", async () => {
+    await renderFiltered({ tab: "shared" });
+
+    const panel = await openFilter();
+
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Owner" }), {
+      target: { value: "ada" },
+    });
+    expect(router.replace).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(panel, { key: "Escape" });
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?tab=shared&owner=ada",
+      { scroll: false },
+    );
+  });
+
+  it("Clear filters в панели — адрес без фильтров и q, sort и view остаются", async () => {
+    await renderFiltered({
+      view: "table",
+      q: "draft",
+      edited: "7d",
+      title: "plan",
+      sort: "created-asc",
+    });
+
+    const panel = await openFilter();
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Clear filters" }),
+    );
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?view=table&sort=created-asc",
+      { scroll: false },
+    );
+    expect(
+      within(panel).getByRole("textbox", { name: "Title contains" }),
+    ).toHaveValue("");
+    expect(
+      within(panel).getByRole("radio", { name: "Any time" }),
+    ).toBeChecked();
   });
 });
