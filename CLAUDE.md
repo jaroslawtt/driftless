@@ -659,7 +659,10 @@ directly (`../users/user.model`). The `~/` alias does resolve under
 write to it delete only the rows they created (random emails, cleanup by id in
 `afterEach`) rather than truncating tables, and the preload takes a Postgres
 advisory lock around `migrate`, so two runs of the **same** migrations can
-overlap. That isolates rows, not the schema: branches with different
+overlap. The `DocumentTrashPurger` tests, whose purge deletes every expired
+document and not only their own, hold another advisory lock (key 5005002)
+from each test's start to its cleanup, so two runs take turns there. That
+isolates rows, not the schema: branches with different
 migrations must not run backend tests at the same time. The first run applies
 its migrations and drizzle then skips any migration whose `when` is older than
 the last one applied, so the other branch's migration may never run on

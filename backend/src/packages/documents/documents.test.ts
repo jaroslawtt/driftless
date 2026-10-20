@@ -9,10 +9,20 @@ import {
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
+import { eq, inArray, lt, sql } from "drizzle-orm";
+import postgres from "postgres";
 import * as Y from "yjs";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
@@ -53,13 +63,15 @@ type DocumentBody = {
   version: number;
 };
 
-afterEach(async () => {
+const deleteCreatedUsers = async (): Promise<void> => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
     await database.client.delete(userModel).where(inArray(userModel.id, ids));
   }
-});
+};
+
+afterEach(deleteCreatedUsers);
 
 const signUp = async (): Promise<Author> => {
   const response = await serverApp.app.request("/auth/sign-up", {
@@ -2078,6 +2090,39 @@ describe("archive and Trash", () => {
   describe("DocumentTrashPurger", () => {
     const DAY = 86_400_000;
 
+    // A purge deletes every document over 30 days in Trash, not only this
+    // test's, and driftless_test is shared by every worktree. Each test of
+    // this block runs under a session-level advisory lock held on its own
+    // single connection (as the migrate step in bun-test.setup.ts, with
+    // another key) and deletes its users before letting go, so only the
+    // test holding the lock has expired rows. Rows a run killed mid-test
+    // left behind are deleted once the lock is held. postgres.js connects
+    // on the first query, so a run that skips this block opens nothing.
+    const PURGE_TESTS_LOCK_KEY = 5_005_002;
+    const lockConnection = postgres(config.database.url, {
+      max: 1,
+      onnotice: () => {},
+    });
+
+    beforeEach(async () => {
+      await lockConnection`SELECT pg_advisory_lock(${PURGE_TESTS_LOCK_KEY})`;
+      await database.client
+        .delete(documentModel)
+        .where(lt(documentModel.trashedAt, new Date(Date.now() - 30 * DAY)));
+    });
+
+    afterEach(async () => {
+      try {
+        await deleteCreatedUsers();
+      } finally {
+        await lockConnection`SELECT pg_advisory_unlock(${PURGE_TESTS_LOCK_KEY})`;
+      }
+    });
+
+    afterAll(async () => {
+      await lockConnection.end();
+    });
+
     // Sets trashed_at of the owner's documents `days` ago, as if trashed
     // then; the purge counts from it.
     const trashedDaysAgo = async (
@@ -2164,9 +2209,12 @@ describe("archive and Trash", () => {
 
       expect(await ownedIds(owner)).toEqual([]);
       expect(rows).toHaveLength(250);
-      // Other worktrees' expired rows may share the batches, never more
-      // than 100 a statement.
-      expect(deleteTrashedBefore.mock.calls.length).toBeGreaterThanOrEqual(3);
+      // The 248 left: two full batches, then a short one ends the run.
+      expect(
+        await Promise.all(
+          deleteTrashedBefore.mock.results.map(({ value }) => value),
+        ),
+      ).toEqual([100, 100, 48]);
 
       for (const [{ limit }] of deleteTrashedBefore.mock.calls) {
         expect(limit).toBe(100);
@@ -2422,10 +2470,8 @@ describe("archive and Trash", () => {
       const owner = await signUp();
       const older = await createDocument(owner);
       const newer = await createDocument(owner);
-      // Far older than any other test's rows in driftless_test, so the
-      // batch of one is one of these two.
-      await trashedDaysAgo([older.id], 3651);
-      await trashedDaysAgo([newer.id], 3650);
+      await trashedDaysAgo([older.id], 32);
+      await trashedDaysAgo([newer.id], 31);
 
       expect(
         await new DocumentRepository(database.client).deleteTrashedBefore({
@@ -2470,11 +2516,12 @@ describe("archive and Trash", () => {
           limit: 100,
         });
         const answer = await Promise.race([
-          batch.then(() => "done"),
+          batch,
           Bun.sleep(1000).then(() => "waiting"),
         ]);
 
-        expect(answer).toBe("done");
+        // Done without waiting, and with nothing deleted.
+        expect(answer).toBe(0);
         expect((await storedRow(held.id))?.id).toBe(held.id);
       } finally {
         release();
@@ -2482,10 +2529,12 @@ describe("archive and Trash", () => {
       }
 
       // Once the user lets go, the next run takes it.
-      await repository.deleteTrashedBefore({
-        cutoff: new Date(Date.now() - 30 * DAY),
-        limit: 100,
-      });
+      expect(
+        await repository.deleteTrashedBefore({
+          cutoff: new Date(Date.now() - 30 * DAY),
+          limit: 100,
+        }),
+      ).toBe(1);
       expect(await storedRow(held.id)).toBeUndefined();
     });
 
