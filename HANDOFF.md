@@ -1,4 +1,4 @@
-# Передача контекста — снимок на 2026-10-20, main @ b40c689, prod отсутствует, эпик archive-and-trash 5/5
+# Передача контекста — снимок на 2026-10-20, main @ 202c2ab, prod отсутствует, эпик document-filters 0/5
 
 Файл переписывается целиком, а не дополняется снизу (ADR-0002). Форму проверяет
 `node scripts/check-handoff.mjs`.
@@ -144,10 +144,10 @@
   `pnpm test` и сам frontend требуют `docker compose up -d`, запущенный backend и
   `backend/.env` (копия `backend/.env.example`). Рабочая база `driftless` мигрирована.
 - Archive и Trash: deploy backend раньше frontend (схемы ответов требуют `archivedAt`,
-  `trashedAt`). Тесты очистки Trash (`DocumentTrashPurger` в `documents.test.ts`) удаляют
-  все просроченные документы общей `driftless_test` и 2026-10-20 раз упали при
-  параллельных прогонах из нескольких worktree; повтор зелёный — пусть считают только свои
-  id. `share.test.tsx:189` раз не дождался текста за 1 с под нагрузкой. Фокус после отказа
+  `trashedAt`). Тесты очистки Trash (`DocumentTrashPurger`) идут под advisory lock 5005002
+  (tooling/02, PR #60): параллельные прогоны больше не удаляют строки друг друга; ветка без
+  этого замка всё ещё может ломать их — ветки ребейзить на main. `share.test.tsx:189` раз
+  не дождался текста за 1 с под нагрузкой. Фокус после отказа
   backend из меню строки проверен только тестами. Уроки эпика: jsdom не видит потерю
   фокуса после анимации закрытия Radix-меню и перемонтирование от `router.refresh()` на
   странице, созданной из `/documents/new`, — обе нашёл Chrome; ревью тестов мутантами
@@ -165,12 +165,13 @@
 
 ## Дальше
 
-- Выбрать следующий эпик (решает владелец; `collaboration`, `collaboration-debt` и
-  `archive-and-trash` завершены). Варианты: диалог «New document» из макета, изображения
-  (нужно хранилище файлов), экран Version history, «Leave document» для участника; либо
-  rate limiting входа, подтверждение email, пакет `logger`, CI в GitHub Actions,
-  оптимизация нагрузки комнаты из тикета collaboration-debt/04.
-- Сделать тесты очистки Trash независимыми от чужих строк в `driftless_test`.
+- Эпик `document-filters` (ADR-0012, `.scratch/document-filters/issues/01–05`): фильтры
+  Edited / Title / Owner, меню сортировки, поиск в боковой панели и Columns на экране
+  Documents, в обоих видах; состояние в адресе. Начать с тикета 01 (backend, миграция 0009,
+  `pg_trgm`).
+- После него, на выбор владельца: диалог «New document» из макета, изображения, экран
+  Version history, «Leave document» для участника, полнотекстовый поиск, CI в GitHub
+  Actions, оптимизация нагрузки комнаты из тикета collaboration-debt/04.
 - В `.claude/worktrees/` остался `review-documents-02-design` (detached HEAD) — удалить,
   если владелец не против.
 
