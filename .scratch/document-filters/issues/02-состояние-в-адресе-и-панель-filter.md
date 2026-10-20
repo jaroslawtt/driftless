@@ -1,7 +1,7 @@
 # 02 — Состояние в адресе, панель Filter в обоих видах и «No results» (frontend)
 
 Type: task
-Status: open
+Status: claimed — 2026-10-20
 Blocked by: 01
 Source: [ADR-0012](../../../docs/adr/0012-document-list-filters-sort-search.md), решения 4, 5
 и 8; решения владельца 1, 5 и 6
