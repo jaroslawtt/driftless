@@ -210,8 +210,9 @@ class DocumentController {
 
     this.routes.get(DocumentsApiPath.ROOT, sessionPlugin, async (context) => {
       // Every value of every key: `?page=1&page=2` has no single meaning, so
-      // a repeated page, pageSize or scope is a 422 rather than whichever
-      // value comes first. Other keys are ignored, repeated or not.
+      // a repeat of any key of the list query schema (the page, the scope,
+      // the filters and the sort) is a 422 rather than whichever value comes
+      // first. Keys the schema does not name are ignored, repeated or not.
       const query = context.req.queries();
       const isRepeated = LIST_QUERY_KEYS.some(
         (key) => (query[key]?.length ?? 0) > 1,

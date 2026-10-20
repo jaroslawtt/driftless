@@ -363,6 +363,7 @@ describe("GET /documents?scope=", () => {
     page: number;
     pageSize: number;
     total: number;
+    unfilteredTotal: number;
   };
 
   const list = async (user: User, query: string): Promise<Response> => {
@@ -400,6 +401,7 @@ describe("GET /documents?scope=", () => {
         },
       ],
       total: 1,
+      unfilteredTotal: 1,
       page: 1,
       pageSize: 8,
     });
@@ -414,7 +416,13 @@ describe("GET /documents?scope=", () => {
     const ownerBody = (await (
       await list(owner, "?scope=shared")
     ).json()) as ListBody;
-    expect(ownerBody).toEqual({ items: [], total: 0, page: 1, pageSize: 8 });
+    expect(ownerBody).toEqual({
+      items: [],
+      total: 0,
+      unfilteredTotal: 0,
+      page: 1,
+      pageSize: 8,
+    });
   });
 
   test("shared: pages and the total, newest update first", async () => {
@@ -473,7 +481,7 @@ describe("GET /documents?scope=", () => {
 
       expect(response.status).toBe(422);
       expect(await response.json()).toEqual({
-        message: "Invalid page or page size",
+        message: "Invalid list query",
       });
     }
   });

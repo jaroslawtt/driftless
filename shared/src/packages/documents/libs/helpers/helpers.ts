@@ -1,3 +1,4 @@
+export { getDefaultDocumentListSort } from "./get-default-document-list-sort/get-default-document-list-sort.helper";
 export { getDocumentExcerpt } from "./get-document-excerpt/get-document-excerpt.helper";
 export { getDocumentTitle } from "./get-document-title/get-document-title.helper";
 export { getLinkHref } from "./get-link-href/get-link-href.helper";

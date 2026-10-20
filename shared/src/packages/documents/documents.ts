@@ -11,8 +11,10 @@ export {
 } from "./libs/constants/constants";
 export {
   DocumentAccess,
+  DocumentEditedWithin,
   DocumentErrorMessage,
   DocumentListScope,
+  DocumentListSort,
   DocumentMarkType,
   DocumentNodeType,
   DocumentRole,
@@ -21,6 +23,7 @@ export {
   ShareLinksApiPath,
 } from "./libs/enums/enums";
 export {
+  getDefaultDocumentListSort,
   getDocumentExcerpt,
   getDocumentTitle,
   getLinkHref,
@@ -34,9 +37,12 @@ export {
   type DocumentContent,
   type DocumentContentPayload,
   type DocumentCreateRequestDto,
+  type DocumentEditedWithinValue,
   type DocumentInlineNode,
   type DocumentListQueryDto,
   type DocumentListResponseDto,
+  type DocumentListScopeValue,
+  type DocumentListSortValue,
   type DocumentMark,
   type DocumentMemberResponseDto,
   type DocumentResponseDto,

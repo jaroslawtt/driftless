@@ -1,7 +1,7 @@
 # 01 — Фильтры, сортировка и поиск в `GET /documents` (backend + shared)
 
 Type: task
-Status: open
+Status: claimed — 2026-10-20
 Blocked by: none
 Source: [ADR-0012](../../../docs/adr/0012-document-list-filters-sort-search.md), решения 1–4;
 решения владельца 1–3 и 6
@@ -108,3 +108,54 @@ GIN-индекса для поиска подстроки. Frontend не мен�
   упоминает, что база должна давать `pg_trgm` и `und-x-icu`.
 - Запрос без новых параметров отвечает как раньше плюс `unfilteredTotal`.
 - `CLAUDE.md` описывает параметры, `unfilteredTotal`, индексы и новое сообщение 422.
+
+## Решения
+
+- **Межключевые правила — в схеме shared** (`superRefine` в
+  `document-list-query.validation-schema.ts`), не в контроллере. Довод: frontend (тикет 02)
+  читает адрес той же схемой и получает правила даром; контроллер остаётся без знания о
+  ключах. Цена: `keyof()` у схемы с `superRefine` в zod 4 работает (refine не оборачивает
+  объект), повтор новых ключей ловится через `LIST_QUERY_KEYS` без правки контроллера —
+  проверено тестом shared и пятью 422 на повтор в `documents.test.ts`. Frontend, читающий
+  ключи по одному (решение 5 ADR), возьмёт поля из `.shape`, а межключевые правила проверит
+  своим отбрасыванием.
+- **Управляющие символы ищутся до `trim`**: `"plan\n"` и `"\tplan"` — 422, а не «plan».
+  `hasControlCharacter` взят из `packages/users` (экспортирован из его barrel), а не
+  скопирован.
+- **`edited`**: `updated_at >= date_trunc('day', now(), 'UTC') - make_interval(hours => (N-1)*24)`.
+  Часы, а не дни: вычитание `interval 'N days'` из `timestamptz` идёт в часовом поясе
+  сессии и сдвигается на час через переход на летнее время; в UTC сутки всегда 24 часа.
+- **Миграции**: 0009 — custom (`CREATE EXTENSION IF NOT EXISTS pg_trgm`), 0010 — обычная
+  генерация двух GIN-индексов (`0010_soft_nuke.sql`); drizzle не сложил их в одну.
+  Применены на `driftless_test` (тесты) и на чистой базе (`driftless_scratch_df01`,
+  создана и удалена). Рабочая база `driftless` не мигрирована.
+- **`countShared` всегда присоединяет `users`**, как и `findSharedPage`, а не только при
+  `owner`: запрос один на оба случая, цена — поиск по первичному ключу `users` на строку
+  членства.
+- **`bench:collaboration-room` к индексам не относится**: скрипт без базы
+  (`backend/src/scripts/benchmark-collaboration-room.ts:17`, «No database, no socket»), до и
+  после он мерил бы одно и то же. Вместо него — `UPDATE` записи комнаты (`title`, `excerpt`,
+  `updated_at`, `version`) на временных таблицах `driftless_test`, 2000 строк, 2000
+  `UPDATE` на прогон, таблица перезаливается и `VACUUM`-ится перед каждым прогоном, порядок
+  чередуется: без GIN 87.2 / 87.5 / 89.9 / 92.2 µs, с двумя GIN 119.1 / 120.2 / 120.3 /
+  121.3 µs — около +30 µs (+35 %) на запись. Комната пишет не чаще раза в 2 с, разница
+  незаметна.
+- **`EXPLAIN ANALYZE`** (`driftless_test`, в транзакции с `ROLLBACK`; владелец с 2000
+  документов):
+  - 10 000 строк в таблице: `q=zebra` (четверть строк) — `Index Scan using
+    documents_owner_id_updated_at_index`, 0.05 ms; `q=roadmap 123` (2 строки) — `Seq Scan`,
+    2.2 ms: таблица в 323 страницы, планировщику дешевле прочитать её целиком;
+    `title-asc` — `Seq Scan` + `top-N heapsort` по `title COLLATE "und-x-icu"`, 0.86 ms.
+  - 100 000 строк: `q=roadmap 123` — `BitmapOr` из `Bitmap Index Scan on
+    documents_title_trgm_index` и `…excerpt_trgm_index`, 1.97 ms. Индекс используется.
+  - Тот же запрос в generic plan (`plan_cache_mode = force_generic_plan`, параметры, как
+    шлёт postgres.js после пяти выполнений prepared statement) — `Index Scan` по
+    `(owner_id, updated_at)` с фильтром строк владельца, 1.9 ms: шаблон неизвестен при
+    планировании. ADR-0012 (решение 2) это допускает: строки владельца ограничены
+    `owner_id`.
+- **Проверка `curl`** (свой backend на :3101 поверх `driftless_test`, своя учётная запись,
+  три документа; после — sign-out и `DELETE` пользователя, документы ушли каскадом):
+  `?q=zebra&sort=title-asc` → `["Éclair recipe","Weekly plan"]`, `total 2`,
+  `unfilteredTotal 3`; `?title=100%25` → `["100% done"]`, `1/3`;
+  `?edited=today&title=PLAN` → `["Weekly plan"]`, `1/3`; `?sort=deleted-desc` → 422
+  `{"message":"Invalid list query"}`.

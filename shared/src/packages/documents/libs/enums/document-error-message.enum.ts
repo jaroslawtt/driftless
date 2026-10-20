@@ -14,9 +14,13 @@ const DocumentErrorMessage = {
   // A body the schema refuses, or a POST /documents state that is not a
   // valid document (ADR-0010, decision 6).
   INVALID_PAYLOAD: "Invalid document payload",
-  // GET /documents with a `page` or `pageSize` out of range or not a number,
-  // or a `scope` that is not a DocumentListScope value.
-  INVALID_QUERY: "Invalid page or page size",
+  // GET /documents with a key of documentListQueryValidationSchema that is
+  // invalid or repeated: a `page` or `pageSize` out of range or not a
+  // number, an unknown `scope`, `edited` or `sort`, a text filter that is
+  // empty, too long or holds a control character, `owner` without
+  // `scope=shared` or `deleted-*` without `scope=trashed` (ADR-0012,
+  // decision 1).
+  INVALID_QUERY: "Invalid list query",
   // The owner changed the role of a user who is not a member.
   MEMBER_NOT_FOUND: "Member not found",
   // One text for a document that does not exist, one that belongs to

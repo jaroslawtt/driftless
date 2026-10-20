@@ -181,18 +181,45 @@ user delete), `title`, `excerpt` (text, default `''`), `content` (Tiptap
 JSON in `jsonb`), `collaboration_state` (below), `version` (from 1; it
 counts the room's writes, no longer a guard against overwriting),
 timestamps, `archived_at` and `trashed_at` (`timestamptz`, nullable,
-migration 0008; below), index `(owner_id, updated_at desc)` and a partial
-index `(trashed_at) where trashed_at is not null`. All its routes sit behind
+migration 0008; below), index `(owner_id, updated_at desc)`, a partial
+index `(trashed_at) where trashed_at is not null` and two GIN trigram
+indexes, `(title gin_trgm_ops)` and `(excerpt gin_trgm_ops)` (migrations
+0009, a custom `CREATE EXTENSION IF NOT EXISTS pg_trgm`, and 0010; ADR-0012):
+**the database must provide the `pg_trgm` extension and the ICU collation
+`und-x-icu`** (the local `postgres:18-alpine` has both). All its routes sit behind
 `sessionPlugin`, `POST /documents` also behind a 2 MiB body limit (413).
-`GET /documents?page=&pageSize=&scope=` (page from 1, default 1; pageSize
+`GET /documents?page=&pageSize=&scope=&edited=&title=&owner=&q=&sort=`
+(ADR-0012; page from 1, default 1; pageSize
 1–50, default 8; scope `owned`, `shared`, `archived` or `trashed`
-(`DocumentListScope`), absent means `owned`; anything
-else, `1e1`, `""` and a repeated `page`, `pageSize` or `scope` included, is
-422 `{ message: "Invalid page or page size" }`) answers
-`{ items, total, page, pageSize }` (`documentListResponseValidationSchema`):
+(`DocumentListScope`), absent means `owned`; the filters `edited` (`today`,
+`7d`, `30d`: `DocumentEditedWithin`, `updated_at` on or after the start of
+the current UTC date in the database's clock, minus 0, 6 or 29 days),
+`title` (substring of the title), `owner` (substring of the owner's email,
+`scope=shared` only) and `q` (substring of the title or of the excerpt):
+texts trimmed, 1–200 characters (`DocumentValidationRule.LIST_TEXT_MAX_LENGTH`),
+no control characters, matched with `ILIKE '%…%'` after
+`escapeLikePattern` (`backend/src/libs/helpers/`: `\`, `%`, `_` are
+literal), all joined with AND; `sort` one of `DocumentListSort`
+(`edited-desc|asc`, `created-desc|asc`, `title-asc|desc`, `deleted-desc|asc`,
+the last two `scope=trashed` only), absent means
+`getDefaultDocumentListSort(scope)` (shared: `deleted-desc` on Trash, else
+`edited-desc`); `id` follows every key in the same direction, a title sorts
+`COLLATE "und-x-icu"` (`apple < Eagle < Éclair < Zebra`); anything
+else, `1e1`, `""`, a text of spaces, `owner` without `scope=shared`,
+`deleted-*` without `scope=trashed` and a repeated key of the schema
+included, is 422 `{ message: "Invalid list query" }`; the rules between
+keys live in the schema's `superRefine`, so the frontend reads a query by
+the same rules) answers
+`{ items, total, unfilteredTotal, page, pageSize }`
+(`documentListResponseValidationSchema`): `total` counts the rows that
+match the filters (the pages follow it), `unfilteredTotal` the list without
+`edited`, `title`, `owner` and `q` — a second count in the same
+transaction only when one of them is set, else equal to `total` (`sort` is
+no filter); by default
 the caller's active documents (neither archived nor in Trash) by
-`updated_at desc, id desc` — the index serves the
-order, `id` adds only an Incremental Sort within equal timestamps — each item
+`updated_at desc, id desc` — the index serves `edited-*`
+(`edited-asc` reads it backwards), `id` adds only an Incremental Sort within
+equal timestamps; `created-*` and `title-*` sort the owner's rows — each item
 `{ id, title, excerpt, version, createdAt, updatedAt, archivedAt,
 trashedAt }` (the last two ISO or `null`); `scope=archived` the caller's
 archived documents not in Trash, in the same order (the same index, rows
@@ -201,9 +228,13 @@ Trash by `trashed_at desc, id desc`; with
 `scope=shared` the active documents the caller is a member of, in the same order
 and page, each item adding `owner: { email }` and `access` (the member's
 role; `documentSharedListResponseValidationSchema`). The list query
-selects only those columns, never `content`, and the page and `total` are
+selects only those columns, never `content`, and the page and both counts are
 read in one read-only REPEATABLE READ transaction
-(`database.transaction(callback, config)`). `excerpt` is written with the
+(`database.transaction(callback, config)`). The trigram indexes serve a
+search of three or more characters once the table is large (at 100 000
+rows a `q` takes a `BitmapOr` of both); on a small table, a pattern under
+three characters or a generic plan of the prepared statement the owner's
+rows are filtered instead. `excerpt` is written with the
 content on POST and by every room write, by `getDocumentExcerpt` (shared): the plain text
 after the first heading (the title), on one line, cut at 160 code points on
 a grapheme boundary with "…". Documents saved before migration 0004 have
@@ -323,7 +354,9 @@ screen has Archive and Trash tabs (its `DocumentsTab` is every
 bar archive, unarchive, trash, restore and purge (ticket
 archive-and-trash/05). Deploy the
 backend before the frontend: the frontend's response schemas require
-`archivedAt` and `trashedAt`.
+`archivedAt` and `trashedAt`, and the list schemas `unfilteredTotal`
+(ADR-0012, decision 4). The frontend sends no filter, sort or search yet
+(tickets document-filters/02–05).
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under

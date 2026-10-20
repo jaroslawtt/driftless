@@ -1,3 +1,4 @@
+export { escapeLikePattern } from "./escape-like-pattern/escape-like-pattern.helper";
 export {
   isTestDatabaseUrl,
   TEST_DATABASE_SUFFIX,
