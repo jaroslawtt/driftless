@@ -1,6 +1,6 @@
 "use client";
 
-import { DocumentListScope } from "@shared/index";
+import { DocumentListScope, DocumentValidationRule } from "@shared/index";
 import { useRouter } from "next/navigation";
 import {
   type FC,
@@ -144,6 +144,7 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
           id={titleId}
           type="text"
           autoComplete="off"
+          maxLength={DocumentValidationRule.LIST_TEXT_MAX_LENGTH}
           value={filters.title}
           onChange={(event) => {
             changeText("title", event.target.value);
@@ -160,6 +161,7 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
             type="text"
             autoComplete="off"
             spellCheck={false}
+            maxLength={DocumentValidationRule.LIST_TEXT_MAX_LENGTH}
             placeholder="Email"
             value={filters.owner}
             onChange={(event) => {
@@ -194,6 +196,8 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
 // focusing the page segment: the page's client components are kept across
 // a change of search parameters, so the panel stays open with focus in its
 // field. "Clear filters" also clears the search `q` and keeps the order.
+// A URL that changes by other means (Back, Forward, a link) drops a text
+// still waiting: replacing the URL then would overwrite that history entry.
 const DocumentsFilter: FC<Properties> = ({ tab, view, query, className }) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -201,6 +205,9 @@ const DocumentsFilter: FC<Properties> = ({ tab, view, query, className }) => {
     timeoutId: ReturnType<typeof setTimeout>;
     path: string;
   } | null>(null);
+  // The last URL this component asked for, to tell its own navigation from
+  // another one when the URL's query changes.
+  const requestedPathReference = useRef<string | null>(null);
   const activeCount = [query.edited, query.title, query.owner].filter(
     (value) => value !== undefined,
   ).length;
@@ -216,18 +223,39 @@ const DocumentsFilter: FC<Properties> = ({ tab, view, query, className }) => {
   // then would take the user back.
   useEffect(() => cancelPending, [cancelPending]);
 
+  const navigate = useCallback(
+    (path: string): void => {
+      requestedPathReference.current = path;
+      router.replace(path, { scroll: false });
+    },
+    [router],
+  );
+
   const replace = (path: string): void => {
     cancelPending();
-    router.replace(path, { scroll: false });
+    navigate(path);
   };
 
-  const getPath = (filtersQuery: DocumentsQuery): string => {
-    return getDocumentsPath({
-      tab,
-      ...(view === "table" ? { view } : {}),
-      query: filtersQuery,
-    });
-  };
+  const getPath = useCallback(
+    (filtersQuery: DocumentsQuery): string => {
+      return getDocumentsPath({
+        tab,
+        ...(view === "table" ? { view } : {}),
+        query: filtersQuery,
+      });
+    },
+    [tab, view],
+  );
+
+  // The URL this screen shows, written as this component writes its own
+  // (page 1, defaults left out), so its own navigation compares equal.
+  const currentPath = getPath(query);
+
+  useEffect(() => {
+    if (currentPath !== requestedPathReference.current) {
+      cancelPending();
+    }
+  }, [cancelPending, currentPath]);
 
   const getFilteredPath = ({ edited, title, owner }: Filters): string => {
     return getPath({
@@ -278,7 +306,7 @@ const DocumentsFilter: FC<Properties> = ({ tab, view, query, className }) => {
             const path = getFilteredPath(filters);
             const timeoutId = setTimeout(() => {
               pendingReference.current = null;
-              router.replace(path, { scroll: false });
+              navigate(path);
             }, DOCUMENTS_FILTER_DELAY);
 
             pendingReference.current = { timeoutId, path };

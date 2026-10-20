@@ -64,7 +64,16 @@ const DocumentsHeader: FC<Properties> = ({
         >
           {DOCUMENTS_TAB_TITLES[tab]}
         </h1>
-        <p className="mt-[5px] text-[13px] text-muted-foreground">
+        {/* A live region, as role="status" would be: a filter changes
+            this text in place, and a screen reader reads the new count
+            ("0 of 12 documents" when nothing matches). role="status" is
+            left to the table's selection count, the screen's one status
+            line. */}
+        <p
+          aria-live="polite"
+          aria-atomic="true"
+          className="mt-[5px] text-[13px] text-muted-foreground"
+        >
           {hasDocumentsFilters(query)
             ? `${String(documentCount)} of ${getCountLabel(unfilteredCount)}`
             : getCountLabel(unfilteredCount)}

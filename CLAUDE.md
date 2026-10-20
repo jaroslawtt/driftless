@@ -93,12 +93,15 @@ and keeps `sort`). A change is `router.replace(path, { scroll: false })`
 with page 1: the period at once, a text 300 ms after the last keystroke
 (`DOCUMENTS_FILTER_DELAY`), and what is still waiting at once when the
 panel closes. The panel's fields are its own while it is open (the URL
-follows them, never back, so a trailing space survives); Next keeps the
+follows them, never back, so a trailing space survives; each takes at
+most 200 characters; a URL change the panel did not ask for, such as
+Back, cancels a text still waiting); Next keeps the
 page's client components when only search parameters change, and
 `scroll: false` keeps it from focusing the segment, so the panel stays
 open with focus in its field. The header reads "3 of 12 documents"
 (`total` of `unfilteredTotal`) while a filter or `q` is set
-(`hasDocumentsFilters`), else "12 documents". With `unfilteredTotal` 0
+(`hasDocumentsFilters`), else "12 documents", in an `aria-live="polite"`
+line, so a screen reader hears the new count after a filter. With `unfilteredTotal` 0
 the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
 "No documents match your filters" and a "Clear filters" link (the URL
 without `q`, `edited`, `title`, `owner`; `sort` and `view` stay;

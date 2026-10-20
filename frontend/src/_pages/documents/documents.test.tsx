@@ -1,6 +1,7 @@
 import { DocumentValidationRule } from "@shared/index";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1679,6 +1680,26 @@ describe("действия архива и корзины", () => {
     return { promise, resolve };
   };
 
+  it("путь возврата действия — с фильтрами, sort и q из адреса", async () => {
+    await renderTab({
+      view: "table",
+      q: "draft",
+      title: "Document",
+      sort: "title-asc",
+    });
+    selectRows(["Document 1"]);
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+
+    await waitFor(() => {
+      expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+        [getOwnedId(0)],
+        "/?view=table&q=draft&title=Document&sort=title-asc",
+      );
+    });
+  });
+
   it("выбор не длиннее одного запроса: страница таблицы ≤ BULK_IDS_MAX", () => {
     // Выбор живёт на одной странице таблицы, поэтому массовое действие —
     // всегда один запрос. Страница длиннее 50 строк потребовала бы делить
@@ -2158,7 +2179,11 @@ describe("действия архива и корзины", () => {
         screen.getByRole("checkbox", { name: "Select Document 2" }),
       ).toBeChecked();
       expect(archive).toHaveFocus();
-      expect(archive).not.toHaveAttribute("aria-disabled");
+      // Сообщение уходит до конца действия: кнопки освобождаются, когда
+      // действие доиграло, — под нагрузкой это следующая отрисовка.
+      await waitFor(() => {
+        expect(archive).not.toHaveAttribute("aria-disabled");
+      });
       expect(router.refresh).toHaveBeenCalledOnce();
     },
   );
@@ -3096,5 +3121,236 @@ describe("фильтры в адресе и панель Filter (document-filter
     expect(
       within(panel).getByRole("radio", { name: "Any time" }),
     ).toBeChecked();
+  });
+
+  const getTitleField = (panel: HTMLElement): HTMLElement => {
+    return within(panel).getByRole("textbox", { name: "Title contains" });
+  };
+
+  const typeAndWait = (field: HTMLElement, value: string, ms: number): void => {
+    fireEvent.change(field, { target: { value } });
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  it("Clear filters после набора — ждущий текст не возвращается", async () => {
+    await renderFiltered({ title: "plan" });
+
+    const panel = await openFilter();
+
+    vi.useFakeTimers();
+
+    try {
+      typeAndWait(getTitleField(panel), "planning", 100);
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Clear filters" }),
+      );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/", {
+        scroll: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("уход с экрана до 300 ms — набранное не применяется", async () => {
+    await renderFiltered({});
+
+    const panel = await openFilter();
+
+    vi.useFakeTimers();
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 100);
+      cleanup();
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(router.replace).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("смена периода до 300 ms после набора — один replace с периодом и текстом", async () => {
+    await renderFiltered({});
+
+    const panel = await openFilter();
+
+    vi.useFakeTimers();
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 100);
+      fireEvent.click(within(panel).getByRole("radio", { name: "Today" }));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?edited=today&title=plan",
+        { scroll: false },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("q сохраняется при смене периода и текста", async () => {
+    await renderFiltered({ q: "draft" });
+
+    const panel = await openFilter();
+
+    fireEvent.click(within(panel).getByRole("radio", { name: "Last 7 days" }));
+    expect(router.replace).toHaveBeenLastCalledWith("/?q=draft&edited=7d", {
+      scroll: false,
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 300);
+
+      expect(router.replace).toHaveBeenLastCalledWith(
+        "/?q=draft&edited=7d&title=plan",
+        { scroll: false },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Any time при ?edited=7d — адрес без edited", async () => {
+    await renderFiltered({ edited: "7d", title: "plan" });
+
+    const panel = await openFilter();
+
+    fireEvent.click(within(panel).getByRole("radio", { name: "Any time" }));
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?title=plan", {
+      scroll: false,
+    });
+  });
+
+  it("после срабатывания таймера закрытие панели не повторяет replace", async () => {
+    await renderFiltered({});
+
+    const panel = await openFilter();
+
+    vi.useFakeTimers();
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 300);
+      fireEvent.keyDown(panel, { key: "Escape" });
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?title=plan", {
+        scroll: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("адрес сменился не панелью (Back) — ждущий текст отменён", async () => {
+    stubFilteredBackend({ total: 3, unfilteredTotal: 12 });
+
+    const { rerender } = render(await DocumentsPage(pageProperties({})));
+    const panel = await openFilter();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 100);
+      rerender(await DocumentsPage(pageProperties({ edited: "today" })));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(router.replace).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("адрес сменился по запросу самой панели — ждущий текст остаётся", async () => {
+    stubFilteredBackend({ total: 3, unfilteredTotal: 12 });
+
+    const { rerender } = render(await DocumentsPage(pageProperties({})));
+    const panel = await openFilter();
+
+    fireEvent.click(within(panel).getByRole("radio", { name: "Today" }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      typeAndWait(getTitleField(panel), "plan", 100);
+      rerender(await DocumentsPage(pageProperties({ edited: "today" })));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(router.replace).toHaveBeenLastCalledWith(
+        "/?edited=today&title=plan",
+        { scroll: false },
+      );
+      expect(router.replace).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["edited", { edited: "today" }],
+    ["title", { title: "plan" }],
+    ["owner", { tab: "shared", owner: "ada" }],
+    ["q", { q: "draft" }],
+  ])("%s — шапка «3 of 12 documents» в live-области", async (_, parameters) => {
+    await renderFiltered(parameters);
+
+    const count = screen.getByText("3 of 12 documents");
+
+    expect(count).toHaveAttribute("aria-live", "polite");
+    expect(count).toHaveAttribute("aria-atomic", "true");
+  });
+
+  it("«No results» объявляется: «0 of 5 documents» в live-области", async () => {
+    await renderFiltered({ title: "zzz" }, { total: 0, unfilteredTotal: 5 });
+
+    expect(screen.getByText("0 of 5 documents")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+  });
+
+  it("Filter · N: один title — «Filter, 1 active»; один sort — просто «Filter»", async () => {
+    await renderFiltered({ title: "plan" });
+
+    expect(
+      screen.getByRole("button", { name: "Filter, 1 active" }),
+    ).toHaveTextContent("Filter · 1");
+
+    cleanup();
+    await renderFiltered({ sort: "title-asc" });
+
+    expect(
+      screen.getByRole("button", { name: /^Filter/ }),
+    ).toHaveAccessibleName("Filter");
+  });
+
+  it("поля Title contains и Owner — не длиннее 200 символов", async () => {
+    await renderFiltered({ tab: "shared" });
+
+    const panel = await openFilter();
+
+    for (const name of ["Title contains", "Owner"]) {
+      expect(within(panel).getByRole("textbox", { name })).toHaveAttribute(
+        "maxLength",
+        String(DocumentValidationRule.LIST_TEXT_MAX_LENGTH),
+      );
+    }
   });
 });
