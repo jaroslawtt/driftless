@@ -7,7 +7,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -98,8 +98,13 @@ const FOCUS_REQUEST_LIFETIME = 5000;
 // Module state, not a ref: past the last page the refresh redirects, and
 // the page — this provider included — is drawn anew, so the request must
 // outlive the provider that made it.
+// After a refusal the rows stay unless the refresh removed them:
+// `isOnlyIfGone` moves lost focus only once the controls are gone too.
+// Otherwise lost focus is a menu still closing, which puts it back on
+// its button itself.
 type FocusRequest = {
   origins: readonly (HTMLElement | null)[];
+  isOnlyIfGone: boolean;
   expiresAt: number;
 };
 
@@ -107,9 +112,11 @@ let focusRequest: FocusRequest | null = null;
 
 const requestHeadingFocus = (
   origins: readonly (HTMLElement | null)[],
+  isOnlyIfGone = false,
 ): void => {
   focusRequest = {
     origins,
+    isOnlyIfGone,
     expiresAt: performance.now() + FOCUS_REQUEST_LIFETIME,
   };
 };
@@ -139,34 +146,56 @@ const returnFocusOnClose = (event: Event, button: HTMLElement | null): void => {
   }
 };
 
+// Used once: a later mount of the screen (Back from a document) must not
+// move focus for an action long over.
 const applyFocusRequest = (): void => {
-  if (focusRequest === null || performance.now() > focusRequest.expiresAt) {
-    focusRequest = null;
+  const request = focusRequest;
 
+  focusRequest = null;
+
+  if (request === null || performance.now() > request.expiresAt) {
     return;
   }
 
   const { activeElement, body } = globalThis.document;
+  const isLost = activeElement === null || activeElement === body;
+  const isOnOrigin = request.origins.some((origin) =>
+    origin?.contains(activeElement),
+  );
+  const isOriginGone = request.origins.every(
+    (origin) => origin === null || !origin.isConnected,
+  );
 
-  if (
-    activeElement === null ||
-    activeElement === body ||
-    focusRequest.origins.some((origin) => origin?.contains(activeElement))
-  ) {
+  if (request.isOnlyIfGone ? isLost && isOriginGone : isLost || isOnOrigin) {
     focusDocumentsHeading();
   }
 };
 
+// Next's own navigation errors (a redirect, as after a 401) say nothing
+// to show: Next is leaving the page. unstable_rethrow throws exactly
+// those.
+const isNavigationError = (error: unknown): boolean => {
+  try {
+    unstable_rethrow(error);
+  } catch {
+    return true;
+  }
+
+  return false;
+};
+
 // One server action call. A call that throws (the server unreachable, a
 // 500 from the action itself) is the generic error, not an unhandled
-// rejection; Next's own navigation errors (a redirect) go through.
+// rejection; a navigation error is `null`, nothing to say.
 const sendLifecycleRequest = async (
   send: () => Promise<DocumentLifecycleActionResult>,
-): Promise<DocumentLifecycleActionResult> => {
+): Promise<DocumentLifecycleActionResult | null> => {
   try {
     return await send();
   } catch (error) {
-    unstable_rethrow(error);
+    if (isNavigationError(error)) {
+      return null;
+    }
 
     return { status: "error", reason: "error", message: GENERIC_ERROR_MESSAGE };
   }
@@ -233,18 +262,29 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
   const [isRefreshing, startTransition] = useTransition();
   const isPending = isRequesting || isRefreshing;
   // Set at once, not on the next render: a second click in the same tick
-  // must not send a second request.
+  // must not send a second request, and Undo pressed while another
+  // action's refresh draws must not start one either.
   const isRequestOut = useRef(false);
+  const isRefreshOut = useRef(false);
+
+  const isBusy = useCallback((): boolean => {
+    return isRequestOut.current || isRefreshOut.current;
+  }, []);
 
   // On mount too: past the last page the refresh redirects, and the page
-  // drawn anew needs the focus the old one was asked for.
-  useEffect(() => {
+  // drawn anew needs the focus the old one was asked for. In the commit
+  // that frees the screen, not after paint: the buttons stop being
+  // aria-disabled in that commit, and a click on them (or on Undo) must
+  // find the screen free.
+  useLayoutEffect(() => {
     if (!isPending) {
+      isRefreshOut.current = false;
       applyFocusRequest();
     }
   }, [isPending]);
 
   const refresh = useCallback((): void => {
+    isRefreshOut.current = true;
     startTransition(() => {
       router.refresh();
     });
@@ -256,12 +296,11 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
   // pending when the request is over.
   const runExclusive = useCallback(
     async <T,>(task: () => Promise<T>): Promise<T | null> => {
-      if (isRequestOut.current) {
+      if (isBusy()) {
         return null;
       }
 
       isRequestOut.current = true;
-      focusRequest = null;
       setIsRequesting(true);
 
       try {
@@ -271,7 +310,7 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
         setIsRequesting(false);
       }
     },
-    [],
+    [isBusy],
   );
 
   const undoTrash = useCallback(
@@ -280,6 +319,10 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
         const result = await sendLifecycleRequest(() =>
           documentsRestoreAction(ids, path),
         );
+
+        if (result === null) {
+          return;
+        }
 
         // The toast that held focus is gone.
         requestHeadingFocus([]);
@@ -310,6 +353,10 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
           REQUESTS[action](ids, path),
         );
 
+        if (result === null) {
+          return false;
+        }
+
         if (result.status === "error") {
           const { reason, message } = result;
 
@@ -321,7 +368,7 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
 
           toast.error(ids.length > 1 ? BULK_FAILURE_MESSAGES[reason] : message);
           // The row may leave with the refresh, and focus with it.
-          requestHeadingFocus([]);
+          requestHeadingFocus(origins, true);
           refresh();
 
           return false;
@@ -337,7 +384,7 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
               onClick: (event: MouseEvent<HTMLButtonElement>) => {
                 // Another request is out: keep the toast, so Undo can be
                 // pressed again once it is over.
-                if (isRequestOut.current) {
+                if (isBusy()) {
                   event.preventDefault();
 
                   return;
@@ -359,7 +406,7 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
 
       return isDone ?? false;
     },
-    [path, refresh, runExclusive, undoTrash],
+    [isBusy, path, refresh, runExclusive, undoTrash],
   );
 
   const value = useMemo(

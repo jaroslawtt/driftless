@@ -46,8 +46,12 @@ vi.mock("react", async (importOriginal) => {
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => router),
-  // Пробрасывает только ошибки навигации Next; здесь их нет.
-  unstable_rethrow: vi.fn(),
+  // Пробрасывает только ошибки навигации Next, как настоящий.
+  unstable_rethrow: vi.fn((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith("NEXT_REDIRECT")) {
+      throw error;
+    }
+  }),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT ${url}`);
   }),
@@ -2066,6 +2070,12 @@ describe("действия архива и корзины", () => {
       "/?tab=archived&view=table",
     );
     expect(toast.mock.calls[0]?.[0]).toBe("3 documents moved to Trash");
+    // Undo ждёт, пока экран свободен: запрос и его refresh кончились.
+    await waitFor(() => {
+      expect(getRowMenuButton("Archived document 4")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
 
     getUndoToastOptions().action.onClick();
 
@@ -2430,7 +2440,13 @@ describe("действия архива и корзины", () => {
     expect(elsewhere).toHaveFocus();
   });
 
-  it("последняя строка последней страницы: после redirect фокус на заголовке новой страницы", async () => {
+  it("последняя строка последней страницы: после redirect фокус на заголовке новой страницы, повторный mount его не двигает", async () => {
+    // Refresh уводит redirect'ом и кончается вместе с новой страницей:
+    // старая так и не видит конец transition.
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
     const documents = OWNED.slice(0, PAGE_SIZE + 1);
     const { unmount } = await renderTab(
       { view: "table", page: "2" },
@@ -2445,12 +2461,110 @@ describe("действия архива и корзины", () => {
       expect(router.refresh).toHaveBeenCalledOnce();
     });
 
+    expect(getHeading("All documents")).not.toHaveFocus();
+
     // Refresh увёл на последнюю страницу: Next рисует страницу заново.
     unmount();
-    await renderTab({ view: "table" }, documents.slice(0, PAGE_SIZE));
+    transition.isRefreshDrawing = false;
+
+    const { unmount: unmountNewPage } = await renderTab(
+      { view: "table" },
+      documents.slice(0, PAGE_SIZE),
+    );
 
     await waitFor(() => {
       expect(getHeading("All documents")).toHaveFocus();
+    });
+
+    // Запрос фокуса исполнен: страница, нарисованная позже (Back из
+    // документа), фокус не двигает.
+    unmountNewPage();
+    await renderTab({ view: "table" }, documents.slice(0, PAGE_SIZE));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(globalThis.document.body).toHaveFocus();
+  });
+
+  it("запрос фокуса истекает: страница, нарисованная через 5 s после ухода, фокус не двигает", async () => {
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
+    const { unmount } = await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Пока список перерисовывался, пользователь ушёл в документ и
+    // вернулся через 6 s.
+    unmount();
+    transition.isRefreshDrawing = false;
+
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now + 6000);
+
+    try {
+      await renderTab({ view: "table" }, OWNED.slice(1));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(globalThis.document.body).toHaveFocus();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("redirect из server action (401): ни общей ошибки, ни refresh, экран свободен", async () => {
+    vi.mocked(documentsArchiveAction).mockRejectedValueOnce(
+      new Error("NEXT_REDIRECT /session-expired?next=%2F"),
+    );
+    await renderTab({});
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(documentsArchiveAction).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("Undo, пока рисуется refresh того же действия: ничего не шлёт, toast остаётся; после отрисовки срабатывает", async () => {
+    const { finishRefresh } = await renderWithSlowRefresh({ view: "table" });
+
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    const busyClick = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(busyClick);
+    expect(busyClick.preventDefault).toHaveBeenCalledOnce();
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+
+    await finishRefresh(OWNED.slice(1));
+
+    const click = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(click);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+        [getOwnedId(0)],
+        "/?view=table",
+      );
     });
   });
 

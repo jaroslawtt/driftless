@@ -86,9 +86,11 @@ selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤
 `BULK_IDS_MAX` = 50, which a test holds), then `router.refresh()` in a
 transition. One request at a time on the screen, Undo included: while it
 or its refresh is out every "…" button and bar action is `aria-disabled`
-and ignored. A server action that throws (network, 500) is the generic
-error toast and frees the screen (`finally`; Next's redirect errors pass
-through `unstable_rethrow`).
+and ignored (refs for both, so a second click or an Undo in the same
+tick is refused too). A server action that throws (network, 500) is the
+generic error toast and frees the screen (`finally`); a Next navigation
+error (a redirect after a 401, told apart by `unstable_rethrow`) shows
+nothing and reads nothing again.
 Move to Trash asks nothing and toasts "Moved to Trash" ("3 documents
 moved to Trash") for 8 s with Undo, which restores every id it moved
 (pressed while another request is out, it sends nothing and calls
@@ -107,7 +109,8 @@ it is unselected). Focus still on the control the action came from (the
 `h1` (`DOCUMENTS_HEADING_ID`, `tabIndex={-1}`) once the list is drawn
 again: when the provider's `isPending` turns false, or on the mount of
 the page drawn anew after the refresh redirected past the last page (the
-request is module state, valid 5 s). The same happens after Undo and
+request is module state, used once and valid 5 s, so a later mount,
+Back from a document, moves nothing). The same happens after Undo and
 after a 404/403/409 of one row whose refresh removed it. Focus the user
 moved elsewhere stays. The row menu and the purge dialog return focus to
 their button on close only if it is lost (`returnFocusOnClose`): Radix
