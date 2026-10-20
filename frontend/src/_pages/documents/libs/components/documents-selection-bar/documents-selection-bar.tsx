@@ -56,7 +56,7 @@ const DocumentsSelectionBar: FC<Properties> = ({
     const isDone = await runAction({
       action,
       documents,
-      origin: barRef.current,
+      origins: [barRef.current],
     });
 
     if (isDone) {

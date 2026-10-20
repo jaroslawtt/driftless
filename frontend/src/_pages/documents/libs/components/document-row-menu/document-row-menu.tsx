@@ -9,7 +9,10 @@ import {
   type DocumentActionTarget,
   type DocumentsTab,
 } from "../../types/types";
-import { useDocumentActions } from "../document-actions-provider/document-actions-provider";
+import {
+  returnFocusOnClose,
+  useDocumentActions,
+} from "../document-actions-provider/document-actions-provider";
 import { DocumentPurgeDialog } from "../document-purge-dialog/document-purge-dialog";
 import { Icon } from "~/libs/components/components";
 import {
@@ -38,12 +41,16 @@ type Properties = {
 // "Shared with me", which has none. Move to Trash asks nothing (Undo is
 // in its toast); Delete forever asks first (DocumentPurgeDialog). While
 // any action of the screen is pending the button is aria-disabled and
-// the menu does not open.
+// the menu does not open. Closing returns focus to the button only if
+// nothing took it meanwhile (returnFocusOnClose): the menu closes after
+// its animation, and by then a quick action may have moved focus to the
+// heading, or removed the row.
 const DocumentRowMenu: FC<Properties> = ({ tab, document, className }) => {
   const { isPending, runAction } = useDocumentActions();
   const [isOpen, setIsOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const actions: readonly DocumentAction[] = DOCUMENTS_TAB_ACTIONS[tab];
 
   if (actions.length === 0) {
@@ -54,7 +61,7 @@ const DocumentRowMenu: FC<Properties> = ({ tab, document, className }) => {
     void runAction({
       action,
       documents: [document],
-      origin: triggerRef.current,
+      origins: [triggerRef.current, contentRef.current],
     });
   };
 
@@ -82,7 +89,14 @@ const DocumentRowMenu: FC<Properties> = ({ tab, document, className }) => {
             <Icon name="more" className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuContent
+          ref={contentRef}
+          align="end"
+          className="w-44"
+          onCloseAutoFocus={(event) => {
+            returnFocusOnClose(event, triggerRef.current);
+          }}
+        >
           {actions.map((action) => (
             <DropdownMenuItem
               key={action}

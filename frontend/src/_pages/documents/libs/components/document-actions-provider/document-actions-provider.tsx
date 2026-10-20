@@ -1,11 +1,13 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import {
   createContext,
   type FC,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -17,6 +19,7 @@ import {
   type DocumentAction,
   type DocumentActionTarget,
 } from "../../types/types";
+import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import {
   type DocumentLifecycleActionResult,
   documentsArchiveAction,
@@ -83,17 +86,89 @@ const isStaleListFailure = (
   return reason in BULK_FAILURE_MESSAGES;
 };
 
-// Focus held by the control an action came from, or lost with it, goes
-// to the screen's heading; focus the user took elsewhere stays there.
-const moveFocusFrom = (origin: HTMLElement | null): void => {
+// How long a request to move focus to the heading outlives the action
+// that made it: long enough for the list to be read again and, past the
+// last page, for the redirect to draw the page before it.
+const FOCUS_REQUEST_LIFETIME = 5000;
+
+// Where focus goes once an action is over and the list is drawn again.
+// `origins` are the controls the action came from (the row's "…" button
+// and its menu, the selection bar): focus still on them, or lost (on the
+// body), moves to the heading; focus the user took elsewhere stays.
+// Module state, not a ref: past the last page the refresh redirects, and
+// the page — this provider included — is drawn anew, so the request must
+// outlive the provider that made it.
+type FocusRequest = {
+  origins: readonly (HTMLElement | null)[];
+  expiresAt: number;
+};
+
+let focusRequest: FocusRequest | null = null;
+
+const requestHeadingFocus = (
+  origins: readonly (HTMLElement | null)[],
+): void => {
+  focusRequest = {
+    origins,
+    expiresAt: performance.now() + FOCUS_REQUEST_LIFETIME,
+  };
+};
+
+const focusDocumentsHeading = (): void => {
+  globalThis.document.getElementById(DOCUMENTS_HEADING_ID)?.focus();
+};
+
+// For a menu or dialog closing (Radix's onCloseAutoFocus, after the
+// closing animation): focus goes back to the button it came from, unless
+// something took it meanwhile — an action that moved it to the heading,
+// or the user. A button the refreshed list removed gives it to the
+// heading instead.
+const returnFocusOnClose = (event: Event, button: HTMLElement | null): void => {
+  event.preventDefault();
+
+  const { activeElement, body } = globalThis.document;
+
+  if (activeElement !== null && activeElement !== body) {
+    return;
+  }
+
+  if (button?.isConnected === true) {
+    button.focus();
+  } else {
+    focusDocumentsHeading();
+  }
+};
+
+const applyFocusRequest = (): void => {
+  if (focusRequest === null || performance.now() > focusRequest.expiresAt) {
+    focusRequest = null;
+
+    return;
+  }
+
   const { activeElement, body } = globalThis.document;
 
   if (
     activeElement === null ||
     activeElement === body ||
-    origin?.contains(activeElement) === true
+    focusRequest.origins.some((origin) => origin?.contains(activeElement))
   ) {
-    globalThis.document.getElementById(DOCUMENTS_HEADING_ID)?.focus();
+    focusDocumentsHeading();
+  }
+};
+
+// One server action call. A call that throws (the server unreachable, a
+// 500 from the action itself) is the generic error, not an unhandled
+// rejection; Next's own navigation errors (a redirect) go through.
+const sendLifecycleRequest = async (
+  send: () => Promise<DocumentLifecycleActionResult>,
+): Promise<DocumentLifecycleActionResult> => {
+  try {
+    return await send();
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return { status: "error", reason: "error", message: GENERIC_ERROR_MESSAGE };
   }
 };
 
@@ -106,10 +181,10 @@ const getSuccessMessage = (action: DocumentAction, count: number): string => {
 type RunActionOptions = {
   action: DocumentAction;
   documents: readonly DocumentActionTarget[];
-  // The control the action was called from: the row's "…" button or the
-  // selection bar. The rows leave the list on success and take it along,
-  // so focus held there moves to the screen's heading.
-  origin: HTMLElement | null;
+  // The controls the action was called from: the row's "…" button and its
+  // menu, or the selection bar. The rows leave the list on success and
+  // take them along, so focus held there moves to the screen's heading.
+  origins: readonly (HTMLElement | null)[];
 };
 
 type DocumentActionsContextValue = {
@@ -134,21 +209,40 @@ type Properties = {
 // for all the documents (the routes take up to BULK_IDS_MAX ids; a
 // selection never exceeds a table page, DOCUMENTS_PAGE_SIZE), then
 // router.refresh() to read the list again. One request at a time on the
-// whole screen: while one is out, or its refresh is drawing, `isPending`
-// holds every menu and the bar, which mark themselves aria-disabled.
+// whole screen, Undo included: while one is out, or its refresh is
+// drawing, `isPending` holds every menu and the bar, which mark
+// themselves aria-disabled. A request that throws (the server action
+// unreachable) is the generic error and frees the screen.
 //
 // Success is a toast; "Moved to Trash" stays 8 s with Undo, which
-// restores every document it moved and reads the list again. A refusal
-// is a toast too (sonner's region is announced), and the selection and
-// focus stay, so the user can try again; a 404, 403 or 409 also reads
-// the list again, since it no longer matches the backend.
+// restores every document it moved and reads the list again (pressed
+// while another request is out, it does nothing and the toast stays). A
+// refusal is a toast too (sonner's region is announced), and the
+// selection and focus stay, so the user can try again; a 404, 403 or 409
+// also reads the list again, since it no longer matches the backend.
+//
+// Focus: once the list is drawn again (`isPending` back to false, or the
+// page drawn anew after a redirect), focus still on the controls an
+// action came from, or lost with them, moves to the heading; so does
+// focus lost when a refusal's refresh removed its row, or when Undo's
+// toast closed. Not before: a row's menu returns focus to its button
+// after its closing animation, which may end after the request.
 const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
   const router = useRouter();
   const [isRequesting, setIsRequesting] = useState(false);
   const [isRefreshing, startTransition] = useTransition();
+  const isPending = isRequesting || isRefreshing;
   // Set at once, not on the next render: a second click in the same tick
   // must not send a second request.
   const isRequestOut = useRef(false);
+
+  // On mount too: past the last page the refresh redirects, and the page
+  // drawn anew needs the focus the old one was asked for.
+  useEffect(() => {
+    if (!isPending) {
+      applyFocusRequest();
+    }
+  }, [isPending]);
 
   const refresh = useCallback((): void => {
     startTransition(() => {
@@ -156,89 +250,121 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
     });
   }, [router]);
 
-  const undoTrash = useCallback(
-    async (ids: string[]): Promise<void> => {
-      const result = await documentsRestoreAction(ids, path);
-
-      if (result.status === "error") {
-        toast.error(result.message);
-
-        return;
+  // Runs a request and what follows it (toasts, refresh, focus request)
+  // as the screen's one request, or nothing (`null`) while another is out.
+  // Everything runs before the screen is freed, so the refresh is already
+  // pending when the request is over.
+  const runExclusive = useCallback(
+    async <T,>(task: () => Promise<T>): Promise<T | null> => {
+      if (isRequestOut.current) {
+        return null;
       }
 
-      toast.success(getSuccessMessage("restore", ids.length));
-      refresh();
+      isRequestOut.current = true;
+      focusRequest = null;
+      setIsRequesting(true);
+
+      try {
+        return await task();
+      } finally {
+        isRequestOut.current = false;
+        setIsRequesting(false);
+      }
     },
-    [path, refresh],
+    [],
+  );
+
+  const undoTrash = useCallback(
+    async (ids: string[]): Promise<void> => {
+      await runExclusive(async () => {
+        const result = await sendLifecycleRequest(() =>
+          documentsRestoreAction(ids, path),
+        );
+
+        // The toast that held focus is gone.
+        requestHeadingFocus([]);
+
+        if (result.status === "error") {
+          toast.error(result.message);
+
+          return;
+        }
+
+        toast.success(getSuccessMessage("restore", ids.length));
+        refresh();
+      });
+    },
+    [path, refresh, runExclusive],
   );
 
   const runAction = useCallback(
     async ({
       action,
       documents,
-      origin,
+      origins,
     }: RunActionOptions): Promise<boolean> => {
-      if (isRequestOut.current) {
-        return false;
-      }
-
       const ids = documents.map(({ id }) => id);
 
-      isRequestOut.current = true;
-      setIsRequesting(true);
+      const isDone = await runExclusive(async () => {
+        const result = await sendLifecycleRequest(() =>
+          REQUESTS[action](ids, path),
+        );
 
-      const result = await REQUESTS[action](ids, path);
+        if (result.status === "error") {
+          const { reason, message } = result;
 
-      isRequestOut.current = false;
-      setIsRequesting(false);
+          if (!isStaleListFailure(reason)) {
+            toast.error(message);
 
-      if (result.status === "error") {
-        const { reason, message } = result;
+            return false;
+          }
 
-        if (!isStaleListFailure(reason)) {
-          toast.error(message);
+          toast.error(ids.length > 1 ? BULK_FAILURE_MESSAGES[reason] : message);
+          // The row may leave with the refresh, and focus with it.
+          requestHeadingFocus([]);
+          refresh();
 
           return false;
         }
 
-        toast.error(ids.length > 1 ? BULK_FAILURE_MESSAGES[reason] : message);
+        const message = getSuccessMessage(action, ids.length);
+
+        if (action === "trash") {
+          toast(message, {
+            duration: TRASH_TOAST_DURATION,
+            action: {
+              label: "Undo",
+              onClick: (event: MouseEvent<HTMLButtonElement>) => {
+                // Another request is out: keep the toast, so Undo can be
+                // pressed again once it is over.
+                if (isRequestOut.current) {
+                  event.preventDefault();
+
+                  return;
+                }
+
+                void undoTrash(ids);
+              },
+            },
+          });
+        } else {
+          toast.success(message);
+        }
+
+        requestHeadingFocus(origins);
         refresh();
 
-        return false;
-      }
+        return true;
+      });
 
-      const message = getSuccessMessage(action, ids.length);
-
-      if (action === "trash") {
-        toast(message, {
-          duration: TRASH_TOAST_DURATION,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              void undoTrash(ids);
-            },
-          },
-        });
-      } else {
-        toast.success(message);
-      }
-
-      // A task later: a menu or dialog that just closed puts focus back on
-      // its button in a task of its own (Radix's FocusScope), which would
-      // otherwise land after this.
-      setTimeout(() => {
-        moveFocusFrom(origin);
-      }, 0);
-      refresh();
-
-      return true;
+      return isDone ?? false;
     },
-    [path, refresh, undoTrash],
+    [path, refresh, runExclusive, undoTrash],
   );
 
   const value = useMemo(
-    () => ({ isPending: isRequesting || isRefreshing, runAction }),
-    [isRequesting, isRefreshing, runAction],
+    () => ({ isPending, runAction }),
+    [isPending, runAction],
   );
 
   return (
@@ -258,4 +384,4 @@ const useDocumentActions = (): DocumentActionsContextValue => {
   return value;
 };
 
-export { DocumentActionsProvider, useDocumentActions };
+export { DocumentActionsProvider, returnFocusOnClose, useDocumentActions };

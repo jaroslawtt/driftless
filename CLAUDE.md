@@ -84,10 +84,15 @@ the list in `documents.tsx`, with the URL on screen as `next`) runs them
 through ticket 03's server actions: one request for all the documents (a
 selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤
 `BULK_IDS_MAX` = 50, which a test holds), then `router.refresh()` in a
-transition. One request at a time on the screen: while it or its refresh
-is out every "…" button and bar action is `aria-disabled` and ignored.
+transition. One request at a time on the screen, Undo included: while it
+or its refresh is out every "…" button and bar action is `aria-disabled`
+and ignored. A server action that throws (network, 500) is the generic
+error toast and frees the screen (`finally`; Next's redirect errors pass
+through `unstable_rethrow`).
 Move to Trash asks nothing and toasts "Moved to Trash" ("3 documents
-moved to Trash") for 8 s with Undo, which restores every id it moved;
+moved to Trash") for 8 s with Undo, which restores every id it moved
+(pressed while another request is out, it sends nothing and calls
+`preventDefault`, so sonner keeps the toast open);
 Delete forever asks first (`DocumentPurgeDialog`, an `AlertDialog`:
 "Delete this document forever?" naming it, or "Delete N documents
 forever?"); the others toast "Document archived" / "3 documents
@@ -97,10 +102,16 @@ documents no longer exist. Nothing was changed.", the same for 403 and
 409); a 404, 403 or 409 also refreshes the list, and the selection and
 focus stay. After success the bar's selection is cleared, and the
 selection drops a row that left the list on a refresh (back after Undo,
-it is unselected); focus held
-by the control the action came from (or lost) goes to the page's `h1`
-(`DOCUMENTS_HEADING_ID`, `tabIndex={-1}`), a task later, after Radix
-has put it back on the menu's button; and
+it is unselected). Focus still on the control the action came from (the
+"…" button or its menu, the bar) or lost on the body goes to the page's
+`h1` (`DOCUMENTS_HEADING_ID`, `tabIndex={-1}`) once the list is drawn
+again: when the provider's `isPending` turns false, or on the mount of
+the page drawn anew after the refresh redirected past the last page (the
+request is module state, valid 5 s). The same happens after Undo and
+after a 404/403/409 of one row whose refresh removed it. Focus the user
+moved elsewhere stays. The row menu and the purge dialog return focus to
+their button on close only if it is lost (`returnFocusOnClose`): Radix
+closes the menu after its animation, which may end after the action; and
 `/documents/[id]` — the document editor, also behind sign-in: it loads the
 document from the backend (an id the backend answers 404 is a 404) and
 edits it live with everyone who has it open (ADR-0010), read-only for a viewer, with Share and its dialog for

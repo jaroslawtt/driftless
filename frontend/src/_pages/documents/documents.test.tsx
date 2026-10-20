@@ -26,8 +26,28 @@ vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 // Один объект на все вызовы, как у настоящего роутера.
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
 
+// Refresh, который ещё рисуется. Настоящий router.refresh() держит
+// transition страницы, пока новый список не отрисован; мок отвечает сразу.
+// Пока флаг поднят, useTransition провайдера действий говорит «pending».
+const transition = vi.hoisted(() => ({ isRefreshDrawing: false }));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+
+  return {
+    ...actual,
+    useTransition: (): ReturnType<typeof actual.useTransition> => {
+      const [isPending, startTransition] = actual.useTransition();
+
+      return [isPending || transition.isRefreshDrawing, startTransition];
+    },
+  };
+});
+
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => router),
+  // Пробрасывает только ошибки навигации Next; здесь их нет.
+  unstable_rethrow: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT ${url}`);
   }),
@@ -237,6 +257,8 @@ const LIFECYCLE_ACTIONS = [
 ] as const;
 
 beforeEach(() => {
+  router.refresh.mockReset();
+  transition.isRefreshDrawing = false;
   for (const action of LIFECYCLE_ACTIONS) {
     vi.mocked(action).mockResolvedValue({ status: "success" });
   }
@@ -1543,7 +1565,11 @@ describe("действия архива и корзины", () => {
 
   type UndoToastOptions = {
     duration: number;
-    action: { label: string; onClick: () => void };
+    // Sonner hands over the click; preventDefault keeps the toast open.
+    action: {
+      label: string;
+      onClick: (event?: { preventDefault: () => void }) => void;
+    };
   };
 
   const renderTab = async (
@@ -2218,5 +2244,308 @@ describe("действия архива и корзины", () => {
       screen.getByRole("checkbox", { name: "Select Document 1" }),
     ).not.toBeChecked();
     expect(screen.getByRole("status")).toHaveTextContent("1 selected");
+  });
+
+  // Страница, чей refresh рисуется, пока тест не отдаст новый список:
+  // finishRefresh опускает флаг и рисует ответ — как Next, у которого
+  // конец transition и новый список приходят одним commit.
+  const renderWithSlowRefresh = async (
+    search: SearchParameters,
+  ): Promise<{
+    finishRefresh: (documents: readonly SummaryDocument[]) => Promise<void>;
+  }> => {
+    router.refresh.mockImplementation(() => {
+      transition.isRefreshDrawing = true;
+    });
+
+    const { rerender } = await renderTab(search);
+
+    return {
+      finishRefresh: async (documents): Promise<void> => {
+        transition.isRefreshDrawing = false;
+        stubBackend(documents, makeSharedDocuments(10), {
+          archived: ARCHIVED,
+          trashed: TRASHED,
+        });
+        rerender(await DocumentsPage(pageProperties(search)));
+      },
+    };
+  };
+
+  // Меню закрывается с анимацией, как в браузере: Radix снимает его и
+  // возвращает фокус на кнопку только по animationend.
+  const animateMenus = (): void => {
+    const getComputedStyleOriginal = globalThis.getComputedStyle;
+
+    vi.spyOn(globalThis, "getComputedStyle").mockImplementation(
+      (element, pseudo) => {
+        const styles = getComputedStyleOriginal(element, pseudo);
+
+        if (element.getAttribute("role") !== "menu") {
+          return styles;
+        }
+
+        return new Proxy(styles, {
+          get: (target, key): unknown => {
+            if (key === "animationName") {
+              return element.getAttribute("data-state") === "closed"
+                ? "exit"
+                : "enter";
+            }
+
+            const value: unknown = Reflect.get(target, key);
+
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+      },
+    );
+  };
+
+  it("меню строки закрывается с анимацией после ответа: фокус на заголовке, а не на body", async () => {
+    animateMenus();
+
+    try {
+      const { rerender } = await renderTab({ tab: "archived" });
+
+      await chooseRowItem("Archived document 1", "Unarchive");
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+          "Document unarchived",
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // Ответ пришёл раньше, чем меню доиграло анимацию закрытия.
+      const menu = screen.getByRole("menu", { hidden: true });
+
+      // jsdom has neither AnimationEvent nor CSS.escape, which Radix reads.
+      vi.stubGlobal("CSS", { escape: (value: string) => value });
+      fireEvent(
+        menu,
+        Object.assign(new Event("animationend", { bubbles: true }), {
+          animationName: "exit",
+        }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByRole("menu", { hidden: true })).toBeNull();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // Ответ refresh: строки на вкладке больше нет.
+      stubBackend(OWNED, makeSharedDocuments(10), {
+        archived: ARCHIVED.slice(1),
+        trashed: TRASHED,
+      });
+      rerender(await DocumentsPage(pageProperties({ tab: "archived" })));
+
+      expect(screen.queryByText("Archived document 1")).toBeNull();
+      await waitFor(() => {
+        expect(getHeading("Archive")).toHaveFocus();
+      });
+    } finally {
+      vi.mocked(globalThis.getComputedStyle).mockRestore();
+    }
+  });
+
+  it("строка уходит, пока refresh рисуется: фокус на заголовок после отрисовки", async () => {
+    const { finishRefresh } = await renderWithSlowRefresh({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Запрос кончился, refresh ещё идёт: экран по-прежнему занят.
+    expect(getRowMenuButton("Document 2")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    await finishRefresh(OWNED.slice(1));
+
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 2")).not.toHaveAttribute(
+        "aria-disabled",
+      );
+    });
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("отказ одной строки, refresh убрал её: фокус на заголовок, не на body", async () => {
+    vi.mocked(documentsArchiveAction).mockResolvedValue({
+      status: "error",
+      reason: "not-found",
+      message: "Document not found",
+    });
+
+    const { finishRefresh } = await renderWithSlowRefresh({});
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Document not found");
+    });
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveFocus();
+    });
+
+    await finishRefresh(OWNED.slice(1));
+
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("фокус, который пользователь увёл, пока шёл запрос, остаётся на месте", async () => {
+    const pending = deferResult();
+
+    vi.mocked(documentsArchiveAction).mockReturnValue(pending.promise);
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 1")).toHaveFocus();
+    });
+
+    const elsewhere = screen.getByRole("link", { name: "Document 5" });
+
+    act(() => {
+      elsewhere.focus();
+    });
+    await act(async () => {
+      pending.resolve({ status: "success" });
+      await pending.promise;
+    });
+
+    expect(router.refresh).toHaveBeenCalledOnce();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("последняя строка последней страницы: после redirect фокус на заголовке новой страницы", async () => {
+    const documents = OWNED.slice(0, PAGE_SIZE + 1);
+    const { unmount } = await renderTab(
+      { view: "table", page: "2" },
+      documents,
+    );
+
+    selectRows([`Document ${PAGE_SIZE + 1}`]);
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Archive" }),
+    );
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+
+    // Refresh увёл на последнюю страницу: Next рисует страницу заново.
+    unmount();
+    await renderTab({ view: "table" }, documents.slice(0, PAGE_SIZE));
+
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
+  });
+
+  it("server action бросил (сеть, 500): общая ошибка, экран свободен", async () => {
+    vi.mocked(documentsArchiveAction).mockRejectedValueOnce(
+      new Error("Failed to fetch"),
+    );
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Archive");
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        "Something went wrong. Please try again.",
+      );
+    });
+    expect(getRowMenuButton("Document 1")).not.toHaveAttribute("aria-disabled");
+    expect(router.refresh).not.toHaveBeenCalled();
+
+    await chooseRowItem("Document 1", "Archive");
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Document archived",
+      );
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledTimes(2);
+  });
+
+  it("два клика по действию панели в одном tick — один запрос", async () => {
+    await renderTab({ view: "table" });
+    selectRows(["Document 1", "Document 2"]);
+
+    const archive = within(getSelectionBar()).getByRole("button", {
+      name: "Archive",
+    });
+
+    act(() => {
+      archive.click();
+      archive.click();
+    });
+
+    await waitFor(() => {
+      expect(router.refresh).toHaveBeenCalledOnce();
+    });
+    expect(documentsArchiveAction).toHaveBeenCalledOnce();
+  });
+
+  it("Undo, пока идёт другой запрос: ничего не шлёт, toast остаётся; потом срабатывает, фокус на заголовке", async () => {
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 1", "Move to Trash");
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+
+    const pending = deferResult();
+
+    vi.mocked(documentsArchiveAction).mockReturnValue(pending.promise);
+    await chooseRowItem("Document 2", "Archive");
+    await waitFor(() => {
+      expect(getRowMenuButton("Document 2")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+
+    const busyClick = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(busyClick);
+    expect(busyClick.preventDefault).toHaveBeenCalledOnce();
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.resolve({ status: "success" });
+      await pending.promise;
+    });
+
+    // Toast закрылся вместе с кнопкой Undo, фокус потерян.
+    act(() => {
+      (globalThis.document.activeElement as HTMLElement | null)?.blur();
+    });
+
+    const click = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(click);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenLastCalledWith("Document restored");
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [getOwnedId(0)],
+      "/?view=table",
+    );
+    await waitFor(() => {
+      expect(getHeading("All documents")).toHaveFocus();
+    });
   });
 });

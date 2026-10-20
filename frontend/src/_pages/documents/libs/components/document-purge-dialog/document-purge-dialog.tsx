@@ -1,6 +1,7 @@
 "use client";
 import { type FC, type RefObject } from "react";
 import { type DocumentActionTarget } from "../../types/types";
+import { returnFocusOnClose } from "../document-actions-provider/document-actions-provider";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,8 +42,7 @@ const DocumentPurgeDialog: FC<Properties> = ({
     <AlertDialog open={isOpen} onOpenChange={onOpenChange}>
       <AlertDialogContent
         onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          returnFocusTo.current?.focus();
+          returnFocusOnClose(event, returnFocusTo.current);
         }}
       >
         <AlertDialogHeader>
