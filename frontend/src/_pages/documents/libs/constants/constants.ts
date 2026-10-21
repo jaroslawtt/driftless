@@ -7,6 +7,7 @@ export {
 export { DOCUMENTS_FILTER_DELAY } from "./documents-filter-delay.constant";
 export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
 export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";
+export { DOCUMENTS_SEARCH_PLACEHOLDERS } from "./documents-search-placeholders.constant";
 export {
   DOCUMENTS_SORT_KEYS,
   DOCUMENTS_SORTS,

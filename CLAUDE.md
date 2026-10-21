@@ -136,6 +136,29 @@ query)` is the order on screen; `DocumentsSortParts`,
 `DocumentsSortKey` and `DocumentsSortDirection` split a `sort` value at
 its dash. The card view's heading names the key, not the direction:
 "Recently edited", "Recently created", "By title", "Recently deleted".
+Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
+«Решения»): the sidebar's field (`SidebarSearch`,
+`frontend/src/libs/components/sidebar-search/`, a client component
+inside the shared `AppSidebar`; `role="search"`, labelled "Search
+documents", `name="q"`, `maxLength` 200) is a GET form on `/`. It finds
+`q` in the title or the excerpt, i.e. only the first 160 characters of
+text after the title, not a word further down. On the Documents screen
+`DocumentsSidebar` hands it `getDocumentsSearchParameters(tab, view,
+query)`: the URL on screen without `page`, as hidden fields around the
+field in the URL's order, so a search keeps the tab, the table view, the
+filters and `sort` and starts on page 1; the field shows the `q` on
+screen (and follows it when the URL changes, focus kept) and its
+placeholder names the tab (`DOCUMENTS_SEARCH_PLACEHOLDERS`: "Search",
+"Search shared", "Search archive", "Search Trash"). In the editor
+(`/documents/[id]`, `/documents/new`) it has no hidden fields: a search
+there lists the user's own active documents. Enter is `router.push` of
+that URL with `q` trimmed and left out when blank (Back returns to the
+list before the search); without JavaScript the browser submits the
+same form (`?q=` when blank, read as no search). Escape clears the
+field. The header shows the search before Filter as "Search: <q>"
+(`DocumentsSearchChip`, cut with an ellipsis at 240px, the whole text in
+`title`) with a "Clear search" link to the same URL without `q`;
+"Clear filters" and the tab links drop it too.
 Every row of both views but those of "Shared with me" ends with a "…"
 button, "More options for
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
@@ -426,8 +449,8 @@ backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`, and the list schemas `unfilteredTotal`
 (ADR-0012, decision 4). The frontend sends the URL's filters, `sort` and
 `q` (ticket document-filters/02) and sets `sort` from the sort menu and
-the table's headings (03); the sidebar's search and Columns are still
-inert (tickets document-filters/04–05).
+the table's headings (03) and `q` from the sidebar's search (04);
+Columns is still inert (ticket document-filters/05).
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under

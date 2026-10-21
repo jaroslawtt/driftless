@@ -678,9 +678,27 @@ describe("DocumentEditorPage", () => {
     expect(
       screen.getByRole("link", { name: "New document" }).getAttribute("href"),
     ).toMatch(/^\/documents\/new\?draft=[\da-f-]{36}$/);
-    expect(
-      screen.getByRole("searchbox", { name: "Search documents" }),
-    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("поиск сайдбара: форма без скрытых полей ведёт на /?q=… (document-filters/04)", async () => {
+    await renderSignedIn();
+
+    const form = screen.getByRole("search");
+    const search = within(form).getByRole("searchbox", {
+      name: "Search documents",
+    });
+
+    expect(form).toHaveAttribute("action", "/");
+    expect(form.querySelectorAll("input[type=hidden]")).toHaveLength(0);
+    expect(search).toHaveValue("");
+    expect(search).toHaveAttribute("placeholder", "Search");
+    expect(search).not.toHaveAttribute("aria-disabled");
+    expect(search).not.toHaveAttribute("readonly");
+
+    fireEvent.change(search, { target: { value: " roadmap " } });
+    fireEvent.submit(form);
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?q=roadmap");
   });
 
   it("подвал сайдбара: пользователь из GET /auth/me и выход из его меню", async () => {
@@ -814,6 +832,22 @@ const getCurrentCrumb = (): HTMLElement => {
 const EMPTY_STATE_LABEL = "Or start from a template";
 
 describe("NewDocumentEditorPage", () => {
+  it("поиск сайдбара ведёт на /?q=… без скрытых полей (document-filters/04)", async () => {
+    await renderNewDocument();
+
+    const form = screen.getByRole("search");
+
+    expect(form.querySelectorAll("input[type=hidden]")).toHaveLength(0);
+
+    fireEvent.change(
+      within(form).getByRole("searchbox", { name: "Search documents" }),
+      { target: { value: "plan" } },
+    );
+    fireEvent.submit(form);
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?q=plan");
+  });
+
   // Статический сегмент new выигрывает у [id] по правилам App Router; файл
   // маршрута должен отдавать именно страницу нового документа.
   it("маршрут /documents/new отдаёт страницу нового документа", () => {

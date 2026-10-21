@@ -385,8 +385,8 @@ describe("DocumentsPage", () => {
 
     expect(screen.queryByText("Spaces")).toBeNull();
 
-    // «New document» открывает пустой документ; поиск пока ничего не делает:
-    // помечен неактивным, в него нельзя печатать.
+    // «New document» открывает пустой документ; поиск доступен
+    // (document-filters/04).
     const newDocument = screen.getByRole("link", { name: "New document" });
 
     expect(newDocument.getAttribute("href")).toMatch(
@@ -397,8 +397,8 @@ describe("DocumentsPage", () => {
     const search = screen.getByRole("searchbox", { name: "Search documents" });
 
     expect(search).toBe(screen.getByPlaceholderText("Search"));
-    expect(search).toHaveAttribute("aria-disabled", "true");
-    expect(search).toHaveAttribute("readonly");
+    expect(search).not.toHaveAttribute("aria-disabled");
+    expect(search).not.toHaveAttribute("readonly");
   });
 
   it.each([
@@ -3564,5 +3564,216 @@ describe("сортировка: меню и заголовки колонок (d
 
     expect(header).toHaveAttribute("aria-sort", "ascending");
     expect(within(header).getByRole("button", { name: "Name" })).toHaveFocus();
+  });
+});
+
+describe("поиск в боковой панели (document-filters/04)", () => {
+  type ListBody = { total: number; unfilteredTotal: number };
+
+  // Backend, который на любой запрос списка отвечает `total` строк с
+  // фильтрами и `unfilteredTotal` без них.
+  const renderSearched = async (
+    searchParameters: SearchParameters,
+    { total, unfilteredTotal }: ListBody = { total: 3, unfilteredTotal: 12 },
+  ): Promise<FetchMock> => {
+    const documents = makeDocuments(total);
+    const sharedDocuments = makeSharedDocuments(total);
+    const fetchMock = stubFetch((url) => {
+      if (url.endsWith("/auth/me")) {
+        return Response.json({ user: USER });
+      }
+
+      const query = new URL(url).searchParams;
+      const page = Number(query.get("page"));
+      const pageSize = Number(query.get("pageSize"));
+      const list =
+        query.get("scope") === "shared" ? sharedDocuments : documents;
+
+      return Response.json({
+        items: list.slice((page - 1) * pageSize, page * pageSize),
+        total,
+        unfilteredTotal,
+        page,
+        pageSize,
+      });
+    });
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    return fetchMock;
+  };
+
+  const getSearchForm = (): HTMLElement => screen.getByRole("search");
+
+  const getSearchField = (): HTMLElement =>
+    within(getSearchForm()).getByRole("searchbox", {
+      name: "Search documents",
+    });
+
+  const getHiddenFields = (): [string, string][] => {
+    return [...getSearchForm().querySelectorAll("input[type=hidden]")].map(
+      (input) => [
+        input.getAttribute("name") ?? "",
+        input.getAttribute("value") ?? "",
+      ],
+    );
+  };
+
+  it("?q=plan доходит до запроса, один запрос списка; поле показывает q и доступно", async () => {
+    const fetchMock = await renderSearched({ q: " plan " });
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8&q=plan",
+    ]);
+
+    const field = getSearchField();
+
+    expect(field).toHaveValue("plan");
+    expect(field).toHaveAttribute("name", "q");
+    expect(field).toHaveAttribute(
+      "maxLength",
+      String(DocumentValidationRule.LIST_TEXT_MAX_LENGTH),
+    );
+    expect(field).not.toHaveAttribute("aria-disabled");
+    expect(field).not.toHaveAttribute("readonly");
+    expect(field).toHaveAttribute("placeholder", "Search");
+    expect(getSearchForm()).toHaveAttribute("action", "/");
+    expect(getSearchForm()).toHaveAttribute("method", "get");
+    expect(screen.getByText("3 of 12 documents")).toBeVisible();
+  });
+
+  it("форма ищет в текущей вкладке и виде, с фильтрами и sort; page сбрасывается", async () => {
+    await renderSearched(
+      {
+        tab: "shared",
+        view: "table",
+        page: "2",
+        q: "plan",
+        edited: "7d",
+        owner: "ada",
+        sort: "title-asc",
+      },
+      { total: 20, unfilteredTotal: 30 },
+    );
+
+    expect(getHiddenFields()).toEqual([
+      ["tab", "shared"],
+      ["view", "table"],
+      ["edited", "7d"],
+      ["owner", "ada"],
+      ["sort", "title-asc"],
+    ]);
+
+    fireEvent.change(getSearchField(), { target: { value: " draft " } });
+    fireEvent.submit(getSearchForm());
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      "/?tab=shared&view=table&q=draft&edited=7d&owner=ada&sort=title-asc",
+    );
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("пустой или пробельный запрос — тот же список без q", async () => {
+    await renderSearched({ tab: "trashed", q: "plan", title: "x" });
+
+    fireEvent.change(getSearchField(), { target: { value: "   " } });
+    fireEvent.submit(getSearchForm());
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      "/?tab=trashed&title=x",
+    );
+  });
+
+  it.each([
+    [{}, "Search", []],
+    [{ view: "cards" }, "Search", []],
+    [{ tab: "shared" }, "Search shared", [["tab", "shared"]]],
+    [
+      { tab: "archived", view: "table" },
+      "Search archive",
+      [
+        ["tab", "archived"],
+        ["view", "table"],
+      ],
+    ],
+    [{ tab: "trashed" }, "Search Trash", [["tab", "trashed"]]],
+  ])(
+    "%j: placeholder «%s», скрытые поля %j",
+    async (searchParameters, placeholder, fields) => {
+      await renderSearched(searchParameters);
+
+      expect(getSearchField()).toHaveAttribute("placeholder", placeholder);
+      expect(getSearchField()).toHaveValue("");
+      expect(getHiddenFields()).toEqual(fields);
+    },
+  );
+
+  it("чип «Search: plan» рядом с Filter, его сброс — адрес без q с фильтрами, sort и видом", async () => {
+    await renderSearched(
+      {
+        view: "table",
+        page: "2",
+        q: "plan",
+        title: "x",
+        sort: "title-asc",
+      },
+      { total: 20, unfilteredTotal: 30 },
+    );
+
+    const main = screen.getByRole("main");
+
+    expect(within(main).getByText("Search: plan")).toBeVisible();
+    expect(
+      within(main).getByRole("link", { name: "Clear search" }),
+    ).toHaveAttribute("href", "/?view=table&title=x&sort=title-asc");
+  });
+
+  it("без q чипа нет", async () => {
+    await renderSearched({ title: "x" });
+
+    expect(screen.queryByText(/^Search:/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Clear search" })).toBeNull();
+  });
+
+  it("q длиннее 200 символов — нет поиска: ни в запросе, ни в поле, ни в чипе", async () => {
+    const fetchMock = await renderSearched(
+      { q: "a".repeat(DocumentValidationRule.LIST_TEXT_MAX_LENGTH + 1) },
+      { total: 12, unfilteredTotal: 12 },
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8",
+    ]);
+    expect(getSearchField()).toHaveValue("");
+    expect(screen.queryByRole("link", { name: "Clear search" })).toBeNull();
+    expect(screen.getByText("12 documents")).toBeVisible();
+  });
+
+  it("поиск без результатов — «No results», «Clear filters» убирает q", async () => {
+    await renderSearched({ q: "zzz" }, { total: 0, unfilteredTotal: 5 });
+
+    const noResults = screen.getByRole("region", {
+      name: "No documents match your filters",
+    });
+
+    expect(
+      within(noResults).getByRole("link", { name: "Clear filters" }),
+    ).toHaveAttribute("href", "/");
+    expect(screen.getByText("0 of 5 documents")).toBeVisible();
+    expect(screen.getByText("Search: zzz")).toBeVisible();
+  });
+
+  it("ссылки вкладок сбрасывают q", async () => {
+    await renderSearched({ tab: "shared", q: "plan" });
+
+    const nav = screen.getByRole("navigation", { name: "Documents" });
+
+    expect(
+      within(nav).getByRole("link", { name: "All documents" }),
+    ).toHaveAttribute("href", "/");
+    expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute(
+      "href",
+      "/?tab=trashed",
+    );
   });
 });

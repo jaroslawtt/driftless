@@ -186,6 +186,8 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         fullName={fullName}
         email={email}
         tab={tab}
+        view={view}
+        query={query}
         documentCount={list.unfilteredTotal}
       />
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">

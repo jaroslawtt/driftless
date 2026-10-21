@@ -1,0 +1,181 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppSidebar } from "./app-sidebar";
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: vi.fn(() => router) }));
+
+const USER = { fullName: "Grace Brewster Hopper", email: "grace@example.com" };
+
+const renderSidebar = (
+  search?: Parameters<typeof AppSidebar>[0]["search"],
+): ReturnType<typeof render> => {
+  return render(
+    <AppSidebar
+      fullName={USER.fullName}
+      email={USER.email}
+      signOutAction={() => Promise.resolve()}
+      {...(search === undefined ? {} : { search })}
+    />,
+  );
+};
+
+const getForm = (): HTMLFormElement => {
+  const form = screen.getByRole("search");
+
+  if (!(form instanceof HTMLFormElement)) {
+    throw new TypeError("The search landmark is not a form");
+  }
+
+  return form;
+};
+
+const getHiddenFields = (): [string, string][] => {
+  return [...getForm().querySelectorAll("input[type=hidden]")].map((input) => [
+    input.getAttribute("name") ?? "",
+    input.getAttribute("value") ?? "",
+  ]);
+};
+
+const submit = (value: string): void => {
+  const field = screen.getByRole("searchbox", { name: "Search documents" });
+
+  fireEvent.change(field, { target: { value } });
+  fireEvent.submit(getForm());
+};
+
+describe("AppSidebar: поиск (document-filters/04)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("поле доступно: name=q, maxLength 200, форма GET на /, role=search", () => {
+    renderSidebar();
+
+    const form = getForm();
+    const field = screen.getByRole("searchbox", { name: "Search documents" });
+
+    expect(form).toHaveAttribute("action", "/");
+    expect(form).toHaveAttribute("method", "get");
+    expect(form).toContainElement(field);
+    expect(field).toHaveAttribute("name", "q");
+    expect(field).toHaveAttribute("type", "search");
+    expect(field).toHaveAttribute("maxLength", "200");
+    expect(field).not.toHaveAttribute("aria-disabled");
+    expect(field).not.toHaveAttribute("readonly");
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", "Search");
+  });
+
+  it("без search: скрытых полей нет, Enter ведёт на /?q=… через router.push", () => {
+    renderSidebar();
+
+    expect(getHiddenFields()).toEqual([]);
+
+    submit("  quarterly plan  ");
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?q=quarterly+plan");
+  });
+
+  it("пустой и пробельный запрос — адрес без q", () => {
+    renderSidebar({
+      parameters: [
+        { name: "tab", value: "shared" },
+        { name: "q", value: "plan" },
+      ],
+      placeholder: "Search shared",
+    });
+
+    submit("   ");
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?tab=shared");
+
+    cleanup();
+    router.push.mockClear();
+    renderSidebar();
+    submit("");
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+  });
+
+  it("скрытые поля — переданные параметры в их порядке, q на своём месте; значение q в поле", () => {
+    renderSidebar({
+      parameters: [
+        { name: "tab", value: "trashed" },
+        { name: "view", value: "table" },
+        { name: "q", value: "plan & co" },
+        { name: "edited", value: "7d" },
+        { name: "sort", value: "title-asc" },
+      ],
+      placeholder: "Search Trash",
+    });
+
+    const field = screen.getByRole("searchbox", { name: "Search documents" });
+
+    expect(field).toHaveValue("plan & co");
+    expect(field).toHaveAttribute("placeholder", "Search Trash");
+    expect(getHiddenFields()).toEqual([
+      ["tab", "trashed"],
+      ["view", "table"],
+      ["edited", "7d"],
+      ["sort", "title-asc"],
+    ]);
+
+    // Порядок полей в форме — порядок адреса и без JavaScript.
+    const names = [...getForm().querySelectorAll("input")].map((input) =>
+      input.getAttribute("name"),
+    );
+
+    expect(names).toEqual(["tab", "view", "q", "edited", "sort"]);
+
+    submit("100% a_b");
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith(
+      "/?tab=trashed&view=table&q=100%25+a_b&edited=7d&sort=title-asc",
+    );
+  });
+
+  it("Escape очищает поле и ничего не отправляет", () => {
+    renderSidebar({
+      parameters: [{ name: "q", value: "plan" }],
+      placeholder: "Search",
+    });
+
+    const field = screen.getByRole("searchbox", { name: "Search documents" });
+
+    fireEvent.keyDown(field, { key: "Escape" });
+
+    expect(field).toHaveValue("");
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("новый q с экрана (Back, сброс чипом) показывается в поле, фокус остаётся", () => {
+    const { rerender } = renderSidebar({
+      parameters: [{ name: "q", value: "plan" }],
+      placeholder: "Search",
+    });
+    const field = screen.getByRole("searchbox", { name: "Search documents" });
+
+    field.focus();
+    rerender(
+      <AppSidebar
+        fullName={USER.fullName}
+        email={USER.email}
+        signOutAction={() => Promise.resolve()}
+        search={{
+          parameters: [{ name: "q", value: "" }],
+          placeholder: "Search",
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("searchbox", { name: "Search documents" }),
+    ).toHaveValue("");
+    expect(
+      screen.getByRole("searchbox", { name: "Search documents" }),
+    ).toHaveFocus();
+  });
+});
