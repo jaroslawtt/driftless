@@ -149,7 +149,12 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
     if (view === "table") {
       return (
         <>
-          <DocumentsTable tab={tab} documents={list.items} query={query} />
+          <DocumentsTable
+            tab={tab}
+            documents={list.items}
+            query={query}
+            page={page}
+          />
           <DocumentsTablePagination
             tab={tab}
             query={query}

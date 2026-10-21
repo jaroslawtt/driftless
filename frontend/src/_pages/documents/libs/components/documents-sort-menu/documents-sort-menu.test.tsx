@@ -201,6 +201,29 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
     );
   });
 
+  it.each([
+    ["owned", "title-desc", "Title"],
+    ["owned", "edited-asc", "Last edited"],
+    ["trashed", "deleted-asc", "Deleted"],
+  ] as const)(
+    "%s, sort=%s: повторный выбор отмеченного ключа «%s» не сбрасывает направление",
+    async (tab, sort, key) => {
+      const menu = await openMenu(renderMenu({ tab, query: { sort } }));
+
+      fireEvent.click(within(menu).getByRole("menuitemradio", { name: key }));
+      expect(router.replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it("выбор отмеченного направления ничего не меняет", async () => {
+    const menu = await openMenu(renderMenu({ query: { sort: "created-asc" } }));
+
+    fireEvent.click(
+      within(menu).getByRole("menuitemradio", { name: "Oldest first" }),
+    );
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it("выбор текущего значения ничего не меняет", async () => {
     const menu = await openMenu(renderMenu({ query: { sort: "title-asc" } }));
 

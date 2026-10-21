@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type DocumentListItem,
@@ -56,7 +57,12 @@ const renderTable = (
 ): void => {
   render(
     <DocumentActionsProvider path="/?view=table">
-      <DocumentsTable tab={tab} documents={makeItems(tab)} query={query} />
+      <DocumentsTable
+        tab={tab}
+        documents={makeItems(tab)}
+        query={query}
+        page={1}
+      />
     </DocumentActionsProvider>,
   );
 };
@@ -160,6 +166,93 @@ describe("DocumentsTable: сортировка по заголовку (document
     expect(router.replace).toHaveBeenLastCalledWith("/?view=table", {
       scroll: false,
     });
+  });
+
+  it.each([
+    // Направление по умолчанию у ключа колонки, а не противоположное
+    // текущему: здесь они расходятся.
+    ["edited-asc", "Name", "/?view=table&sort=title-asc"],
+    ["title-desc", "Last edited", "/?view=table"],
+    ["created-asc", "Name", "/?view=table&sort=title-asc"],
+  ] as const)("sort=%s: первый клик по «%s» — %s", (sort, column, path) => {
+    renderTable("owned", { sort });
+
+    fireEvent.click(screen.getByRole("button", { name: column }));
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(path, {
+      scroll: false,
+    });
+  });
+
+  it.each([
+    ["title-asc", "Name", true],
+    ["title-desc", "Name", false],
+    ["edited-asc", "Last edited", true],
+    ["edited-desc", "Last edited", false],
+  ] as const)(
+    "sort=%s: шеврон на «%s» повёрнут вверх — %s",
+    (sort, column, isUp) => {
+      renderTable("owned", { sort });
+
+      const icons = getHeader(column).querySelectorAll("svg");
+
+      expect(icons).toHaveLength(1);
+      expect(icons[0]?.classList.contains("rotate-180")).toBe(isUp);
+    },
+  );
+
+  it("на несортированной колонке шеврона нет", () => {
+    renderTable("owned", { sort: "title-asc" });
+
+    expect(getHeader("Last edited").querySelector("svg")).toBeNull();
+  });
+
+  it("другая страница или порядок — выбор пуст, даже если выбранный документ снова на экране; тот же список после refresh — выбор остаётся", () => {
+    const items = makeItems("owned");
+    const renderList = (
+      documents: DocumentListItem[],
+      query: DocumentsQuery,
+      page: number,
+    ): ReactElement => (
+      <DocumentActionsProvider path="/?view=table">
+        <DocumentsTable
+          tab="owned"
+          documents={documents}
+          query={query}
+          page={page}
+        />
+      </DocumentActionsProvider>
+    );
+    const { rerender } = render(renderList(items, {}, 2));
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    ).toBeChecked();
+
+    // router.refresh: тот же адрес, новый массив — выбор остаётся.
+    rerender(renderList([...items], {}, 2));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    ).toBeChecked();
+
+    // Сортировка со страницы 2: первая страница в новом порядке снова
+    // содержит Document 2.
+    rerender(renderList([...items].reverse(), { sort: "title-desc" }, 1));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    ).not.toBeChecked();
+    expect(screen.queryByRole("status")).toHaveTextContent("");
+
+    // Другая страница того же порядка.
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    );
+    rerender(renderList([...items], { sort: "title-desc" }, 2));
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    ).not.toBeChecked();
   });
 
   it("Trash: Deleted переключает направление, Name сортирует по названию", () => {

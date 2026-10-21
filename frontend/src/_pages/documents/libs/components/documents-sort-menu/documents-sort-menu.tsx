@@ -43,7 +43,8 @@ type Properties = {
 // The header's sort button and its menu, in both views (ADR-0012, decisions
 // 3 and 8): the key — "Last edited", "Created", "Title", on Trash "Deleted"
 // first — and the direction, "Newest first" / "Oldest first" or, for the
-// title, "A–Z" / "Z–A". A key takes its default direction. A choice
+// title, "A–Z" / "Z–A". Another key takes its default direction; the
+// checked key or direction changes nothing. A choice
 // replaces the URL with the first page of the list in that order, the
 // filters and search kept and the tab's default order left out; `scroll:
 // false` keeps Next from scrolling to and focusing the page segment, so
@@ -88,8 +89,10 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
           onValueChange={(value) => {
             const nextKey = keys.find((option) => option === value);
 
-            if (nextKey !== undefined) {
-              choose(getDocumentsKeySort(nextKey, sort, { toggle: false }));
+            // Radix calls this for the checked item too; the current key
+            // keeps its direction (and the page).
+            if (nextKey !== undefined && nextKey !== key) {
+              choose(getDocumentsKeySort(nextKey, sort));
             }
           }}
         >

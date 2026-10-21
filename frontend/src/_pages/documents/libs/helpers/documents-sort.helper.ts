@@ -28,18 +28,18 @@ const getDocumentsSortValue = (
   return `${key}-${direction}`;
 };
 
-// The order a column heading or the menu's key picks: the other direction
-// when the list is already ordered by that key, else the key's default
-// direction ("Name" A–Z, the dates newest first), whatever the current one
-// (the ticket's «Решения»).
+// The order a column heading picks: the other direction when the list is
+// already ordered by that key, else the key's default direction ("Name"
+// A–Z, the dates newest first), whatever the current one (the ticket's
+// «Решения»). The sort menu picks only another key, so it always gets the
+// default direction.
 const getDocumentsKeySort = (
   key: DocumentsSortKey,
   current: DocumentListSortValue,
-  { toggle }: { toggle: boolean },
 ): DocumentListSortValue => {
   const { key: currentKey, direction } = DOCUMENTS_SORTS[current];
 
-  if (key === currentKey && toggle) {
+  if (key === currentKey) {
     return getDocumentsSortValue(key, direction === "asc" ? "desc" : "asc");
   }
 

@@ -118,7 +118,8 @@ and Radix names the menu by it — and opens two radio groups, "Sort by"
 `DOCUMENTS_TAB_SORT_KEYS`) and "Order" (Newest first / Oldest first, for
 Title A–Z / Z–A: `DOCUMENTS_SORT_KEYS`). A key takes its default
 direction (A–Z for Title, newest first for the dates), a direction keeps
-the key; the current choice changes nothing. In the table, "Name" and
+the key; the checked key or direction changes nothing (Radix calls
+`onValueChange` for it too). In the table, "Name" and
 "Last edited" / "Deleted" are buttons in their `th`: a click on the
 current order's column turns its direction, on another column orders by
 it in that default direction; only the current order's `th` carries
@@ -127,8 +128,10 @@ ascending); "Versions" and "Shared by" do not sort, and "Created" sorts
 only from the menu. Both replace the URL through `getDocumentsSortPath`
 (`router.replace(path, { scroll: false })`: page 1, filters and `q`
 kept, the tab's default order left out); the table is no longer keyed
-by its page, so a sort from page 2 keeps focus on the heading (the
-selection still holds only rows on screen). `getDocumentsSort(tab,
+by its page, so a sort from page 2 keeps focus on the heading; it
+remembers its list's URL (`page` is a prop) and clears the selection
+when that changes (page, order, filter, search), while a refresh of the
+same URL drops only the rows that left. `getDocumentsSort(tab,
 query)` is the order on screen; `DocumentsSortParts`,
 `DocumentsSortKey` and `DocumentsSortDirection` split a `sort` value at
 its dash. The card view's heading names the key, not the direction:

@@ -10,6 +10,7 @@ import {
 } from "../../constants/constants";
 import {
   getDocumentsKeySort,
+  getDocumentsPath,
   getDocumentsSort,
   getDocumentsSortPath,
 } from "../../helpers/helpers";
@@ -111,11 +112,15 @@ type Properties = {
   documents: readonly DocumentListItem[];
   // The list's filters, order and search, from the URL.
   query: DocumentsQuery;
+  page: number;
 };
 
 // The one client component on the page: row selection is its only state,
-// and it covers the rows of this page: another page starts with nothing
-// selected, since none of its rows was on screen. "Select all" clears
+// and it covers the rows of this page. Another list — another page, order,
+// filter or search, i.e. another URL — starts with nothing selected, even
+// when a selected document is on it too; the page keeps the table mounted
+// across such a change (so focus stays on a sort heading), and the table
+// clears the selection itself (the ticket's «Решения»). "Select all" clears
 // the selection once every row is selected, and shows the mixed state while
 // only some are. The design's "Space" column is left out: documents have no
 // spaces. Its "Shared with" column (the members of the user's own document)
@@ -138,7 +143,7 @@ type Properties = {
 // router.refresh() read it again (its own menu's action, Undo elsewhere)
 // leaves the selection too, and the rest stay selected; should it come
 // back (Undo), it comes back unselected.
-const DocumentsTable: FC<Properties> = ({ tab, documents, query }) => {
+const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
   const router = useRouter();
   const sort = getDocumentsSort(tab, query);
   const hasSharedByColumn = tab === DocumentListScope.SHARED;
@@ -148,11 +153,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query }) => {
     () => new Set(),
   );
   const [listedDocuments, setListedDocuments] = useState(documents);
+  const listPath = getDocumentsPath({ tab, view: "table", query, page });
+  const [listedPath, setListedPath] = useState(listPath);
   const allIds = useMemo(() => documents.map(({ id }) => id), [documents]);
 
-  // A new list (router.refresh) drops the ids no longer on it, during
-  // render, as React advises for state that follows a prop.
-  if (listedDocuments !== documents) {
+  // During render, as React advises for state that follows a prop: another
+  // URL clears the selection; the same list read again (router.refresh)
+  // drops only the ids no longer on it.
+  if (listedPath !== listPath) {
+    setListedPath(listPath);
+    setListedDocuments(documents);
+    setCheckedIds(new Set());
+  } else if (listedDocuments !== documents) {
     setListedDocuments(documents);
     setCheckedIds((current) => {
       return new Set(allIds.filter((id) => current.has(id)));
@@ -184,7 +196,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query }) => {
         tab,
         view: "table",
         query,
-        sort: getDocumentsKeySort(key, sort, { toggle: true }),
+        sort: getDocumentsKeySort(key, sort),
       }),
       { scroll: false },
     );
