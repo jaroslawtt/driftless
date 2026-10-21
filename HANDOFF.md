@@ -1,4 +1,4 @@
-# Передача контекста — снимок на 2026-10-20, main @ 202c2ab, prod отсутствует, эпик document-filters 0/5
+# Передача контекста — снимок на 2026-10-22, main @ 664ff1f, prod отсутствует, эпик document-filters 5/5
 
 Файл переписывается целиком, а не дополняется снизу (ADR-0002). Форму проверяет
 `node scripts/check-handoff.mjs`.
@@ -40,9 +40,6 @@
   `/documents/new?draft=<uuid>`, документ создаётся первой правкой, адрес меняется через
   `history.replaceState` без перемонтирования редактора, и тот же Y.Doc подключается к
   комнате.
-- Мелочи редактора (тикет `editor-polish/01`, PR #33): Enter в начале названия ставит
-  строку под ним, высота документа до и после монтирования одна (пустые строки и пустой
-  абзац в конце, проверено в Chrome), `pnpm --filter @driftless/frontend lint` без ошибок.
 - Эпик `collaboration` (совместное редактирование на Yjs, ADR-0010 с уточнением
   2026-10-06) — 5 из 5, все тикеты влиты (PR #37–#46); тикетов в работе нет. Тикет 01 влит (PR #37): websocket-endpoint
   `GET /collaboration/yjs/:documentId` по одноразовому ticket из
@@ -85,7 +82,17 @@
   через AlertDialog, фокус после действия на заголовок страницы (05). Каждый frontend-тикет
   прогнан в Chrome. В PR #54 вошло и исправление прокрутки окна на `/documents/[id]`
   (live region меню «/» позиционировался от `body`).
-- Эпики `sharing` — 4 из 4, `rich-text` — 5 из 5. Эпик `auth-aside` — 4 из 5, `03` (контраст и
+- Эпик `document-filters` (фильтры, сортировка, поиск и Columns, ADR-0012 с уточнениями
+  2026-10-20 и 2026-10-21) — 5 из 5, все влиты (PR #62–#66). `GET /documents` принимает
+  `edited`, `title`, `owner` (только shared), `q` (название + excerpt, `ILIKE` с
+  экранированием, `pg_trgm`, миграции 0009–0010) и `sort` (8 значений, название в
+  `und-x-icu`) и отдаёт `unfilteredTotal`. Экран Documents: панель Filter в обоих видах,
+  «N of M documents», «No results» с «Clear filters», меню сортировки и сортировка по
+  заголовкам колонок, поиск в боковой панели (с `/documents/[id]` ведёт на `/?q=`), Columns
+  в cookie `documents-hidden-columns`. Всё состояние списка — в адресе. Каждый
+  frontend-тикет прогнан в Chrome. Плюс tooling/02 (PR #60): тесты очистки Trash под
+  advisory lock.
+- Эпики `sharing` — 4 из 4, `rich-text` — 5 из 5, `editor-polish/01` (PR #33) влит. Эпик `auth-aside` — 4 из 5, `03` (контраст и
   тёмная тема) отложен владельцем.
 
 ## Production
@@ -143,16 +150,18 @@
   `pg_advisory_lock`, гонку первого запуска это снимает, расхождение схем — нет. Корневой
   `pnpm test` и сам frontend требуют `docker compose up -d`, запущенный backend и
   `backend/.env` (копия `backend/.env.example`). Рабочая база `driftless` мигрирована.
-- Archive и Trash: deploy backend раньше frontend (схемы ответов требуют `archivedAt`,
-  `trashedAt`). Тесты очистки Trash (`DocumentTrashPurger`) идут под advisory lock 5005002
-  (tooling/02, PR #60): параллельные прогоны больше не удаляют строки друг друга; ветка без
-  этого замка всё ещё может ломать их — ветки ребейзить на main. `share.test.tsx:189` раз
-  не дождался текста за 1 с под нагрузкой. Фокус после отказа
-  backend из меню строки проверен только тестами. Уроки эпика: jsdom не видит потерю
-  фокуса после анимации закрытия Radix-меню и перемонтирование от `router.refresh()` на
-  странице, созданной из `/documents/new`, — обе нашёл Chrome; ревью тестов мутантами
-  дважды находило дыры (дни по местному времени, reject server action); агенты дважды
-  обходили бриф (headless Playwright, без ревью) — браузер и ревью держит оркестратор.
+- Archive, Trash и фильтры: deploy backend раньше frontend (схемы ответов требуют
+  `archivedAt`, `trashedAt`, `unfilteredTotal`). Тесты очистки Trash идут под advisory lock
+  5005002 (tooling/02). Нестабильны под нагрузкой: `share.test.tsx:189` (1 с на текст) и
+  backend `collaboration-room-registry.test.ts:522` («a failed write is retried and
+  logged»), оба зелёные на повторе. Фильтры: Enter в поиске в пределах 300 ms после ввода
+  «Title contains» может потерять этот фильтр (нужна общая «последняя запрошенная адреса»
+  для панели, сортировки и поиска; «Решения» тикета 04); `maxLength` полей считает UTF-16,
+  схема — code points; cookie Columns общая для всех портов `localhost`. Уроки: jsdom не
+  видит потерю фокуса после анимации Radix-меню, перемонтирование от `router.refresh()` и
+  кэш back/forward Next (Columns после Back) — всё нашёл Chrome; ревью мутантами в каждом
+  тикете находило тесты, которые ничего не ловили; дважды ревьюер ошибался — его вывод
+  перепроверять в коде или браузере, прежде чем отдавать агенту.
 - Страница ошибки `error.tsx` (повтор и выход при недоступном backend) покрыта unit-тестом,
   но в живом браузере после hydration не проверена — вход требует ввода пароля.
 - Корневой `pnpm lint` запускает `eslint --fix` (проверка правит файлы), затем frontend
@@ -165,11 +174,7 @@
 
 ## Дальше
 
-- Эпик `document-filters` (ADR-0012, `.scratch/document-filters/issues/01–05`): фильтры
-  Edited / Title / Owner, меню сортировки, поиск в боковой панели и Columns на экране
-  Documents, в обоих видах; состояние в адресе. Начать с тикета 01 (backend, миграция 0009,
-  `pg_trgm`).
-- После него, на выбор владельца: диалог «New document» из макета, изображения, экран
+- Выбрать следующий эпик (решает владелец; `document-filters` завершён): диалог «New document» из макета, изображения, экран
   Version history, «Leave document» для участника, полнотекстовый поиск, CI в GitHub
   Actions, оптимизация нагрузки комнаты из тикета collaboration-debt/04.
 - В `.claude/worktrees/` остался `review-documents-02-design` (detached HEAD) — удалить,
