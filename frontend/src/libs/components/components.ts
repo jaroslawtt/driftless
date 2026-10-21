@@ -4,5 +4,6 @@ export { DisabledLink } from "./disabled-link/disabled-link";
 export { Icon } from "./icon/icon";
 export { PasswordInput } from "./password-input/password-input";
 export { SectionHeading } from "./section-heading/section-heading";
+export { SIDEBAR_SEARCH_INPUT_ID } from "./sidebar-search/sidebar-search";
 export { SignOutButton } from "./sign-out-button/sign-out-button";
 export { UserMenu } from "./user-menu/user-menu";

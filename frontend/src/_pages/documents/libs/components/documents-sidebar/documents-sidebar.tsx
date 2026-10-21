@@ -1,8 +1,18 @@
 import Link from "next/link";
 import { type FC } from "react";
-import { SIDEBAR_NAV_ITEMS } from "../../constants/constants";
-import { getDocumentsPath } from "../../helpers/helpers";
-import { type DocumentsTab } from "../../types/types";
+import {
+  DOCUMENTS_SEARCH_PLACEHOLDERS,
+  SIDEBAR_NAV_ITEMS,
+} from "../../constants/constants";
+import {
+  getDocumentsPath,
+  getDocumentsSearchParameters,
+} from "../../helpers/helpers";
+import {
+  type DocumentsQuery,
+  type DocumentsTab,
+  type DocumentsView,
+} from "../../types/types";
 import { AppSidebar, DisabledLink, Icon } from "~/libs/components/components";
 import { cn } from "~/libs/helpers/helpers";
 import { userSignOutAction } from "~/packages/users/users";
@@ -12,6 +22,10 @@ type Properties = {
   email: string;
   // The tab on screen: its item is the current one.
   tab: DocumentsTab;
+  // The view and the list's filters, order and search, from the URL: the
+  // search keeps them.
+  view: DocumentsView;
+  query: DocumentsQuery;
   // How many documents the tab on screen holds, without the filters or the
   // search (`unfilteredTotal`, ADR-0012, decision 4), next to its item.
   documentCount: number;
@@ -24,11 +38,14 @@ const NAV_ITEM_CLASS =
 // "Shared with me", "Archive" and "Trash" are the screen's four tabs;
 // "Recent" has no screen yet. The design's "Spaces" section is left out.
 // A tab's link opens it without filters, order or search (ADR-0012,
-// decision 5).
+// decision 5). The search looks in the tab on screen, in its view, with
+// its filters and order, and shows the search on screen (decision 6).
 const DocumentsSidebar: FC<Properties> = ({
   fullName,
   email,
   tab,
+  view,
+  query,
   documentCount,
 }) => {
   return (
@@ -36,6 +53,10 @@ const DocumentsSidebar: FC<Properties> = ({
       fullName={fullName}
       email={email}
       signOutAction={userSignOutAction}
+      search={{
+        parameters: getDocumentsSearchParameters({ tab, view, query }),
+        placeholder: DOCUMENTS_SEARCH_PLACEHOLDERS[tab],
+      }}
     >
       <nav aria-label="Documents">
         <ul className="flex flex-col gap-px">

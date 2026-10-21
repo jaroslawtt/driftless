@@ -10,6 +10,7 @@ import {
   type DocumentsView,
 } from "../../types/types";
 import { DocumentsFilter } from "../documents-filter/documents-filter";
+import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
@@ -37,8 +38,9 @@ const getCountLabel = (count: number): string => {
 // Both views offer Filter and the sort menu (ADR-0012, decision 8), whose
 // button names the list's order ("Last edited", on Trash "Deleted", "Title
 // A–Z"); the table also Columns, which does nothing yet and is marked
-// unavailable. Under the heading, the tab's size, "3 of 12 documents"
-// while a filter or the search narrows it.
+// unavailable. Before them, the search on screen with its reset
+// (DocumentsSearchChip). Under the heading, the tab's size, "3 of 12
+// documents" while a filter or the search narrows it.
 const DocumentsHeader: FC<Properties> = ({
   tab,
   view,
@@ -79,6 +81,7 @@ const DocumentsHeader: FC<Properties> = ({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        <DocumentsSearchChip tab={tab} view={view} query={query} />
         <DocumentsFilter
           tab={tab}
           view={view}

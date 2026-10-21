@@ -14,6 +14,7 @@ export {
 } from "./documents-sort.helper";
 export { getDocumentsPath } from "./get-documents-path.helper";
 export { getDocumentsQuery } from "./get-documents-query.helper";
+export { getDocumentsSearchParameters } from "./get-documents-search-parameters.helper";
 export { getDocumentsTab } from "./get-documents-tab.helper";
 export { getDocumentsView } from "./get-documents-view.helper";
 export { getPageNumber } from "./get-page-number.helper";

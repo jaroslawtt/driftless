@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
-import { Button, Input, Label } from "../ui/ui";
+import { SidebarSearch } from "../sidebar-search/sidebar-search";
+import { Button } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
 import { getNewDocumentPath } from "~/libs/helpers/helpers";
 
@@ -9,21 +10,23 @@ type Properties = PropsWithChildren<{
   fullName: string;
   email: string;
   signOutAction: ComponentProps<typeof UserMenu>["signOutAction"];
+  // What the search keeps of the screen's URL and how its field reads
+  // (SidebarSearch); without it the search starts on the user's own
+  // documents.
+  search?: ComponentProps<typeof SidebarSearch>;
 }>;
-
-const SEARCH_INPUT_ID = "document-search";
 
 // The sidebar every signed-in screen shares: logo, "New document", search,
 // the screen's own section (children), and the signed-in user with the
 // sign-out menu in the footer. "New document" opens a blank document. The
 // sidebar is a server component rendered with every page (no layout keeps
 // it), so each navigation draws the link with a new draft id. Search
-// does nothing yet, so it is marked unavailable and read-only, so it does
-// not take text it would ignore.
+// leads to the Documents screen with `q` (ADR-0012, decision 6).
 const AppSidebar: FC<Properties> = ({
   fullName,
   email,
   signOutAction,
+  search,
   children,
 }) => {
   return (
@@ -51,23 +54,7 @@ const AppSidebar: FC<Properties> = ({
         </Link>
       </Button>
 
-      <search className="relative mb-[18px]">
-        <Label htmlFor={SEARCH_INPUT_ID} className="sr-only">
-          Search documents
-        </Label>
-        <Icon
-          name="search"
-          className="pointer-events-none absolute top-[11px] left-2.5 size-3.5 text-muted-foreground"
-        />
-        <Input
-          id={SEARCH_INPUT_ID}
-          type="search"
-          placeholder="Search"
-          aria-disabled="true"
-          readOnly
-          className="h-9 border-border bg-background pr-3 pl-[31px] text-[13px] md:text-[13px]"
-        />
-      </search>
+      <SidebarSearch {...search} />
 
       {children}
 
