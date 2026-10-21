@@ -9,9 +9,11 @@ import {
   within,
 } from "@testing-library/react";
 import { cookies } from "next/headers";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
+import { capitalize, getRelativeTimeLabel } from "~/libs/helpers/helpers";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import {
   type DocumentLifecycleActionResult,
@@ -532,13 +534,12 @@ describe("DocumentsPage", () => {
         "/?view=table&page=2",
       );
     }
-    // Filter работает (document-filters/02), Columns — ещё нет.
+    // Filter (document-filters/02) и Columns (document-filters/05) работают.
     expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute(
       "aria-disabled",
     );
-    expect(screen.getByRole("button", { name: /^Columns/ })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Columns" })).not.toHaveAttribute(
       "aria-disabled",
-      "true",
     );
     // Меню сортировки — в обоих видах (document-filters/03).
     expect(
@@ -3792,5 +3793,224 @@ describe("поиск в боковой панели (document-filters/04)", () =
       "href",
       "/?tab=trashed",
     );
+  });
+});
+
+describe("Columns: показать и скрыть колонки таблицы (document-filters/05)", () => {
+  const COOKIE_NAME = "documents-hidden-columns";
+  let cookieSpy: { mockRestore: () => void } | undefined;
+
+  afterEach(() => {
+    cookieSpy?.mockRestore();
+    cookieSpy = undefined;
+  });
+
+  // Cookie запроса: session и, если задано, выбор колонок.
+  const setColumnsCookie = (value: string | undefined): void => {
+    cookieStore.get.mockImplementation((name: string) => {
+      if (name === "session") {
+        return { name, value: TOKEN };
+      }
+
+      return name === COOKIE_NAME && value !== undefined
+        ? { name, value }
+        : undefined;
+    });
+  };
+
+  const getHeaderNames = (): (string | null)[] => {
+    const table = screen.getByRole("table");
+    const [head] = within(table).getAllByRole("rowgroup");
+
+    return within(head ?? table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent);
+  };
+
+  const renderList = async (
+    searchParameters: SearchParameters,
+    cookie: string | undefined,
+  ): Promise<FetchMock> => {
+    setColumnsCookie(cookie);
+    const trashed = makeDocuments(3).map((document) => ({
+      ...document,
+      trashedAt: new Date(Date.now() - HOUR).toISOString(),
+    }));
+    const fetchMock = stubBackend(makeDocuments(12), makeSharedDocuments(3), {
+      trashed,
+    });
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    return fetchMock;
+  };
+
+  const openColumnsMenu = async (): Promise<HTMLElement> => {
+    const trigger = screen.getByRole("button", { name: "Columns" });
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    return await screen.findByRole("menu", { name: "Columns" });
+  };
+
+  it("без cookie — Created не рисуется, остальные колонки как раньше", async () => {
+    await renderList({ view: "table" }, undefined);
+
+    expect(cookieStore.get).toHaveBeenCalledWith(COOKIE_NAME);
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+  });
+
+  it.each(["name", "created,created", "versions,", " created", "garbage"])(
+    "неверная cookie %j — колонки по умолчанию",
+    async (cookie) => {
+      await renderList({ view: "table" }, cookie);
+
+      expect(getHeaderNames()).toEqual([
+        "",
+        "Name",
+        "Versions",
+        "Last edited",
+        "Actions",
+      ]);
+    },
+  );
+
+  it("cookie из запроса доходит до таблицы: скрытой колонки нет в HTML сервера", async () => {
+    setColumnsCookie("versions");
+    stubBackend(makeDocuments(12));
+
+    const html = renderToString(
+      await DocumentsPage(pageProperties({ view: "table" })),
+    );
+
+    expect(html).not.toMatch(/<th[^>]*>Versions<\/th>/);
+    expect(html).toMatch(/<th[^>]*>.*Created.*<\/th>/);
+    expect(html).toContain(">Last edited");
+  });
+
+  it("пустая cookie — ничего не скрыто: Created с датой создания в UTC", async () => {
+    await renderList({ view: "table" }, "");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Last edited",
+      "Actions",
+    ]);
+
+    const [document] = makeDocuments(1);
+    const label = capitalize(
+      getRelativeTimeLabel(document?.createdAt ?? "", new Date()),
+    );
+    const row = screen.getByRole("link", { name: "Document 1" }).closest("tr");
+
+    expect(row).not.toBeNull();
+    expect(
+      within(row ?? globalThis.document.body).getByText(label),
+    ).toBeVisible();
+  });
+
+  it("смена выбора в меню сразу меняет таблицу, пишет cookie и не запрашивает список снова", async () => {
+    const cookieSetter = vi.fn();
+
+    cookieSpy = vi
+      .spyOn(globalThis.document, "cookie", "set")
+      .mockImplementation(cookieSetter);
+    const fetchMock = await renderList({ view: "table" }, undefined);
+    const requestCount = fetchMock.mock.calls.length;
+    const menu = await openColumnsMenu();
+
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Versions" }),
+    );
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Created" }),
+    );
+    // Пока меню открыто, Radix прячет остальное от дерева доступности.
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Created",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(String(cookieSetter.mock.lastCall?.[0])).toMatch(
+      /^documents-hidden-columns=versions; Path=\/;/,
+    );
+    expect(fetchMock.mock.calls).toHaveLength(requestCount);
+    expect(router.refresh).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("Shared with me: Shared by можно скрыть; Trash: колонка Deleted", async () => {
+    await renderList({ tab: "shared", view: "table" }, "shared-by,created");
+
+    expect(getHeaderNames()).toEqual(["", "Name", "Versions", "Last edited"]);
+
+    let menu = await openColumnsMenu();
+
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Shared by" }),
+    ).toHaveAttribute("aria-checked", "false");
+
+    cleanup();
+    await renderList({ tab: "trashed", view: "table" }, "created");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Deleted",
+      "Actions",
+    ]);
+    menu = await openColumnsMenu();
+    expect(
+      within(menu)
+        .getAllByRole("menuitemcheckbox")
+        .map((item) => item.textContent),
+    ).toEqual(["Versions", "Created", "Deleted"]);
+  });
+
+  it("сортировка по скрытой Created из меню работает: запрос с sort, aria-sort ни на одном заголовке", async () => {
+    const fetchMock = await renderList(
+      { view: "table", sort: "created-desc" },
+      undefined,
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=8&sort=created-desc",
+    ]);
+    expect(
+      screen
+        .getAllByRole("columnheader")
+        .filter((header) => header.hasAttribute("aria-sort")),
+    ).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Sort by Created" }),
+    ).toBeVisible();
+  });
+
+  it("карточный вид не затронут: нет Columns, карточки те же при любой cookie", async () => {
+    await renderList({}, "versions,created,edited");
+
+    expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getAllByText(/· You$|ago$/).length).toBeGreaterThan(0);
   });
 });

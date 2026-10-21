@@ -38,7 +38,15 @@ const getTrashLabels = (
 };
 
 const toDocumentListItem = (
-  { id, title, excerpt, version, updatedAt, trashedAt }: DocumentSummaryDto,
+  {
+    id,
+    title,
+    excerpt,
+    version,
+    createdAt,
+    updatedAt,
+    trashedAt,
+  }: DocumentSummaryDto,
   now: Date,
 ): DocumentListItem => ({
   id,
@@ -47,13 +55,15 @@ const toDocumentListItem = (
   version,
   href: getDocumentPath(id),
   editedLabel: capitalize(getRelativeTimeLabel(updatedAt, now)),
+  createdLabel: capitalize(getRelativeTimeLabel(createdAt, now)),
   sharing: null,
   trash: getTrashLabels(trashedAt, now),
 });
 
 // The API's list items as the lists draw them, with labels from the moment
-// the page is drawn. A document in Trash (`scope=trashed`) also gets when
-// it was deleted and when it will be deleted forever.
+// the page is drawn, in UTC as every list label ("Last edited", the table's
+// "Created"). A document in Trash (`scope=trashed`) also gets when it was
+// deleted and when it will be deleted forever.
 const getDocumentListItems = (
   documents: readonly DocumentSummaryDto[],
   now: Date,

@@ -1,6 +1,12 @@
 export { DOCUMENT_ACTION_LABELS } from "./document-action-labels.constant";
 export { DOCUMENT_ROLE_LABELS } from "./document-role-labels.constant";
 export {
+  DOCUMENTS_COLUMNS,
+  DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
+  DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
+  DOCUMENTS_TAB_COLUMNS,
+} from "./documents-columns.constant";
+export {
   DOCUMENTS_EDITED_ANY_TIME,
   DOCUMENTS_EDITED_OPTIONS,
 } from "./documents-edited-options.constant";

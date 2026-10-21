@@ -9,10 +9,12 @@ import { type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type DocumentListItem,
+  type DocumentsColumn,
   type DocumentsQuery,
   type DocumentsTab,
 } from "../../types/types";
 import { DocumentActionsProvider } from "../document-actions-provider/document-actions-provider";
+import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsTable } from "./documents-table";
 
 const router = vi.hoisted(() => ({
@@ -43,6 +45,7 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     version: index,
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
+    createdLabel: `${String(index)} Sep`,
     sharing: null,
     trash:
       tab === "trashed"
@@ -51,20 +54,30 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
   }));
 };
 
+// Без hiddenColumns — как без cookie: скрыта только Created.
 const renderTable = (
   tab: DocumentsTab = "owned",
   query: DocumentsQuery = {},
+  hiddenColumns: readonly DocumentsColumn[] = ["created"],
 ): void => {
   render(
     <DocumentActionsProvider path="/?view=table">
-      <DocumentsTable
-        tab={tab}
-        documents={makeItems(tab)}
-        query={query}
-        page={1}
-      />
+      <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
+        <DocumentsTable
+          tab={tab}
+          documents={makeItems(tab)}
+          query={query}
+          page={1}
+        />
+      </DocumentsColumnsProvider>
     </DocumentActionsProvider>,
   );
+};
+
+const getHeaderNames = (): (string | null)[] => {
+  return screen
+    .getAllByRole("columnheader")
+    .map((header) => header.textContent);
 };
 
 const getHeader = (name: string): HTMLElement => {
@@ -116,7 +129,7 @@ describe("DocumentsTable: сортировка по заголовку (document
     ["title-asc", [["Name", "ascending"]]],
     ["title-desc", [["Name", "descending"]]],
     ["edited-asc", [["Last edited", "ascending"]]],
-    // Created без колонки (её добавит тикет 05): ни один заголовок не помечен.
+    // Created скрыта по умолчанию: ни один заголовок не помечен.
     ["created-desc", []],
   ] as const)("sort=%s — aria-sort %j", (sort, sorted) => {
     renderTable("owned", { sort });
@@ -214,12 +227,14 @@ describe("DocumentsTable: сортировка по заголовку (document
       page: number,
     ): ReactElement => (
       <DocumentActionsProvider path="/?view=table">
-        <DocumentsTable
-          tab="owned"
-          documents={documents}
-          query={query}
-          page={page}
-        />
+        <DocumentsColumnsProvider hiddenColumns={["created"]}>
+          <DocumentsTable
+            tab="owned"
+            documents={documents}
+            query={query}
+            page={page}
+          />
+        </DocumentsColumnsProvider>
       </DocumentActionsProvider>
     );
     const { rerender } = render(renderList(items, {}, 2));
@@ -280,5 +295,142 @@ describe("DocumentsTable: сортировка по заголовку (document
     fireEvent.click(button);
 
     expect(button).toHaveFocus();
+  });
+});
+
+describe("DocumentsTable: колонки (document-filters/05)", () => {
+  // Ячейки строки по порядку, без выбора и меню.
+  const getRowTexts = (title: string): (string | null)[] => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    expect(row).not.toBeNull();
+
+    return within(row ?? document.body)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+  };
+
+  it("по умолчанию Created нет ни в шапке, ни в строках", () => {
+    renderTable();
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(screen.queryByText("1 Sep")).toBeNull();
+  });
+
+  it("ничего не скрыто — Created между Versions и Last edited, с меткой и сортировкой по клику", () => {
+    renderTable("owned", {}, []);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      "1",
+      "1 Sep",
+      "1 hours ago · You",
+      "",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Created" }));
+    expect(router.replace).toHaveBeenLastCalledWith(
+      "/?view=table&sort=created-desc",
+      { scroll: false },
+    );
+  });
+
+  it("sort=created-asc и Created видна — aria-sort ascending на ней; второй клик — created-desc", () => {
+    renderTable("owned", { sort: "created-asc" }, []);
+
+    expect(getSorted()).toEqual([["Created", "ascending"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Created" }));
+    expect(router.replace).toHaveBeenLastCalledWith(
+      "/?view=table&sort=created-desc",
+      { scroll: false },
+    );
+  });
+
+  it.each([
+    [["versions"], ["", "Name", "Created", "Last edited", "Actions"]],
+    [["edited"], ["", "Name", "Versions", "Created", "Actions"]],
+    [
+      ["versions", "created", "edited"],
+      ["", "Name", "Actions"],
+    ],
+  ] as const)(
+    "скрыты %j — шапка %j, строки без тех же ячеек",
+    (hidden, headers) => {
+      renderTable("owned", {}, hidden);
+
+      expect(getHeaderNames()).toEqual(headers);
+      expect(getRowTexts("Document 2")).toHaveLength(headers.length);
+    },
+  );
+
+  it("скрыта колонка текущей сортировки — aria-sort нет ни на одном заголовке, порядок списка тот же", () => {
+    renderTable("owned", { sort: "edited-asc" }, ["edited"]);
+
+    expect(getSorted()).toEqual([]);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("Shared with me: Shared by скрывается; без cookie видна", () => {
+    renderTable("shared");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Shared by",
+      "Versions",
+      "Last edited",
+    ]);
+
+    cleanup();
+    renderTable("shared", {}, ["shared-by"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Last edited",
+    ]);
+  });
+
+  it("shared-by в cookie на другой вкладке ничего не делает", () => {
+    renderTable("owned", {}, ["shared-by", "created"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+  });
+
+  it("Trash: скрыта edited — нет колонки Deleted и подписи об удалении навсегда", () => {
+    renderTable("trashed", {}, ["edited"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Actions",
+    ]);
+    expect(screen.queryByText("in 29 days")).toBeNull();
   });
 });

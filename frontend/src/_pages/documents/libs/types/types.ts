@@ -7,11 +7,15 @@ import {
 } from "@shared/index";
 import {
   type DOCUMENT_ACTION_LABELS,
+  type DOCUMENTS_COLUMNS,
   type DOCUMENTS_VIEWS,
 } from "../constants/constants";
 import { type ValueOf } from "~/libs/types/types";
 
 type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
+
+// A table column Columns can hide (ADR-0012, decision 7).
+type DocumentsColumn = (typeof DOCUMENTS_COLUMNS)[number];
 
 // An archive or Trash action of the Documents screen: archive, unarchive,
 // trash, restore or purge (Delete forever).
@@ -63,14 +67,15 @@ type DocumentListItemTrash = {
 } | null;
 
 // One document as the Documents lists draw it: the list item from
-// GET /documents, its page, and when it was last edited as text ("4 minutes
-// ago"), drawn on the server.
+// GET /documents, its page, and when it was last edited and created as
+// text ("4 minutes ago", "14 Sep"), drawn on the server.
 type DocumentListItem = Pick<
   DocumentSummaryDto,
   "excerpt" | "id" | "title" | "version"
 > & {
   href: string;
   editedLabel: string;
+  createdLabel: string;
   sharing: DocumentListItemSharing;
   trash: DocumentListItemTrash;
 };
@@ -85,6 +90,7 @@ export {
   type DocumentListItem,
   type DocumentListItemSharing,
   type DocumentListItemTrash,
+  type DocumentsColumn,
   type DocumentsQuery,
   type DocumentsSortDirection,
   type DocumentsSortKey,

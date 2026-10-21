@@ -6,6 +6,7 @@ import { type FC, useCallback, useMemo, useState } from "react";
 import {
   DOCUMENTS_SORTS,
   DOCUMENTS_TAB_ACTIONS,
+  DOCUMENTS_TAB_COLUMNS,
   DOCUMENTS_TAB_TITLES,
 } from "../../constants/constants";
 import {
@@ -20,6 +21,7 @@ import {
   type DocumentsSortKey,
   type DocumentsTab,
 } from "../../types/types";
+import { useDocumentsColumns } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
 import { Icon } from "~/libs/components/components";
@@ -127,14 +129,22 @@ type Properties = {
 // is left out too: GET /documents does not list members. On "Shared with
 // me" a "Shared by" column names the owner and the user's role instead.
 // On Trash the dated column is "Deleted", the order of that list.
+// "Created" (when the document was created) is hidden by default.
 //
-// "Name" and "Last edited" / "Deleted" order the list (ADR-0012, decision
-// 8): a click on the current order's heading turns its direction, on
-// another heading orders by that column in its default direction, A–Z or
-// newest first (the ticket's «Решения»). It replaces the URL with the first
+// Columns (ADR-0012, decision 7; DocumentsColumnsProvider) hides "Shared
+// by", "Versions", "Created" and "Last edited" / "Deleted", in the header
+// and the rows alike; the table is `table-fixed` and "Name" has no width,
+// so it takes the room a hidden column leaves. "Name", the selection and
+// the actions column always show.
+//
+// "Name", "Created" and "Last edited" / "Deleted" order the list
+// (ADR-0012, decision 8): a click on the current order's heading turns
+// its direction, on another heading orders by that column in its default
+// direction, A–Z or newest first (the ticket's «Решения»). It replaces the URL with the first
 // page in that order, as the header's sort menu does; the table stays
 // mounted, so focus stays on the heading. "Versions" and "Shared by" do
-// not order; "Created" orders only from the menu until its column exists.
+// not order. A list ordered by a hidden column stays in that order (the
+// header's sort menu names it) and no heading carries `aria-sort`.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
 // Trash actions (ADR-0011, decision 9); "Shared with me" has none, and no
@@ -146,7 +156,14 @@ type Properties = {
 const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
   const router = useRouter();
   const sort = getDocumentsSort(tab, query);
-  const hasSharedByColumn = tab === DocumentListScope.SHARED;
+  const { hiddenColumns } = useDocumentsColumns();
+  const columns = useMemo(
+    () =>
+      DOCUMENTS_TAB_COLUMNS[tab]
+        .map(({ column }) => column)
+        .filter((column) => !hiddenColumns.includes(column)),
+    [tab, hiddenColumns],
+  );
   const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<DocumentId>>(
@@ -254,24 +271,37 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 sort={sort}
                 onSort={handleSort}
               />
-              {hasSharedByColumn && (
+              {columns.includes("shared-by") && (
                 <TableHead scope="col" className={cn(HEAD_CLASS, "w-[240px]")}>
                   Shared by
                 </TableHead>
               )}
-              <TableHead
-                scope="col"
-                className={cn(HEAD_CLASS, "w-[90px] text-right")}
-              >
-                Versions
-              </TableHead>
-              <SortableHead
-                sortKey={isTrash ? "deleted" : "edited"}
-                label={isTrash ? "Deleted" : "Last edited"}
-                sort={sort}
-                onSort={handleSort}
-                className={isTrash ? "w-[200px]" : "w-[170px]"}
-              />
+              {columns.includes("versions") && (
+                <TableHead
+                  scope="col"
+                  className={cn(HEAD_CLASS, "w-[90px] text-right")}
+                >
+                  Versions
+                </TableHead>
+              )}
+              {columns.includes("created") && (
+                <SortableHead
+                  sortKey="created"
+                  label="Created"
+                  sort={sort}
+                  onSort={handleSort}
+                  className="w-[120px]"
+                />
+              )}
+              {columns.includes("edited") && (
+                <SortableHead
+                  sortKey={isTrash ? "deleted" : "edited"}
+                  label={isTrash ? "Deleted" : "Last edited"}
+                  sort={sort}
+                  onSort={handleSort}
+                  className={isTrash ? "w-[200px]" : "w-[170px]"}
+                />
+              )}
               {hasActions && (
                 <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
                   <span className="sr-only">Actions</span>
@@ -285,7 +315,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 key={document.id}
                 tab={tab}
                 document={document}
-                hasSharedByColumn={hasSharedByColumn}
+                columns={columns}
                 isSelected={selectedIds.has(document.id)}
                 onSelectedChange={handleRowSelectedChange}
               />

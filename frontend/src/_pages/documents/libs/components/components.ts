@@ -1,4 +1,5 @@
 export { DocumentActionsProvider } from "./document-actions-provider/document-actions-provider";
+export { DocumentsColumnsProvider } from "./documents-columns-provider/documents-columns-provider";
 export { DocumentsEmptyState } from "./documents-empty-state/documents-empty-state";
 export { DocumentsHeader } from "./documents-header/documents-header";
 export { DocumentsNoResults } from "./documents-no-results/documents-no-results";
