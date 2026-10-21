@@ -38,6 +38,24 @@ import { cn } from "~/libs/helpers/helpers";
 
 type DocumentId = DocumentListItem["id"];
 
+// The columns' widths in pixels; "Name" has none and takes the rest of the
+// row (the table is `table-fixed`), at least NAME_MIN_WIDTH: past that the
+// table grows wider than the screen and scrolls sideways in its container
+// (shadcn's `Table` wraps it in `overflow-x-auto`) instead of squeezing
+// the titles or cutting the right-hand columns off. With every column of
+// "Shared with me" shown that happens below a window of about 1120px.
+const COLUMN_WIDTHS = {
+  selection: 29,
+  "shared-by": 240,
+  versions: 90,
+  created: 120,
+  edited: 170,
+  deleted: 200,
+  actions: 52,
+} as const;
+
+const NAME_MIN_WIDTH = 160;
+
 const HEAD_CLASS =
   "h-[38px] py-0 pr-0 pl-3.5 text-[11.5px] font-medium text-muted-foreground";
 
@@ -58,7 +76,8 @@ type SortableHeadProperties = {
   // The list's order.
   sort: DocumentListSortValue;
   onSort: (key: DocumentsSortKey) => void;
-  className?: string;
+  // In pixels; none for "Name", which takes the rest of the row.
+  width?: number;
 };
 
 // A column heading that orders the list by its column (ADR-0012, decision
@@ -70,7 +89,7 @@ const SortableHead: FC<SortableHeadProperties> = ({
   label,
   sort,
   onSort,
-  className,
+  width,
 }) => {
   const { key, direction } = DOCUMENTS_SORTS[sort];
   const isSorted = key === sortKey;
@@ -85,7 +104,8 @@ const SortableHead: FC<SortableHeadProperties> = ({
             : "descending"
           : undefined
       }
-      className={cn(HEAD_CLASS, className, isSorted && "text-foreground")}
+      style={width === undefined ? undefined : { width }}
+      className={cn(HEAD_CLASS, isSorted && "text-foreground")}
     >
       <Button
         type="button"
@@ -166,6 +186,15 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
   );
   const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
+  const editedWidth = isTrash ? COLUMN_WIDTHS.deleted : COLUMN_WIDTHS.edited;
+  const tableMinWidth = columns.reduce(
+    (sum, column) => {
+      return sum + (column === "edited" ? editedWidth : COLUMN_WIDTHS[column]);
+    },
+    COLUMN_WIDTHS.selection +
+      NAME_MIN_WIDTH +
+      (hasActions ? COLUMN_WIDTHS.actions : 0),
+  );
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
@@ -254,10 +283,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
         />
       )}
       <div className="overflow-hidden rounded-lg border">
-        <Table aria-label={DOCUMENTS_TAB_TITLES[tab]} className="table-fixed">
+        <Table
+          aria-label={DOCUMENTS_TAB_TITLES[tab]}
+          style={{ minWidth: tableMinWidth }}
+          className="table-fixed"
+        >
           <TableHeader>
             <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead scope="col" className={cn(HEAD_CLASS, "w-[29px]")}>
+              <TableHead
+                scope="col"
+                style={{ width: COLUMN_WIDTHS.selection }}
+                className={HEAD_CLASS}
+              >
                 <Checkbox
                   aria-label="Select all documents"
                   checked={getSelectAllState(selectedIds.size, allIds.length)}
@@ -272,14 +309,19 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 onSort={handleSort}
               />
               {columns.includes("shared-by") && (
-                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[240px]")}>
+                <TableHead
+                  scope="col"
+                  style={{ width: COLUMN_WIDTHS["shared-by"] }}
+                  className={HEAD_CLASS}
+                >
                   Shared by
                 </TableHead>
               )}
               {columns.includes("versions") && (
                 <TableHead
                   scope="col"
-                  className={cn(HEAD_CLASS, "w-[90px] text-right")}
+                  style={{ width: COLUMN_WIDTHS.versions }}
+                  className={cn(HEAD_CLASS, "text-right")}
                 >
                   Versions
                 </TableHead>
@@ -290,7 +332,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                   label="Created"
                   sort={sort}
                   onSort={handleSort}
-                  className="w-[120px]"
+                  width={COLUMN_WIDTHS.created}
                 />
               )}
               {columns.includes("edited") && (
@@ -299,11 +341,15 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                   label={isTrash ? "Deleted" : "Last edited"}
                   sort={sort}
                   onSort={handleSort}
-                  className={isTrash ? "w-[200px]" : "w-[170px]"}
+                  width={editedWidth}
                 />
               )}
               {hasActions && (
-                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
+                <TableHead
+                  scope="col"
+                  style={{ width: COLUMN_WIDTHS.actions }}
+                  className={HEAD_CLASS}
+                >
                   <span className="sr-only">Actions</span>
                 </TableHead>
               )}

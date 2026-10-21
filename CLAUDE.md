@@ -155,15 +155,21 @@ empty value hides nothing. `documents.tsx` reads it with `cookies()`
 spaces or empty names read as the default, `created` hidden, never part
 of the list) and hands it to `DocumentsColumnsProvider` (a context around
 the header and the table), so the server draws the table without those
-columns and nothing moves at mount. A change is client state — the table
-drops or adds the column at once, no list request, no `router.refresh()`
-— and the same handler writes the cookie from the browser
+columns and nothing moves at mount. In the browser the provider reads the
+choice from `document.cookie` (`useSyncExternalStore`; the server's value
+is only the snapshot for hydration), so a page Next restores from its
+back/forward cache shows the current choice. A change writes the cookie
+and the table drops or adds the column at once, no list request, no
+`router.refresh()`; it is written from the browser
 (`setHiddenDocumentColumnsCookie`: `document.cookie`, `Path=/`,
 `Max-Age` one year, `SameSite=Lax`, `Secure` outside development, not
 httpOnly: it holds no secret, and `libs/packages/session/` stays the
 only code that touches `session`). Another browser tab sees the choice on
 its next page load. The table is `table-fixed` and "Name" has no width,
-so it takes the room a hidden column leaves.
+so it takes the room a hidden column leaves; the table's `min-width`
+keeps "Name" at 160px or more, and below that it scrolls sideways in its
+container (with every "Shared with me" column, in a window under about
+1120px; ADR-0012, «Уточнение 2026-10-21 (Columns)»).
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component

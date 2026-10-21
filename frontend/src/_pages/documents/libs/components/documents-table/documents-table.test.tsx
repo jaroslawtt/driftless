@@ -46,12 +46,20 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
     createdLabel: `${String(index)} Sep`,
-    sharing: null,
+    sharing:
+      tab === "shared"
+        ? { ownerEmail: "owner@example.com", role: "editor" }
+        : null,
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
         : null,
   }));
+};
+
+// Cookie браузера и значение, прочитанное сервером, — одно и то же.
+const setColumnsCookie = (hiddenColumns: readonly DocumentsColumn[]): void => {
+  document.cookie = `documents-hidden-columns=${hiddenColumns.join("%2C")}; Path=/`;
 };
 
 // Без hiddenColumns — как без cookie: скрыта только Created.
@@ -60,6 +68,7 @@ const renderTable = (
   query: DocumentsQuery = {},
   hiddenColumns: readonly DocumentsColumn[] = ["created"],
 ): void => {
+  setColumnsCookie(hiddenColumns);
   render(
     <DocumentActionsProvider path="/?view=table">
       <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
@@ -95,6 +104,7 @@ const getSorted = (): [string | null, string | null][] => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  document.cookie = "documents-hidden-columns=; Path=/; Max-Age=0";
 });
 
 describe("DocumentsTable: сортировка по заголовку (document-filters/03)", () => {
@@ -397,6 +407,14 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Last edited",
     ]);
 
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      expect.stringContaining("owner@example.com"),
+      "1",
+      "1 hours ago",
+    ]);
+
     cleanup();
     renderTable("shared", {}, ["shared-by"]);
 
@@ -406,6 +424,14 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Versions",
       "Created",
       "Last edited",
+    ]);
+    // Ячейки строк — те же колонки по порядку, без «Shared by».
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      "1",
+      "1 Sep",
+      "1 hours ago",
     ]);
   });
 
@@ -433,4 +459,21 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     ]);
     expect(screen.queryByText("in 29 days")).toBeNull();
   });
+
+  it.each([
+    // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
+    ["owned", ["created"], 29 + 160 + 90 + 170 + 52],
+    ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
+    ["shared", [], 29 + 160 + 240 + 90 + 120 + 170],
+    ["shared", ["shared-by", "versions", "created", "edited"], 29 + 160],
+  ] as const)(
+    "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
+    (tab, hidden, width) => {
+      renderTable(tab, {}, hidden);
+
+      expect(screen.getByRole("table")).toHaveStyle({
+        minWidth: `${String(width)}px`,
+      });
+    },
+  );
 });

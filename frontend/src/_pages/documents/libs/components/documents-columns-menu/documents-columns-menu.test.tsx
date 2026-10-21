@@ -12,22 +12,27 @@ import { type DocumentsColumn, type DocumentsTab } from "../../types/types";
 import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsColumnsMenu } from "./documents-columns-menu";
 
-let cookieSetter = vi.fn<(value: string) => void>();
+// Записи в document.cookie: шпион пропускает их в jsdom, провайдер читает
+// выбор оттуда.
+let cookieSetter = vi.spyOn(document, "cookie", "set");
 
 beforeEach(() => {
-  cookieSetter = vi.fn<(value: string) => void>();
-  vi.spyOn(document, "cookie", "set").mockImplementation(cookieSetter);
+  cookieSetter = vi.spyOn(document, "cookie", "set");
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  document.cookie = "documents-hidden-columns=; Path=/; Max-Age=0";
 });
 
 const renderMenu = (
   tab: DocumentsTab = "owned",
   hiddenColumns: readonly DocumentsColumn[] = ["created"],
 ): HTMLElement => {
+  // Cookie браузера та же, что прочитал сервер.
+  document.cookie = `documents-hidden-columns=${hiddenColumns.join("%2C")}; Path=/`;
+  cookieSetter.mockClear();
   render(
     <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
       <DocumentsColumnsMenu tab={tab} className="" />

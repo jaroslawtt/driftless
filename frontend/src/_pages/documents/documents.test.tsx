@@ -13,7 +13,6 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
-import { capitalize, getRelativeTimeLabel } from "~/libs/helpers/helpers";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import {
   type DocumentLifecycleActionResult,
@@ -3803,6 +3802,7 @@ describe("Columns: показать и скрыть колонки таблиц�
   afterEach(() => {
     cookieSpy?.mockRestore();
     cookieSpy = undefined;
+    globalThis.document.cookie = `${COOKIE_NAME}=; Path=/; Max-Age=0`;
   });
 
   // Cookie запроса: session и, если задано, выбор колонок.
@@ -3816,6 +3816,11 @@ describe("Columns: показать и скрыть колонки таблиц�
         ? { name, value }
         : undefined;
     });
+    // Браузер видит ту же cookie: провайдер читает выбор из document.cookie.
+    globalThis.document.cookie =
+      value === undefined
+        ? `${COOKIE_NAME}=; Path=/; Max-Age=0`
+        : `${COOKIE_NAME}=${encodeURIComponent(value)}; Path=/`;
   };
 
   const getHeaderNames = (): (string | null)[] => {
@@ -3897,7 +3902,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(html).toContain(">Last edited");
   });
 
-  it("пустая cookie — ничего не скрыто: Created с датой создания в UTC", async () => {
+  it("пустая cookie — ничего не скрыто: Created с меткой даты создания", async () => {
     await renderList({ view: "table" }, "");
 
     expect(getHeaderNames()).toEqual([
@@ -3908,26 +3913,55 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Last edited",
       "Actions",
     ]);
+  });
 
-    const [document] = makeDocuments(1);
-    const label = capitalize(
-      getRelativeTimeLabel(document?.createdAt ?? "", new Date()),
-    );
-    const row = screen.getByRole("link", { name: "Document 1" }).closest("tr");
+  describe("метка Created", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
 
-    expect(row).not.toBeNull();
-    expect(
-      within(row ?? globalThis.document.body).getByText(label),
-    ).toBeVisible();
+    const getCreatedCell = (title: string): string | null | undefined => {
+      const row = screen.getByRole("link", { name: title }).closest("tr");
+      const headers = getHeaderNames();
+
+      expect(row).not.toBeNull();
+
+      return within(row ?? globalThis.document.body).getAllByRole("cell")[
+        headers.indexOf("Created")
+      ]?.textContent;
+    };
+
+    it("в UTC: 20 Sep 23:30 UTC — «20 Sep», хотя в Киеве уже 21 Sep; меньше минуты назад — «Just now»", async () => {
+      // Киев (UTC+3): локальная дата разошлась бы с UTC.
+      vi.stubEnv("TZ", "Europe/Kyiv");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-21T00:30:00Z"));
+      setColumnsCookie("");
+      const [older, newer] = makeDocuments(2);
+
+      expect(older).toBeDefined();
+      expect(newer).toBeDefined();
+      if (!older || !newer) {
+        return;
+      }
+
+      stubBackend([
+        { ...older, createdAt: "2026-09-20T23:30:00.000Z" },
+        { ...newer, createdAt: "2026-10-21T00:29:30.000Z" },
+      ]);
+      render(await DocumentsPage(pageProperties({ view: "table" })));
+
+      expect(getCreatedCell("Document 1")).toBe("20 Sep");
+      expect(getCreatedCell("Document 2")).toBe("Just now");
+    });
   });
 
   it("смена выбора в меню сразу меняет таблицу, пишет cookie и не запрашивает список снова", async () => {
-    const cookieSetter = vi.fn();
-
-    cookieSpy = vi
-      .spyOn(globalThis.document, "cookie", "set")
-      .mockImplementation(cookieSetter);
     const fetchMock = await renderList({ view: "table" }, undefined);
+    const cookieSetter = vi.spyOn(globalThis.document, "cookie", "set");
+
+    cookieSpy = cookieSetter;
     const requestCount = fetchMock.mock.calls.length;
     const menu = await openColumnsMenu();
 
