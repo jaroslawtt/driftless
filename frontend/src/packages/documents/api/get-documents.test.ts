@@ -132,6 +132,26 @@ describe("getDocuments", () => {
     );
   });
 
+  it("фильтры и sort — в адресе запроса после scope, закодированы", async () => {
+    const fetchMock = stubFetch(200, LIST);
+
+    await getDocuments(
+      {
+        page: 1,
+        pageSize: 8,
+        q: "a&b #1",
+        edited: "7d",
+        title: "100%",
+        sort: "title-asc",
+      },
+      "trashed",
+    );
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://localhost:3001/documents?page=1&pageSize=8&scope=trashed&q=a%26b+%231&edited=7d&title=100%25&sort=title-asc",
+    );
+  });
+
   it("строки без trashedAt или archivedAt — исключение", async () => {
     for (const field of ["trashedAt", "archivedAt"] as const) {
       stubFetch(200, {
@@ -173,6 +193,21 @@ describe("getSharedDocuments", () => {
       "http://localhost:3001/documents?page=2&pageSize=8&scope=shared",
     );
     expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+  });
+
+  it("owner — в адресе запроса рядом с остальными фильтрами", async () => {
+    const fetchMock = stubFetch(200, SHARED_LIST);
+
+    await getSharedDocuments({
+      page: 1,
+      pageSize: 8,
+      edited: "today",
+      owner: "ada@example.com",
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://localhost:3001/documents?page=1&pageSize=8&scope=shared&edited=today&owner=ada%40example.com",
+    );
   });
 
   it("строки без владельца или с неизвестной ролью — исключение", async () => {

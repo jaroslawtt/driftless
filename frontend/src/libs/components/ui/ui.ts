@@ -69,6 +69,7 @@ export {
   PopoverContent,
   PopoverTrigger,
 } from "./popover";
+export { RadioGroup, RadioGroupItem } from "./radio-group";
 export {
   Select,
   SelectContent,

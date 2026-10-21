@@ -12,7 +12,8 @@ type Properties = {
   email: string;
   // The tab on screen: its item is the current one.
   tab: DocumentsTab;
-  // How many documents the tab on screen lists in all, next to its item.
+  // How many documents the tab on screen holds, without the filters or the
+  // search (`unfilteredTotal`, ADR-0012, decision 4), next to its item.
   documentCount: number;
 };
 
@@ -22,6 +23,8 @@ const NAV_ITEM_CLASS =
 // The shared sidebar with the Documents navigation: "All documents",
 // "Shared with me", "Archive" and "Trash" are the screen's four tabs;
 // "Recent" has no screen yet. The design's "Spaces" section is left out.
+// A tab's link opens it without filters, order or search (ADR-0012,
+// decision 5).
 const DocumentsSidebar: FC<Properties> = ({
   fullName,
   email,
