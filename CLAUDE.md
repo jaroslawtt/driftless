@@ -62,8 +62,8 @@ banner names, through `Intl.RelativeTimeFormat` (`numeric: "auto"`), so
 date — also once the moment has passed and the hourly purge has not yet
 run (never "1 day ago"). In the card view these take the avatar's and
 the edit time's places under the heading "Recently deleted", in the
-table the sorted column is "Deleted" (both labels) instead of "Last
-edited", and the header's (inert) sort button says "Deleted". The days
+table the dated column is "Deleted" (both labels) instead of "Last
+edited", and the header's sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
 list and the banner name the same day. Any other `tab` (a repeated one too) is the user's own; the
 sidebar shows the count only on the current tab's item, from that list's
@@ -107,8 +107,37 @@ the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
 without `q`, `edited`, `title`, `owner`; `sort` and `view` stay;
 `removeDocumentsFilters`), no "New document". The card view shows the
 first eight, and with `total` over eight a "Show all N in table" link
-under them to the table with the same state. Every row of both views
-but those of "Shared with me" ends with a "…" button, "More options for
+under them to the table with the same state. Sorting (ADR-0012,
+decisions 3 and 8; ticket document-filters/03, its «Решения»): the
+header's sort button (`DocumentsSortMenu`, a shadcn `DropdownMenu`, in
+both views, between Filter and Columns / the view switch) names the order
+on screen — `DOCUMENTS_SORTS[sort].label`, "Last edited", "Created,
+oldest first", "Title A–Z", on Trash "Deleted"; named "Sort by <label>",
+and Radix names the menu by it — and opens two radio groups, "Sort by"
+(Last edited, Created, Title; on Trash Deleted first:
+`DOCUMENTS_TAB_SORT_KEYS`) and "Order" (Newest first / Oldest first, for
+Title A–Z / Z–A: `DOCUMENTS_SORT_KEYS`). A key takes its default
+direction (A–Z for Title, newest first for the dates), a direction keeps
+the key; the checked key or direction changes nothing (Radix calls
+`onValueChange` for it too). In the table, "Name" and
+"Last edited" / "Deleted" are buttons in their `th`: a click on the
+current order's column turns its direction, on another column orders by
+it in that default direction; only the current order's `th` carries
+`aria-sort` (`ascending` / `descending`) and the chevron (turned up for
+ascending); "Versions" and "Shared by" do not sort, and "Created" sorts
+only from the menu. Both replace the URL through `getDocumentsSortPath`
+(`router.replace(path, { scroll: false })`: page 1, filters and `q`
+kept, the tab's default order left out); the table is no longer keyed
+by its page, so a sort from page 2 keeps focus on the heading; it
+remembers its list's URL (`page` is a prop) and clears the selection
+when that changes (page, order, filter, search), while a refresh of the
+same URL drops only the rows that left. `getDocumentsSort(tab,
+query)` is the order on screen; `DocumentsSortParts`,
+`DocumentsSortKey` and `DocumentsSortDirection` split a `sort` value at
+its dash. The card view's heading names the key, not the direction:
+"Recently edited", "Recently created", "By title", "Recently deleted".
+Every row of both views but those of "Shared with me" ends with a "…"
+button, "More options for
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
 link's sibling above its `::after`, never inside the `<a>`), and the
 table's selection bar offers the same actions for every selected row
@@ -396,8 +425,9 @@ archive-and-trash/05). Deploy the
 backend before the frontend: the frontend's response schemas require
 `archivedAt` and `trashedAt`, and the list schemas `unfilteredTotal`
 (ADR-0012, decision 4). The frontend sends the URL's filters, `sort` and
-`q` (ticket document-filters/02); the sort menu, the sidebar's search and
-Columns are still inert (tickets document-filters/03–05).
+`q` (ticket document-filters/02) and sets `sort` from the sort menu and
+the table's headings (03); the sidebar's search and Columns are still
+inert (tickets document-filters/04–05).
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under

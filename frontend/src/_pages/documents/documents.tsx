@@ -20,6 +20,7 @@ import {
   getDocumentListItems,
   getDocumentsPath,
   getDocumentsQuery,
+  getDocumentsSort,
   getDocumentsTab,
   getDocumentsView,
   getPageNumber,
@@ -148,7 +149,12 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
     if (view === "table") {
       return (
         <>
-          <DocumentsTable key={page} tab={tab} documents={list.items} />
+          <DocumentsTable
+            tab={tab}
+            documents={list.items}
+            query={query}
+            page={page}
+          />
           <DocumentsTablePagination
             tab={tab}
             query={query}
@@ -167,6 +173,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         tab={tab}
         documents={list.items}
         owner={{ initials, tone: AvatarTone.DARK }}
+        sort={getDocumentsSort(tab, query)}
         total={list.total}
         tablePath={getDocumentsPath({ tab, view: "table", query })}
       />

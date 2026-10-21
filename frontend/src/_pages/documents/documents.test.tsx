@@ -418,7 +418,7 @@ describe("DocumentsPage", () => {
     ).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /^Last edited/ }),
+      screen.getByRole("button", { name: "Sort by Last edited" }),
     ).toBeInTheDocument();
     // Filter есть и в карточном виде (ADR-0012, решение 8).
     expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute(
@@ -540,7 +540,10 @@ describe("DocumentsPage", () => {
       "aria-disabled",
       "true",
     );
-    expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
+    // Меню сортировки — в обоих видах (document-filters/03).
+    expect(
+      screen.getByRole("button", { name: "Sort by Last edited" }),
+    ).toHaveAttribute("aria-haspopup", "menu");
 
     expect(screen.getByRole("link", { name: "Table view" })).toHaveAttribute(
       "aria-current",
@@ -1213,9 +1216,8 @@ describe("DocumentsPage", () => {
         screen.queryByRole("region", { name: "Recently edited" }),
       ).toBeNull();
       expect(
-        screen.getByRole("button", { name: /^Deleted$/ }),
+        screen.getByRole("button", { name: "Sort by Deleted" }),
       ).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /^Last edited/ })).toBeNull();
 
       const recent = screen.getByRole("region", { name: "Recently deleted" });
       const rows = within(recent).getAllByRole("listitem");
@@ -2936,7 +2938,7 @@ describe("фильтры в адресе и панель Filter (document-filter
       { total: 12, unfilteredTotal: 20 },
     );
 
-    const recent = screen.getByRole("region", { name: "Recently edited" });
+    const recent = screen.getByRole("region", { name: "Recently created" });
 
     expect(within(recent).getAllByRole("listitem")).toHaveLength(PAGE_SIZE);
     expect(
@@ -3352,5 +3354,215 @@ describe("фильтры в адресе и панель Filter (document-filter
         String(DocumentValidationRule.LIST_TEXT_MAX_LENGTH),
       );
     }
+  });
+});
+
+describe("сортировка: меню и заголовки колонок (document-filters/03)", () => {
+  const makeTrash = (count: number): SummaryDocument[] => {
+    return makeDocuments(count).map((document) => ({
+      ...document,
+      trashedAt: new Date(Date.now() - HOUR).toISOString(),
+    }));
+  };
+
+  const renderSorted = async (
+    searchParameters: SearchParameters,
+  ): Promise<FetchMock> => {
+    const fetchMock = stubBackend(makeDocuments(20), makeSharedDocuments(3), {
+      trashed: makeTrash(20),
+    });
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    return fetchMock;
+  };
+
+  it.each([
+    [{ sort: "created-asc" }, "page=1&pageSize=8&sort=created-asc"],
+    [
+      { tab: "trashed", view: "table", sort: "title-desc" },
+      "page=1&pageSize=8&scope=trashed&sort=title-desc",
+    ],
+    [
+      { tab: "trashed", sort: "edited-desc" },
+      "page=1&pageSize=8&scope=trashed&sort=edited-desc",
+    ],
+    // Порядок вкладки по умолчанию в запрос не уходит.
+    [
+      { tab: "trashed", sort: "deleted-desc" },
+      "page=1&pageSize=8&scope=trashed",
+    ],
+  ])(
+    "sort из адреса %j доходит до запроса, один запрос списка",
+    async (searchParameters, query) => {
+      const fetchMock = await renderSorted(searchParameters);
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        `http://localhost:3001/documents?${query}`,
+      ]);
+    },
+  );
+
+  it.each([
+    [{}, "Last edited"],
+    [{ view: "table" }, "Last edited"],
+    [{ sort: "title-desc" }, "Title Z–A"],
+    [{ view: "table", sort: "created-asc" }, "Created, oldest first"],
+    [{ tab: "trashed" }, "Deleted"],
+    [
+      { tab: "trashed", view: "table", sort: "deleted-asc" },
+      "Deleted, oldest first",
+    ],
+  ])("%j — кнопка сортировки «%s» в шапке", async (searchParameters, label) => {
+    await renderSorted(searchParameters);
+
+    const button = screen.getByRole("button", { name: /^Sort by/ });
+
+    expect(button).toHaveAccessibleName(`Sort by ${label}`);
+    expect(button).toHaveAttribute("aria-haspopup", "menu");
+  });
+
+  it.each([
+    [{}, "Recently edited"],
+    [{ sort: "edited-asc" }, "Recently edited"],
+    [{ sort: "created-desc" }, "Recently created"],
+    [{ sort: "created-asc" }, "Recently created"],
+    [{ sort: "title-asc" }, "By title"],
+    [{ sort: "title-desc" }, "By title"],
+    [{ tab: "trashed" }, "Recently deleted"],
+    [{ tab: "trashed", sort: "deleted-asc" }, "Recently deleted"],
+    [{ tab: "trashed", sort: "title-asc" }, "By title"],
+    [{ tab: "shared", sort: "created-asc" }, "Recently created"],
+  ])(
+    "карточный вид %j — заголовок секции «%s»",
+    async (searchParameters, heading) => {
+      await renderSorted(searchParameters);
+
+      expect(
+        screen.getByRole("heading", { level: 2, name: heading }),
+      ).toBeVisible();
+      expect(screen.getByRole("region", { name: heading })).toBeVisible();
+    },
+  );
+
+  it("порядок строк — порядок ответа API", async () => {
+    const documents = makeDocuments(3).reverse();
+
+    stubBackend(documents);
+    render(
+      await DocumentsPage(
+        pageProperties({ view: "table", sort: "edited-asc" }),
+      ),
+    );
+
+    const [, body] = screen.getAllByRole("rowgroup");
+
+    expect(body).toBeDefined();
+    if (!body) {
+      return;
+    }
+
+    expect(
+      within(body)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Document 3", "Document 2", "Document 1"]);
+  });
+
+  it("sort сохраняют страницы, «Show all», переключатель вида; ссылки вкладок его сбрасывают", async () => {
+    await renderSorted({ view: "table", page: "2", sort: "created-asc" });
+
+    const pagination = screen.getByRole("navigation", { name: "Pagination" });
+
+    expect(
+      within(pagination).getByRole("link", { name: "Next page" }),
+    ).toHaveAttribute("href", "/?view=table&sort=created-asc&page=3");
+    expect(screen.getByRole("link", { name: "Card view" })).toHaveAttribute(
+      "href",
+      "/?view=cards&sort=created-asc",
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Documents" });
+
+    expect(
+      within(nav).getByRole("link", { name: "All documents, 20" }),
+    ).toHaveAttribute("href", "/");
+    expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute(
+      "href",
+      "/?tab=trashed",
+    );
+
+    cleanup();
+    await renderSorted({ sort: "title-desc" });
+
+    expect(
+      screen.getByRole("link", { name: "Show all 20 in table" }),
+    ).toHaveAttribute("href", "/?view=table&sort=title-desc");
+  });
+
+  it("«Clear filters» сортировку не сбрасывает", async () => {
+    await renderSorted({ title: "plan", sort: "title-asc" });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+
+    const panel = await screen.findByRole("dialog", {
+      name: "Filter documents",
+    });
+
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Clear filters" }),
+    );
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?sort=title-asc", {
+      scroll: false,
+    });
+  });
+
+  it("меню в шапке: выбор на странице 2 — адрес без page", async () => {
+    await renderSorted({ view: "table", page: "2", title: "plan" });
+
+    const trigger = screen.getByRole("button", { name: /^Sort by/ });
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    const menu = await screen.findByRole("menu", { name: /^Sort by/ });
+
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Title" }));
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?view=table&title=plan&sort=title-asc",
+      { scroll: false },
+    );
+  });
+
+  it("клик по заголовку на странице 2: новая первая страница не уводит фокус с заголовка", async () => {
+    stubBackend(makeDocuments(20));
+
+    const { rerender } = render(
+      await DocumentsPage(pageProperties({ view: "table", page: "2" })),
+    );
+
+    const button = screen.getByRole("button", { name: "Name" });
+
+    act(() => {
+      button.focus();
+    });
+    fireEvent.click(button);
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?view=table&sort=title-asc",
+      { scroll: false },
+    );
+
+    // Next держит client components экрана при смене search params: та же
+    // таблица получает первую страницу в новом порядке.
+    rerender(
+      await DocumentsPage(pageProperties({ view: "table", sort: "title-asc" })),
+    );
+
+    const header = screen.getByRole("columnheader", { name: "Name" });
+
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(within(header).getByRole("button", { name: "Name" })).toHaveFocus();
   });
 });

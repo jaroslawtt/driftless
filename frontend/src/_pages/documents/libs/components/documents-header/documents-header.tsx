@@ -1,4 +1,3 @@
-import { DocumentListScope } from "@shared/index";
 import { type FC } from "react";
 import {
   DOCUMENTS_HEADING_ID,
@@ -11,6 +10,7 @@ import {
   type DocumentsView,
 } from "../../types/types";
 import { DocumentsFilter } from "../documents-filter/documents-filter";
+import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
@@ -34,12 +34,11 @@ const getCountLabel = (count: number): string => {
   return `${String(count)} ${count === 1 ? "document" : "documents"}`;
 };
 
-// Both views offer Filter (ADR-0012, decision 8); the card view also a sort
-// button and the table Columns, neither of which does anything yet: Columns
-// is marked unavailable. The sort button names the list's order: "Deleted"
-// on Trash, which lists the most recently deleted first, else "Last
-// edited". Under the heading, the tab's size, "3 of 12 documents" while a
-// filter or the search narrows it.
+// Both views offer Filter and the sort menu (ADR-0012, decision 8), whose
+// button names the list's order ("Last edited", on Trash "Deleted", "Title
+// A–Z"); the table also Columns, which does nothing yet and is marked
+// unavailable. Under the heading, the tab's size, "3 of 12 documents"
+// while a filter or the search narrows it.
 const DocumentsHeader: FC<Properties> = ({
   tab,
   view,
@@ -86,7 +85,13 @@ const DocumentsHeader: FC<Properties> = ({
           query={query}
           className={TOOL_BUTTON_CLASS}
         />
-        {view === "table" ? (
+        <DocumentsSortMenu
+          tab={tab}
+          view={view}
+          query={query}
+          className={TOOL_BUTTON_CLASS}
+        />
+        {view === "table" && (
           <Button
             type="button"
             variant="outline"
@@ -94,11 +99,6 @@ const DocumentsHeader: FC<Properties> = ({
             className={TOOL_BUTTON_CLASS}
           >
             Columns
-            <Icon name="chevronDown" className="size-[13px]" />
-          </Button>
-        ) : (
-          <Button type="button" variant="outline" className={TOOL_BUTTON_CLASS}>
-            {tab === DocumentListScope.TRASHED ? "Deleted" : "Last edited"}
             <Icon name="chevronDown" className="size-[13px]" />
           </Button>
         )}

@@ -1,16 +1,30 @@
 "use client";
 
-import { DocumentListScope } from "@shared/index";
+import { DocumentListScope, type DocumentListSortValue } from "@shared/index";
+import { useRouter } from "next/navigation";
 import { type FC, useCallback, useMemo, useState } from "react";
 import {
+  DOCUMENTS_SORTS,
   DOCUMENTS_TAB_ACTIONS,
   DOCUMENTS_TAB_TITLES,
 } from "../../constants/constants";
-import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import {
+  getDocumentsKeySort,
+  getDocumentsPath,
+  getDocumentsSort,
+  getDocumentsSortPath,
+} from "../../helpers/helpers";
+import {
+  type DocumentListItem,
+  type DocumentsQuery,
+  type DocumentsSortKey,
+  type DocumentsTab,
+} from "../../types/types";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
 import { Icon } from "~/libs/components/components";
 import {
+  Button,
   Checkbox,
   Table,
   TableBody,
@@ -36,21 +50,91 @@ const getSelectAllState = (
   return selectedCount === rowCount ? true : "indeterminate";
 };
 
+type SortableHeadProperties = {
+  sortKey: DocumentsSortKey;
+  label: string;
+  // The list's order.
+  sort: DocumentListSortValue;
+  onSort: (key: DocumentsSortKey) => void;
+  className?: string;
+};
+
+// A column heading that orders the list by its column (ADR-0012, decision
+// 8): a button inside the `th`, so the header cell keeps its column role
+// and name. Only the heading of the current order carries `aria-sort` and
+// the direction's chevron (down for descending).
+const SortableHead: FC<SortableHeadProperties> = ({
+  sortKey,
+  label,
+  sort,
+  onSort,
+  className,
+}) => {
+  const { key, direction } = DOCUMENTS_SORTS[sort];
+  const isSorted = key === sortKey;
+
+  return (
+    <TableHead
+      scope="col"
+      aria-sort={
+        isSorted
+          ? direction === "asc"
+            ? "ascending"
+            : "descending"
+          : undefined
+      }
+      className={cn(HEAD_CLASS, className, isSorted && "text-foreground")}
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => {
+          onSort(sortKey);
+        }}
+        className="-ml-1.5 h-7 gap-[5px] px-1.5 text-[11.5px] font-medium text-inherit hover:bg-transparent hover:text-foreground"
+      >
+        {label}
+        {isSorted && (
+          <Icon
+            name="chevronDown"
+            strokeWidth={2.4}
+            className={cn("size-3", direction === "asc" && "rotate-180")}
+          />
+        )}
+      </Button>
+    </TableHead>
+  );
+};
+
 type Properties = {
   tab: DocumentsTab;
-  // One page of the tab's documents, the most recently edited first.
+  // One page of the tab's documents, in the list's order.
   documents: readonly DocumentListItem[];
+  // The list's filters, order and search, from the URL.
+  query: DocumentsQuery;
+  page: number;
 };
 
 // The one client component on the page: row selection is its only state,
-// and it covers the rows of this page. The page keys the table by its page
-// number, so another page starts with nothing selected. "Select all" clears
+// and it covers the rows of this page. Another list — another page, order,
+// filter or search, i.e. another URL — starts with nothing selected, even
+// when a selected document is on it too; the page keeps the table mounted
+// across such a change (so focus stays on a sort heading), and the table
+// clears the selection itself (the ticket's «Решения»). "Select all" clears
 // the selection once every row is selected, and shows the mixed state while
 // only some are. The design's "Space" column is left out: documents have no
 // spaces. Its "Shared with" column (the members of the user's own document)
 // is left out too: GET /documents does not list members. On "Shared with
 // me" a "Shared by" column names the owner and the user's role instead.
-// On Trash the sorted column is "Deleted", the order of that list.
+// On Trash the dated column is "Deleted", the order of that list.
+//
+// "Name" and "Last edited" / "Deleted" order the list (ADR-0012, decision
+// 8): a click on the current order's heading turns its direction, on
+// another heading orders by that column in its default direction, A–Z or
+// newest first (the ticket's «Решения»). It replaces the URL with the first
+// page in that order, as the header's sort menu does; the table stays
+// mounted, so focus stays on the heading. "Versions" and "Shared by" do
+// not order; "Created" orders only from the menu until its column exists.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
 // Trash actions (ADR-0011, decision 9); "Shared with me" has none, and no
@@ -59,7 +143,9 @@ type Properties = {
 // router.refresh() read it again (its own menu's action, Undo elsewhere)
 // leaves the selection too, and the rest stay selected; should it come
 // back (Undo), it comes back unselected.
-const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
+const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
+  const router = useRouter();
+  const sort = getDocumentsSort(tab, query);
   const hasSharedByColumn = tab === DocumentListScope.SHARED;
   const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
@@ -67,11 +153,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
     () => new Set(),
   );
   const [listedDocuments, setListedDocuments] = useState(documents);
+  const listPath = getDocumentsPath({ tab, view: "table", query, page });
+  const [listedPath, setListedPath] = useState(listPath);
   const allIds = useMemo(() => documents.map(({ id }) => id), [documents]);
 
-  // A new list (router.refresh) drops the ids no longer on it, during
-  // render, as React advises for state that follows a prop.
-  if (listedDocuments !== documents) {
+  // During render, as React advises for state that follows a prop: another
+  // URL clears the selection; the same list read again (router.refresh)
+  // drops only the ids no longer on it.
+  if (listedPath !== listPath) {
+    setListedPath(listPath);
+    setListedDocuments(documents);
+    setCheckedIds(new Set());
+  } else if (listedDocuments !== documents) {
     setListedDocuments(documents);
     setCheckedIds((current) => {
       return new Set(allIds.filter((id) => current.has(id)));
@@ -96,6 +189,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
   const handleSelectionClear = useCallback((): void => {
     setCheckedIds(new Set());
   }, []);
+
+  const handleSort = (key: DocumentsSortKey): void => {
+    router.replace(
+      getDocumentsSortPath({
+        tab,
+        view: "table",
+        query,
+        sort: getDocumentsKeySort(key, sort),
+      }),
+      { scroll: false },
+    );
+  };
 
   const handleRowSelectedChange = useCallback(
     (id: DocumentId, isSelected: boolean): void => {
@@ -143,9 +248,12 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
                   className="size-[15px]"
                 />
               </TableHead>
-              <TableHead scope="col" className={HEAD_CLASS}>
-                Name
-              </TableHead>
+              <SortableHead
+                sortKey="title"
+                label="Name"
+                sort={sort}
+                onSort={handleSort}
+              />
               {hasSharedByColumn && (
                 <TableHead scope="col" className={cn(HEAD_CLASS, "w-[240px]")}>
                   Shared by
@@ -157,24 +265,13 @@ const DocumentsTable: FC<Properties> = ({ tab, documents }) => {
               >
                 Versions
               </TableHead>
-              <TableHead
-                scope="col"
-                aria-sort="descending"
-                className={cn(
-                  HEAD_CLASS,
-                  isTrash ? "w-[200px]" : "w-[170px]",
-                  "text-foreground",
-                )}
-              >
-                <span className="flex items-center gap-[5px]">
-                  {isTrash ? "Deleted" : "Last edited"}
-                  <Icon
-                    name="chevronDown"
-                    strokeWidth={2.4}
-                    className="size-3"
-                  />
-                </span>
-              </TableHead>
+              <SortableHead
+                sortKey={isTrash ? "deleted" : "edited"}
+                label={isTrash ? "Deleted" : "Last edited"}
+                sort={sort}
+                onSort={handleSort}
+                className={isTrash ? "w-[200px]" : "w-[170px]"}
+              />
               {hasActions && (
                 <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
                   <span className="sr-only">Actions</span>

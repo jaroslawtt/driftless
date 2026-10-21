@@ -1,6 +1,7 @@
 import {
   type DocumentListQueryDto,
   type DocumentListScope,
+  type DocumentListSortValue,
   type DocumentRoleValue,
   type DocumentSummaryDto,
 } from "@shared/index";
@@ -31,6 +32,20 @@ type DocumentsQuery = Pick<
   DocumentListQueryDto,
   "edited" | "owner" | "q" | "sort" | "title"
 >;
+
+// A `sort` value split at its dash: `title-asc` is the key `title` and the
+// direction `asc`. Every key has both directions (ADR-0012, decision 3), so
+// `${DocumentsSortKey}-${DocumentsSortDirection}` is a `sort` value again.
+type DocumentsSortParts<TSort extends DocumentListSortValue> =
+  TSort extends `${infer Key}-${infer Direction}`
+    ? { key: Key; direction: Direction }
+    : never;
+
+// What the list is ordered by: "edited", "created", "title" or "deleted".
+type DocumentsSortKey = DocumentsSortParts<DocumentListSortValue>["key"];
+
+type DocumentsSortDirection =
+  DocumentsSortParts<DocumentListSortValue>["direction"];
 
 // Who shared a document with the user and what they may do in it, or `null`
 // for one of the user's own documents.
@@ -71,6 +86,9 @@ export {
   type DocumentListItemSharing,
   type DocumentListItemTrash,
   type DocumentsQuery,
+  type DocumentsSortDirection,
+  type DocumentsSortKey,
+  type DocumentsSortParts,
   type DocumentsTab,
   type DocumentsView,
 };
