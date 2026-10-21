@@ -152,12 +152,15 @@ placeholder names the tab (`DOCUMENTS_SEARCH_PLACEHOLDERS`: "Search",
 "Search shared", "Search archive", "Search Trash"). In the editor
 (`/documents/[id]`, `/documents/new`) it has no hidden fields: a search
 there lists the user's own active documents. Enter is `router.push` of
-that URL with `q` trimmed and left out when blank (Back returns to the
+that URL with `q` on one line (control characters and runs of whitespace
+become one space, as stored titles and excerpts are) and trimmed, left
+out when blank (Back returns to the
 list before the search); without JavaScript the browser submits the
 same form (`?q=` when blank, read as no search). Escape clears the
 field. The header shows the search before Filter as "Search: <q>"
 (`DocumentsSearchChip`, cut with an ellipsis at 240px, the whole text in
-`title`) with a "Clear search" link to the same URL without `q`;
+`title`) with a "Clear search" link to the same URL without `q`, which
+puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
 Every row of both views but those of "Shared with me" ends with a "…"
 button, "More options for

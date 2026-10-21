@@ -3723,9 +3723,26 @@ describe("поиск в боковой панели (document-filters/04)", () =
     const main = screen.getByRole("main");
 
     expect(within(main).getByText("Search: plan")).toBeVisible();
+    expect(within(main).getByText("Search: plan")).toHaveAttribute(
+      "title",
+      "Search: plan",
+    );
     expect(
       within(main).getByRole("link", { name: "Clear search" }),
     ).toHaveAttribute("href", "/?view=table&title=x&sort=title-asc");
+  });
+
+  it("«Clear search» переводит фокус в поле поиска: ссылка уходит вместе с чипом", async () => {
+    await renderSearched({ q: "plan" });
+
+    const link = screen.getByRole("link", { name: "Clear search" });
+
+    act(() => {
+      link.focus();
+    });
+    fireEvent.click(link);
+
+    expect(getSearchField()).toHaveFocus();
   });
 
   it("без q чипа нет", async () => {

@@ -20,11 +20,25 @@ type Properties = {
   placeholder?: string;
 };
 
-const SEARCH_INPUT_ID = "document-search";
+// The field's id: the search chip of the Documents screen puts focus here
+// when it drops the search it shows.
+const SIDEBAR_SEARCH_INPUT_ID = "document-search";
 
 const SEARCH_PARAMETER = "q";
 
 const NO_PARAMETERS: readonly SearchParameter[] = [];
+
+// Control characters (a pasted tab or line break) and every run of
+// whitespace become one space, as titles and excerpts are stored
+// (`normalizeLine`, shared): a `q` with a control character is refused by
+// the list's schema and would be no search at all, and a double space
+// matches no stored text.
+// eslint-disable-next-line no-control-regex -- matching them is the point
+const CONTROL_OR_WHITESPACE = /[\s\u0000-\u001F\u007F]+/g;
+
+const toSearchText = (value: string): string => {
+  return value.replace(CONTROL_OR_WHITESPACE, " ").trim();
+};
 
 const toHiddenFields = (parameters: readonly SearchParameter[]): ReactNode => {
   return parameters.map(({ name, value }) => (
@@ -35,8 +49,8 @@ const toHiddenFields = (parameters: readonly SearchParameter[]): ReactNode => {
 // The sidebar's search (ADR-0012, decision 6): a GET form on `/`, so it
 // works as a plain navigation without JavaScript too, the fields in the
 // URL's order. With JavaScript, Enter pushes the URL (`router.push`, so
-// Back returns to the list before the search) with the text trimmed and no
-// `q` for a blank one. The field follows the search on screen when that
+// Back returns to the list before the search) with the text on one line
+// and trimmed (toSearchText) and no `q` for a blank one. The field follows the search on screen when that
 // changes (Back, the chip's reset) and keeps focus. Escape clears it, as
 // Chrome and Safari do for a search field, in every browser.
 const SidebarSearch: FC<Properties> = ({
@@ -65,7 +79,7 @@ const SidebarSearch: FC<Properties> = ({
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
 
-    const text = value.trim();
+    const text = toSearchText(value);
     const search = new URLSearchParams([
       ...before.map(({ name, value: parameter }) => [name, parameter]),
       ...(text === "" ? [] : [[SEARCH_PARAMETER, text]]),
@@ -87,7 +101,7 @@ const SidebarSearch: FC<Properties> = ({
       className="relative mb-[18px]"
     >
       {toHiddenFields(before)}
-      <Label htmlFor={SEARCH_INPUT_ID} className="sr-only">
+      <Label htmlFor={SIDEBAR_SEARCH_INPUT_ID} className="sr-only">
         Search documents
       </Label>
       <Icon
@@ -95,7 +109,7 @@ const SidebarSearch: FC<Properties> = ({
         className="pointer-events-none absolute top-[11px] left-2.5 size-3.5 text-muted-foreground"
       />
       <Input
-        id={SEARCH_INPUT_ID}
+        id={SIDEBAR_SEARCH_INPUT_ID}
         type="search"
         name={SEARCH_PARAMETER}
         enterKeyHint="search"
@@ -118,4 +132,4 @@ const SidebarSearch: FC<Properties> = ({
   );
 };
 
-export { SidebarSearch };
+export { SIDEBAR_SEARCH_INPUT_ID, SidebarSearch };

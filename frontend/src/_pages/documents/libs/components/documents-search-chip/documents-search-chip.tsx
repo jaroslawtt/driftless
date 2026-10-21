@@ -1,3 +1,5 @@
+"use client";
+
 import { XIcon } from "lucide-react";
 import Link from "next/link";
 import { type FC } from "react";
@@ -7,6 +9,7 @@ import {
   type DocumentsTab,
   type DocumentsView,
 } from "../../types/types";
+import { SIDEBAR_SEARCH_INPUT_ID } from "~/libs/components/components";
 
 type Properties = {
   tab: DocumentsTab;
@@ -19,7 +22,10 @@ type Properties = {
 // plan" and a link that drops it, the filters, the order and the view
 // kept, the first page. A link, not a button, so it works without
 // JavaScript like the search form; nothing while there is no search. A
-// long search is cut with an ellipsis, the whole text in `title`.
+// long search is cut with an ellipsis, the whole text in `title`. The
+// link leaves with the chip, so it puts focus in the sidebar's search field
+// first, where the next search is typed; `scroll={false}` keeps Next from
+// moving focus to the page segment after the navigation.
 const DocumentsSearchChip: FC<Properties> = ({ tab, view, query }) => {
   const { q, ...filters } = query;
 
@@ -40,7 +46,11 @@ const DocumentsSearchChip: FC<Properties> = ({ tab, view, query }) => {
           ...(view === "table" ? { view } : {}),
           query: filters,
         })}
+        scroll={false}
         aria-label="Clear search"
+        onClick={() => {
+          globalThis.document.getElementById(SIDEBAR_SEARCH_INPUT_ID)?.focus();
+        }}
         className="flex size-6 shrink-0 items-center justify-center rounded-md text-foreground-600 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <XIcon aria-hidden="true" className="size-3.5" />

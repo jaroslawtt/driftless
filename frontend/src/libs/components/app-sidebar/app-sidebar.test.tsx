@@ -42,7 +42,9 @@ const submit = (value: string): void => {
   const field = screen.getByRole("searchbox", { name: "Search documents" });
 
   fireEvent.change(field, { target: { value } });
-  fireEvent.submit(getForm());
+  // Отправку браузера отменяет onSubmit: иначе вместо router.push
+  // перезагрузилось бы всё приложение.
+  expect(fireEvent.submit(getForm())).toBe(false);
 };
 
 describe("AppSidebar: поиск (document-filters/04)", () => {
@@ -145,10 +147,20 @@ describe("AppSidebar: поиск (document-filters/04)", () => {
 
     const field = screen.getByRole("searchbox", { name: "Search documents" });
 
-    fireEvent.keyDown(field, { key: "Escape" });
-
+    expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(false);
     expect(field).toHaveValue("");
     expect(router.push).not.toHaveBeenCalled();
+
+    // В пустом поле Escape не занят: событие идёт дальше.
+    expect(fireEvent.keyDown(field, { key: "Escape" })).toBe(true);
+  });
+
+  it("управляющие символы и пробелы подряд — один пробел в q", () => {
+    renderSidebar();
+
+    submit("\ta\tb  \n c\u007f");
+
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?q=a+b+c");
   });
 
   it("новый q с экрана (Back, сброс чипом) показывается в поле, фокус остаётся", () => {
