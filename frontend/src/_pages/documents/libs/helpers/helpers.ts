@@ -6,6 +6,12 @@ export {
   hasDocumentsFilters,
   removeDocumentsFilters,
 } from "./documents-query-filters.helper";
+export {
+  getDocumentsKeySort,
+  getDocumentsSort,
+  getDocumentsSortPath,
+  getDocumentsSortValue,
+} from "./documents-sort.helper";
 export { getDocumentsPath } from "./get-documents-path.helper";
 export { getDocumentsQuery } from "./get-documents-query.helper";
 export { getDocumentsTab } from "./get-documents-tab.helper";

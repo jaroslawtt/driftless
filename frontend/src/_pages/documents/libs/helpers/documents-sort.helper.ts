@@ -1,0 +1,77 @@
+import {
+  type DocumentListSortValue,
+  getDefaultDocumentListSort,
+} from "@shared/index";
+import { DOCUMENTS_SORT_KEYS, DOCUMENTS_SORTS } from "../constants/constants";
+import {
+  type DocumentsQuery,
+  type DocumentsSortDirection,
+  type DocumentsSortKey,
+  type DocumentsTab,
+  type DocumentsView,
+} from "../types/types";
+import { getDocumentsPath } from "./get-documents-path.helper";
+
+// The order of the list on screen: the URL's `sort`, else the tab's
+// default (getDocumentsQuery leaves the default out).
+const getDocumentsSort = (
+  tab: DocumentsTab,
+  { sort }: DocumentsQuery,
+): DocumentListSortValue => {
+  return sort ?? getDefaultDocumentListSort(tab);
+};
+
+const getDocumentsSortValue = (
+  key: DocumentsSortKey,
+  direction: DocumentsSortDirection,
+): DocumentListSortValue => {
+  return `${key}-${direction}`;
+};
+
+// The order a column heading or the menu's key picks: the other direction
+// when the list is already ordered by that key, else the key's default
+// direction ("Name" A–Z, the dates newest first), whatever the current one
+// (the ticket's «Решения»).
+const getDocumentsKeySort = (
+  key: DocumentsSortKey,
+  current: DocumentListSortValue,
+  { toggle }: { toggle: boolean },
+): DocumentListSortValue => {
+  const { key: currentKey, direction } = DOCUMENTS_SORTS[current];
+
+  if (key === currentKey && toggle) {
+    return getDocumentsSortValue(key, direction === "asc" ? "desc" : "asc");
+  }
+
+  const [{ direction: defaultDirection }] = DOCUMENTS_SORT_KEYS[key].directions;
+
+  return getDocumentsSortValue(key, defaultDirection);
+};
+
+// The URL of the same list in another order: the same tab, view, filters
+// and search, the first page (ADR-0012, decision 5), the tab's default
+// order left out.
+const getDocumentsSortPath = ({
+  tab,
+  view,
+  query,
+  sort,
+}: {
+  tab: DocumentsTab;
+  view: DocumentsView;
+  query: DocumentsQuery;
+  sort: DocumentListSortValue;
+}): string => {
+  return getDocumentsPath({
+    tab,
+    ...(view === "table" ? { view } : {}),
+    query: { ...query, sort },
+  });
+};
+
+export {
+  getDocumentsKeySort,
+  getDocumentsSort,
+  getDocumentsSortPath,
+  getDocumentsSortValue,
+};
