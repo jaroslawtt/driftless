@@ -9,10 +9,12 @@ import { type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type DocumentListItem,
+  type DocumentsColumn,
   type DocumentsQuery,
   type DocumentsTab,
 } from "../../types/types";
 import { DocumentActionsProvider } from "../document-actions-provider/document-actions-provider";
+import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsTable } from "./documents-table";
 
 const router = vi.hoisted(() => ({
@@ -43,7 +45,11 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     version: index,
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
-    sharing: null,
+    createdLabel: `${String(index)} Sep`,
+    sharing:
+      tab === "shared"
+        ? { ownerEmail: "owner@example.com", role: "editor" }
+        : null,
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
@@ -51,20 +57,36 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
   }));
 };
 
+// Cookie браузера и значение, прочитанное сервером, — одно и то же.
+const setColumnsCookie = (hiddenColumns: readonly DocumentsColumn[]): void => {
+  document.cookie = `documents-hidden-columns=${hiddenColumns.join("%2C")}; Path=/`;
+};
+
+// Без hiddenColumns — как без cookie: скрыта только Created.
 const renderTable = (
   tab: DocumentsTab = "owned",
   query: DocumentsQuery = {},
+  hiddenColumns: readonly DocumentsColumn[] = ["created"],
 ): void => {
+  setColumnsCookie(hiddenColumns);
   render(
     <DocumentActionsProvider path="/?view=table">
-      <DocumentsTable
-        tab={tab}
-        documents={makeItems(tab)}
-        query={query}
-        page={1}
-      />
+      <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
+        <DocumentsTable
+          tab={tab}
+          documents={makeItems(tab)}
+          query={query}
+          page={1}
+        />
+      </DocumentsColumnsProvider>
     </DocumentActionsProvider>,
   );
+};
+
+const getHeaderNames = (): (string | null)[] => {
+  return screen
+    .getAllByRole("columnheader")
+    .map((header) => header.textContent);
 };
 
 const getHeader = (name: string): HTMLElement => {
@@ -82,6 +104,7 @@ const getSorted = (): [string | null, string | null][] => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  document.cookie = "documents-hidden-columns=; Path=/; Max-Age=0";
 });
 
 describe("DocumentsTable: сортировка по заголовку (document-filters/03)", () => {
@@ -116,7 +139,7 @@ describe("DocumentsTable: сортировка по заголовку (document
     ["title-asc", [["Name", "ascending"]]],
     ["title-desc", [["Name", "descending"]]],
     ["edited-asc", [["Last edited", "ascending"]]],
-    // Created без колонки (её добавит тикет 05): ни один заголовок не помечен.
+    // Created скрыта по умолчанию: ни один заголовок не помечен.
     ["created-desc", []],
   ] as const)("sort=%s — aria-sort %j", (sort, sorted) => {
     renderTable("owned", { sort });
@@ -214,12 +237,14 @@ describe("DocumentsTable: сортировка по заголовку (document
       page: number,
     ): ReactElement => (
       <DocumentActionsProvider path="/?view=table">
-        <DocumentsTable
-          tab="owned"
-          documents={documents}
-          query={query}
-          page={page}
-        />
+        <DocumentsColumnsProvider hiddenColumns={["created"]}>
+          <DocumentsTable
+            tab="owned"
+            documents={documents}
+            query={query}
+            page={page}
+          />
+        </DocumentsColumnsProvider>
       </DocumentActionsProvider>
     );
     const { rerender } = render(renderList(items, {}, 2));
@@ -281,4 +306,174 @@ describe("DocumentsTable: сортировка по заголовку (document
 
     expect(button).toHaveFocus();
   });
+});
+
+describe("DocumentsTable: колонки (document-filters/05)", () => {
+  // Ячейки строки по порядку, без выбора и меню.
+  const getRowTexts = (title: string): (string | null)[] => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    expect(row).not.toBeNull();
+
+    return within(row ?? document.body)
+      .getAllByRole("cell")
+      .map((cell) => cell.textContent);
+  };
+
+  it("по умолчанию Created нет ни в шапке, ни в строках", () => {
+    renderTable();
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(screen.queryByText("1 Sep")).toBeNull();
+  });
+
+  it("ничего не скрыто — Created между Versions и Last edited, с меткой и сортировкой по клику", () => {
+    renderTable("owned", {}, []);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      "1",
+      "1 Sep",
+      "1 hours ago · You",
+      "",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Created" }));
+    expect(router.replace).toHaveBeenLastCalledWith(
+      "/?view=table&sort=created-desc",
+      { scroll: false },
+    );
+  });
+
+  it("sort=created-asc и Created видна — aria-sort ascending на ней; второй клик — created-desc", () => {
+    renderTable("owned", { sort: "created-asc" }, []);
+
+    expect(getSorted()).toEqual([["Created", "ascending"]]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Created" }));
+    expect(router.replace).toHaveBeenLastCalledWith(
+      "/?view=table&sort=created-desc",
+      { scroll: false },
+    );
+  });
+
+  it.each([
+    [["versions"], ["", "Name", "Created", "Last edited", "Actions"]],
+    [["edited"], ["", "Name", "Versions", "Created", "Actions"]],
+    [
+      ["versions", "created", "edited"],
+      ["", "Name", "Actions"],
+    ],
+  ] as const)(
+    "скрыты %j — шапка %j, строки без тех же ячеек",
+    (hidden, headers) => {
+      renderTable("owned", {}, hidden);
+
+      expect(getHeaderNames()).toEqual(headers);
+      expect(getRowTexts("Document 2")).toHaveLength(headers.length);
+    },
+  );
+
+  it("скрыта колонка текущей сортировки — aria-sort нет ни на одном заголовке, порядок списка тот же", () => {
+    renderTable("owned", { sort: "edited-asc" }, ["edited"]);
+
+    expect(getSorted()).toEqual([]);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("Shared with me: Shared by скрывается; без cookie видна", () => {
+    renderTable("shared");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Shared by",
+      "Versions",
+      "Last edited",
+    ]);
+
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      expect.stringContaining("owner@example.com"),
+      "1",
+      "1 hours ago",
+    ]);
+
+    cleanup();
+    renderTable("shared", {}, ["shared-by"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Last edited",
+    ]);
+    // Ячейки строк — те же колонки по порядку, без «Shared by».
+    expect(getRowTexts("Document 1")).toEqual([
+      "",
+      "Document 1",
+      "1",
+      "1 Sep",
+      "1 hours ago",
+    ]);
+  });
+
+  it("shared-by в cookie на другой вкладке ничего не делает", () => {
+    renderTable("owned", {}, ["shared-by", "created"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+  });
+
+  it("Trash: скрыта edited — нет колонки Deleted и подписи об удалении навсегда", () => {
+    renderTable("trashed", {}, ["edited"]);
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Versions",
+      "Created",
+      "Actions",
+    ]);
+    expect(screen.queryByText("in 29 days")).toBeNull();
+  });
+
+  it.each([
+    // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
+    ["owned", ["created"], 29 + 160 + 90 + 170 + 52],
+    ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
+    ["shared", [], 29 + 160 + 240 + 90 + 120 + 170],
+    ["shared", ["shared-by", "versions", "created", "edited"], 29 + 160],
+  ] as const)(
+    "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
+    (tab, hidden, width) => {
+      renderTable(tab, {}, hidden);
+
+      expect(screen.getByRole("table")).toHaveStyle({
+        minWidth: `${String(width)}px`,
+      });
+    },
+  );
 });

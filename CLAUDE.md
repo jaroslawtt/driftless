@@ -119,13 +119,13 @@ and Radix names the menu by it — and opens two radio groups, "Sort by"
 Title A–Z / Z–A: `DOCUMENTS_SORT_KEYS`). A key takes its default
 direction (A–Z for Title, newest first for the dates), a direction keeps
 the key; the checked key or direction changes nothing (Radix calls
-`onValueChange` for it too). In the table, "Name" and
-"Last edited" / "Deleted" are buttons in their `th`: a click on the
+`onValueChange` for it too). In the table, "Name",
+"Created" and "Last edited" / "Deleted" are buttons in their `th`: a click on the
 current order's column turns its direction, on another column orders by
 it in that default direction; only the current order's `th` carries
 `aria-sort` (`ascending` / `descending`) and the chevron (turned up for
-ascending); "Versions" and "Shared by" do not sort, and "Created" sorts
-only from the menu. Both replace the URL through `getDocumentsSortPath`
+ascending); "Versions" and "Shared by" do not sort; a list ordered by a
+hidden column keeps its order and no `th` has `aria-sort`. Both replace the URL through `getDocumentsSortPath`
 (`router.replace(path, { scroll: false })`: page 1, filters and `q`
 kept, the tab's default order left out); the table is no longer keyed
 by its page, so a sort from page 2 keeps focus on the heading; it
@@ -136,6 +136,40 @@ query)` is the order on screen; `DocumentsSortParts`,
 `DocumentsSortKey` and `DocumentsSortDirection` split a `sort` value at
 its dash. The card view's heading names the key, not the direction:
 "Recently edited", "Recently created", "By title", "Recently deleted".
+Columns (ADR-0012, decision 7; ticket document-filters/05, its «Решено
+при согласовании»): the table's "Columns" button (`DocumentsColumnsMenu`,
+a shadcn `DropdownMenu` of `DropdownMenuCheckboxItem`s, table view only)
+shows and hides "Shared by" (only on "Shared with me"), "Versions",
+"Created" and "Last edited" / on Trash "Deleted"
+(`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
+always show and are not in the menu. A choice keeps the menu open (Space
+and Enter toggle, Escape closes it and focus returns to the button).
+"Created" (`createdLabel`, `getRelativeTimeLabel` of `createdAt`, UTC
+like every list label; 120px, between "Versions" and "Last edited") is
+hidden by default. The choice is one for every tab, kept in the cookie
+`documents-hidden-columns`: the hidden names (`DOCUMENTS_COLUMNS`:
+`shared-by`, `versions`, `created`, `edited`) joined by commas, written
+URL-encoded (`versions%2Ccreated`; Next's `cookies()` decodes it); an
+empty value hides nothing. `documents.tsx` reads it with `cookies()`
+(`getHiddenDocumentColumns`: no cookie, an unknown name, a name twice,
+spaces or empty names read as the default, `created` hidden, never part
+of the list) and hands it to `DocumentsColumnsProvider` (a context around
+the header and the table), so the server draws the table without those
+columns and nothing moves at mount. In the browser the provider reads the
+choice from `document.cookie` (`useSyncExternalStore`; the server's value
+is only the snapshot for hydration), so a page Next restores from its
+back/forward cache shows the current choice. A change writes the cookie
+and the table drops or adds the column at once, no list request, no
+`router.refresh()`; it is written from the browser
+(`setHiddenDocumentColumnsCookie`: `document.cookie`, `Path=/`,
+`Max-Age` one year, `SameSite=Lax`, `Secure` outside development, not
+httpOnly: it holds no secret, and `libs/packages/session/` stays the
+only code that touches `session`). Another browser tab sees the choice on
+its next page load. The table is `table-fixed` and "Name" has no width,
+so it takes the room a hidden column leaves; the table's `min-width`
+keeps "Name" at 160px or more, and below that it scrolls sideways in its
+container (with every "Shared with me" column, in a window under about
+1120px; ADR-0012, «Уточнение 2026-10-21 (Columns)»).
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component
@@ -164,6 +198,7 @@ puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
 Every row of both views but those of "Shared with me" ends with a "…"
 button, "More options for
+
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
 link's sibling above its `::after`, never inside the `<a>`), and the
 table's selection bar offers the same actions for every selected row
@@ -453,7 +488,7 @@ backend before the frontend: the frontend's response schemas require
 (ADR-0012, decision 4). The frontend sends the URL's filters, `sort` and
 `q` (ticket document-filters/02) and sets `sort` from the sort menu and
 the table's headings (03) and `q` from the sidebar's search (04);
-Columns is still inert (ticket document-filters/05).
+Columns hides the table's columns by a cookie (05).
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under

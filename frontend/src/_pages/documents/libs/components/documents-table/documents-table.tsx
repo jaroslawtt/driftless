@@ -6,6 +6,7 @@ import { type FC, useCallback, useMemo, useState } from "react";
 import {
   DOCUMENTS_SORTS,
   DOCUMENTS_TAB_ACTIONS,
+  DOCUMENTS_TAB_COLUMNS,
   DOCUMENTS_TAB_TITLES,
 } from "../../constants/constants";
 import {
@@ -20,6 +21,7 @@ import {
   type DocumentsSortKey,
   type DocumentsTab,
 } from "../../types/types";
+import { useDocumentsColumns } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
 import { Icon } from "~/libs/components/components";
@@ -35,6 +37,24 @@ import {
 import { cn } from "~/libs/helpers/helpers";
 
 type DocumentId = DocumentListItem["id"];
+
+// The columns' widths in pixels; "Name" has none and takes the rest of the
+// row (the table is `table-fixed`), at least NAME_MIN_WIDTH: past that the
+// table grows wider than the screen and scrolls sideways in its container
+// (shadcn's `Table` wraps it in `overflow-x-auto`) instead of squeezing
+// the titles or cutting the right-hand columns off. With every column of
+// "Shared with me" shown that happens below a window of about 1120px.
+const COLUMN_WIDTHS = {
+  selection: 29,
+  "shared-by": 240,
+  versions: 90,
+  created: 120,
+  edited: 170,
+  deleted: 200,
+  actions: 52,
+} as const;
+
+const NAME_MIN_WIDTH = 160;
 
 const HEAD_CLASS =
   "h-[38px] py-0 pr-0 pl-3.5 text-[11.5px] font-medium text-muted-foreground";
@@ -56,7 +76,8 @@ type SortableHeadProperties = {
   // The list's order.
   sort: DocumentListSortValue;
   onSort: (key: DocumentsSortKey) => void;
-  className?: string;
+  // In pixels; none for "Name", which takes the rest of the row.
+  width?: number;
 };
 
 // A column heading that orders the list by its column (ADR-0012, decision
@@ -68,7 +89,7 @@ const SortableHead: FC<SortableHeadProperties> = ({
   label,
   sort,
   onSort,
-  className,
+  width,
 }) => {
   const { key, direction } = DOCUMENTS_SORTS[sort];
   const isSorted = key === sortKey;
@@ -83,7 +104,8 @@ const SortableHead: FC<SortableHeadProperties> = ({
             : "descending"
           : undefined
       }
-      className={cn(HEAD_CLASS, className, isSorted && "text-foreground")}
+      style={width === undefined ? undefined : { width }}
+      className={cn(HEAD_CLASS, isSorted && "text-foreground")}
     >
       <Button
         type="button"
@@ -127,14 +149,22 @@ type Properties = {
 // is left out too: GET /documents does not list members. On "Shared with
 // me" a "Shared by" column names the owner and the user's role instead.
 // On Trash the dated column is "Deleted", the order of that list.
+// "Created" (when the document was created) is hidden by default.
 //
-// "Name" and "Last edited" / "Deleted" order the list (ADR-0012, decision
-// 8): a click on the current order's heading turns its direction, on
-// another heading orders by that column in its default direction, A–Z or
-// newest first (the ticket's «Решения»). It replaces the URL with the first
+// Columns (ADR-0012, decision 7; DocumentsColumnsProvider) hides "Shared
+// by", "Versions", "Created" and "Last edited" / "Deleted", in the header
+// and the rows alike; the table is `table-fixed` and "Name" has no width,
+// so it takes the room a hidden column leaves. "Name", the selection and
+// the actions column always show.
+//
+// "Name", "Created" and "Last edited" / "Deleted" order the list
+// (ADR-0012, decision 8): a click on the current order's heading turns
+// its direction, on another heading orders by that column in its default
+// direction, A–Z or newest first (the ticket's «Решения»). It replaces the URL with the first
 // page in that order, as the header's sort menu does; the table stays
 // mounted, so focus stays on the heading. "Versions" and "Shared by" do
-// not order; "Created" orders only from the menu until its column exists.
+// not order. A list ordered by a hidden column stays in that order (the
+// header's sort menu names it) and no heading carries `aria-sort`.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
 // Trash actions (ADR-0011, decision 9); "Shared with me" has none, and no
@@ -146,9 +176,25 @@ type Properties = {
 const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
   const router = useRouter();
   const sort = getDocumentsSort(tab, query);
-  const hasSharedByColumn = tab === DocumentListScope.SHARED;
+  const { hiddenColumns } = useDocumentsColumns();
+  const columns = useMemo(
+    () =>
+      DOCUMENTS_TAB_COLUMNS[tab]
+        .map(({ column }) => column)
+        .filter((column) => !hiddenColumns.includes(column)),
+    [tab, hiddenColumns],
+  );
   const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
+  const editedWidth = isTrash ? COLUMN_WIDTHS.deleted : COLUMN_WIDTHS.edited;
+  const tableMinWidth = columns.reduce(
+    (sum, column) => {
+      return sum + (column === "edited" ? editedWidth : COLUMN_WIDTHS[column]);
+    },
+    COLUMN_WIDTHS.selection +
+      NAME_MIN_WIDTH +
+      (hasActions ? COLUMN_WIDTHS.actions : 0),
+  );
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<DocumentId>>(
     () => new Set(),
   );
@@ -237,10 +283,18 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
         />
       )}
       <div className="overflow-hidden rounded-lg border">
-        <Table aria-label={DOCUMENTS_TAB_TITLES[tab]} className="table-fixed">
+        <Table
+          aria-label={DOCUMENTS_TAB_TITLES[tab]}
+          style={{ minWidth: tableMinWidth }}
+          className="table-fixed"
+        >
           <TableHeader>
             <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead scope="col" className={cn(HEAD_CLASS, "w-[29px]")}>
+              <TableHead
+                scope="col"
+                style={{ width: COLUMN_WIDTHS.selection }}
+                className={HEAD_CLASS}
+              >
                 <Checkbox
                   aria-label="Select all documents"
                   checked={getSelectAllState(selectedIds.size, allIds.length)}
@@ -254,26 +308,48 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 sort={sort}
                 onSort={handleSort}
               />
-              {hasSharedByColumn && (
-                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[240px]")}>
+              {columns.includes("shared-by") && (
+                <TableHead
+                  scope="col"
+                  style={{ width: COLUMN_WIDTHS["shared-by"] }}
+                  className={HEAD_CLASS}
+                >
                   Shared by
                 </TableHead>
               )}
-              <TableHead
-                scope="col"
-                className={cn(HEAD_CLASS, "w-[90px] text-right")}
-              >
-                Versions
-              </TableHead>
-              <SortableHead
-                sortKey={isTrash ? "deleted" : "edited"}
-                label={isTrash ? "Deleted" : "Last edited"}
-                sort={sort}
-                onSort={handleSort}
-                className={isTrash ? "w-[200px]" : "w-[170px]"}
-              />
+              {columns.includes("versions") && (
+                <TableHead
+                  scope="col"
+                  style={{ width: COLUMN_WIDTHS.versions }}
+                  className={cn(HEAD_CLASS, "text-right")}
+                >
+                  Versions
+                </TableHead>
+              )}
+              {columns.includes("created") && (
+                <SortableHead
+                  sortKey="created"
+                  label="Created"
+                  sort={sort}
+                  onSort={handleSort}
+                  width={COLUMN_WIDTHS.created}
+                />
+              )}
+              {columns.includes("edited") && (
+                <SortableHead
+                  sortKey={isTrash ? "deleted" : "edited"}
+                  label={isTrash ? "Deleted" : "Last edited"}
+                  sort={sort}
+                  onSort={handleSort}
+                  width={editedWidth}
+                />
+              )}
               {hasActions && (
-                <TableHead scope="col" className={cn(HEAD_CLASS, "w-[52px]")}>
+                <TableHead
+                  scope="col"
+                  style={{ width: COLUMN_WIDTHS.actions }}
+                  className={HEAD_CLASS}
+                >
                   <span className="sr-only">Actions</span>
                 </TableHead>
               )}
@@ -285,7 +361,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 key={document.id}
                 tab={tab}
                 document={document}
-                hasSharedByColumn={hasSharedByColumn}
+                columns={columns}
                 isSelected={selectedIds.has(document.id)}
                 onSelectedChange={handleRowSelectedChange}
               />

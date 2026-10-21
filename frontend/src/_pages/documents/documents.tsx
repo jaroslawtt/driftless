@@ -1,9 +1,11 @@
 import { DocumentListScope } from "@shared/index";
 import { type Metadata } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { type FC, type ReactNode } from "react";
 import {
   DocumentActionsProvider,
+  DocumentsColumnsProvider,
   DocumentsEmptyState,
   DocumentsHeader,
   DocumentsNoResults,
@@ -13,6 +15,7 @@ import {
   RecentDocuments,
 } from "./libs/components/components";
 import {
+  DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
   DOCUMENTS_PAGE_SIZE,
   DOCUMENTS_TAB_TITLES,
 } from "./libs/constants/constants";
@@ -23,6 +26,7 @@ import {
   getDocumentsSort,
   getDocumentsTab,
   getDocumentsView,
+  getHiddenDocumentColumns,
   getPageNumber,
   getSharedDocumentListItems,
   removeDocumentsFilters,
@@ -106,6 +110,10 @@ const getDocumentList = async (
 // getDocumentsQuery). With no documents at all, both views show the tab's
 // empty state instead; with documents none of which matches the filters,
 // "No documents match your filters".
+//
+// The table's hidden columns come from the `documents-hidden-columns`
+// cookie (ADR-0012, decision 7), read here, so the server draws the table
+// without them; Columns changes them in the browser and writes the cookie.
 const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const searchParameters = await searchParams;
   const {
@@ -117,10 +125,14 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const view = getDocumentsView(viewParameter);
   const query = getDocumentsQuery(searchParameters, tab);
   const page = view === "table" ? getPageNumber(pageParameter) : 1;
-  const [{ fullName, email }, list] = await Promise.all([
+  const [{ fullName, email }, list, cookieStore] = await Promise.all([
     getCurrentUser(),
     getDocumentList(tab, page, query),
+    cookies(),
   ]);
+  const hiddenColumns = getHiddenDocumentColumns(
+    cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
+  );
   const pageCount = Math.max(1, Math.ceil(list.total / DOCUMENTS_PAGE_SIZE));
 
   if (list.items.length === 0 && page > pageCount) {
@@ -202,14 +214,18 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
             page,
           })}
         >
-          <DocumentsHeader
-            tab={tab}
-            view={view}
-            query={query}
-            documentCount={list.total}
-            unfilteredCount={list.unfilteredTotal}
-          />
-          {renderDocuments()}
+          {/* The table's hidden columns, for the header's Columns menu and
+              the table. */}
+          <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
+            <DocumentsHeader
+              tab={tab}
+              view={view}
+              query={query}
+              documentCount={list.total}
+              unfilteredCount={list.unfilteredTotal}
+            />
+            {renderDocuments()}
+          </DocumentsColumnsProvider>
         </DocumentActionsProvider>
       </main>
     </div>

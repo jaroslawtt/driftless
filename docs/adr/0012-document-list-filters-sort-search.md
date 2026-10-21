@@ -92,13 +92,13 @@ shadcn, которые уже установлены (`Popover`, `DropdownMenu`,
 `documentListQueryValidationSchema` в shared, поэтому backend и frontend читают одни и те же
 имена и значения:
 
-| Параметр | Значения | Условие в SQL | Где |
-| --- | --- | --- | --- |
-| `edited` | `today`, `7d`, `30d` (`DocumentEditedWithin`) | `updated_at >= <начало дня UTC> - (N - 1) дней` | все `scope` |
-| `title` | 1–200 символов после trim | `title ILIKE %x%` | все `scope` |
-| `owner` | 1–200 символов после trim | email владельца `ILIKE %x%` | только `scope=shared` |
-| `q` | 1–200 символов после trim | `title ILIKE %x% OR excerpt ILIKE %x%` | все `scope` |
-| `sort` | решение 3 (`DocumentListSort`) | порядок | все `scope`, `deleted-*` только `trashed` |
+| Параметр | Значения                                      | Условие в SQL                                   | Где                                       |
+| -------- | --------------------------------------------- | ----------------------------------------------- | ----------------------------------------- |
+| `edited` | `today`, `7d`, `30d` (`DocumentEditedWithin`) | `updated_at >= <начало дня UTC> - (N - 1) дней` | все `scope`                               |
+| `title`  | 1–200 символов после trim                     | `title ILIKE %x%`                               | все `scope`                               |
+| `owner`  | 1–200 символов после trim                     | email владельца `ILIKE %x%`                     | только `scope=shared`                     |
+| `q`      | 1–200 символов после trim                     | `title ILIKE %x% OR excerpt ILIKE %x%`          | все `scope`                               |
+| `sort`   | решение 3 (`DocumentListSort`)                | порядок                                         | все `scope`, `deleted-*` только `trashed` |
 
 Правила backend — те же, что для `page` и `scope` сегодня: отсутствующий параметр — без
 фильтра; присутствующий, но неверный (пустая строка, строка из одних пробелов, длиннее 200
@@ -164,14 +164,14 @@ Frontend такие значения не шлёт (решение 5), поэт�
 
 `sort` — одно значение `<ключ>-<направление>` (`DocumentListSort`, `as const` в shared):
 
-| Значение | Порядок | По умолчанию на |
-| --- | --- | --- |
-| `edited-desc` | `updated_at desc, id desc` | `owned`, `shared`, `archived` |
-| `edited-asc` | `updated_at asc, id asc` | — |
-| `created-desc` / `created-asc` | `created_at`, затем `id` в том же направлении | — |
-| `title-asc` / `title-desc` | `title COLLATE "und-x-icu"`, затем `id` в том же направлении | — |
-| `deleted-desc` | `trashed_at desc, id desc` | `trashed` |
-| `deleted-asc` | `trashed_at asc, id asc` | — (только `trashed`) |
+| Значение                       | Порядок                                                      | По умолчанию на               |
+| ------------------------------ | ------------------------------------------------------------ | ----------------------------- |
+| `edited-desc`                  | `updated_at desc, id desc`                                   | `owned`, `shared`, `archived` |
+| `edited-asc`                   | `updated_at asc, id asc`                                     | —                             |
+| `created-desc` / `created-asc` | `created_at`, затем `id` в том же направлении                | —                             |
+| `title-asc` / `title-desc`     | `title COLLATE "und-x-icu"`, затем `id` в том же направлении | —                             |
+| `deleted-desc`                 | `trashed_at desc, id desc`                                   | `trashed`                     |
+| `deleted-asc`                  | `trashed_at asc, id asc`                                     | — (только `trashed`)          |
 
 На Trash доступны все восемь значений: «Deleted» — порядок по умолчанию, «Last edited»,
 «Created» и «Title» тоже имеют смысл (найти недавно правленный удалённый документ). На
@@ -355,3 +355,19 @@ drizzle-kit не сложил расширение и индексы в одну
 `total > 8`, и без фильтра: карточный вид видит только первые восемь документов, и путь к
 остальным нужен на любой вкладке. Владелец согласовал это 2026-10-21. Ссылка ведёт на
 `view=table` с тем же состоянием адреса и первой страницей.
+
+## Уточнение 2026-10-21 (Columns)
+
+Решение 7 записывает значение cookie `documents-hidden-columns` как `created,versions`. При
+реализации (тикет document-filters/05) клиент пишет его через `encodeURIComponent`
+(`created%2Cversions`): запятая не входит в `cookie-octet` RFC 6265. `cookies()` Next
+декодирует значение, и сервер читает `created,versions`, как записано в решении.
+
+В браузере выбор читается из `document.cookie` (`useSyncExternalStore`), а значение, которое
+прочитал сервер, служит только первой отрисовке и гидратации. Иначе страница, которую Next
+восстанавливает из кэша back/forward со старым значением сервера, показывала бы устаревший
+выбор, и следующий флажок перезаписал бы им cookie.
+
+Ширины колонок не менялись. У таблицы есть `min-width`: колонка «Name» не уже 160px, при
+более узком окне таблица прокручивается вбок в своём контейнере, а не обрезает правые
+колонки. Со всеми колонками «Shared with me» это происходит в окне уже примерно 1120px.

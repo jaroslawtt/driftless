@@ -9,12 +9,11 @@ import {
   type DocumentsTab,
   type DocumentsView,
 } from "../../types/types";
+import { DocumentsColumnsMenu } from "../documents-columns-menu/documents-columns-menu";
 import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
-import { Icon } from "~/libs/components/components";
-import { Button } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
 const TOOL_BUTTON_CLASS =
@@ -37,8 +36,8 @@ const getCountLabel = (count: number): string => {
 
 // Both views offer Filter and the sort menu (ADR-0012, decision 8), whose
 // button names the list's order ("Last edited", on Trash "Deleted", "Title
-// A–Z"); the table also Columns, which does nothing yet and is marked
-// unavailable. Before them, the search on screen with its reset
+// A–Z"); the table also Columns (DocumentsColumnsMenu), which shows and
+// hides its columns. Before them, the search on screen with its reset
 // (DocumentsSearchChip). Under the heading, the tab's size, "3 of 12
 // documents" while a filter or the search narrows it.
 const DocumentsHeader: FC<Properties> = ({
@@ -95,15 +94,7 @@ const DocumentsHeader: FC<Properties> = ({
           className={TOOL_BUTTON_CLASS}
         />
         {view === "table" && (
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled="true"
-            className={TOOL_BUTTON_CLASS}
-          >
-            Columns
-            <Icon name="chevronDown" className="size-[13px]" />
-          </Button>
+          <DocumentsColumnsMenu tab={tab} className={TOOL_BUTTON_CLASS} />
         )}
         <DocumentsViewSwitch tab={tab} activeView={view} query={query} />
       </div>

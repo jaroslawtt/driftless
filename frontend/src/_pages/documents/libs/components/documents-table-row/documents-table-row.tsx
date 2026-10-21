@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { DOCUMENTS_TAB_ACTIONS } from "../../constants/constants";
-import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import {
+  type DocumentListItem,
+  type DocumentsColumn,
+  type DocumentsTab,
+} from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { Icon } from "~/libs/components/components";
@@ -18,8 +22,9 @@ const getEditedText = ({ sharing, editedLabel }: DocumentListItem): string => {
 type Properties = {
   tab: DocumentsTab;
   document: DocumentListItem;
-  // The table's "Shared by" column, on "Shared with me".
-  hasSharedByColumn: boolean;
+  // The columns the table shows besides the selection, "Name" and the
+  // actions, in its order (Columns, ADR-0012, decision 7).
+  columns: readonly DocumentsColumn[];
   isSelected: boolean;
   onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
@@ -30,12 +35,13 @@ type Properties = {
 // could. A document shared with the user shows only the time: its last
 // editor may be anyone with access. On Trash the column is "Deleted": when
 // the document was moved there, and under it when it will be deleted
-// forever. The last cell holds the row's "…" menu with the tab's actions;
+// forever. "Created" is when the document was created. A column the table
+// hides has no cell. The last cell holds the row's "…" menu with the tab's actions;
 // on "Shared with me", which has none, there is no such cell.
 const DocumentsTableRow: FC<Properties> = ({
   tab,
   document,
-  hasSharedByColumn,
+  columns,
   isSelected,
   onSelectedChange,
 }) => {
@@ -74,28 +80,37 @@ const DocumentsTableRow: FC<Properties> = ({
           </Link>
         </div>
       </TableCell>
-      {hasSharedByColumn && (
+      {columns.includes("shared-by") && (
         <TableCell className={TEXT_CELL_CLASS}>
           {document.sharing !== null && (
             <SharedByLabel sharing={document.sharing} />
           )}
         </TableCell>
       )}
-      <TableCell className={cn(TEXT_CELL_CLASS, "text-right")}>
-        {document.version}
-      </TableCell>
-      <TableCell className={TEXT_CELL_CLASS}>
-        {document.trash === null ? (
-          getEditedText(document)
-        ) : (
-          <span className="flex flex-col">
-            <span className="truncate">{document.trash.deletedLabel}</span>
-            <span className="truncate text-[11.5px] text-muted-foreground">
-              {document.trash.purgeLabel}
+      {columns.includes("versions") && (
+        <TableCell className={cn(TEXT_CELL_CLASS, "text-right")}>
+          {document.version}
+        </TableCell>
+      )}
+      {columns.includes("created") && (
+        <TableCell className={cn(TEXT_CELL_CLASS, "truncate")}>
+          {document.createdLabel}
+        </TableCell>
+      )}
+      {columns.includes("edited") && (
+        <TableCell className={TEXT_CELL_CLASS}>
+          {document.trash === null ? (
+            getEditedText(document)
+          ) : (
+            <span className="flex flex-col">
+              <span className="truncate">{document.trash.deletedLabel}</span>
+              <span className="truncate text-[11.5px] text-muted-foreground">
+                {document.trash.purgeLabel}
+              </span>
             </span>
-          </span>
-        )}
-      </TableCell>
+          )}
+        </TableCell>
+      )}
       {DOCUMENTS_TAB_ACTIONS[tab].length > 0 && (
         <TableCell className="py-0 pr-3.5 pl-3.5">
           {/* The design shows it only on selected rows. Here it also shows
