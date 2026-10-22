@@ -1,7 +1,7 @@
 # 05 — Columns: показать и скрыть колонки таблицы (frontend)
 
 Type: task
-Status: claimed — 2026-10-21
+Status: done — 2026-10-21, PR #66
 Blocked by: 03 — только потому, что правит те же файлы `documents-header` и
 `documents-table` (сдвиг после mount тут ни при чём, его снимает cookie); backend не нужен
 Source: [ADR-0012](../../../docs/adr/0012-document-list-filters-sort-search.md), решение 7;
