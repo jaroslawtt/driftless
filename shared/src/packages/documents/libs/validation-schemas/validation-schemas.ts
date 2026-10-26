@@ -2,10 +2,7 @@ export { documentBulk as documentBulkValidationSchema } from "./document-bulk.va
 export { documentContent as documentContentValidationSchema } from "./document-content.validation-schema";
 export { documentCreate as documentCreateValidationSchema } from "./document-create.validation-schema";
 export { documentListQuery as documentListQueryValidationSchema } from "./document-list-query.validation-schema";
-export {
-  documentListResponse as documentListResponseValidationSchema,
-  documentSharedListResponse as documentSharedListResponseValidationSchema,
-} from "./document-list-response.validation-schema";
+export { documentListResponse as documentListResponseValidationSchema } from "./document-list-response.validation-schema";
 export { documentResponse as documentResponseValidationSchema } from "./document-response.validation-schema";
 export {
   documentMemberResponse as documentMemberResponseValidationSchema,

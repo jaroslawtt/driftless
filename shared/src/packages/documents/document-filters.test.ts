@@ -8,7 +8,6 @@ import { getDefaultDocumentListSort } from "./libs/helpers/helpers";
 import {
   documentListQueryValidationSchema,
   documentListResponseValidationSchema,
-  documentSharedListResponseValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 
 // Filters, sort and search of GET /documents (ADR-0012, decisions 1–4).
@@ -49,10 +48,10 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
 
     for (const sort of ["edited-desc", "created-asc", "title-desc"]) {
       expect(parse({ sort }).data?.sort).toBe(sort);
-      expect(parse({ scope: "shared", sort }).success).toBe(true);
+      expect(parse({ scope: "all", sort }).success).toBe(true);
     }
 
-    for (const scope of [undefined, "owned", "shared", "archived"]) {
+    for (const scope of [undefined, "all", "archived"]) {
       for (const sort of ["deleted-desc", "deleted-asc"]) {
         expect(
           parse(scope === undefined ? { sort } : { scope, sort }).success,
@@ -65,13 +64,11 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
     }
   });
 
-  it.each(["title", "q", "owner"] as const)(
+  it.each(["title", "q"] as const)(
     "%s: trimmed, 1 to 200 characters, no control characters",
     (key) => {
       const scoped = (value: string): Record<string, string> => {
-        return key === "owner"
-          ? { scope: "shared", [key]: value }
-          : { [key]: value };
+        return { [key]: value };
       };
 
       expect(parse(scoped("  Plan  ")).data?.[key]).toBe("Plan");
@@ -101,15 +98,19 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
     },
   );
 
-  it("owner only with scope=shared", () => {
-    expect(parse({ scope: "shared", owner: "ada" }).success).toBe(true);
+  // The owner filter went with the shared-only list (ADR-0013, decision 6):
+  // `owner` is an unknown key now, dropped like any other, in every scope.
+  it("owner is no key of the query: dropped, never refused", () => {
+    for (const scope of [undefined, "all", "archived", "trashed"]) {
+      const result = parse(
+        scope === undefined ? { owner: "ada" } : { scope, owner: "ada" },
+      );
 
-    for (const scope of [undefined, "owned", "archived", "trashed"]) {
-      expect(
-        parse(scope === undefined ? { owner: "ada" } : { scope, owner: "ada" })
-          .success,
-      ).toBe(false);
+      expect(result.success).toBe(true);
+      expect(result.data).not.toHaveProperty("owner");
     }
+
+    expect(parse({ scope: "shared", owner: "ada" }).success).toBe(false);
   });
 
   it("a query without the new keys reads as before", () => {
@@ -129,7 +130,10 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
 
   it("the keys the controller checks for repeats include the new ones", () => {
     expect(documentListQueryValidationSchema.keyof().options).toEqual(
-      expect.arrayContaining(["edited", "title", "owner", "q", "sort"]),
+      expect.arrayContaining(["edited", "title", "q", "sort"]),
+    );
+    expect(documentListQueryValidationSchema.keyof().options).not.toContain(
+      "owner",
     );
   });
 });
@@ -142,8 +146,7 @@ describe("getDefaultDocumentListSort", () => {
 
     for (const scope of [
       undefined,
-      DocumentListScope.OWNED,
-      DocumentListScope.SHARED,
+      DocumentListScope.ALL,
       DocumentListScope.ARCHIVED,
     ]) {
       expect(getDefaultDocumentListSort(scope)).toBe("edited-desc");
@@ -152,23 +155,19 @@ describe("getDefaultDocumentListSort", () => {
 });
 
 describe("unfilteredTotal in list answers", () => {
-  it("both lists require a whole number of 0 or more", () => {
+  it("the list requires a whole number of 0 or more", () => {
     const page = { items: [], total: 0, page: 1, pageSize: 8 };
+    const schema = documentListResponseValidationSchema;
 
-    for (const schema of [
-      documentListResponseValidationSchema,
-      documentSharedListResponseValidationSchema,
-    ]) {
-      expect(schema.safeParse({ ...page, unfilteredTotal: 3 }).success).toBe(
-        true,
-      );
-      expect(schema.safeParse(page).success).toBe(false);
-      expect(schema.safeParse({ ...page, unfilteredTotal: -1 }).success).toBe(
-        false,
-      );
-      expect(schema.safeParse({ ...page, unfilteredTotal: 1.5 }).success).toBe(
-        false,
-      );
-    }
+    expect(schema.safeParse({ ...page, unfilteredTotal: 3 }).success).toBe(
+      true,
+    );
+    expect(schema.safeParse(page).success).toBe(false);
+    expect(schema.safeParse({ ...page, unfilteredTotal: -1 }).success).toBe(
+      false,
+    );
+    expect(schema.safeParse({ ...page, unfilteredTotal: 1.5 }).success).toBe(
+      false,
+    );
   });
 });

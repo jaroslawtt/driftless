@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  documentListResponseValidationSchema,
-  documentSharedListResponseValidationSchema,
-} from "./libs/validation-schemas/validation-schemas";
+import { documentListResponseValidationSchema } from "./libs/validation-schemas/validation-schemas";
 
 // One list of own and shared documents (ADR-0013, decision 2): every row of
 // every list carries its owner and the caller's access.
@@ -59,28 +56,5 @@ describe("a list row's owner and access", () => {
     });
 
     expect(parsed.items[0]).toEqual(row);
-  });
-
-  it("the shared list's rows carry the owner's full name and a member's role", () => {
-    const shared = { ...row, access: "editor" };
-
-    expect(
-      documentSharedListResponseValidationSchema.safeParse({
-        items: [shared],
-        ...page,
-      }).success,
-    ).toBe(true);
-    expect(
-      documentSharedListResponseValidationSchema.safeParse({
-        items: [{ ...shared, owner: { email: "ada@example.com" } }],
-        ...page,
-      }).success,
-    ).toBe(false);
-    expect(
-      documentSharedListResponseValidationSchema.safeParse({
-        items: [{ ...shared, access: "owner" }],
-        ...page,
-      }).success,
-    ).toBe(false);
   });
 });

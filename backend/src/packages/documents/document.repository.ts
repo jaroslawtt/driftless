@@ -4,6 +4,7 @@ import {
   DocumentEditedWithin,
   type DocumentEditedWithinValue,
   DocumentListScope,
+  type DocumentListScopeValue,
   DocumentListSort,
   type DocumentListSortValue,
 } from "@shared/index";
@@ -31,9 +32,7 @@ import { documentModel } from "./document.model";
 import {
   type DocumentLifecycleAction,
   type DocumentListFilters,
-  type DocumentSharedSummaryObject,
   type DocumentSummaryObject,
-  type OwnedDocumentListScope,
 } from "./libs/types/types";
 import { escapeLikePattern } from "~/libs/helpers/helpers";
 import { type IRepository } from "~/libs/interfaces/interfaces";
@@ -66,9 +65,6 @@ type ListParameters = {
   offset: number;
   sort: DocumentListSortValue;
 };
-
-// The caller's own documents have no `owner` filter: the caller owns them.
-type OwnedListFilters = Omit<DocumentListFilters, "owner">;
 
 // Every column a document answer needs, without collaboration_state: the
 // Y.Doc state (about as large as the content) is read only by the
@@ -106,14 +102,14 @@ const isActive = and(
 
 // The state of the documents in each of the caller's lists (ADR-0011,
 // decision 4); whose documents they are is listedFor's.
-const OWNED_LIST_STATE = {
-  [DocumentListScope.OWNED]: isActive,
+const LIST_STATE = {
+  [DocumentListScope.ALL]: isActive,
   [DocumentListScope.ARCHIVED]: and(
     isNotNull(documentModel.archivedAt),
     isNull(documentModel.trashedAt),
   ),
   [DocumentListScope.TRASHED]: isNotNull(documentModel.trashedAt),
-} satisfies Record<OwnedDocumentListScope, SQL | undefined>;
+} satisfies Record<DocumentListScopeValue, SQL | undefined>;
 
 // The UTC calendar days each `edited` period covers, today included
 // (ADR-0012, decision 1).
@@ -169,7 +165,7 @@ const containing = (text: string): string => {
 // follow the session's time zone across a DST change. `title` and `q`
 // match a substring in any case; the GIN trigram indexes on title and
 // excerpt can serve them.
-const listFiltersOf = ({ edited, q, title }: OwnedListFilters): SQL[] => {
+const listFiltersOf = ({ edited, q, title }: DocumentListFilters): SQL[] => {
   const conditions: SQL[] = [];
 
   if (edited !== undefined) {
@@ -194,21 +190,6 @@ const listFiltersOf = ({ edited, q, title }: OwnedListFilters): SQL[] => {
     if (condition !== undefined) {
       conditions.push(condition);
     }
-  }
-
-  return conditions;
-};
-
-// The shared list's filters: those of every list, and the owner's email
-// (ILIKE ignores case), next to a join of the owner's user row.
-const sharedListFiltersOf = ({
-  owner,
-  ...filters
-}: DocumentListFilters): SQL[] => {
-  const conditions = listFiltersOf(filters);
-
-  if (owner !== undefined) {
-    conditions.push(ilike(userModel.email, containing(owner)));
   }
 
   return conditions;
@@ -239,12 +220,12 @@ const memberDocumentOf = (userId: string): SQL => {
 // user's own only (ADR-0011, decision 4). The owner is never a member row
 // (ADR-0008), so no document is both.
 const listedFor = (
-  scope: OwnedDocumentListScope,
+  scope: DocumentListScopeValue,
   userId: string,
 ): SQL | undefined => {
   const owned = eq(documentModel.ownerId, userId);
 
-  return scope === DocumentListScope.OWNED
+  return scope === DocumentListScope.ALL
     ? or(owned, memberDocumentOf(userId))
     : owned;
 };
@@ -510,7 +491,7 @@ class DocumentRepository implements Pick<
 
   // One page of a user's list in one state (ADR-0011, decision 4) that
   // passes the filters, in the order of `sort` (ADR-0012): by default
-  // (`owned`) the user's own and shared active documents (ADR-0013,
+  // (`all`) the user's own and shared active documents (ADR-0013,
   // decision 1), else the user's own archived documents or those in Trash.
   // Each row carries its owner's email and full name and the user's access
   // (ADR-0013, decision 2): `owner` for their own, else the member's role.
@@ -531,8 +512,8 @@ class DocumentRepository implements Pick<
       sort,
       userId,
     }: ListParameters & {
-      filters: OwnedListFilters;
-      scope: OwnedDocumentListScope;
+      filters: DocumentListFilters;
+      scope: DocumentListScopeValue;
       userId: string;
     },
     executor: DatabaseExecutor = this.client,
@@ -550,7 +531,7 @@ class DocumentRepository implements Pick<
       .where(
         and(
           listedFor(scope, userId),
-          OWNED_LIST_STATE[scope],
+          LIST_STATE[scope],
           ...listFiltersOf(filters),
         ),
       )
@@ -569,8 +550,8 @@ class DocumentRepository implements Pick<
       scope,
       userId,
     }: {
-      filters: OwnedListFilters;
-      scope: OwnedDocumentListScope;
+      filters: DocumentListFilters;
+      scope: DocumentListScopeValue;
       userId: string;
     },
     executor: DatabaseExecutor = this.client,
@@ -581,73 +562,8 @@ class DocumentRepository implements Pick<
       .where(
         and(
           listedFor(scope, userId),
-          OWNED_LIST_STATE[scope],
+          LIST_STATE[scope],
           ...listFiltersOf(filters),
-        ),
-      );
-
-    return row?.total ?? 0;
-  }
-
-  // One page of the active documents the user is a member of that pass the
-  // filters, `owner` included, in the order of `sort`, with each owner's
-  // email and full name and the user's role. An archived document or one in Trash is not
-  // listed (ADR-0011, decision 4). The members index (user_id) finds the
-  // rows; the sort runs over them. Never `content`.
-  public async findSharedPage(
-    {
-      filters,
-      limit,
-      offset,
-      sort,
-      userId,
-    }: ListParameters & { filters: DocumentListFilters; userId: string },
-    executor: DatabaseExecutor = this.client,
-  ): Promise<DocumentSharedSummaryObject[]> {
-    return await executor
-      .select({
-        ...summaryColumns,
-        ownerEmail: userModel.email,
-        ownerFullName: userModel.fullName,
-        access: documentMemberModel.role,
-      })
-      .from(documentMemberModel)
-      .innerJoin(
-        documentModel,
-        eq(documentModel.id, documentMemberModel.documentId),
-      )
-      .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
-      .where(
-        and(
-          eq(documentMemberModel.userId, userId),
-          isActive,
-          ...sharedListFiltersOf(filters),
-        ),
-      )
-      .orderBy(...listOrderOf(sort))
-      .limit(limit)
-      .offset(offset);
-  }
-
-  // The rows findSharedPage pages through with the same filters. It joins
-  // the owner's user row as the page does, for the `owner` filter.
-  public async countShared(
-    { filters, userId }: { filters: DocumentListFilters; userId: string },
-    executor: DatabaseExecutor = this.client,
-  ): Promise<number> {
-    const [row] = await executor
-      .select({ total: count() })
-      .from(documentMemberModel)
-      .innerJoin(
-        documentModel,
-        eq(documentModel.id, documentMemberModel.documentId),
-      )
-      .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
-      .where(
-        and(
-          eq(documentMemberModel.userId, userId),
-          isActive,
-          ...sharedListFiltersOf(filters),
         ),
       );
 

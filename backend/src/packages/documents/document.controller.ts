@@ -3,7 +3,6 @@ import {
   DocumentErrorMessage,
   type DocumentListResponseDto,
   type DocumentResponseDto,
-  type DocumentSharedListResponseDto,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,
   DocumentValidationRule,
@@ -235,9 +234,7 @@ class DocumentController {
         userId: context.get("user").id,
       });
 
-      return context.json(
-        list satisfies DocumentListResponseDto | DocumentSharedListResponseDto,
-      );
+      return context.json(list satisfies DocumentListResponseDto);
     });
 
     this.routes.get(DocumentsApiPath.$ID, sessionPlugin, async (context) => {
