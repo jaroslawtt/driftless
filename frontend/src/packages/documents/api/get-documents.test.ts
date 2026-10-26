@@ -22,6 +22,8 @@ const LIST = {
       updatedAt: "2026-09-25T09:30:00.000Z",
       archivedAt: null,
       trashedAt: null,
+      owner: { email: "grace@example.com", fullName: "Grace Hopper" },
+      access: "owner",
     },
   ],
   total: 9,
@@ -175,7 +177,7 @@ describe("getSharedDocuments", () => {
     ...LIST,
     items: LIST.items.map((item) => ({
       ...item,
-      owner: { email: "ada@example.com" },
+      owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
       access: "editor",
     })),
   };
@@ -211,7 +213,14 @@ describe("getSharedDocuments", () => {
   });
 
   it("строки без владельца или с неизвестной ролью — исключение", async () => {
-    stubFetch(200, LIST);
+    stubFetch(200, {
+      ...SHARED_LIST,
+      items: SHARED_LIST.items.map((item) =>
+        Object.fromEntries(
+          Object.entries(item).filter(([key]) => key !== "owner"),
+        ),
+      ),
+    });
 
     await expect(
       getSharedDocuments({ page: 1, pageSize: 8 }),

@@ -33,7 +33,11 @@ collaboration/02 and 03), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
-`frontend/src/packages/documents/api/`) — "Recently edited" rows (the
+`frontend/src/packages/documents/api/`; since ticket
+unified-documents-list/01 that list holds the documents shared with the
+user too, drawn as own rows with the own rows' "…" menu, whose actions the
+backend refuses with 403 for them, until tickets 02–04 of that epic) —
+"Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
@@ -249,7 +253,8 @@ closes the menu after its animation, which may end after the action; and
 document from the backend (an id the backend answers 404 is a 404) and
 edits it live with everyone who has it open (ADR-0010), read-only for a viewer, with Share and its dialog for
 the owner; its sidebar's "Recent" lists the user's 5 most
-recently edited documents, the open one marked (if that list fails, only
+recently edited documents, own and shared (`GET /documents`'s default list,
+ADR-0013), the open one marked (if that list fails, only
 the open document or draft — the editor still opens); and `/documents/new` — a
 blank document the
 sidebar's "New document" opens, the same editor with templates on a local
@@ -345,19 +350,29 @@ the same rules) answers
 match the filters (the pages follow it), `unfilteredTotal` the list without
 `edited`, `title`, `owner` and `q` — a second count in the same
 transaction only when one of them is set, else equal to `total` (`sort` is
-no filter); by default
-the caller's active documents (neither archived nor in Trash) by
-`updated_at desc, id desc` — the index serves `edited-*`
-(`edited-asc` reads it backwards), `id` adds only an Incremental Sort within
-equal timestamps; `created-*` and `title-*` sort the owner's rows — each item
-`{ id, title, excerpt, version, createdAt, updatedAt, archivedAt,
-trashedAt }` (the last two ISO or `null`); `scope=archived` the caller's
-archived documents not in Trash, in the same order (the same index, rows
-of another state skipped); `scope=trashed` the caller's documents in
-Trash by `trashed_at desc, id desc`; with
+no filter); by default (and with `scope=owned`; ADR-0013, decision 1;
+ticket unified-documents-list/01, its «Решения») the caller's own and
+shared active documents (neither archived nor in Trash; owner, or a member
+in `document_members`) in one list, by `updated_at desc, id desc` — one
+condition, `owner_id = caller OR id = any(array(<the caller's member
+ids>))`, which PostgreSQL reads through a `BitmapOr` of the owner index and
+the primary key and then sorts (about 1.5 ms a page for a user with 2000
+own documents and 500 memberships among 100 000 rows; an `exists` or a
+left join under the same OR read the whole table); `id` breaks ties —
+each item `{ id, title, excerpt, version, createdAt, updatedAt, archivedAt,
+trashedAt, owner: { email, fullName }, access }` (the dates ISO, the last
+two or `null`; `owner` the document's owner, the caller for their own;
+`access` `"owner"`, else the member's role; ADR-0013, decision 2), in every
+scope; `scope=archived` the caller's own
+archived documents not in Trash, in the same order (the index, rows
+of another state skipped); `scope=trashed` the caller's own documents in
+Trash by `trashed_at desc, id desc`, both with `access: "owner"`; with
 `scope=shared` the active documents the caller is a member of, in the same order
-and page, each item adding `owner: { email }` and `access` (the member's
-role; `documentSharedListResponseValidationSchema`). The list query
+and page, `access` always the member's role
+(`documentSharedListResponseValidationSchema`; kept until ticket
+unified-documents-list/05 removes it with the `owner` filter). The owner is
+never a member row (ADR-0008), so one count over the documents counts each
+once. The list query
 selects only those columns, never `content`, and the page and both counts are
 read in one read-only REPEATABLE READ transaction
 (`database.transaction(callback, config)`). The trigram indexes serve a
@@ -1501,8 +1516,9 @@ server actions (`documentSharingGetAction`, `shareLinkUpdateAction`,
 `requestDocumentSharing` (`frontend/src/packages/documents/libs/helpers/`):
 ids checked as UUIDs, the answer against the shared schema, `joinedAt`
 kept on the server, a 401 to `/session-expired?next=/documents/<id>`. The
-sidebar's Recent stays the user's own documents; a shared document open in
-the editor is added on top as the current item.
+sidebar's Recent lists the user's own and shared documents (ADR-0013); a
+shared document open in the editor and not among them is added on top as
+the current item.
 
 Archive and Trash in the editor (ADR-0011, decisions 6 and 9; ticket
 archive-and-trash/03, its «Решения»). Server actions

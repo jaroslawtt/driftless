@@ -74,13 +74,13 @@ afterEach(async () => {
   }
 });
 
-const signUp = async (): Promise<User> => {
+const signUp = async (fullName = "Ada Lovelace"): Promise<User> => {
   const email = `sharing-${crypto.randomUUID()}@example.com`;
   const response = await serverApp.app.request("/auth/sign-up", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      fullName: "Ada Lovelace",
+      fullName,
       email,
       password: "lovelace1",
       hasAcceptedTerms: true,
@@ -201,7 +201,8 @@ const sharedDocument = async (): Promise<{
   viewer: User;
 }> => {
   const [owner, editor, viewer, stranger] = await Promise.all([
-    signUp(),
+    // A name of their own: a row must carry the owner's, not the caller's.
+    signUp("Alan Turing"),
     signUp(),
     signUp(),
     signUp(),
@@ -396,7 +397,7 @@ describe("GET /documents?scope=", () => {
           updatedAt: document.updatedAt,
           archivedAt: null,
           trashedAt: null,
-          owner: { email: owner.email },
+          owner: { email: owner.email, fullName: "Alan Turing" },
           access: "editor",
         },
       ],
@@ -456,17 +457,84 @@ describe("GET /documents?scope=", () => {
     expect(second.total).toBe(3);
   });
 
-  test("owned and no scope: the caller's own documents, as before", async () => {
-    const { document, editor } = await sharedDocument();
+  // ADR-0013, decision 1: the default list holds the caller's own and
+  // shared active documents.
+  test("owned and no scope: the caller's own and shared active documents", async () => {
+    const { document, editor, owner } = await sharedDocument();
     const own = await createDocument(editor, "Mine");
+    // The owner's documents the editor is no member of, or that left the
+    // active list.
+    const unshared = await createDocument(owner, "Private");
+    const archived = await createDocument(owner, "Archived");
+    const trashed = await createDocument(owner, "Trashed");
+
+    for (const { id } of [archived, trashed]) {
+      const link = await putShareLink(owner, id, "editor");
+      expect((await join(editor, link.token)).status).toBe(200);
+    }
+
+    await database.client
+      .update(documentModel)
+      .set({ archivedAt: new Date() })
+      .where(eq(documentModel.id, archived.id));
+    await database.client
+      .update(documentModel)
+      .set({ trashedAt: new Date() })
+      .where(eq(documentModel.id, trashed.id));
 
     for (const query of ["", "?scope=owned"]) {
       const body = (await (await list(editor, query)).json()) as ListBody;
+      const listed = body.items.map((item) => item["id"]);
 
-      expect(body.items.map((item) => item["id"])).toEqual([own.id]);
-      expect(body.items.map((item) => item["id"])).not.toContain(document.id);
-      expect(Object.keys(body.items[0] ?? {})).not.toContain("access");
+      expect([...listed].sort()).toEqual([document.id, own.id].sort());
+      expect(listed).not.toContain(unshared.id);
+      expect(listed).not.toContain(archived.id);
+      expect(listed).not.toContain(trashed.id);
+      expect(body).toMatchObject({ total: 2, unfilteredTotal: 2 });
+      expect(
+        Object.fromEntries(
+          body.items.map((item) => [item["id"], item["access"]]),
+        ),
+      ).toEqual({ [document.id]: "editor", [own.id]: "owner" });
     }
+  });
+
+  test("a removed member's list drops the document", async () => {
+    const { document, owner, viewer } = await sharedDocument();
+
+    const before = (await (await list(viewer, "")).json()) as ListBody;
+    expect(before.items.map((item) => item["id"])).toEqual([document.id]);
+
+    const removed = await request({
+      method: "DELETE",
+      path: `/documents/${document.id}/members/${viewer.id}`,
+      token: owner.token,
+    });
+    expect(removed.status).toBe(204);
+
+    expect(await (await list(viewer, "")).json()).toEqual({
+      items: [],
+      total: 0,
+      unfilteredTotal: 0,
+      page: 1,
+      pageSize: 8,
+    });
+  });
+
+  // ADR-0008: the owner is never a member row, so the owner's and the
+  // members' documents never overlap and nothing is counted twice.
+  test("the owner joining their own link is listed once", async () => {
+    const owner = await signUp();
+    const document = await createDocument(owner, "Mine");
+    const link = await putShareLink(owner, document.id, "editor");
+    expect((await join(owner, link.token)).status).toBe(200);
+
+    const body = (await (await list(owner, "")).json()) as ListBody;
+
+    expect(body.items.map((item) => item["id"])).toEqual([document.id]);
+    expect(body).toMatchObject({ total: 1, unfilteredTotal: 1 });
+    expect(body.items[0]?.["access"]).toBe("owner");
+    expect(await memberRows(document.id)).toEqual([]);
   });
 
   test("422: another scope or a repeated one", async () => {

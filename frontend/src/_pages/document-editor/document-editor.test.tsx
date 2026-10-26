@@ -280,6 +280,8 @@ const getSummary = (
   updatedAt: new Date(Date.now() - ago).toISOString(),
   archivedAt: null,
   trashedAt: null,
+  owner: { email: "grace@example.com", fullName: "Grace Hopper" },
+  access: "owner",
 });
 
 const OTHER_IDS = [
