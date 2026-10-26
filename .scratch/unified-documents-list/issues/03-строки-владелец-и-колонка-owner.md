@@ -1,7 +1,8 @@
 # 03 — Строка чужого документа: аватар владельца, роль, колонка «Owner» (frontend)
 
 Type: task
-Status: claimed 2026-10-26T19:02Z
+Status: done 2026-10-26T20:10Z
+PR: #71
 Blocked by: 02 — нужен `sharing` с именем владельца в каждой строке и вкладка без «Shared
 with me»
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решение 4;

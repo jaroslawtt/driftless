@@ -1,7 +1,8 @@
 # 02 — Вкладка «Shared with me» уходит, «All documents» читает смешанный список (frontend)
 
 Type: task
-Status: claimed — 2026-10-26
+Status: done 2026-10-26T20:10Z
+PR: #70
 Blocked by: 01 — нужен список по умолчанию со своими и общими документами и поля `owner`,
 `access` в строке
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решения 1, 3;
