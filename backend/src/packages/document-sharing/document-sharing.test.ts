@@ -409,9 +409,7 @@ describe("GET /documents?scope=", () => {
     });
 
     const viewerBody = (await (await list(viewer, "")).json()) as ListBody;
-    expect(viewerBody.items.map((item) => item["access"])).toEqual([
-      "viewer",
-    ]);
+    expect(viewerBody.items.map((item) => item["access"])).toEqual(["viewer"]);
 
     // The owner's default list holds their own documents, as the owner.
     const ownerBody = (await (await list(owner, "")).json()) as ListBody;
