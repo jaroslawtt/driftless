@@ -41,7 +41,7 @@ const getDocumentsPath = ({
 }: Options): string => {
   const search = new URLSearchParams();
 
-  if (tab !== DocumentListScope.OWNED) {
+  if (tab !== DocumentListScope.ALL) {
     search.set("tab", tab);
   }
 

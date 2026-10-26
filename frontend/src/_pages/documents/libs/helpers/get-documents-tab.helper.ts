@@ -18,7 +18,7 @@ const getDocumentsTab = (
 ): DocumentsTab => {
   return typeof value === "string" && isDocumentsTab(value)
     ? value
-    : DocumentListScope.OWNED;
+    : DocumentListScope.ALL;
 };
 
 export { getDocumentsTab };

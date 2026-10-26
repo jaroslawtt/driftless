@@ -4,14 +4,14 @@ import { getDocumentsPath } from "./get-documents-path.helper";
 
 describe("getDocumentsPath", () => {
   it("свои документы: значения по умолчанию не пишутся", () => {
-    expect(getDocumentsPath({ tab: "owned" })).toBe("/");
-    expect(getDocumentsPath({ tab: "owned", view: "cards" })).toBe(
+    expect(getDocumentsPath({ tab: "all" })).toBe("/");
+    expect(getDocumentsPath({ tab: "all", view: "cards" })).toBe(
       "/?view=cards",
     );
-    expect(getDocumentsPath({ tab: "owned", view: "table", page: 1 })).toBe(
+    expect(getDocumentsPath({ tab: "all", view: "table", page: 1 })).toBe(
       "/?view=table",
     );
-    expect(getDocumentsPath({ tab: "owned", view: "table", page: 2 })).toBe(
+    expect(getDocumentsPath({ tab: "all", view: "table", page: 2 })).toBe(
       "/?view=table&page=2",
     );
   });
@@ -29,7 +29,7 @@ describe("getDocumentsPath", () => {
   it("owner в query не пишется: фильтра по владельцу нет (ADR-0013)", () => {
     const query = { title: "plan", owner: "ada" } as DocumentsQuery;
 
-    expect(getDocumentsPath({ tab: "owned", query })).toBe("/?title=plan");
+    expect(getDocumentsPath({ tab: "all", query })).toBe("/?title=plan");
   });
 
   it("порядок ключей: tab, view, q, edited, title, sort, page", () => {
@@ -53,14 +53,14 @@ describe("getDocumentsPath", () => {
   it("значения по умолчанию не пишутся: пустой и пробельный текст, sort вкладки", () => {
     expect(
       getDocumentsPath({
-        tab: "owned",
+        tab: "all",
         query: { title: "   ", q: "", sort: "edited-desc" },
       }),
     ).toBe("/");
     expect(
       getDocumentsPath({ tab: "trashed", query: { sort: "deleted-desc" } }),
     ).toBe("/?tab=trashed");
-    expect(getDocumentsPath({ tab: "owned", query: {} })).toBe("/");
+    expect(getDocumentsPath({ tab: "all", query: {} })).toBe("/");
   });
 
   it("sort по умолчанию зависит от вкладки", () => {
@@ -68,13 +68,13 @@ describe("getDocumentsPath", () => {
       getDocumentsPath({ tab: "trashed", query: { sort: "edited-desc" } }),
     ).toBe("/?tab=trashed&sort=edited-desc");
     expect(
-      getDocumentsPath({ tab: "owned", query: { sort: "created-desc" } }),
+      getDocumentsPath({ tab: "all", query: { sort: "created-desc" } }),
     ).toBe("/?sort=created-desc");
   });
 
   it("текст в адресе — после trim и закодирован (&, #, пробел, %)", () => {
     const path = getDocumentsPath({
-      tab: "owned",
+      tab: "all",
       query: { title: "  a&b #1 100%  " },
     });
 

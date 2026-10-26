@@ -195,8 +195,10 @@ type LifecycleLists = Partial<
 
 // Backend страницы: пользователь на /auth/me и страница списка на
 // /documents?page=&pageSize= — как её режет backend: за последней
-// страницей пустой список и настоящий total. С `scope=shared` — список
-// документов, которыми поделились; со `scope=archived` и `scope=trashed` —
+// страницей пустой список и настоящий total. Со `scope` старого списка
+// «Shared with me» (его больше нет, ADR-0013) — документы, которыми
+// поделились: экран его не шлёт, и тесты сверяют адреса запросов; со
+// `scope=archived` и `scope=trashed` —
 // архив и корзина.
 const stubBackend = (
   documents: readonly SummaryDocument[],
@@ -866,7 +868,9 @@ describe("DocumentsPage", () => {
     it.each([
       ["с неизвестным tab", { tab: "archive" }],
       ["с повтором tab", { tab: ["shared", "shared"] }],
+      // `owned` — старое имя вкладки по умолчанию, теперь неизвестное.
       ["с tab=owned", { tab: "owned" }],
+      ["с tab=all", { tab: "all" }],
     ])("%s — All documents", async (_, searchParameters) => {
       const fetchMock = await renderSignedIn(searchParameters);
 

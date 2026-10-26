@@ -3,7 +3,13 @@ import { getDocumentsTab } from "./get-documents-tab.helper";
 
 describe("getDocumentsTab", () => {
   it("shared — All documents: вкладки Shared with me больше нет", () => {
-    expect(getDocumentsTab("shared")).toBe("owned");
+    expect(getDocumentsTab("shared")).toBe("all");
+  });
+
+  // ADR-0013, decision 8: the default list is `all`; `owned`, its old name,
+  // is an unknown tab, i.e. the same "All documents".
+  it("owned — неизвестная вкладка, то есть All documents", () => {
+    expect(getDocumentsTab("owned")).toBe("all");
   });
 
   it("archived и trashed — архив и корзина", () => {
@@ -12,16 +18,16 @@ describe("getDocumentsTab", () => {
   });
 
   it("без параметра, неизвестное значение и повтор — свои документы", () => {
-    expect(getDocumentsTab(undefined)).toBe("owned");
-    expect(getDocumentsTab("owned")).toBe("owned");
-    expect(getDocumentsTab("SHARED")).toBe("owned");
-    expect(getDocumentsTab("")).toBe("owned");
-    expect(getDocumentsTab(["shared", "shared"])).toBe("owned");
-    expect(getDocumentsTab("archive")).toBe("owned");
-    expect(getDocumentsTab("trash")).toBe("owned");
-    expect(getDocumentsTab("Trashed")).toBe("owned");
-    expect(getDocumentsTab(["archived"])).toBe("owned");
-    expect(getDocumentsTab(["trashed", "trashed"])).toBe("owned");
-    expect(getDocumentsTab("constructor")).toBe("owned");
+    expect(getDocumentsTab(undefined)).toBe("all");
+    expect(getDocumentsTab("all")).toBe("all");
+    expect(getDocumentsTab("ALL")).toBe("all");
+    expect(getDocumentsTab("")).toBe("all");
+    expect(getDocumentsTab(["shared", "shared"])).toBe("all");
+    expect(getDocumentsTab("archive")).toBe("all");
+    expect(getDocumentsTab("trash")).toBe("all");
+    expect(getDocumentsTab("Trashed")).toBe("all");
+    expect(getDocumentsTab(["archived"])).toBe("all");
+    expect(getDocumentsTab(["trashed", "trashed"])).toBe("all");
+    expect(getDocumentsTab("constructor")).toBe("all");
   });
 });

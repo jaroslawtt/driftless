@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 const renderMenu = (
-  tab: DocumentsTab = "owned",
+  tab: DocumentsTab = "all",
   hiddenColumns: readonly DocumentsColumn[] = ["created"],
 ): HTMLElement => {
   // Cookie браузера та же, что прочитал сервер.
