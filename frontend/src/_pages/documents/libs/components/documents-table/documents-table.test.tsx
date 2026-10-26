@@ -16,6 +16,7 @@ import {
 import { DocumentActionsProvider } from "../document-actions-provider/document-actions-provider";
 import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsTable } from "./documents-table";
+import { AvatarTone } from "~/libs/enums/enums";
 
 const router = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -37,6 +38,8 @@ vi.mock("~/packages/documents/documents", () => ({
   documentsUnarchiveAction: vi.fn(),
 }));
 
+// Document 2 на «All documents» — общий: им поделилась Ada Lovelace с
+// правом правки (ADR-0013, решение 4).
 const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
   return [1, 2, 3].map((index) => ({
     id: `00000000-0000-4000-8000-00000000000${String(index)}`,
@@ -46,7 +49,14 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
     createdLabel: `${String(index)} Sep`,
-    sharing: null,
+    sharing:
+      tab === "owned" && index === 2
+        ? {
+            ownerEmail: "ada@example.com",
+            ownerFullName: "Ada Lovelace",
+            role: "editor",
+          }
+        : null,
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
@@ -72,6 +82,7 @@ const renderTable = (
         <DocumentsTable
           tab={tab}
           documents={makeItems(tab)}
+          owner={{ initials: "GH", tone: AvatarTone.DARK }}
           query={query}
           page={1}
         />
@@ -232,6 +243,7 @@ describe("DocumentsTable: сортировка по заголовку (document
           <DocumentsTable
             tab="owned"
             documents={documents}
+            owner={{ initials: "GH", tone: AvatarTone.DARK }}
             query={query}
             page={page}
           />
@@ -317,6 +329,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Last edited",
       "Actions",
@@ -330,6 +343,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Created",
       "Last edited",
@@ -338,6 +352,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     expect(getRowTexts("Document 1")).toEqual([
       "",
       "Document 1",
+      "GHYou",
       "1",
       "1 Sep",
       "1 hours ago · You",
@@ -364,10 +379,10 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   });
 
   it.each([
-    [["versions"], ["", "Name", "Created", "Last edited", "Actions"]],
-    [["edited"], ["", "Name", "Versions", "Created", "Actions"]],
+    [["versions"], ["", "Name", "Owner", "Created", "Last edited", "Actions"]],
+    [["edited"], ["", "Name", "Owner", "Versions", "Created", "Actions"]],
     [
-      ["versions", "created", "edited"],
+      ["owner", "versions", "created", "edited"],
       ["", "Name", "Actions"],
     ],
   ] as const)(
@@ -387,8 +402,17 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("shared-by в cookie ничего не делает: ни одна вкладка не предлагает Shared by", () => {
-    renderTable("owned", {}, ["shared-by", "created"]);
+  it("Owner не сортирует: в её заголовке нет кнопки и aria-sort", () => {
+    renderTable();
+
+    const owner = getHeader("Owner");
+
+    expect(within(owner).queryByRole("button")).toBeNull();
+    expect(owner).not.toHaveAttribute("aria-sort");
+  });
+
+  it("Owner видна без cookie; скрыта cookie owner — ни в шапке, ни в строках", () => {
+    renderTable("owned", {}, ["owner", "created"]);
 
     expect(getHeaderNames()).toEqual([
       "",
@@ -397,7 +421,25 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Last edited",
       "Actions",
     ]);
+    expect(getRowTexts("Document 2")).toEqual([
+      "",
+      "Document 2Shared",
+      "2",
+      "2 hours ago",
+      "",
+    ]);
+    expect(screen.queryByText("You")).toBeNull();
+    expect(screen.queryByText("ada@example.com")).toBeNull();
   });
+
+  it.each(["archived", "trashed"] as const)(
+    "%s: колонки Owner нет, даже без cookie",
+    (tab) => {
+      renderTable(tab, {}, []);
+
+      expect(getHeaderNames()).not.toContain("Owner");
+    },
+  );
 
   it("Trash: скрыта edited — нет колонки Deleted и подписи об удалении навсегда", () => {
     renderTable("trashed", {}, ["edited"]);
@@ -414,9 +456,10 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
 
   it.each([
     // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
-    ["owned", ["created"], 29 + 160 + 90 + 170 + 52],
+    ["owned", ["created"], 29 + 160 + 270 + 90 + 170 + 52],
+    ["owned", ["owner", "created"], 29 + 160 + 90 + 170 + 52],
     ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
-    ["owned", [], 29 + 160 + 90 + 120 + 170 + 52],
+    ["owned", [], 29 + 160 + 270 + 90 + 120 + 170 + 52],
     ["archived", ["versions", "created", "edited"], 29 + 160 + 52],
   ] as const)(
     "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
@@ -428,4 +471,81 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       });
     },
   );
+});
+
+describe("DocumentsTable: колонка Owner и бейдж Shared (ADR-0013, решение 4)", () => {
+  const getRow = (title: string): HTMLElement => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    expect(row).not.toBeNull();
+
+    return row ?? document.body;
+  };
+
+  const getOwnerCell = (title: string): HTMLElement => {
+    const cell = within(getRow(title)).getAllByRole("cell")[2];
+
+    expect(cell).toBeDefined();
+
+    return cell ?? document.body;
+  };
+
+  it("своя строка — аватар пользователя и «You»", () => {
+    renderTable();
+
+    const cell = getOwnerCell("Document 1");
+
+    expect(within(cell).getByText("GH")).toBeVisible();
+    expect(within(cell).getByText("You")).toBeVisible();
+    expect(cell).toHaveAccessibleName("You");
+  });
+
+  it("чужая строка — инициалы владельца, email и роль; screen reader слышит и имя", () => {
+    renderTable();
+
+    const cell = getOwnerCell("Document 2");
+
+    expect(within(cell).getByText("AL")).toBeVisible();
+    expect(within(cell).getByText("ada@example.com")).toBeVisible();
+    expect(within(cell).getByText("Can edit")).toBeVisible();
+    expect(within(cell).queryByText("GH")).toBeNull();
+    expect(cell).toHaveAccessibleName(
+      "Shared by Ada Lovelace, ada@example.com, Can edit",
+    );
+  });
+
+  it("бейдж «Shared» — у чужой строки после названия, вне ссылки; у своей нет", () => {
+    renderTable();
+
+    const link = screen.getByRole("link", { name: "Document 2" });
+    const badge = within(getRow("Document 2")).getByText("Shared");
+
+    expect(link).toHaveAccessibleName("Document 2");
+    expect(link).not.toContainElement(badge);
+    expect(badge.closest("td")).toBe(link.closest("td"));
+    expect(badge).not.toHaveAttribute("aria-hidden");
+    expect(within(getRow("Document 1")).queryByText("Shared")).toBeNull();
+    expect(within(getRow("Document 3")).queryByText("Shared")).toBeNull();
+  });
+
+  it("бейдж «Shared» остаётся, когда колонка Owner скрыта", () => {
+    renderTable("owned", {}, ["owner"]);
+
+    expect(within(getRow("Document 2")).getByText("Shared")).toBeVisible();
+  });
+
+  it("выбранная строка: кольцо аватаров — цвета выбранной строки", () => {
+    renderTable();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Document 2" }),
+    );
+
+    expect(
+      getOwnerCell("Document 2").querySelector("[data-slot=avatar-group]"),
+    ).toHaveClass("*:data-[slot=avatar]:ring-row-selected");
+    expect(
+      getOwnerCell("Document 1").querySelector("[data-slot=avatar-group]"),
+    ).not.toHaveClass("*:data-[slot=avatar]:ring-row-selected");
+  });
 });

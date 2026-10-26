@@ -466,6 +466,7 @@ describe("DocumentsPage", () => {
     const headerNames = [
       "Select all documents",
       "Name",
+      "Owner",
       "Versions",
       "Last edited",
       "Actions",
@@ -737,7 +738,7 @@ describe("DocumentsPage", () => {
       });
     };
 
-    it("карточный вид: чужой документ с «<email> · <роль>», свой — с аватаром", async () => {
+    it("карточный вид: чужой документ — аватар владельца, «<email> · <роль>» и бейдж Shared; свой — аватар пользователя", async () => {
       const documents = makeMixedDocuments(12);
 
       await renderSignedIn({}, documents);
@@ -759,24 +760,41 @@ describe("DocumentsPage", () => {
         ).toHaveAttribute("href", `/documents/${document.id}`);
         expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
 
+        const link = within(row).getByRole("link", { name: document.title });
+
+        expect(link).toHaveAccessibleName(document.title);
+
         if (document.access === "owner") {
           expect(within(row).getByText("GH")).toBeVisible();
           expect(within(row).queryByText(/@example\.com$/)).toBeNull();
+          expect(within(row).queryByText("Shared")).toBeNull();
         } else {
+          // «Owner 2» — инициалы «O2».
+          const initials = `O${document.owner.fullName.slice(-1)}`;
+
+          expect(within(row).getByText(initials)).toBeVisible();
           expect(within(row).getByText(document.owner.email)).toBeVisible();
           expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
-          // Screen reader слышит подпись одним текстом, через запятую.
+          // Screen reader слышит подпись одним текстом, через запятую, с
+          // именем владельца: аватар от него скрыт.
           expect(
             within(row).getByText(
-              `${document.owner.email}, ${getRoleLabel(index)}`,
+              `Shared by ${document.owner.fullName}, ${document.owner.email}, ${getRoleLabel(index)}`,
             ),
           ).toHaveClass("sr-only");
           expect(within(row).queryByText("GH")).toBeNull();
+
+          // Бейдж «Shared» — после ссылки-названия, вне её.
+          const badge = within(row).getByText("Shared");
+
+          expect(badge).toBeVisible();
+          expect(link).not.toContainElement(badge);
+          expect(link.nextElementSibling).toBe(badge);
         }
       });
     });
 
-    it("таблица: у чужой строки Last edited без «· You», колонки Shared by нет", async () => {
+    it("таблица: колонка Owner — «You» у своей строки, владелец и роль у чужой; у чужой Last edited без «· You» и бейдж Shared", async () => {
       const documents = makeMixedDocuments(12);
 
       await renderSignedIn({ view: "table" }, documents);
@@ -787,14 +805,25 @@ describe("DocumentsPage", () => {
         within(table)
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
-      ).toEqual(["", "Name", "Versions", "Last edited", "Actions"]);
+      ).toEqual(["", "Name", "Owner", "Versions", "Last edited", "Actions"]);
 
       const own = screen.getByRole("row", { name: /Document 1\b/ });
       const shared = screen.getByRole("row", { name: /Shared document 2/ });
 
       expect(within(own).getByText("5 minutes ago · You")).toBeVisible();
+      expect(within(own).getByText("GH")).toBeVisible();
+      expect(within(own).getByText("You")).toBeVisible();
+      expect(within(own).queryByText("Shared")).toBeNull();
       expect(within(shared).getByText("1 hour ago")).toBeVisible();
       expect(within(shared).queryByText(/· You$/)).toBeNull();
+      expect(within(shared).getByText("O2")).toBeVisible();
+      expect(within(shared).getByText("owner2@example.com")).toBeVisible();
+      expect(within(shared).getByText("Can view")).toBeVisible();
+      expect(within(shared).queryByText("GH")).toBeNull();
+      expect(within(shared).getByText("Shared")).toBeVisible();
+      expect(
+        within(shared).getByRole("link", { name: "Shared document 2" }),
+      ).not.toContainElement(within(shared).getByText("Shared"));
     });
 
     it.each([
@@ -3761,26 +3790,34 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Last edited",
       "Actions",
     ]);
   });
 
-  it.each(["name", "created,created", "versions,", " created", "garbage"])(
-    "неверная cookie %j — колонки по умолчанию",
-    async (cookie) => {
-      await renderList({ view: "table" }, cookie);
+  it.each([
+    "name",
+    "created,created",
+    "versions,",
+    " created",
+    "garbage",
+    // Имя колонки до «Owner» (ADR-0013, решение 4).
+    "shared-by",
+    "shared-by,versions",
+  ])("неверная cookie %j — колонки по умолчанию", async (cookie) => {
+    await renderList({ view: "table" }, cookie);
 
-      expect(getHeaderNames()).toEqual([
-        "",
-        "Name",
-        "Versions",
-        "Last edited",
-        "Actions",
-      ]);
-    },
-  );
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Owner",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+  });
 
   it("cookie из запроса доходит до таблицы: скрытой колонки нет в HTML сервера", async () => {
     setColumnsCookie("versions");
@@ -3801,6 +3838,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Created",
       "Last edited",
@@ -3873,6 +3911,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Created",
       "Last edited",
       "Actions",
@@ -3885,8 +3924,8 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("All documents: Shared by нет ни в таблице, ни в меню; Trash: колонка Deleted", async () => {
-    await renderList({ view: "table" }, "shared-by,created");
+  it("All documents: cookie owner скрывает Owner в таблице, в меню она без флажка; Shared by нет; Trash: колонка Deleted, без Owner", async () => {
+    await renderList({ view: "table" }, "owner,created");
 
     expect(getHeaderNames()).toEqual([
       "",
@@ -3895,9 +3934,11 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Last edited",
       "Actions",
     ]);
-
     let menu = await openColumnsMenu();
 
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    ).toHaveAttribute("aria-checked", "false");
     expect(
       within(menu).queryByRole("menuitemcheckbox", { name: "Shared by" }),
     ).toBeNull();

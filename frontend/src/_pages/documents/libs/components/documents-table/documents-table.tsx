@@ -36,6 +36,7 @@ import {
   TableRow,
 } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
+import { type Collaborator } from "~/libs/types/types";
 
 type DocumentId = DocumentListItem["id"];
 
@@ -43,12 +44,12 @@ type DocumentId = DocumentListItem["id"];
 // row (the table is `table-fixed`), at least NAME_MIN_WIDTH: past that the
 // table grows wider than the screen and scrolls sideways in its container
 // (shadcn's `Table` wraps it in `overflow-x-auto`) instead of squeezing
-// the titles or cutting the right-hand columns off. "Shared by" is
-// offered on no tab since "Shared with me" is gone (ADR-0013, decision 3);
-// the owner column of every row takes its place (decision 4).
+// the titles or cutting the right-hand columns off. "Owner" is 240px for
+// the email and the role, as the shared list's column had, plus the
+// owner's 22px avatar and its 8px gap.
 const COLUMN_WIDTHS = {
   selection: 29,
-  "shared-by": 240,
+  owner: 270,
   versions: 90,
   created: 120,
   edited: 170,
@@ -134,6 +135,8 @@ type Properties = {
   tab: DocumentsTab;
   // One page of the tab's documents, in the list's order.
   documents: readonly DocumentListItem[];
+  // The signed-in user's avatar, for "Owner" on the user's own documents.
+  owner: Collaborator;
   // The list's filters, order and search, from the URL.
   query: DocumentsQuery;
   page: number;
@@ -148,13 +151,14 @@ type Properties = {
 // the selection once every row is selected, and shows the mixed state while
 // only some are. The design's "Space" column is left out: documents have no
 // spaces. Its "Shared with" column (the members of the user's own document)
-// is left out too: GET /documents does not list members. No tab has the
-// "Shared by" column since "Shared with me" is gone (ADR-0013, decision 3).
-// On Trash the dated column is "Deleted", the order of that list.
-// "Created" (when the document was created) is hidden by default.
+// is left out too: GET /documents does not list members. "Owner", on "All
+// documents" only, says whose each document is (ADR-0013, decision 4); the
+// archive and Trash hold only the user's own. On Trash the dated column is
+// "Deleted", the order of that list. "Created" (when the document was
+// created) is hidden by default.
 //
-// Columns (ADR-0012, decision 7; DocumentsColumnsProvider) hides "Shared
-// by", "Versions", "Created" and "Last edited" / "Deleted", in the header
+// Columns (ADR-0012, decision 7; DocumentsColumnsProvider) hides "Owner",
+// "Versions", "Created" and "Last edited" / "Deleted", in the header
 // and the rows alike; the table is `table-fixed` and "Name" has no width,
 // so it takes the room a hidden column leaves. "Name", the selection and
 // the actions column always show.
@@ -164,8 +168,8 @@ type Properties = {
 // its direction, on another heading orders by that column in its default
 // direction, A–Z or newest first (the ticket's «Решения»). It replaces the URL with the first
 // page in that order, as the header's sort menu does; the table stays
-// mounted, so focus stays on the heading. "Versions" and "Shared by" do
-// not order. A list ordered by a hidden column stays in that order (the
+// mounted, so focus stays on the heading. "Versions" and "Owner" do not
+// order: the backend has no order by owner (ADR-0012, decision 3). A list ordered by a hidden column stays in that order (the
 // header's sort menu names it) and no heading carries `aria-sort`.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
@@ -175,7 +179,13 @@ type Properties = {
 // router.refresh() read it again (its own menu's action, Undo elsewhere)
 // leaves the selection too, and the rest stay selected; should it come
 // back (Undo), it comes back unselected.
-const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
+const DocumentsTable: FC<Properties> = ({
+  tab,
+  documents,
+  owner,
+  query,
+  page,
+}) => {
   const router = useRouter();
   const sort = getDocumentsSort(tab, query);
   const { hiddenColumns } = useDocumentsColumns();
@@ -310,13 +320,13 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 sort={sort}
                 onSort={handleSort}
               />
-              {columns.includes("shared-by") && (
+              {columns.includes("owner") && (
                 <TableHead
                   scope="col"
-                  style={{ width: COLUMN_WIDTHS["shared-by"] }}
+                  style={{ width: COLUMN_WIDTHS.owner }}
                   className={HEAD_CLASS}
                 >
-                  Shared by
+                  Owner
                 </TableHead>
               )}
               {columns.includes("versions") && (
@@ -363,6 +373,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
                 key={document.id}
                 tab={tab}
                 document={document}
+                owner={owner}
                 columns={columns}
                 isSelected={selectedIds.has(document.id)}
                 onSelectedChange={handleRowSelectedChange}

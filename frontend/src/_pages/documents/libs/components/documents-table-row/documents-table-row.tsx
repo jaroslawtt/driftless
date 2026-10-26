@@ -7,10 +7,12 @@ import {
   type DocumentsTab,
 } from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
+import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
-import { Icon } from "~/libs/components/components";
+import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
+import { type Collaborator } from "~/libs/types/types";
 
 const CELL_CLASS = "py-0 pr-0 pl-3.5";
 const TEXT_CELL_CLASS = cn(CELL_CLASS, "text-[12.5px] text-foreground-600");
@@ -22,6 +24,8 @@ const getEditedText = ({ sharing, editedLabel }: DocumentListItem): string => {
 type Properties = {
   tab: DocumentsTab;
   document: DocumentListItem;
+  // The signed-in user's avatar, for "Owner" on the user's own documents.
+  owner: Collaborator;
   // The columns the table shows besides the selection, "Name" and the
   // actions, in its order (Columns, ADR-0012, decision 7).
   columns: readonly DocumentsColumn[];
@@ -29,8 +33,14 @@ type Properties = {
   onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
 
-// Versions is the document's own version number: every save raises it by
-// one. On the user's own document "Last edited" names the editor as "You":
+// "Owner" says whose the document is (ADR-0013, decision 4): on the user's
+// own the user's avatar and "You", the word "Last edited" uses for the
+// user; on one shared with the user its owner's avatar, email and the
+// user's role. A shared document's title is followed by the "Shared" badge,
+// outside the link and kept whole while the title is cut, whether "Owner"
+// shows or not. Versions is the document's own version number: every save
+// raises it by one. On the user's own document "Last edited" names the
+// editor as "You":
 // the list does not say who saved last, and before sharing only the owner
 // could. A document shared with the user shows only the time: its last
 // editor may be anyone with access. On Trash the column is "Deleted": when
@@ -41,6 +51,7 @@ type Properties = {
 const DocumentsTableRow: FC<Properties> = ({
   tab,
   document,
+  owner,
   columns,
   isSelected,
   onSelectedChange,
@@ -73,17 +84,29 @@ const DocumentsTableRow: FC<Properties> = ({
             href={document.href}
             className={cn(
               titleClass,
-              "rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+              "min-w-0 rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
             )}
           >
             {document.title}
           </Link>
+          {document.sharing !== null && <SharedBadge />}
         </div>
       </TableCell>
-      {columns.includes("shared-by") && (
+      {columns.includes("owner") && (
         <TableCell className={TEXT_CELL_CLASS}>
-          {document.sharing !== null && (
-            <SharedByLabel sharing={document.sharing} />
+          {document.sharing === null ? (
+            <span className="flex items-center gap-2">
+              <CollaboratorAvatars
+                collaborators={[owner]}
+                isOnSelectedRow={isSelected}
+              />
+              You
+            </span>
+          ) : (
+            <SharedByLabel
+              sharing={document.sharing}
+              isOnSelectedRow={isSelected}
+            />
           )}
         </TableCell>
       )}
