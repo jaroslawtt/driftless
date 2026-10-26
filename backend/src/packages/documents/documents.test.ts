@@ -1504,7 +1504,7 @@ describe("GET /documents", () => {
 
     test("owner: part of the owner's email, on scope=shared only", async () => {
       const reader = await signUp();
-      const first = await signUp();
+      const first = await signUp("Alan Turing");
       const second = await signUp();
       const fromFirst = await titled(first, "Budget");
       const fromSecond = await titled(second, "Agenda");
@@ -1523,7 +1523,7 @@ describe("GET /documents", () => {
       expect(body).toMatchObject({ total: 1, unfilteredTotal: 2 });
       expect(body.items[0]?.["owner"]).toEqual({
         email: await emailOf(first),
-        fullName: "Ada Lovelace",
+        fullName: "Alan Turing",
       });
       expect(
         ids(
@@ -1874,7 +1874,7 @@ describe("GET /documents", () => {
         const reader = await signUp();
         const owner = await signUp();
         const ownPlan = await titled(reader, "Plan one");
-        await titled(reader, "Other one");
+        const otherOne = await titled(reader, "Other one");
         const sharedPlan = await titled(owner, "Plan two");
         const roadmap = await titled(owner, "Notes", "the quarterly roadmap");
         const old = await titled(owner, "Plan three");
@@ -1883,29 +1883,59 @@ describe("GET /documents", () => {
         await addMember(sharedPlan.id, reader);
         await addMember(roadmap.id, reader, "editor");
         await addMember(old.id, reader);
-        await setDates(old.id, {
-          updatedAt: new Date(Date.now() - 40 * DAY),
-        });
+        const now = Date.now();
+        // Own and shared rows alternate in the default order.
+        await setDates(sharedPlan.id, { updatedAt: new Date(now - 60_000) });
+        await setDates(ownPlan.id, { updatedAt: new Date(now - 2 * 60_000) });
+        await setDates(roadmap.id, { updatedAt: new Date(now - 3 * 60_000) });
+        await setDates(otherOne.id, { updatedAt: new Date(now - 4 * 60_000) });
+        await setDates(old.id, { updatedAt: new Date(now - 40 * DAY) });
 
-        const pages = [];
+        // One row a page, in order, so each page's own query is checked.
+        const paged = async (
+          parameters: Record<string, string>,
+          count: number,
+        ): Promise<ListBody[]> => {
+          const pages: ListBody[] = [];
 
-        for (const page of ["1", "2", "3"]) {
-          pages.push(
-            await listBody(
-              reader,
-              query({ title: "plan", pageSize: "1", page }),
-            ),
-          );
-        }
+          for (let page = 1; page <= count; page += 1) {
+            pages.push(
+              await listBody(
+                reader,
+                query({ ...parameters, pageSize: "1", page: String(page) }),
+              ),
+            );
+          }
 
-        for (const body of pages) {
+          return pages;
+        };
+
+        const plans = await paged({ title: "plan" }, 3);
+
+        for (const body of plans) {
           expect(body).toMatchObject({ total: 3, unfilteredTotal: 5 });
-          expect(body.items).toHaveLength(1);
         }
 
-        expect(pages.flatMap(ids).sort()).toEqual(
-          byId(ownPlan, sharedPlan, old),
-        );
+        expect(plans.map(ids)).toEqual([
+          [sharedPlan.id],
+          [ownPlan.id],
+          [old.id],
+        ]);
+
+        const byTitle = await paged({ sort: "title-asc" }, 5);
+
+        for (const body of byTitle) {
+          expect(body).toMatchObject({ total: 5, unfilteredTotal: 5 });
+        }
+
+        // Notes and Plan three/two are shared, Other one and Plan one own.
+        expect(byTitle.map(ids)).toEqual([
+          [roadmap.id],
+          [otherOne.id],
+          [ownPlan.id],
+          [old.id],
+          [sharedPlan.id],
+        ]);
 
         const searched = await listBody(reader, query({ q: "roadmap" }));
 
@@ -1915,12 +1945,13 @@ describe("GET /documents", () => {
 
         const recent = await listBody(reader, query({ edited: "30d" }));
 
-        expect(ids(recent)).not.toContain(old.id);
+        expect(ids(recent)).toEqual([
+          sharedPlan.id,
+          ownPlan.id,
+          roadmap.id,
+          otherOne.id,
+        ]);
         expect(recent).toMatchObject({ total: 4, unfilteredTotal: 5 });
-        expect(await listBody(reader, query({ pageSize: "1" }))).toMatchObject({
-          total: 5,
-          unfilteredTotal: 5,
-        });
       });
 
       test("Archive and Trash list only the caller's own documents, each with access owner", async () => {

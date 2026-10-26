@@ -74,13 +74,13 @@ afterEach(async () => {
   }
 });
 
-const signUp = async (): Promise<User> => {
+const signUp = async (fullName = "Ada Lovelace"): Promise<User> => {
   const email = `sharing-${crypto.randomUUID()}@example.com`;
   const response = await serverApp.app.request("/auth/sign-up", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      fullName: "Ada Lovelace",
+      fullName,
       email,
       password: "lovelace1",
       hasAcceptedTerms: true,
@@ -201,7 +201,8 @@ const sharedDocument = async (): Promise<{
   viewer: User;
 }> => {
   const [owner, editor, viewer, stranger] = await Promise.all([
-    signUp(),
+    // A name of their own: a row must carry the owner's, not the caller's.
+    signUp("Alan Turing"),
     signUp(),
     signUp(),
     signUp(),
@@ -396,7 +397,7 @@ describe("GET /documents?scope=", () => {
           updatedAt: document.updatedAt,
           archivedAt: null,
           trashedAt: null,
-          owner: { email: owner.email, fullName: "Ada Lovelace" },
+          owner: { email: owner.email, fullName: "Alan Turing" },
           access: "editor",
         },
       ],
