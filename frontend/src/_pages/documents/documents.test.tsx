@@ -114,7 +114,15 @@ type SummaryDocument = {
   updatedAt: string;
   archivedAt: string | null;
   trashedAt: string | null;
+  owner: { email: string; fullName: string };
+  access: "editor" | "owner" | "viewer";
 };
+
+// Свой документ: владелец — сам пользователь (ADR-0013, решение 2).
+const OWN = {
+  owner: { email: USER.email, fullName: USER.fullName },
+  access: "owner",
+} as const;
 
 // Документы пользователя, новые сверху: первый правлен 5 минут назад,
 // каждый следующий на час раньше.
@@ -130,11 +138,11 @@ const makeDocuments = (count: number): SummaryDocument[] => {
     updatedAt: new Date(now - index * HOUR - 5 * MINUTE).toISOString(),
     archivedAt: null,
     trashedAt: null,
+    ...OWN,
   }));
 };
 
 type SharedDocument = SummaryDocument & {
-  owner: { email: string };
   access: "editor" | "viewer";
 };
 
@@ -145,7 +153,10 @@ const makeSharedDocuments = (count: number): SharedDocument[] => {
     ...document,
     id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
     title: `Shared document ${index + 1}`,
-    owner: { email: `owner${index + 1}@example.com` },
+    owner: {
+      email: `owner${index + 1}@example.com`,
+      fullName: `Owner ${index + 1}`,
+    },
     access: index % 2 === 0 ? "editor" : "viewer",
   }));
 };
@@ -1154,6 +1165,7 @@ describe("DocumentsPage", () => {
       // Архивный, потом удалённый, — та же строка корзины.
       archivedAt: index === 2 ? "2026-09-10T10:00:00.000Z" : null,
       trashedAt,
+      ...OWN,
     });
 
     const makeTrashedDocuments = (): SummaryDocument[] => {

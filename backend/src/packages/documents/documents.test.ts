@@ -73,12 +73,12 @@ const deleteCreatedUsers = async (): Promise<void> => {
 
 afterEach(deleteCreatedUsers);
 
-const signUp = async (): Promise<Author> => {
+const signUp = async (fullName = "Ada Lovelace"): Promise<Author> => {
   const response = await serverApp.app.request("/auth/sign-up", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      fullName: "Ada Lovelace",
+      fullName,
       email: `documents-${crypto.randomUUID()}@example.com`,
       password: "lovelace1",
       hasAcceptedTerms: true,
@@ -234,6 +234,15 @@ const unrepairableState = (): string => {
   doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME).insert(0, [list]);
 
   return encodeCollaborationState(Y.encodeStateAsUpdate(doc));
+};
+
+const emailOf = async (author: Author): Promise<string> => {
+  const [row] = await database.client
+    .select({ email: userModel.email })
+    .from(userModel)
+    .where(eq(userModel.id, author.id));
+
+  return row?.email ?? "";
 };
 
 const ownedIds = async (author: Author): Promise<string[]> => {
@@ -1041,6 +1050,8 @@ describe("GET /documents", () => {
       updatedAt: new Date(now - 3 * 60_000).toISOString(),
       archivedAt: null,
       trashedAt: null,
+      owner: { email: await emailOf(author), fullName: "Ada Lovelace" },
+      access: "owner",
     });
     expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
       true,
@@ -1191,7 +1202,7 @@ describe("GET /documents", () => {
       filters: {},
       limit: 8,
       offset: 0,
-      ownerId: author.id,
+      userId: author.id,
       scope: "owned",
       sort: "edited-desc",
     });
@@ -1199,10 +1210,13 @@ describe("GET /documents", () => {
     expect(rows).toHaveLength(1);
     expect(Object.keys(rows[0] ?? {}).sort()).toEqual(
       [
+        "access",
         "archivedAt",
         "createdAt",
         "excerpt",
         "id",
+        "ownerEmail",
+        "ownerFullName",
         "title",
         "trashedAt",
         "updatedAt",
@@ -1237,22 +1251,14 @@ describe("GET /documents", () => {
         .where(eq(documentModel.id, id));
     };
 
-    const emailOf = async (author: Author): Promise<string> => {
-      const [row] = await database.client
-        .select({ email: userModel.email })
-        .from(userModel)
-        .where(eq(userModel.id, author.id));
-
-      return row?.email ?? "";
-    };
-
     const addMember = async (
       documentId: string,
       member: Author,
+      role: "editor" | "viewer" = "viewer",
     ): Promise<void> => {
       await database.client
         .insert(documentMemberModel)
-        .values({ documentId, userId: member.id, role: "viewer" });
+        .values({ documentId, userId: member.id, role });
     };
 
     const query = (parameters: Record<string, string>): string => {
@@ -1321,7 +1327,7 @@ describe("GET /documents", () => {
         await executor.execute(sql`set local time zone 'Pacific/Kiritimati'`);
         const parameters = {
           filters: { edited: "today" },
-          ownerId: author.id,
+          userId: author.id,
           scope: "owned",
         } as const;
 
@@ -1515,7 +1521,10 @@ describe("GET /documents", () => {
 
       expect(ids(body)).toEqual([fromFirst.id]);
       expect(body).toMatchObject({ total: 1, unfilteredTotal: 2 });
-      expect(body.items[0]?.["owner"]).toEqual({ email: await emailOf(first) });
+      expect(body.items[0]?.["owner"]).toEqual({
+        email: await emailOf(first),
+        fullName: "Ada Lovelace",
+      });
       expect(
         ids(
           await listBody(reader, query({ scope: "shared", sort: "title-asc" })),
@@ -1728,6 +1737,221 @@ describe("GET /documents", () => {
       expect(
         await listBody(author, query({ title: ` ${"a".repeat(200)} ` })),
       ).toMatchObject({ total: 0, unfilteredTotal: 0 });
+    });
+
+    // One list of own and shared documents (ADR-0013, decisions 1 and 2).
+    describe("own and shared documents in one list", () => {
+      test("by default the caller's own and shared active documents, each with its owner and the caller's access", async () => {
+        const reader = await signUp("Grace Hopper");
+        const owner = await signUp("Alan Turing");
+        const own = await titled(reader, "Mine");
+        const editable = await titled(owner, "Editable");
+        const readable = await titled(owner, "Readable");
+        const unshared = await titled(owner, "Private");
+        const archived = await titled(owner, "Archived");
+        const trashed = await titled(owner, "Trashed");
+        const now = Date.now();
+        await addMember(editable.id, reader, "editor");
+        await addMember(readable.id, reader);
+        await addMember(archived.id, reader);
+        await addMember(trashed.id, reader);
+        await setDates(archived.id, { archivedAt: new Date(now) });
+        await setDates(trashed.id, { trashedAt: new Date(now) });
+        await setDates(editable.id, { updatedAt: new Date(now - 60_000) });
+        await setDates(own.id, { updatedAt: new Date(now - 2 * 60_000) });
+        await setDates(readable.id, { updatedAt: new Date(now - 3 * 60_000) });
+        const readerEmail = await emailOf(reader);
+        const ownerEmail = await emailOf(owner);
+
+        for (const search of ["", query({ scope: "owned" })]) {
+          const body = await listBody(reader, search);
+
+          expect(ids(body)).toEqual([editable.id, own.id, readable.id]);
+          expect(ids(body)).not.toContain(unshared.id);
+          expect(body).toMatchObject({ total: 3, unfilteredTotal: 3 });
+          expect(
+            body.items.map(({ access, owner }) => ({ access, owner })),
+          ).toEqual([
+            {
+              access: "editor",
+              owner: { email: ownerEmail, fullName: "Alan Turing" },
+            },
+            {
+              access: "owner",
+              owner: { email: readerEmail, fullName: "Grace Hopper" },
+            },
+            {
+              access: "viewer",
+              owner: { email: ownerEmail, fullName: "Alan Turing" },
+            },
+          ]);
+          expect(
+            documentListResponseValidationSchema.safeParse(body).success,
+          ).toBe(true);
+        }
+
+        // The owner's list is their own documents only: the reader's
+        // membership adds nothing to it.
+        expect(await listBody(owner)).toMatchObject({
+          total: 3,
+          unfilteredTotal: 3,
+        });
+      });
+
+      test("sort: each value over own and shared rows, id after an equal key", async () => {
+        const reader = await signUp();
+        const owner = await signUp();
+        const zebra = await titled(reader, "Zebra");
+        const eclair = await titled(owner, "Éclair");
+        const apple = await titled(reader, "apple");
+        const eagle = await titled(owner, "Eagle");
+        await addMember(eclair.id, reader);
+        await addMember(eagle.id, reader, "editor");
+        const now = Date.now();
+        await setDates(zebra.id, {
+          updatedAt: new Date(now - 60_000),
+          createdAt: new Date(now - 10 * 60_000),
+        });
+        await setDates(eclair.id, {
+          updatedAt: new Date(now - 2 * 60_000),
+          createdAt: new Date(now - 8 * 60_000),
+        });
+        // An own and a shared document last edited at the same moment.
+        await setDates(apple.id, {
+          updatedAt: new Date(now - 3 * 60_000),
+          createdAt: new Date(now - 9 * 60_000),
+        });
+        await setDates(eagle.id, {
+          updatedAt: new Date(now - 3 * 60_000),
+          createdAt: new Date(now - 7 * 60_000),
+        });
+        const tie = byId(apple, eagle);
+
+        const sorted = async (sort: string): Promise<unknown[]> => {
+          return ids(await listBody(reader, query({ sort })));
+        };
+
+        expect(await sorted("edited-desc")).toEqual([
+          zebra.id,
+          eclair.id,
+          ...[...tie].reverse(),
+        ]);
+        expect(await sorted("edited-asc")).toEqual([
+          ...tie,
+          eclair.id,
+          zebra.id,
+        ]);
+        expect(await sorted("created-desc")).toEqual([
+          eagle.id,
+          eclair.id,
+          apple.id,
+          zebra.id,
+        ]);
+        expect(await sorted("created-asc")).toEqual([
+          zebra.id,
+          apple.id,
+          eclair.id,
+          eagle.id,
+        ]);
+        expect(await sorted("title-asc")).toEqual([
+          apple.id,
+          eagle.id,
+          eclair.id,
+          zebra.id,
+        ]);
+        expect(await sorted("title-desc")).toEqual([
+          zebra.id,
+          eclair.id,
+          eagle.id,
+          apple.id,
+        ]);
+        expect(ids(await listBody(reader))).toEqual(
+          await sorted("edited-desc"),
+        );
+      });
+
+      test("edited, title and q find shared rows; total, the pages and unfilteredTotal agree", async () => {
+        const reader = await signUp();
+        const owner = await signUp();
+        const ownPlan = await titled(reader, "Plan one");
+        await titled(reader, "Other one");
+        const sharedPlan = await titled(owner, "Plan two");
+        const roadmap = await titled(owner, "Notes", "the quarterly roadmap");
+        const old = await titled(owner, "Plan three");
+        // Not shared with the reader: never counted.
+        await titled(owner, "Plan private", "roadmap");
+        await addMember(sharedPlan.id, reader);
+        await addMember(roadmap.id, reader, "editor");
+        await addMember(old.id, reader);
+        await setDates(old.id, {
+          updatedAt: new Date(Date.now() - 40 * DAY),
+        });
+
+        const pages = [];
+
+        for (const page of ["1", "2", "3"]) {
+          pages.push(
+            await listBody(
+              reader,
+              query({ title: "plan", pageSize: "1", page }),
+            ),
+          );
+        }
+
+        for (const body of pages) {
+          expect(body).toMatchObject({ total: 3, unfilteredTotal: 5 });
+          expect(body.items).toHaveLength(1);
+        }
+
+        expect(pages.flatMap(ids).sort()).toEqual(
+          byId(ownPlan, sharedPlan, old),
+        );
+
+        const searched = await listBody(reader, query({ q: "roadmap" }));
+
+        expect(ids(searched)).toEqual([roadmap.id]);
+        expect(searched).toMatchObject({ total: 1, unfilteredTotal: 5 });
+        expect(searched.items[0]?.["access"]).toBe("editor");
+
+        const recent = await listBody(reader, query({ edited: "30d" }));
+
+        expect(ids(recent)).not.toContain(old.id);
+        expect(recent).toMatchObject({ total: 4, unfilteredTotal: 5 });
+        expect(await listBody(reader, query({ pageSize: "1" }))).toMatchObject({
+          total: 5,
+          unfilteredTotal: 5,
+        });
+      });
+
+      test("Archive and Trash list only the caller's own documents, each with access owner", async () => {
+        const reader = await signUp("Grace Hopper");
+        const owner = await signUp();
+        const ownArchived = await titled(reader, "Own archived");
+        const ownTrashed = await titled(reader, "Own trashed");
+        const sharedArchived = await titled(owner, "Shared archived");
+        const sharedTrashed = await titled(owner, "Shared trashed");
+        const now = new Date();
+        await addMember(sharedArchived.id, reader, "editor");
+        await addMember(sharedTrashed.id, reader, "editor");
+        await setDates(ownArchived.id, { archivedAt: now });
+        await setDates(sharedArchived.id, { archivedAt: now });
+        await setDates(ownTrashed.id, { trashedAt: now });
+        await setDates(sharedTrashed.id, { trashedAt: now });
+        const owned = {
+          access: "owner",
+          owner: { email: await emailOf(reader), fullName: "Grace Hopper" },
+        };
+
+        const archive = await listBody(reader, query({ scope: "archived" }));
+        const trash = await listBody(reader, query({ scope: "trashed" }));
+
+        expect(ids(archive)).toEqual([ownArchived.id]);
+        expect(archive).toMatchObject({ total: 1, unfilteredTotal: 1 });
+        expect(archive.items[0]).toMatchObject(owned);
+        expect(ids(trash)).toEqual([ownTrashed.id]);
+        expect(trash).toMatchObject({ total: 1, unfilteredTotal: 1 });
+        expect(trash.items[0]).toMatchObject(owned);
+      });
     });
   });
 });

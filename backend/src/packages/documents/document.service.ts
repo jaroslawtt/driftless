@@ -9,7 +9,6 @@ import {
   DocumentListScope,
   type DocumentResponseDto,
   type DocumentSharedListResponseDto,
-  type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
   getDefaultDocumentListSort,
   getDocumentExcerpt,
@@ -32,7 +31,6 @@ import {
 } from "./libs/interfaces/interfaces";
 import {
   type DocumentLifecycleAction,
-  type DocumentSharedSummaryObject,
   type DocumentSummaryObject,
   type LiveDocumentObject,
 } from "./libs/types/types";
@@ -114,32 +112,28 @@ const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
   onDocumentsTrashed: async () => {},
 };
 
-// A list row as the API sends it: ISO dates, the stored excerpt.
-const toDocumentSummary = ({
+// A list row as the API sends it: ISO dates, the stored excerpt, the owner
+// and the caller's access, as narrow as the row's (a member's role on the
+// shared list).
+const toDocumentSummary = <Access extends DocumentAccessValue>({
+  access,
   archivedAt,
   createdAt,
+  ownerEmail,
+  ownerFullName,
   trashedAt,
   updatedAt,
   ...summary
-}: DocumentSummaryObject): DocumentSummaryDto => {
+}: DocumentSummaryObject & { access: Access }): DocumentSummaryDto & {
+  access: Access;
+} => {
   return {
     ...summary,
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
     archivedAt: archivedAt?.toISOString() ?? null,
     trashedAt: trashedAt?.toISOString() ?? null,
-  };
-};
-
-// A row of the shared list: the summary, its owner and the caller's role.
-const toDocumentSharedSummary = ({
-  access,
-  ownerEmail,
-  ...summary
-}: DocumentSharedSummaryObject): DocumentSharedSummaryDto => {
-  return {
-    ...toDocumentSummary(summary),
-    owner: { email: ownerEmail },
+    owner: { email: ownerEmail, fullName: ownerFullName },
     access,
   };
 };
@@ -299,10 +293,11 @@ class DocumentService {
     };
   }
 
-  // `owned` (the default) lists the user's own active documents, `shared`
-  // the active ones the user is a member of, with each owner and the
-  // user's role, `archived` and `trashed` the user's own archived documents
-  // and those in Trash (ADR-0011, decision 4). The filters narrow the page
+  // `owned` (the default) lists the user's own and shared active documents
+  // (ADR-0013, decision 1), `shared` the active ones the user is a member
+  // of, `archived` and `trashed` the user's own archived documents and
+  // those in Trash (ADR-0011, decision 4); every row with its owner and the
+  // user's access (ADR-0013, decision 2). The filters narrow the page
   // and `total` alike; `unfilteredTotal` counts the list without them, by a
   // second count in the same snapshot only when a filter is on: `sort`
   // changes no number (ADR-0012, decision 4).
@@ -350,7 +345,7 @@ class DocumentService {
       );
 
       return {
-        items: documents.map((document) => toDocumentSharedSummary(document)),
+        items: documents.map((document) => toDocumentSummary(document)),
         total,
         unfilteredTotal,
         page,
@@ -361,19 +356,19 @@ class DocumentService {
     const [documents, total, unfilteredTotal] = await this.readPage(
       async (executor) => {
         const filtered = await this.documentRepository.countOwned(
-          { filters, ownerId: userId, scope },
+          { filters, scope, userId },
           executor,
         );
 
         return [
           await this.documentRepository.findOwnedPage(
-            { ...window, filters, ownerId: userId, scope },
+            { ...window, filters, scope, userId },
             executor,
           ),
           filtered,
           isFiltered
             ? await this.documentRepository.countOwned(
-                { filters: {}, ownerId: userId, scope },
+                { filters: {}, scope, userId },
                 executor,
               )
             : filtered,

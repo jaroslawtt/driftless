@@ -24,6 +24,8 @@ const summary = {
   updatedAt: "2026-10-19T10:00:00.000Z",
   archivedAt: null,
   trashedAt: null,
+  owner: { email: "a@b.c", fullName: "Ada Lovelace" },
+  access: "owner",
 };
 
 describe("documentBulkValidationSchema", () => {
@@ -67,7 +69,7 @@ describe("archivedAt and trashedAt in document answers", () => {
     ).toBe(true);
     expect(
       documentSharedListResponseValidationSchema.safeParse({
-        items: [{ ...summary, owner: { email: "a@b.c" }, access: "editor" }],
+        items: [{ ...summary, access: "editor" }],
         ...page,
       }).success,
     ).toBe(true);

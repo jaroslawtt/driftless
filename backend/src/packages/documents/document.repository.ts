@@ -104,7 +104,8 @@ const isActive = and(
   isNull(documentModel.trashedAt),
 );
 
-// The caller's own documents in one list (ADR-0011, decision 4).
+// The state of the documents in each of the caller's lists (ADR-0011,
+// decision 4); whose documents they are is listedFor's.
 const OWNED_LIST_STATE = {
   [DocumentListScope.OWNED]: isActive,
   [DocumentListScope.ARCHIVED]: and(
@@ -220,6 +221,32 @@ const membershipOf = (userId: string): SQL | undefined => {
     eq(documentMemberModel.documentId, documentModel.id),
     eq(documentMemberModel.userId, userId),
   );
+};
+
+// The documents the user is a member of, as a condition on the document
+// (ADR-0013, decision 7). Next to `owner_id = user` under OR, PostgreSQL
+// reads both through one BitmapOr — the owner index and the primary key
+// for the member ids the array holds — and sorts those rows only; an
+// `exists` or a left join under the same OR reads the whole table instead
+// (EXPLAIN ANALYZE on 100 000 rows: ticket unified-documents-list/01, its
+// «Решения»).
+const memberDocumentOf = (userId: string): SQL => {
+  return sql`${documentModel.id} = any(array(select ${documentMemberModel.documentId} from ${documentMemberModel} where ${documentMemberModel.userId} = ${userId}))`;
+};
+
+// Whose documents a list holds: the default list the user's own and those
+// they are a member of (ADR-0013, decision 1), Archive and Trash the
+// user's own only (ADR-0011, decision 4). The owner is never a member row
+// (ADR-0008), so no document is both.
+const listedFor = (
+  scope: OwnedDocumentListScope,
+  userId: string,
+): SQL | undefined => {
+  const owned = eq(documentModel.ownerId, userId);
+
+  return scope === DocumentListScope.OWNED
+    ? or(owned, memberDocumentOf(userId))
+    : owned;
 };
 
 // The caller's access, next to a left join of their membership: `owner`
@@ -481,16 +508,17 @@ class DocumentRepository implements Pick<
     return row === undefined ? "missing" : "conflict";
   }
 
-  // One page of an owner's documents in one state (ADR-0011, decision 4)
-  // that pass the filters, in the order of `sort` (ADR-0012). By default
-  // active (`owned`) and archived the most recently updated first, Trash
-  // the most recently trashed first. For `edited-*` the order follows the
-  // index (owner_id, updated_at DESC NULLS FIRST), so the rows are read in
-  // index order with no full sort, those of another state skipped; the
-  // other orders sort the owner's rows. `id` breaks ties between equal
-  // keys, so pages never swap rows between requests; PostgreSQL does that
-  // as an Incremental Sort inside each group of equal `updated_at`
-  // (Presorted Key: updated_at).
+  // One page of a user's list in one state (ADR-0011, decision 4) that
+  // passes the filters, in the order of `sort` (ADR-0012): by default
+  // (`owned`) the user's own and shared active documents (ADR-0013,
+  // decision 1), else the user's own archived documents or those in Trash.
+  // Each row carries its owner's email and full name and the user's access
+  // (ADR-0013, decision 2): `owner` for their own, else the member's role.
+  // By default active and archived the most recently updated first, Trash
+  // the most recently trashed first. The rows come from the owner index
+  // and, for the default list, the primary key for the member ids
+  // (memberDocumentOf), and the sort runs over them; `id` breaks ties
+  // between equal keys, so pages never swap rows between requests.
   // Only the list columns: `content` (up to 1 MiB of JSON per row) is never
   // read for a list. `executor` lets the page and countOwned share one
   // snapshot inside the caller's transaction.
@@ -499,22 +527,29 @@ class DocumentRepository implements Pick<
       filters,
       limit,
       offset,
-      ownerId,
       scope,
       sort,
+      userId,
     }: ListParameters & {
       filters: OwnedListFilters;
-      ownerId: string;
       scope: OwnedDocumentListScope;
+      userId: string;
     },
     executor: DatabaseExecutor = this.client,
   ): Promise<DocumentSummaryObject[]> {
     return await executor
-      .select(summaryColumns)
+      .select({
+        ...summaryColumns,
+        ownerEmail: userModel.email,
+        ownerFullName: userModel.fullName,
+        access: accessOf(userId),
+      })
       .from(documentModel)
+      .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
+      .leftJoin(documentMemberModel, membershipOf(userId))
       .where(
         and(
-          eq(documentModel.ownerId, ownerId),
+          listedFor(scope, userId),
           OWNED_LIST_STATE[scope],
           ...listFiltersOf(filters),
         ),
@@ -525,16 +560,18 @@ class DocumentRepository implements Pick<
   }
 
   // The rows findOwnedPage pages through with the same filters; with none,
-  // all of the owner's documents in that state.
+  // the whole list in that state. One count over the documents: the two
+  // sets never overlap, and summing a count per set measured the same
+  // (ticket unified-documents-list/01).
   public async countOwned(
     {
       filters,
-      ownerId,
       scope,
+      userId,
     }: {
       filters: OwnedListFilters;
-      ownerId: string;
       scope: OwnedDocumentListScope;
+      userId: string;
     },
     executor: DatabaseExecutor = this.client,
   ): Promise<number> {
@@ -543,7 +580,7 @@ class DocumentRepository implements Pick<
       .from(documentModel)
       .where(
         and(
-          eq(documentModel.ownerId, ownerId),
+          listedFor(scope, userId),
           OWNED_LIST_STATE[scope],
           ...listFiltersOf(filters),
         ),
@@ -554,7 +591,7 @@ class DocumentRepository implements Pick<
 
   // One page of the active documents the user is a member of that pass the
   // filters, `owner` included, in the order of `sort`, with each owner's
-  // email and the user's role. An archived document or one in Trash is not
+  // email and full name and the user's role. An archived document or one in Trash is not
   // listed (ADR-0011, decision 4). The members index (user_id) finds the
   // rows; the sort runs over them. Never `content`.
   public async findSharedPage(
@@ -571,6 +608,7 @@ class DocumentRepository implements Pick<
       .select({
         ...summaryColumns,
         ownerEmail: userModel.email,
+        ownerFullName: userModel.fullName,
         access: documentMemberModel.role,
       })
       .from(documentMemberModel)
