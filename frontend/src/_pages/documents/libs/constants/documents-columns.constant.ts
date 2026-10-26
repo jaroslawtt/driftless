@@ -6,12 +6,7 @@ import { type DocumentsColumn, type DocumentsTab } from "../types/types";
 // `edited` is the dated column: "Last edited", on Trash "Deleted". "Name",
 // the row selection and the row's "…" menu are always shown, so they have
 // no name here.
-const DOCUMENTS_COLUMNS = [
-  "owner",
-  "versions",
-  "created",
-  "edited",
-] as const;
+const DOCUMENTS_COLUMNS = ["owner", "versions", "created", "edited"] as const;
 
 // Hidden without a cookie, or with one that does not read: "Created" only,
 // so the table looks as it did before Columns.

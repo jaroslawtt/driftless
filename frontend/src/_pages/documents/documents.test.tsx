@@ -3806,21 +3806,18 @@ describe("Columns: показать и скрыть колонки таблиц�
     // Имя колонки до «Owner» (ADR-0013, решение 4).
     "shared-by",
     "shared-by,versions",
-  ])(
-    "неверная cookie %j — колонки по умолчанию",
-    async (cookie) => {
-      await renderList({ view: "table" }, cookie);
+  ])("неверная cookie %j — колонки по умолчанию", async (cookie) => {
+    await renderList({ view: "table" }, cookie);
 
-      expect(getHeaderNames()).toEqual([
-        "",
-        "Name",
-        "Owner",
-        "Versions",
-        "Last edited",
-        "Actions",
-      ]);
-    },
-  );
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Owner",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+  });
 
   it("cookie из запроса доходит до таблицы: скрытой колонки нет в HTML сервера", async () => {
     setColumnsCookie("versions");

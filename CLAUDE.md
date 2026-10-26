@@ -39,12 +39,23 @@ ticket unified-documents-list/02, its «Решения»). There is no "Shared
 with me" tab: `/?tab=shared` opens "All documents" without a redirect,
 as any unknown `tab` does. Each row is built from the item's `owner` and
 `access` (`getDocumentListItems`): `sharing` is `null` for the user's
-own, else `{ ownerEmail, ownerFullName, role }`, and a shared card shows
-"<email> · Can view" / "Can edit" (`SharedByLabel`) in the avatar's
-place, its table row "Last edited" without "· You"; no tab has the
-"Shared by" column now (ticket 03 brings an owner column), and a shared
-row still has the own rows' "…" menu, whose actions the backend refuses
-with 403, until ticket 04. `getSharedDocuments` is still exported but
+own, else `{ ownerEmail, ownerFullName, role }`. A shared row (ADR-0013,
+decision 4; ticket unified-documents-list/03, its «Решено при
+согласовании») shows `SharedByLabel`: the owner's avatar (initials of
+`ownerFullName` by `getNameParts`, `AvatarTone.MEDIUM`; the user's own
+rows have the user's `DARK` one) and "<email> · Can view" / "Can edit",
+which a screen reader hears as one hidden text, "Shared by Ada Lovelace,
+ada@example.com, Can edit" (the avatar is `aria-hidden`). A card shows
+it where an own card has the user's avatar (250px, so the edit time
+stays put); the table has it in the "Owner" column, where an own row has
+the user's avatar and "You" (`documents.tsx` hands the table the user's
+avatar as it does the cards), and its "Last edited" has no "· You". The
+title of a shared row, card and table alike, is followed by the
+design's "Shared" badge (`SharedBadge`, drawn as the editor's
+`ArchivedBadge`): outside the link, whose name stays the title, `shrink-0`
+while the title is cut, read as plain text, there with "Owner" hidden
+too. A shared row still has the own rows' "…" menu, whose actions the
+backend refuses with 403, until ticket 04. `getSharedDocuments` is still exported but
 called nowhere (ticket 05 removes it with `scope=shared`) —
 "Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
@@ -149,15 +160,16 @@ its dash. The card view's heading names the key, not the direction:
 Columns (ADR-0012, decision 7; ticket document-filters/05, its «Решено
 при согласовании»): the table's "Columns" button (`DocumentsColumnsMenu`,
 a shadcn `DropdownMenu` of `DropdownMenuCheckboxItem`s, table view only)
-shows and hides "Versions", "Created" and "Last edited" / on Trash "Deleted"
-(`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
+shows and hides "Owner" (on "All documents" only, first after "Name",
+270px, shown by default, not a sort), "Versions", "Created" and "Last
+edited" / on Trash "Deleted" (`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
 always show and are not in the menu. A choice keeps the menu open (Space
 and Enter toggle, Escape closes it and focus returns to the button).
 "Created" (`createdLabel`, `getRelativeTimeLabel` of `createdAt`, UTC
 like every list label; 120px, between "Versions" and "Last edited") is
 hidden by default. The choice is one for every tab, kept in the cookie
 `documents-hidden-columns`: the hidden names (`DOCUMENTS_COLUMNS`:
-`shared-by`, `versions`, `created`, `edited`) joined by commas, written
+`owner`, `versions`, `created`, `edited`) joined by commas, written
 URL-encoded (`versions%2Ccreated`; Next's `cookies()` decodes it); an
 empty value hides nothing. `documents.tsx` reads it with `cookies()`
 (`getHiddenDocumentColumns`: no cookie, an unknown name, a name twice,
@@ -177,9 +189,9 @@ only code that touches `session`). Another browser tab sees the choice on
 its next page load. The table is `table-fixed` and "Name" has no width,
 so it takes the room a hidden column leaves; the table's `min-width`
 keeps "Name" at 160px or more, and below that it scrolls sideways in its
-container (ADR-0012, «Уточнение 2026-10-21 (Columns)»). `shared-by`
-stays a known cookie name, though no tab offers "Shared by" since
-"Shared with me" is gone (ticket unified-documents-list/03 renames it).
+container (ADR-0012, «Уточнение 2026-10-21 (Columns)»). The name
+`shared-by`, from before "Owner", is unknown now: a cookie holding it
+reads as the default once, the rest of that choice included.
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component

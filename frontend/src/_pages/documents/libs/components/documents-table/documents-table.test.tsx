@@ -543,9 +543,7 @@ describe("DocumentsTable: колонка Owner и бейдж Shared (ADR-0013, �
 
     expect(
       getOwnerCell("Document 2").querySelector("[data-slot=avatar-group]"),
-    ).toHaveClass(
-      "*:data-[slot=avatar]:ring-row-selected",
-    );
+    ).toHaveClass("*:data-[slot=avatar]:ring-row-selected");
     expect(
       getOwnerCell("Document 1").querySelector("[data-slot=avatar-group]"),
     ).not.toHaveClass("*:data-[slot=avatar]:ring-row-selected");
