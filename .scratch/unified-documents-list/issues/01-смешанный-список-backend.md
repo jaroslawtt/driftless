@@ -1,7 +1,8 @@
 # 01 — Свои и общие документы в одном `GET /documents`, владелец и роль в каждой строке (backend + shared)
 
 Type: task
-Status: done — 2026-10-26, PR #69
+Status: done 2026-10-26
+PR: #69
 Blocked by: none
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решения 1, 2, 7, 8;
 решение владельца 2026-10-26
