@@ -40,7 +40,7 @@ Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решен
     `trashed` нет; ключ `owned` вынести в отдельную ветку или передавать условие доступа
     отдельно от состояния — решить по коду;
   - `:497-523` `findOwnedPage`, `:529-551` `countOwned` — для `owned`: `left join
-    document_members` по `(document_id, user_id)` (уже есть `membershipOf`, `:218-223`),
+document_members` по `(document_id, user_id)` (уже есть `membershipOf`, `:218-223`),
     `inner join users` владельца, условие «`owner_id = user` или строка участника есть»,
     `access` через `accessOf` (`:227-229`); для `archived` / `trashed` — тот же `select`
     с `owner` и `access = 'owner'`, чтобы строка была одной формы;

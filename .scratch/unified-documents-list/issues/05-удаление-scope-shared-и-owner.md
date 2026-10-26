@@ -92,7 +92,7 @@ list query» (неизвестное значение), `owner=…` молча �
   (общий документ есть с ролью) или удалены, если тикет 01 их уже покрыл.
 - `get-documents.test.ts`: `getSharedDocuments` нет; `getDocuments` не шлёт `owner`.
 - `grep -rn "SHARED\|scope=shared\|getSharedDocuments\|sharedListFiltersOf" backend/src
-  shared/src frontend/src` — пусто (кроме переменных тестов, не связанных со списком, как
+shared/src frontend/src` — пусто (кроме переменных тестов, не связанных со списком, как
   `SHARED` в `share-dialog.test.tsx:81`).
 
 ## Проверка в браузере
@@ -108,7 +108,7 @@ list query» (неизвестное значение), `owner=…` молча �
 - `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные, код выхода приложен.
 - `grep` из раздела тестов пуст.
 - `scope=owned` — 422, `scope=all` и отсутствие `scope` — список по умолчанию; `grep -rn
-  "DocumentListScope.OWNED\|scope=owned"` пуст.
+"DocumentListScope.OWNED\|scope=owned"` пуст.
 - `CLAUDE.md` не упоминает «Shared with me», `scope=shared`, `scope=owned` и фильтр `owner`, кроме ссылки на
   ADR-0013 как на причину удаления.
 - `HANDOFF.md` переписан: эпик закрыт, ADR-0013 принят (статус в ADR — «принято» с датой).

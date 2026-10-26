@@ -35,7 +35,7 @@ Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решен
   `libs/components/shared-badge/` — тот же вид, что `ArchivedBadge`
   (`frontend/src/_pages/document-editor/libs/components/archived-badge/archived-badge.tsx:16-18`:
   `span` с `inline-flex h-5 shrink-0 items-center rounded-md border px-[7px] text-[11px]
-  text-foreground-600`). Это и есть бейдж макета: `.scratch/documents/design-documents.dc.html:145`
+text-foreground-600`). Это и есть бейдж макета: `.scratch/documents/design-documents.dc.html:145`
   и `design-documents-table.dc.html:217` — высота 20px, отступ 7px, радиус 6px, рамка
   `#E4E4E7`, 11px, `#52525B`. shadcn `Badge` (`frontend/src/libs/components/ui/badge.tsx`) не
   брать: вид другой, а `ArchivedBadge` уже повторяет макет. Если общий вид двух бейджей
