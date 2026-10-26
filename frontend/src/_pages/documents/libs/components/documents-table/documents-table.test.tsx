@@ -256,33 +256,33 @@ describe("DocumentsTable: сортировка по заголовку (document
     const { rerender } = render(renderList(items, {}, 2));
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     );
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).toBeChecked();
 
     // router.refresh: тот же адрес, новый массив — выбор остаётся.
     rerender(renderList([...items], {}, 2));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).toBeChecked();
 
     // Сортировка со страницы 2: первая страница в новом порядке снова
-    // содержит Document 2.
+    // содержит Document 3.
     rerender(renderList([...items].reverse(), { sort: "title-desc" }, 1));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).not.toBeChecked();
     expect(screen.queryByRole("status")).toHaveTextContent("");
 
     // Другая страница того же порядка.
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     );
     rerender(renderList([...items], { sort: "title-desc" }, 2));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).not.toBeChecked();
   });
 
