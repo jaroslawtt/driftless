@@ -466,6 +466,7 @@ describe("DocumentsPage", () => {
     const headerNames = [
       "Select all documents",
       "Name",
+      "Owner",
       "Versions",
       "Last edited",
       "Actions",
@@ -3789,13 +3790,23 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Last edited",
       "Actions",
     ]);
   });
 
-  it.each(["name", "created,created", "versions,", " created", "garbage"])(
+  it.each([
+    "name",
+    "created,created",
+    "versions,",
+    " created",
+    "garbage",
+    // Имя колонки до «Owner» (ADR-0013, решение 4).
+    "shared-by",
+    "shared-by,versions",
+  ])(
     "неверная cookie %j — колонки по умолчанию",
     async (cookie) => {
       await renderList({ view: "table" }, cookie);
@@ -3803,6 +3814,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       expect(getHeaderNames()).toEqual([
         "",
         "Name",
+        "Owner",
         "Versions",
         "Last edited",
         "Actions",
@@ -3829,6 +3841,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Versions",
       "Created",
       "Last edited",
@@ -3901,6 +3914,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Owner",
       "Created",
       "Last edited",
       "Actions",
@@ -3913,8 +3927,8 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("All documents: Shared by нет ни в таблице, ни в меню; Trash: колонка Deleted", async () => {
-    await renderList({ view: "table" }, "shared-by,created");
+  it("All documents: cookie owner скрывает Owner в таблице, в меню она без флажка; Shared by нет; Trash: колонка Deleted, без Owner", async () => {
+    await renderList({ view: "table" }, "owner,created");
 
     expect(getHeaderNames()).toEqual([
       "",
@@ -3923,9 +3937,11 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Last edited",
       "Actions",
     ]);
-
     let menu = await openColumnsMenu();
 
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    ).toHaveAttribute("aria-checked", "false");
     expect(
       within(menu).queryByRole("menuitemcheckbox", { name: "Shared by" }),
     ).toBeNull();

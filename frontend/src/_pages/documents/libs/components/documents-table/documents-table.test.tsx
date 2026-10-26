@@ -243,6 +243,7 @@ describe("DocumentsTable: сортировка по заголовку (document
           <DocumentsTable
             tab="owned"
             documents={documents}
+            owner={{ initials: "GH", tone: AvatarTone.DARK }}
             query={query}
             page={page}
           />
@@ -455,10 +456,10 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
 
   it.each([
     // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
-    ["owned", ["created"], 29 + 160 + 264 + 90 + 170 + 52],
+    ["owned", ["created"], 29 + 160 + 270 + 90 + 170 + 52],
     ["owned", ["owner", "created"], 29 + 160 + 90 + 170 + 52],
     ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
-    ["owned", [], 29 + 160 + 264 + 90 + 120 + 170 + 52],
+    ["owned", [], 29 + 160 + 270 + 90 + 120 + 170 + 52],
     ["archived", ["versions", "created", "edited"], 29 + 160 + 52],
   ] as const)(
     "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
+import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { type Collaborator } from "~/libs/types/types";
@@ -18,9 +19,10 @@ type Properties = {
 // its own ring. Where the design has the latest activity, the row shows the
 // document's first lines: there is no activity history yet. On the user's
 // own document the one avatar is the user's. A document shared with the
-// user shows, in the avatar's place, its owner's email and the user's role;
-// the owner's avatar and the "Shared" badge the design gives others'
-// documents among the user's own are still to come (ADR-0013, decision 4).
+// user shows its owner's avatar, email and the user's role there, and the
+// design's "Shared" badge after its title (ADR-0013, decision 4): outside
+// the link, which stays the title, sharing the title's 210px, where the
+// title is cut and the badge never is, so the excerpt does not move.
 // A document in Trash shows, in the avatar's place, when it will be deleted
 // forever and, in place of the edit time, when it was deleted: the order
 // of that list. It is the user's own, so the avatar would add nothing.
@@ -51,7 +53,7 @@ const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
         ) : (
           <SharedByLabel
             sharing={document.sharing}
-            className="w-[220px] shrink-0 justify-end text-xs text-muted-foreground"
+            className="w-[250px] shrink-0 justify-end text-xs text-muted-foreground"
           />
         )}
         <span className="w-[96px] shrink-0 text-right text-xs text-muted-foreground">
@@ -68,12 +70,15 @@ const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
         strokeWidth={1.8}
         className="size-4 shrink-0 text-foreground-400"
       />
-      <Link
-        href={document.href}
-        className="w-[210px] shrink-0 truncate text-[13.5px] font-medium outline-none after:absolute after:inset-0"
-      >
-        {document.title}
-      </Link>
+      <span className="flex w-[210px] shrink-0 items-center gap-2">
+        <Link
+          href={document.href}
+          className="min-w-0 truncate text-[13.5px] font-medium outline-none after:absolute after:inset-0"
+        >
+          {document.title}
+        </Link>
+        {document.sharing !== null && <SharedBadge />}
+      </span>
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
         {document.excerpt}
       </span>

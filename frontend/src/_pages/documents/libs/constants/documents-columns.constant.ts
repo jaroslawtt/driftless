@@ -7,7 +7,7 @@ import { type DocumentsColumn, type DocumentsTab } from "../types/types";
 // the row selection and the row's "…" menu are always shown, so they have
 // no name here.
 const DOCUMENTS_COLUMNS = [
-  "shared-by",
+  "owner",
   "versions",
   "created",
   "edited",
@@ -23,17 +23,18 @@ const DOCUMENTS_HIDDEN_COLUMNS_COOKIE = "documents-hidden-columns";
 
 type TabColumn = { column: DocumentsColumn; label: string };
 
+const OWNER = { column: "owner", label: "Owner" } as const;
 const VERSIONS = { column: "versions", label: "Versions" } as const;
 const CREATED = { column: "created", label: "Created" } as const;
 const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 
 // The columns each tab's table has and Columns offers, with their
-// headings: "Deleted" in place of "Last edited" on Trash. No tab offers
-// "Shared by" since "Shared with me" is gone (ADR-0013, decision 3); the
-// owner column of every row takes its place (decision 4). One choice
-// covers every tab.
+// headings: "Deleted" in place of "Last edited" on Trash. "Owner" (whose
+// document a row is: "You", or who shared it and the user's role; ADR-0013,
+// decision 4) only on "All documents": the archive and Trash hold only the
+// user's own documents. One choice covers every tab.
 const DOCUMENTS_TAB_COLUMNS = {
-  [DocumentListScope.OWNED]: [VERSIONS, CREATED, LAST_EDITED],
+  [DocumentListScope.OWNED]: [OWNER, VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.ARCHIVED]: [VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.TRASHED]: [
     VERSIONS,

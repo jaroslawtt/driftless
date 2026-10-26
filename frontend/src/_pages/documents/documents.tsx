@@ -121,7 +121,12 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
     redirect(getDocumentsPath({ tab, view, query, page: pageCount }));
   }
 
-  const { initials } = getNameParts(fullName);
+  // The user's avatar on their own documents: in the card rows and the
+  // table's "Owner" column.
+  const owner = {
+    initials: getNameParts(fullName).initials,
+    tone: AvatarTone.DARK,
+  };
 
   const renderDocuments = (): ReactNode => {
     if (list.unfilteredTotal === 0) {
@@ -146,6 +151,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
           <DocumentsTable
             tab={tab}
             documents={list.items}
+            owner={owner}
             query={query}
             page={page}
           />
@@ -166,7 +172,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
       <RecentDocuments
         tab={tab}
         documents={list.items}
-        owner={{ initials, tone: AvatarTone.DARK }}
+        owner={owner}
         sort={getDocumentsSort(tab, query)}
         total={list.total}
         tablePath={getDocumentsPath({ tab, view: "table", query })}
