@@ -1695,6 +1695,93 @@ describe("действия архива и корзины", () => {
     );
   });
 
+  describe("смешанный список: действия только у своих строк (ADR-0013, решение 5)", () => {
+    // Свои Document 1–3 вперемешку с двумя общими: Shared document 1 —
+    // с правом правки, Shared document 2 — только чтение.
+    const MIXED = (() => {
+      const [first, second, third] = OWNED;
+      const [sharedFirst, sharedSecond] = makeSharedDocuments(2);
+
+      return [first, sharedFirst, second, sharedSecond, third].filter(
+        (document) => document !== undefined,
+      );
+    })();
+
+    it("карточки: у чужой строки нет «…», у своей есть; место под кнопку остаётся", async () => {
+      await renderTab({}, MIXED);
+
+      expect(
+        screen.getAllByRole("button", { name: /^More options for / }),
+      ).toHaveLength(3);
+      expect(getRowMenuButton("Document 2")).toBeVisible();
+
+      for (const title of ["Shared document 1", "Shared document 2"]) {
+        const row = screen.getByRole("link", { name: title }).closest("li");
+
+        expect(row).not.toBeNull();
+        expect(within(row ?? document.body).queryByRole("button")).toBeNull();
+        expect(
+          row?.querySelector("[data-slot=document-row-menu-placeholder]"),
+        ).toHaveAttribute("aria-hidden", "true");
+      }
+    });
+
+    it("таблица: у чужой строки нет «…» и флажка, Select all и панель — только свои", async () => {
+      await renderTab({ view: "table" }, MIXED);
+
+      expect(
+        screen.queryByRole("button", {
+          name: "More options for Shared document 1",
+        }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("checkbox", { name: "Select Shared document 1" }),
+      ).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Select all documents" }),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("3 selected");
+
+      const archive = within(getSelectionBar()).getByRole("button", {
+        name: "Archive",
+      });
+
+      act(() => {
+        archive.focus();
+      });
+      fireEvent.click(archive);
+
+      await waitFor(() => {
+        expect(router.refresh).toHaveBeenCalledOnce();
+      });
+      expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+        [getOwnedId(0), getOwnedId(1), getOwnedId(2)],
+        "/?view=table",
+      );
+      await waitFor(() => {
+        expect(getHeading("All documents")).toHaveFocus();
+      });
+    });
+
+    it("Archive из меню своей строки: фокус на заголовок, как на своём списке", async () => {
+      await renderTab({}, MIXED);
+
+      await chooseRowItem("Document 2", "Archive");
+
+      await waitFor(() => {
+        expect(router.refresh).toHaveBeenCalledOnce();
+      });
+      expect(documentsArchiveAction).toHaveBeenCalledExactlyOnceWith(
+        [getOwnedId(1)],
+        "/",
+      );
+      await waitFor(() => {
+        expect(getHeading("All documents")).toHaveFocus();
+      });
+    });
+  });
+
   it("Archive из меню строки: один id, refresh, уведомление, фокус на заголовок", async () => {
     await renderTab({});
 
