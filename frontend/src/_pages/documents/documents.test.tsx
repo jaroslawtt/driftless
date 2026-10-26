@@ -765,6 +765,12 @@ describe("DocumentsPage", () => {
         } else {
           expect(within(row).getByText(document.owner.email)).toBeVisible();
           expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
+          // Screen reader слышит подпись одним текстом, через запятую.
+          expect(
+            within(row).getByText(
+              `${document.owner.email}, ${getRoleLabel(index)}`,
+            ),
+          ).toHaveClass("sr-only");
           expect(within(row).queryByText("GH")).toBeNull();
         }
       });
@@ -781,7 +787,7 @@ describe("DocumentsPage", () => {
         within(table)
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
-      ).not.toContain("Shared by");
+      ).toEqual(["", "Name", "Versions", "Last edited", "Actions"]);
 
       const own = screen.getByRole("row", { name: /Document 1\b/ });
       const shared = screen.getByRole("row", { name: /Shared document 2/ });

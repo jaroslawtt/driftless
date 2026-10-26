@@ -98,6 +98,11 @@ text-foreground-600`). Это и есть бейдж макета: `.scratch/doc
 
 vitest.
 
+- `documents-table.test.tsx`: вернуть для колонки «Owner» тесты, которые тикет 02 удалил
+  вместе с «Shared by» (PR #70): «Shared by не сортируется» — у «Owner» нет кнопки
+  сортировки; «Shared by скрывается; без cookie видна» — «Owner» видна без cookie, скрыта
+  cookie `owner`, ячейки строк идут без неё.
+
 - `get-hidden-document-columns.helper.test.ts`: `owner` читается; `shared-by` и
   `shared-by,versions` — значение по умолчанию.
 - `documents-table.test.tsx`: на «All documents» заголовок «Owner»; своя строка — «You»,
