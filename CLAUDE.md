@@ -54,8 +54,8 @@ title of a shared row, card and table alike, is followed by the
 design's "Shared" badge (`SharedBadge`, drawn as the editor's
 `ArchivedBadge`): outside the link, whose name stays the title, `shrink-0`
 while the title is cut, read as plain text, there with "Owner" hidden
-too. A shared row still has the own rows' "…" menu, whose actions the
-backend refuses with 403, until ticket 04. `getSharedDocuments` is still exported but
+too. A shared row has no "…" menu and no selection checkbox (ticket
+unified-documents-list/04, below). `getSharedDocuments` is still exported but
 called nowhere (ticket 05 removes it with `scope=shared`) —
 "Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
@@ -219,7 +219,7 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
-Every row of both views ends with a "…"
+Every row of the user's own documents, in both views, ends with a "…"
 button, "More options for
 
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
@@ -228,10 +228,17 @@ table's selection bar offers the same actions for every selected row
 (ADR-0011, decision 9; ticket archive-and-trash/05, its «Решения»): the
 tab's actions from `DOCUMENTS_TAB_ACTIONS` (`as const satisfies
 Record<DocumentsTab, …>`) — All documents: Archive, Move to Trash;
-Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever (a
-member neither archives nor trashes; a shared row of All documents still
-offers them until ticket unified-documents-list/04, and the backend
-refuses them with 403). The bar keeps the inert "Move to space" and
+Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever. A
+member neither archives nor trashes, so the actions take only the user's
+own rows (ADR-0013, decision 5; ticket unified-documents-list/04, its
+«Решено при согласовании»): a shared row of All documents has no "…"
+(a card keeps an empty `aria-hidden` box of the button's size, so the
+edit times stay in one column) and, in the table, no checkbox; its
+selection and actions cells stay, empty. "Select all documents" selects
+only the page's own rows and its checked / mixed state counts only them;
+on a page with no own row it is `disabled` (same name, so the header
+does not change), so the bar never holds another's document. The backend
+still refuses another's id with 403. The bar keeps the inert "Move to space" and
 "Share" on All documents only. `DocumentActionsProvider` (around the header and
 the list in `documents.tsx`, with the URL on screen as `next`) runs them
 through ticket 03's server actions: one request for all the documents (a

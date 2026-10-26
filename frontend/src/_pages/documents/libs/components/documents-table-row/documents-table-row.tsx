@@ -47,7 +47,10 @@ type Properties = {
 // the document was moved there, and under it when it will be deleted
 // forever. "Created" is when the document was created. A column the table
 // hides has no cell. The last cell holds the row's "…" menu with the tab's
-// actions, if the tab has any.
+// actions, if the tab has any. A document shared with the user has neither
+// the selection checkbox nor the "…" menu (ADR-0013, decision 5): a member
+// neither archives nor trashes it, and every action of the selection bar
+// would be refused. Its cells stay, empty, so the columns line up.
 const DocumentsTableRow: FC<Properties> = ({
   tab,
   document,
@@ -57,6 +60,7 @@ const DocumentsTableRow: FC<Properties> = ({
   onSelectedChange,
 }) => {
   const titleClass = cn("truncate text-[13.5px]", isSelected && "font-medium");
+  const isOwn = document.sharing === null;
 
   return (
     <TableRow
@@ -64,14 +68,16 @@ const DocumentsTableRow: FC<Properties> = ({
       className="group/row h-[52px] border-muted data-[state=selected]:bg-row-selected"
     >
       <TableCell className={CELL_CLASS}>
-        <Checkbox
-          aria-label={`Select ${document.title}`}
-          checked={isSelected}
-          onCheckedChange={(checked) => {
-            onSelectedChange(document.id, checked === true);
-          }}
-          className="size-[15px]"
-        />
+        {isOwn && (
+          <Checkbox
+            aria-label={`Select ${document.title}`}
+            checked={isSelected}
+            onCheckedChange={(checked) => {
+              onSelectedChange(document.id, checked === true);
+            }}
+            className="size-[15px]"
+          />
+        )}
       </TableCell>
       <TableCell className={CELL_CLASS}>
         <div className="flex min-w-0 items-center gap-2.5">
@@ -140,11 +146,13 @@ const DocumentsTableRow: FC<Properties> = ({
               on hover, on keyboard focus, while its menu is open, and
               always on a device that cannot hover (touch), where hover
               would never reveal it. */}
-          <DocumentRowMenu
-            tab={tab}
-            document={document}
-            className="opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-          />
+          {isOwn && (
+            <DocumentRowMenu
+              tab={tab}
+              document={document}
+              className="opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            />
+          )}
         </TableCell>
       )}
     </TableRow>

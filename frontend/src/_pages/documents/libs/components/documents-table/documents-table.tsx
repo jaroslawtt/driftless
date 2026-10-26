@@ -174,7 +174,13 @@ type Properties = {
 //
 // The selection bar and each row's "…" menu run the tab's archive and
 // Trash actions (ADR-0011, decision 9); a tab with none would have no
-// actions column. After the bar's action the selection is cleared. The
+// actions column. Only the user's own documents take them (ADR-0013,
+// decision 5): a row shared with the user has no checkbox and no "…", and
+// "Select all" selects and counts only the page's own rows, so the bar
+// never holds another's document. On a page of shared rows only "Select
+// all" stays in the header, disabled, and the actions column stays too:
+// the header does not change between pages. After the bar's action the
+// selection is cleared. The
 // selection only ever holds rows on screen: a row that left the list when
 // router.refresh() read it again (its own menu's action, Undo elsewhere)
 // leaves the selection too, and the rest stay selected; should it come
@@ -213,7 +219,12 @@ const DocumentsTable: FC<Properties> = ({
   const [listedDocuments, setListedDocuments] = useState(documents);
   const listPath = getDocumentsPath({ tab, view: "table", query, page });
   const [listedPath, setListedPath] = useState(listPath);
-  const allIds = useMemo(() => documents.map(({ id }) => id), [documents]);
+  // The rows "Select all" covers: the user's own (ADR-0013, decision 5).
+  const allIds = useMemo(
+    () =>
+      documents.filter(({ sharing }) => sharing === null).map(({ id }) => id),
+    [documents],
+  );
 
   // During render, as React advises for state that follows a prop: another
   // URL clears the selection; the same list read again (router.refresh)
@@ -310,6 +321,7 @@ const DocumentsTable: FC<Properties> = ({
                 <Checkbox
                   aria-label="Select all documents"
                   checked={getSelectAllState(selectedIds.size, allIds.length)}
+                  disabled={allIds.length === 0}
                   onCheckedChange={handleSelectAllChange}
                   className="size-[15px]"
                 />

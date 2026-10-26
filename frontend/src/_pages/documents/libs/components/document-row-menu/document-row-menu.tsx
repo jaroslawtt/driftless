@@ -38,7 +38,8 @@ type Properties = {
 
 // A row's "…" menu on the Documents screen (ADR-0011, decision 9): the
 // tab's actions (DOCUMENTS_TAB_ACTIONS) for this one document; nothing on
-// a tab with none. Move to Trash asks nothing (Undo is
+// a tab with none. The rows draw it only for the user's own documents
+// (ADR-0013, decision 5), never for one shared with the user. Move to Trash asks nothing (Undo is
 // in its toast); Delete forever asks first (DocumentPurgeDialog). While
 // any action of the screen is pending the button is aria-disabled and
 // the menu does not open. Closing returns focus to the button only if

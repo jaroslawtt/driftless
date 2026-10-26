@@ -27,10 +27,14 @@ type Properties = {
 // forever and, in place of the edit time, when it was deleted: the order
 // of that list. It is the user's own, so the avatar would add nothing.
 //
-// The row ends with its "…" menu, the tab's archive and Trash actions. The button is the link's sibling, not inside
+// The row of the user's own document ends with its "…" menu, the tab's
+// archive and Trash actions. The button is the link's sibling, not inside
 // it (no control inside an <a>), and sits above the link's ::after so a
 // click reaches it. It shows on hover, on keyboard focus, while its menu
-// is open and always on a device that cannot hover.
+// is open and always on a device that cannot hover. A document shared with
+// the user has no menu (ADR-0013, decision 5): a member neither archives
+// nor trashes it. An empty box of the button's size keeps its place, so
+// the edit times of all rows stay in one column.
 const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
   const renderDetails = (): ReactNode => {
     if (document.trash !== null) {
@@ -83,11 +87,19 @@ const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
         {document.excerpt}
       </span>
       {renderDetails()}
-      <DocumentRowMenu
-        tab={tab}
-        document={document}
-        className="relative z-10 -mr-1.5 shrink-0 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-      />
+      {document.sharing === null ? (
+        <DocumentRowMenu
+          tab={tab}
+          document={document}
+          className="relative z-10 -mr-1.5 shrink-0 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          data-slot="document-row-menu-placeholder"
+          className="-mr-1.5 size-6 shrink-0"
+        />
+      )}
     </li>
   );
 };

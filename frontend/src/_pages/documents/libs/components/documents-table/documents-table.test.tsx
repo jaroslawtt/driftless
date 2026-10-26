@@ -3,6 +3,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { type ReactElement } from "react";
@@ -17,6 +18,7 @@ import { DocumentActionsProvider } from "../document-actions-provider/document-a
 import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsTable } from "./documents-table";
 import { AvatarTone } from "~/libs/enums/enums";
+import { documentsTrashAction } from "~/packages/documents/documents";
 
 const router = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -74,6 +76,7 @@ const renderTable = (
   tab: DocumentsTab = "owned",
   query: DocumentsQuery = {},
   hiddenColumns: readonly DocumentsColumn[] = ["created"],
+  documents: readonly DocumentListItem[] = makeItems(tab),
 ): void => {
   setColumnsCookie(hiddenColumns);
   render(
@@ -81,7 +84,7 @@ const renderTable = (
       <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
         <DocumentsTable
           tab={tab}
-          documents={makeItems(tab)}
+          documents={documents}
           owner={{ initials: "GH", tone: AvatarTone.DARK }}
           query={query}
           page={1}
@@ -253,33 +256,33 @@ describe("DocumentsTable: сортировка по заголовку (document
     const { rerender } = render(renderList(items, {}, 2));
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     );
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).toBeChecked();
 
     // router.refresh: тот же адрес, новый массив — выбор остаётся.
     rerender(renderList([...items], {}, 2));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).toBeChecked();
 
     // Сортировка со страницы 2: первая страница в новом порядке снова
-    // содержит Document 2.
+    // содержит Document 3.
     rerender(renderList([...items].reverse(), { sort: "title-desc" }, 1));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).not.toBeChecked();
     expect(screen.queryByRole("status")).toHaveTextContent("");
 
     // Другая страница того же порядка.
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     );
     rerender(renderList([...items], { sort: "title-desc" }, 2));
     expect(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
     ).not.toBeChecked();
   });
 
@@ -538,14 +541,152 @@ describe("DocumentsTable: колонка Owner и бейдж Shared (ADR-0013, �
     renderTable();
 
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "Select Document 2" }),
+      screen.getByRole("checkbox", { name: "Select Document 1" }),
     );
 
     expect(
-      getOwnerCell("Document 2").querySelector("[data-slot=avatar-group]"),
+      getOwnerCell("Document 1").querySelector("[data-slot=avatar-group]"),
     ).toHaveClass("*:data-[slot=avatar]:ring-row-selected");
     expect(
-      getOwnerCell("Document 1").querySelector("[data-slot=avatar-group]"),
+      getOwnerCell("Document 3").querySelector("[data-slot=avatar-group]"),
     ).not.toHaveClass("*:data-[slot=avatar]:ring-row-selected");
+  });
+});
+
+describe("DocumentsTable: действия только над своими строками (ADR-0013, решение 5)", () => {
+  const getRow = (title: string): HTMLElement => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    expect(row).not.toBeNull();
+
+    return row ?? document.body;
+  };
+
+  const getSelectAll = (): HTMLElement => {
+    return screen.getByRole("checkbox", { name: "Select all documents" });
+  };
+
+  // Страница только из документов, которыми поделились с пользователем.
+  const makeSharedItems = (): DocumentListItem[] => {
+    return makeItems("owned").map((item) => ({
+      ...item,
+      sharing: {
+        ownerEmail: "ada@example.com",
+        ownerFullName: "Ada Lovelace",
+        role: "viewer",
+      },
+    }));
+  };
+
+  it("чужая строка — без флажка и без «…», ячейки на месте; своя — с обоими", () => {
+    renderTable();
+
+    const shared = getRow("Document 2");
+    const own = getRow("Document 1");
+
+    expect(within(shared).queryByRole("checkbox")).toBeNull();
+    expect(within(shared).queryByRole("button")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "More options for Document 2" }),
+    ).toBeNull();
+    expect(within(shared).getAllByRole("cell")).toHaveLength(
+      within(own).getAllByRole("cell").length,
+    );
+    expect(
+      within(own).getByRole("checkbox", { name: "Select Document 1" }),
+    ).toBeVisible();
+    expect(
+      within(own).getByRole("button", { name: "More options for Document 1" }),
+    ).toBeVisible();
+    expect(
+      within(getRow("Document 3")).getByRole("checkbox", {
+        name: "Select Document 3",
+      }),
+    ).toBeVisible();
+  });
+
+  it("«Select all» выбирает только свои строки: «2 selected», повторный клик снимает обе", () => {
+    renderTable();
+
+    fireEvent.click(getSelectAll());
+
+    expect(getSelectAll()).toHaveAttribute("data-state", "checked");
+    expect(screen.getByRole("status")).toHaveTextContent("2 selected");
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 1" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
+    ).toBeChecked();
+    expect(getRow("Document 2")).not.toHaveAttribute("data-state");
+
+    fireEvent.click(getSelectAll());
+
+    expect(getSelectAll()).toHaveAttribute("data-state", "unchecked");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen.queryByRole("group", { name: "Selected documents" }),
+    ).toBeNull();
+  });
+
+  it("«Select all» по своим строкам: одна из двух — минус, обе — галочка", () => {
+    renderTable();
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Document 1" }),
+    );
+
+    expect(getSelectAll()).toHaveAttribute("data-state", "indeterminate");
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select Document 3" }),
+    );
+
+    expect(getSelectAll()).toHaveAttribute("data-state", "checked");
+  });
+
+  it("страница только из чужих строк: «Select all» disabled, клик ничего не выбирает, панели нет", () => {
+    renderTable("owned", {}, ["created"], makeSharedItems());
+
+    const selectAll = getSelectAll();
+
+    expect(selectAll).toBeDisabled();
+    expect(selectAll).toHaveAttribute("data-state", "unchecked");
+    expect(screen.getAllByRole("checkbox")).toEqual([selectAll]);
+    expect(
+      screen.queryByRole("button", { name: /^More options for / }),
+    ).toBeNull();
+    // Колонка действий остаётся: шапка не меняется от страницы к странице.
+    expect(getHeaderNames()).toContain("Actions");
+
+    fireEvent.click(selectAll);
+
+    expect(selectAll).toHaveAttribute("data-state", "unchecked");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(
+      screen.queryByRole("group", { name: "Selected documents" }),
+    ).toBeNull();
+  });
+
+  it("Move to Trash из панели выбора шлёт только id своих строк", async () => {
+    vi.mocked(documentsTrashAction).mockResolvedValue({ status: "success" });
+    renderTable();
+
+    fireEvent.click(getSelectAll());
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Selected documents" }),
+      ).getByRole("button", { name: "Move to Trash" }),
+    );
+
+    await waitFor(() => {
+      expect(documentsTrashAction).toHaveBeenCalledExactlyOnceWith(
+        [
+          "00000000-0000-4000-8000-000000000001",
+          "00000000-0000-4000-8000-000000000003",
+        ],
+        "/?view=table",
+      );
+    });
   });
 });
