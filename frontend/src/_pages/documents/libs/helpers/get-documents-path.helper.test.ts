@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type DocumentsQuery } from "../types/types";
 import { getDocumentsPath } from "./get-documents-path.helper";
 
 describe("getDocumentsPath", () => {
@@ -15,32 +16,37 @@ describe("getDocumentsPath", () => {
     );
   });
 
-  it("shared: tab первым, затем view и page", () => {
-    expect(getDocumentsPath({ tab: "shared" })).toBe("/?tab=shared");
-    expect(getDocumentsPath({ tab: "shared", view: "cards" })).toBe(
-      "/?tab=shared&view=cards",
+  it("archived: tab первым, затем view и page", () => {
+    expect(getDocumentsPath({ tab: "archived" })).toBe("/?tab=archived");
+    expect(getDocumentsPath({ tab: "archived", view: "cards" })).toBe(
+      "/?tab=archived&view=cards",
     );
-    expect(getDocumentsPath({ tab: "shared", view: "table", page: 3 })).toBe(
-      "/?tab=shared&view=table&page=3",
+    expect(getDocumentsPath({ tab: "archived", view: "table", page: 3 })).toBe(
+      "/?tab=archived&view=table&page=3",
     );
   });
 
-  it("порядок ключей: tab, view, q, edited, title, owner, sort, page", () => {
+  it("owner в query не пишется: фильтра по владельцу нет (ADR-0013)", () => {
+    const query = { title: "plan", owner: "ada" } as DocumentsQuery;
+
+    expect(getDocumentsPath({ tab: "owned", query })).toBe("/?title=plan");
+  });
+
+  it("порядок ключей: tab, view, q, edited, title, sort, page", () => {
     expect(
       getDocumentsPath({
-        tab: "shared",
+        tab: "archived",
         view: "table",
         page: 2,
         query: {
           sort: "title-asc",
-          owner: "ada",
           title: "plan",
           edited: "7d",
           q: "draft",
         },
       }),
     ).toBe(
-      "/?tab=shared&view=table&q=draft&edited=7d&title=plan&owner=ada&sort=title-asc&page=2",
+      "/?tab=archived&view=table&q=draft&edited=7d&title=plan&sort=title-asc&page=2",
     );
   });
 

@@ -18,16 +18,14 @@ type Properties = {
 // its own ring. Where the design has the latest activity, the row shows the
 // document's first lines: there is no activity history yet. On the user's
 // own document the one avatar is the user's. A document shared with the
-// user shows, in the avatar's place, its owner's email and the user's role:
-// the list has no owner's name to draw an avatar from. It has no "Shared"
-// badge: every row on "Shared with me" is shared, so the badge would mark
-// nothing (the design uses it for others' documents among the user's own).
+// user shows, in the avatar's place, its owner's email and the user's role;
+// the owner's avatar and the "Shared" badge the design gives others'
+// documents among the user's own are still to come (ADR-0013, decision 4).
 // A document in Trash shows, in the avatar's place, when it will be deleted
 // forever and, in place of the edit time, when it was deleted: the order
 // of that list. It is the user's own, so the avatar would add nothing.
 //
-// The row ends with its "…" menu, the tab's archive and Trash actions
-// (none on "Shared with me"). The button is the link's sibling, not inside
+// The row ends with its "…" menu, the tab's archive and Trash actions. The button is the link's sibling, not inside
 // it (no control inside an <a>), and sits above the link's ::after so a
 // click reaches it. It shows on hover, on keyboard focus, while its menu
 // is open and always on a device that cannot hover.

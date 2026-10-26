@@ -17,6 +17,7 @@ import {
 } from "../../helpers/helpers";
 import {
   type DocumentListItem,
+  type DocumentsColumn,
   type DocumentsQuery,
   type DocumentsSortKey,
   type DocumentsTab,
@@ -42,8 +43,9 @@ type DocumentId = DocumentListItem["id"];
 // row (the table is `table-fixed`), at least NAME_MIN_WIDTH: past that the
 // table grows wider than the screen and scrolls sideways in its container
 // (shadcn's `Table` wraps it in `overflow-x-auto`) instead of squeezing
-// the titles or cutting the right-hand columns off. With every column of
-// "Shared with me" shown that happens below a window of about 1120px.
+// the titles or cutting the right-hand columns off. "Shared by" is
+// offered on no tab since "Shared with me" is gone (ADR-0013, decision 3);
+// the owner column of every row takes its place (decision 4).
 const COLUMN_WIDTHS = {
   selection: 29,
   "shared-by": 240,
@@ -146,8 +148,8 @@ type Properties = {
 // the selection once every row is selected, and shows the mixed state while
 // only some are. The design's "Space" column is left out: documents have no
 // spaces. Its "Shared with" column (the members of the user's own document)
-// is left out too: GET /documents does not list members. On "Shared with
-// me" a "Shared by" column names the owner and the user's role instead.
+// is left out too: GET /documents does not list members. No tab has the
+// "Shared by" column since "Shared with me" is gone (ADR-0013, decision 3).
 // On Trash the dated column is "Deleted", the order of that list.
 // "Created" (when the document was created) is hidden by default.
 //
@@ -167,7 +169,7 @@ type Properties = {
 // header's sort menu names it) and no heading carries `aria-sort`.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
-// Trash actions (ADR-0011, decision 9); "Shared with me" has none, and no
+// Trash actions (ADR-0011, decision 9); a tab with none would have no
 // actions column. After the bar's action the selection is cleared. The
 // selection only ever holds rows on screen: a row that left the list when
 // router.refresh() read it again (its own menu's action, Undo elsewhere)
@@ -180,7 +182,7 @@ const DocumentsTable: FC<Properties> = ({ tab, documents, query, page }) => {
   const columns = useMemo(
     () =>
       DOCUMENTS_TAB_COLUMNS[tab]
-        .map(({ column }) => column)
+        .map(({ column }): DocumentsColumn => column)
         .filter((column) => !hiddenColumns.includes(column)),
     [tab, hiddenColumns],
   );

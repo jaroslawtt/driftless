@@ -2,13 +2,8 @@ import { type DocumentsQuery } from "../types/types";
 
 // Whether the list on screen is narrowed: a filter of the Filter panel or a
 // search. The order alone narrows nothing.
-const hasDocumentsFilters = ({
-  edited,
-  title,
-  owner,
-  q,
-}: DocumentsQuery): boolean => {
-  return [edited, title, owner, q].some((value) => value !== undefined);
+const hasDocumentsFilters = ({ edited, title, q }: DocumentsQuery): boolean => {
+  return [edited, title, q].some((value) => value !== undefined);
 };
 
 // The same list without its filters and search, in the same order: what

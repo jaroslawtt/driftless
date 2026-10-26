@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getDocumentsTab } from "./get-documents-tab.helper";
 
 describe("getDocumentsTab", () => {
-  it("shared — документы, которыми поделились", () => {
-    expect(getDocumentsTab("shared")).toBe("shared");
+  it("shared — All documents: вкладки Shared with me больше нет", () => {
+    expect(getDocumentsTab("shared")).toBe("owned");
   });
 
   it("archived и trashed — архив и корзина", () => {

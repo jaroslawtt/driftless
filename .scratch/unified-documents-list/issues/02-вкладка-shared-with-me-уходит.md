@@ -1,7 +1,7 @@
 # 02 — Вкладка «Shared with me» уходит, «All documents» читает смешанный список (frontend)
 
 Type: task
-Status: open
+Status: claimed — 2026-10-26
 Blocked by: 01 — нужен список по умолчанию со своими и общими документами и поля `owner`,
 `access` в строке
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решения 1, 3;
@@ -81,6 +81,27 @@ Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решен
 - **Empty state «All documents»**: точный текст. Предлагаю «Documents you create or that
   others share with you show up here, the most recently edited first.»; «New document»
   остаётся.
+
+## Решения
+
+- **Текст пустого «All documents»** — «Documents you create or that others share with you show
+  up here, the most recently edited first.», «New document» остаётся. Довод: предложенный
+  вариант называет оба источника строк и не длиннее прежнего на строку.
+- **Заголовок страницы `/?tab=shared` — «Syncpad»**, а не «All documents · Syncpad», как
+  написано в «Тестах». Довод: у «All documents» заголовок «Syncpad» с первого дня
+  (`generateDocumentsMetadata`, «as before»), а `/?tab=shared` — та же страница; разные
+  заголовки у одного экрана путали бы вкладки браузера. Менять заголовок `/` — вне тикета.
+- **`DocumentsTab` — из `DOCUMENTS_TABS`** (`libs/constants/documents-tabs.constant.ts`,
+  `as const`), а не из `DocumentListScope`; `getDocumentsTab` берёт множество оттуда.
+- **«Shared by» в таблице не переносится на «All documents»**: запись `SHARED` из
+  `DOCUMENTS_TAB_COLUMNS` удалена, другие вкладки колонку не предлагают. Цена: до тикета 03
+  таблица не показывает владельца общего документа (карточки показывают). Код колонки в
+  `documents-table.tsx` / `documents-table-row.tsx` и имя `shared-by` в cookie оставлены —
+  тикет 03 превращает их в «Owner»; тип колонок таблицы расширен до `DocumentsColumn`.
+- **Меню «…» и панель выбора не тронуты** (тикет 04): общая строка «All documents» пока
+  предлагает Archive / Move to Trash, backend отвечает 403 и тостом «Only the owner…».
+- **`Owner` в фильтре** удалён вместе с полем `owner` у `Filters`; `DocumentsFilterPanel`
+  больше не получает `tab`.
 
 ## Тесты (сначала падают)
 

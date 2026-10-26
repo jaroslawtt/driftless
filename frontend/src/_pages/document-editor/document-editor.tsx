@@ -68,9 +68,10 @@ const getRecentDocuments = async (
 // connection's status in the top bar. The document's `access` (ADR-0008)
 // goes to the provider too: a viewer reads live without toolbar, an
 // editor edits, the owner also gets Share. The top bar's avatars are the
-// people in the document's room, the signed-in user first. The sidebar lists the user's own recent documents
-// (GET /documents); a shared document open here is not among them and is
-// added on top as the current page (RecentDocumentsNav). Like
+// people in the document's room, the signed-in user first. The sidebar lists the user's recent documents,
+// own and shared (GET /documents; ADR-0013, decision 1); the open document,
+// when it is not among them (older than the fifth), is added on top as the
+// current page (RecentDocumentsNav). Like
 // the Documents screen it awaits the signed-in user before rendering, so a
 // rejected session redirects before the first byte. An id
 // the backend does not know — malformed, missing or someone else's — is a

@@ -1,7 +1,4 @@
-export {
-  getDocumentListItems,
-  getSharedDocumentListItems,
-} from "./get-document-list-items.helper";
+export { getDocumentListItems } from "./get-document-list-items.helper";
 export {
   hasDocumentsFilters,
   removeDocumentsFilters,

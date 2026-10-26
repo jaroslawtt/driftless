@@ -46,10 +46,7 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
     createdLabel: `${String(index)} Sep`,
-    sharing:
-      tab === "shared"
-        ? { ownerEmail: "owner@example.com", role: "editor" }
-        : null,
+    sharing: null,
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
@@ -127,12 +124,6 @@ describe("DocumentsTable: сортировка по заголовку (document
     renderTable("trashed");
 
     expect(getSorted()).toEqual([["Deleted", "descending"]]);
-  });
-
-  it("Shared with me: Shared by не сортируется", () => {
-    renderTable("shared");
-
-    expect(within(getHeader("Shared by")).queryByRole("button")).toBeNull();
   });
 
   it.each([
@@ -396,46 +387,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("Shared with me: Shared by скрывается; без cookie видна", () => {
-    renderTable("shared");
-
-    expect(getHeaderNames()).toEqual([
-      "",
-      "Name",
-      "Shared by",
-      "Versions",
-      "Last edited",
-    ]);
-
-    expect(getRowTexts("Document 1")).toEqual([
-      "",
-      "Document 1",
-      expect.stringContaining("owner@example.com"),
-      "1",
-      "1 hours ago",
-    ]);
-
-    cleanup();
-    renderTable("shared", {}, ["shared-by"]);
-
-    expect(getHeaderNames()).toEqual([
-      "",
-      "Name",
-      "Versions",
-      "Created",
-      "Last edited",
-    ]);
-    // Ячейки строк — те же колонки по порядку, без «Shared by».
-    expect(getRowTexts("Document 1")).toEqual([
-      "",
-      "Document 1",
-      "1",
-      "1 Sep",
-      "1 hours ago",
-    ]);
-  });
-
-  it("shared-by в cookie на другой вкладке ничего не делает", () => {
+  it("shared-by в cookie ничего не делает: ни одна вкладка не предлагает Shared by", () => {
     renderTable("owned", {}, ["shared-by", "created"]);
 
     expect(getHeaderNames()).toEqual([
@@ -464,8 +416,8 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
     ["owned", ["created"], 29 + 160 + 90 + 170 + 52],
     ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
-    ["shared", [], 29 + 160 + 240 + 90 + 120 + 170],
-    ["shared", ["shared-by", "versions", "created", "edited"], 29 + 160],
+    ["owned", [], 29 + 160 + 90 + 120 + 170 + 52],
+    ["archived", ["versions", "created", "edited"], 29 + 160 + 52],
   ] as const)(
     "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
     (tab, hidden, width) => {

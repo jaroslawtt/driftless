@@ -23,9 +23,9 @@ type Properties = {
 const PAGE_BUTTON_CLASS =
   "size-[30px] rounded-md text-foreground-700 disabled:bg-row-selected disabled:text-foreground-300 disabled:opacity-100";
 
-// Pages are links to `/?view=table&page=N` (`/?tab=shared&view=table&page=N`
-// on "Shared with me", with the list's filters, order and search between
-// `view` and `page`), so a page survives a reload and can be shared. A
+// Pages are links to `/?view=table&page=N` (`/?tab=archived&view=table&page=N`
+// on Archive, with the list's filters, order and search between `view` and
+// `page`), so a page survives a reload and can be shared. A
 // step that would go nowhere (First and Previous on the first page, Next
 // and Last on the last) is a disabled button instead.
 const DocumentsTablePagination: FC<Properties> = ({

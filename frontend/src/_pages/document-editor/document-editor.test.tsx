@@ -290,6 +290,9 @@ const OTHER_IDS = [
   "33333333-3333-4333-8333-333333333333",
 ] as const;
 
+// Документ, которым поделился другой пользователь (ADR-0013).
+const SHARED_ID = "44444444-4444-4444-8444-444444444444";
+
 // Последние документы пользователя для сайдбара Recent, новые сверху.
 // Открытый документ по умолчанию в списке первым.
 const getRecentList = (
@@ -504,6 +507,43 @@ describe("DocumentEditorPage", () => {
     ]);
     expect(links[0]).not.toHaveAttribute("aria-current");
     expect(links[1]).toHaveAttribute("aria-current", "page");
+  });
+
+  it("сайдбар: Recent показывает и общий документ из GET /documents (ADR-0013)", async () => {
+    const list = getRecentList();
+    const [current, ...others] = list["items"] as Record<string, unknown>[];
+
+    const fetchMock = stubBackend(getBackendDocument(), {
+      ...list,
+      items: [
+        current,
+        {
+          ...getSummary(SHARED_ID, "Team roadmap", HOUR + 5 * MINUTE),
+          owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+          access: "editor",
+        },
+        ...others,
+      ],
+    });
+
+    render(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+
+    const links = within(
+      screen.getByRole("navigation", { name: "Recent" }),
+    ).getAllByRole("link");
+
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Weekly plan2 minutes ago",
+      "Team roadmap1 hour ago",
+      ...RECENT_OTHERS,
+    ]);
+    expect(links[1]).toHaveAttribute("href", `/documents/${SHARED_ID}`);
+    // Один список, без scope: свои и общие вместе.
+    expect(
+      fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes("/documents?")),
+    ).toEqual(["http://localhost:3001/documents?page=1&pageSize=5"]);
   });
 
   it.each([

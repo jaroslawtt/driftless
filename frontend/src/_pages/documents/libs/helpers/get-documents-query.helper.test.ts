@@ -1,6 +1,7 @@
 import { DocumentValidationRule } from "@shared/index";
 import { describe, expect, it } from "vitest";
 import { getDocumentsQuery } from "./get-documents-query.helper";
+import { getDocumentsTab } from "./get-documents-tab.helper";
 
 const LONGEST = "a".repeat(DocumentValidationRule.LIST_TEXT_MAX_LENGTH);
 
@@ -22,10 +23,13 @@ describe("getDocumentsQuery", () => {
     });
   });
 
-  it("owner — только на Shared with me", () => {
-    expect(getDocumentsQuery({ owner: " ada@ " }, "shared")).toEqual({
-      owner: "ada@",
-    });
+  it("owner не читается ни на одной вкладке, и на ?tab=shared", () => {
+    expect(
+      getDocumentsQuery(
+        { owner: "ada", title: "plan" },
+        getDocumentsTab("shared"),
+      ),
+    ).toEqual({ title: "plan" });
 
     for (const tab of ["owned", "archived", "trashed"] as const) {
       expect(getDocumentsQuery({ owner: "ada", title: "plan" }, tab)).toEqual({
@@ -41,7 +45,7 @@ describe("getDocumentsQuery", () => {
     ["title-asc"],
     ["title-desc"],
   ])("sort=%s — на любой вкладке", (sort) => {
-    for (const tab of ["owned", "shared", "archived", "trashed"] as const) {
+    for (const tab of ["owned", "archived", "trashed"] as const) {
       expect(getDocumentsQuery({ sort }, tab)).toEqual({ sort });
     }
   });
@@ -51,7 +55,7 @@ describe("getDocumentsQuery", () => {
       sort: "deleted-asc",
     });
 
-    for (const tab of ["owned", "shared", "archived"] as const) {
+    for (const tab of ["owned", "archived"] as const) {
       expect(
         getDocumentsQuery({ sort: "deleted-asc", edited: "7d" }, tab),
       ).toEqual({ edited: "7d" });
@@ -71,7 +75,6 @@ describe("getDocumentsQuery", () => {
       q: "draft",
       edited: "today",
       title: "plan",
-      owner: "ada",
       sort: "title-asc",
     } as const;
 
@@ -84,9 +87,6 @@ describe("getDocumentsQuery", () => {
       ["title", `${LONGEST}a`],
       ["title", "a\u0000b"],
       ["title", ["plan", "plan"]],
-      ["owner", ""],
-      ["owner", "a\u007fb"],
-      ["owner", ["ada", "bob"]],
       ["sort", "newest"],
       ["sort", ["title-asc", "title-asc"]],
     ] as const) {
@@ -94,7 +94,7 @@ describe("getDocumentsQuery", () => {
 
       delete expected[key];
 
-      expect(getDocumentsQuery({ ...valid, [key]: value }, "shared")).toEqual(
+      expect(getDocumentsQuery({ ...valid, [key]: value }, "owned")).toEqual(
         expected,
       );
     }

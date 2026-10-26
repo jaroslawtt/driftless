@@ -21,7 +21,6 @@ const BUTTON_CLASS =
 // design's look, marked unavailable. They belong to active documents only.
 const INERT_ACTIONS = {
   [DocumentListScope.OWNED]: ["Move to space", "Share"],
-  [DocumentListScope.SHARED]: ["Move to space", "Share"],
   [DocumentListScope.ARCHIVED]: [],
   [DocumentListScope.TRASHED]: [],
 } as const satisfies Record<DocumentsTab, readonly string[]>;
