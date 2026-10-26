@@ -15,10 +15,11 @@ describe("getHiddenDocumentColumns (document-filters/05)", () => {
     ["versions", ["versions"]],
     ["created,versions", ["versions", "created"]],
     ["versions,created", ["versions", "created"]],
-    ["edited,shared-by", ["shared-by", "edited"]],
+    ["owner", ["owner"]],
+    ["edited,owner", ["owner", "edited"]],
     [
-      "shared-by,versions,created,edited",
-      ["shared-by", "versions", "created", "edited"],
+      "owner,versions,created,edited",
+      ["owner", "versions", "created", "edited"],
     ],
   ])("%j — %j, в порядке колонок", (value, columns) => {
     expect(getHiddenDocumentColumns(value)).toEqual(columns);
@@ -45,6 +46,10 @@ describe("getHiddenDocumentColumns (document-filters/05)", () => {
     "true",
     "%",
     "created;versions",
+    // Имя колонки до «Owner» (ADR-0013, решение 4): теперь неизвестное, и
+    // весь выбор — по умолчанию.
+    "shared-by",
+    "shared-by,versions",
   ])("%j — по умолчанию", (value) => {
     expect(getHiddenDocumentColumns(value)).toEqual(["created"]);
   });

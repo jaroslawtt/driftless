@@ -31,15 +31,20 @@ describe("SharedByLabel", () => {
     ["editor", "Can edit"],
     ["viewer", "Can view"],
   ] as const)(
-    "%s: screen reader слышит «<email>, %s» один раз, видимая часть — «<email> · роль»",
+    "%s: screen reader слышит «Shared by <имя>, <email>, %s» один раз, видимая часть — аватар владельца и «<email> · роль»",
     (role, label) => {
       renderInCell(role);
 
       // Имя ячейки — только скрытый текст: видимые куски с точкой скрыты
       // от screen reader, иначе email и роль прозвучали бы дважды.
       expect(
-        screen.getByRole("cell", { name: `ada@example.com, ${label}` }),
+        screen.getByRole("cell", {
+          name: `Shared by Ada Lovelace, ada@example.com, ${label}`,
+        }),
       ).toBeInTheDocument();
+      // Аватар владельца — инициалы из полного имени, тон MEDIUM.
+      expect(screen.getByText("AL")).toBeVisible();
+      expect(screen.getByText("AL")).toHaveClass("bg-avatar-medium");
       expect(screen.getByText("ada@example.com")).toBeVisible();
       expect(screen.getByText("·")).toBeVisible();
       expect(screen.getByText(label)).toBeVisible();

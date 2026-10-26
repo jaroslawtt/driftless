@@ -75,10 +75,11 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
   });
 
-  it("обычная вкладка: Versions, Created, Last edited; Created не отмечена; Name, выбора и Actions в меню нет", async () => {
+  it("All documents: Owner, Versions, Created, Last edited; Created не отмечена; Name, выбора и Actions в меню нет", async () => {
     const menu = await openMenu(renderMenu());
 
     expect(getItems(menu)).toEqual([
+      ["Owner", "true"],
       ["Versions", "true"],
       ["Created", "false"],
       ["Last edited", "true"],
@@ -87,7 +88,26 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(within(menu).queryByText(/Shared by|Actions|Select/)).toBeNull();
   });
 
-  it("Archive: без Shared by — вкладки Shared with me нет", async () => {
+  it("Owner: клик пишет owner в cookie, второй — убирает", async () => {
+    const menu = await openMenu(renderMenu());
+
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    );
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    ).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    );
+
+    expect(getCookieValues()).toEqual([
+      "documents-hidden-columns=owner%2Ccreated",
+      "documents-hidden-columns=created",
+    ]);
+  });
+
+  it("Archive: без Owner — там только свои документы", async () => {
     const menu = await openMenu(renderMenu("archived", []));
 
     expect(getItems(menu)).toEqual([
@@ -97,7 +117,7 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     ]);
   });
 
-  it("Trash: Deleted вместо Last edited", async () => {
+  it("Trash: Deleted вместо Last edited, без Owner", async () => {
     const menu = await openMenu(renderMenu("trashed", ["edited"]));
 
     expect(getItems(menu)).toEqual([
@@ -132,25 +152,36 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
       "documents-hidden-columns=",
     ]);
     expect(getItems(menu)).toEqual([
+      ["Owner", "true"],
       ["Versions", "true"],
       ["Created", "true"],
       ["Last edited", "true"],
     ]);
   });
 
-  it("на обычной вкладке shared-by из cookie сохраняется при записи", async () => {
-    const menu = await openMenu(renderMenu("owned", ["shared-by", "created"]));
+  it("на Archive скрытая Owner из cookie сохраняется при записи", async () => {
+    const menu = await openMenu(renderMenu("archived", ["owner", "created"]));
 
     fireEvent.click(
       within(menu).getByRole("menuitemcheckbox", { name: "Created" }),
     );
 
-    expect(getCookieValues()).toEqual(["documents-hidden-columns=shared-by"]);
+    expect(getCookieValues()).toEqual(["documents-hidden-columns=owner"]);
   });
 
   it("клавиатура: стрелки ведут по флажкам, Space и Enter переключают, меню остаётся; Escape закрывает и возвращает фокус на кнопку", async () => {
     const trigger = renderMenu();
     const menu = await openMenu(trigger, "ArrowDown");
+    const owner = within(menu).getByRole("menuitemcheckbox", {
+      name: "Owner",
+    });
+
+    await waitFor(() => {
+      expect(owner).toHaveFocus();
+    });
+
+    fireEvent.keyDown(owner, { key: "ArrowDown" });
+
     const versions = within(menu).getByRole("menuitemcheckbox", {
       name: "Versions",
     });
