@@ -653,8 +653,10 @@ describe("DocumentsTable: действия только над своими ст
     expect(selectAll).toBeDisabled();
     expect(selectAll).toHaveAttribute("data-state", "unchecked");
     expect(screen.getAllByRole("checkbox")).toEqual([selectAll]);
-    expect(screen.queryByRole("button", { name: /^More options for / })).toBeNull();
-    // The actions column stays: the header does not move between pages.
+    expect(
+      screen.queryByRole("button", { name: /^More options for / }),
+    ).toBeNull();
+    // Колонка действий остаётся: шапка не меняется от страницы к странице.
     expect(getHeaderNames()).toContain("Actions");
 
     fireEvent.click(selectAll);
