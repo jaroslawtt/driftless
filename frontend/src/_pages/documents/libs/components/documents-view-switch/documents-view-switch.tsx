@@ -26,7 +26,7 @@ type Properties = {
 };
 
 // Links rather than state, so the chosen view survives a reload and can be
-// shared: `/?view=table`, `/?tab=shared&view=table`. Both keep the filters,
+// shared: `/?view=table`, `/?tab=archived&view=table`. Both keep the filters,
 // order and search, from the first page. The active one is marked with
 // aria-current, as in the design.
 const DocumentsViewSwitch: FC<Properties> = ({ tab, activeView, query }) => {

@@ -36,8 +36,8 @@ type Properties = {
 // editor may be anyone with access. On Trash the column is "Deleted": when
 // the document was moved there, and under it when it will be deleted
 // forever. "Created" is when the document was created. A column the table
-// hides has no cell. The last cell holds the row's "…" menu with the tab's actions;
-// on "Shared with me", which has none, there is no such cell.
+// hides has no cell. The last cell holds the row's "…" menu with the tab's
+// actions, if the tab has any.
 const DocumentsTableRow: FC<Properties> = ({
   tab,
   document,

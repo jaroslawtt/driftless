@@ -28,17 +28,12 @@ const CREATED = { column: "created", label: "Created" } as const;
 const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 
 // The columns each tab's table has and Columns offers, with their
-// headings: "Shared by" only on "Shared with me", "Deleted" in place of
-// "Last edited" on Trash. One choice covers every tab, so a hidden
-// "shared-by" does nothing on the others.
+// headings: "Deleted" in place of "Last edited" on Trash. No tab offers
+// "Shared by" since "Shared with me" is gone (ADR-0013, decision 3); the
+// owner column of every row takes its place (decision 4). One choice
+// covers every tab.
 const DOCUMENTS_TAB_COLUMNS = {
   [DocumentListScope.OWNED]: [VERSIONS, CREATED, LAST_EDITED],
-  [DocumentListScope.SHARED]: [
-    { column: "shared-by", label: "Shared by" },
-    VERSIONS,
-    CREATED,
-    LAST_EDITED,
-  ],
   [DocumentListScope.ARCHIVED]: [VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.TRASHED]: [
     VERSIONS,

@@ -33,21 +33,26 @@ collaboration/02 and 03), the
 frontend has
 its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
-`frontend/src/packages/documents/api/`; since ticket
-unified-documents-list/01 that list holds the documents shared with the
-user too, drawn as own rows with the own rows' "…" menu, whose actions the
-backend refuses with 403 for them, until tickets 02–04 of that epic) —
+`frontend/src/packages/documents/api/`): "All documents", the user's own
+and shared active documents in one list (ADR-0013, decisions 1 and 3;
+ticket unified-documents-list/02, its «Решения»). There is no "Shared
+with me" tab: `/?tab=shared` opens "All documents" without a redirect,
+as any unknown `tab` does. Each row is built from the item's `owner` and
+`access` (`getDocumentListItems`): `sharing` is `null` for the user's
+own, else `{ ownerEmail, ownerFullName, role }`, and a shared card shows
+"<email> · Can view" / "Can edit" (`SharedByLabel`) in the avatar's
+place, its table row "Last edited" without "· You"; no tab has the
+"Shared by" column now (ticket 03 brings an owner column), and a shared
+row still has the own rows' "…" menu, whose actions the backend refuses
+with 403, until ticket 04. `getSharedDocuments` is still exported but
+called nowhere (ticket 05 removes it with `scope=shared`) —
 "Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
-state with "New document" when there are none; at `/?tab=shared` (the
-sidebar's "Shared with me") the
-documents shared with the user from `GET /documents?scope=shared`
-(`getSharedDocuments`, the shared-list schema), in the
-same views and pages, each with its owner's email and the user's role
-("Can view" / "Can edit"; the table's "Shared by" column), an empty state
-without "New document" and the page title "Shared with me · Syncpad"; at
+state with "New document" when there are none ("Documents you create or
+that others share with you show up here, the most recently edited
+first."); at
 `/?tab=archived` (the sidebar's "Archive") the user's archive and at
 `/?tab=trashed` (its "Trash", under Archive) the user's documents in
 Trash (ADR-0011, decision 9; ticket archive-and-trash/04, its
@@ -69,35 +74,36 @@ the edit time's places under the heading "Recently deleted", in the
 table the dated column is "Deleted" (both labels) instead of "Last
 edited", and the header's sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
-list and the banner name the same day. Any other `tab` (a repeated one too) is the user's own; the
+list and the banner name the same day. Any other `tab` (a repeated one too, and `shared`) is "All documents"; the
 sidebar shows the count only on the current tab's item, from that list's
 `unfilteredTotal`, so the screen makes one list request. Filters, order
 and search live in the URL (ADR-0012, decision 5; ticket
-document-filters/02): `edited` (`today`, `7d`, `30d`), `title`, `owner`
-(only on "Shared with me"), `q` and `sort`, the names and values of
-`GET /documents`, in the URL's fixed order `tab`, `view`, `q`, `edited`,
-`title`, `owner`, `sort`, `page` (`getDocumentsPath`, which leaves out
+document-filters/02): `edited` (`today`, `7d`, `30d`), `title`, `q` and
+`sort`, the names and values of `GET /documents`, in the URL's fixed
+order `tab`, `view`, `q`, `edited`, `title`, `sort`, `page`
+(`getDocumentsPath`, which leaves out
 defaults: empty or blank text, the tab's default sort
 `getDefaultDocumentListSort(tab)`, page 1; text trimmed).
 `getDocumentsQuery(searchParams, tab)` reads them key by key through
 `documentListQueryValidationSchema` with the tab as `scope`: an invalid,
-empty, repeated or misplaced key (`owner` off "Shared with me",
-`sort=deleted-*` off Trash) and the default sort are absent, the others
-stay, so the page never sends a query the backend refuses. The page
-passes them to `getDocuments` / `getSharedDocuments`, the redirect from a
+empty, repeated or misplaced key (`sort=deleted-*` off Trash) and the
+default sort are absent, the others stay, so the page never sends a
+query the backend refuses; `owner` is read on no tab (ADR-0013, decision
+6), so an old "Shared with me" URL drops it. The page passes them to
+`getDocuments`, the redirect from a
 page past the last one keeps them, and so do the view switch, the page
 links and the row actions' return path; the sidebar's tab links drop
 them (and `view`, as before). The header's Filter button
 (`DocumentsFilter`, a client component: shadcn `Popover`, `RadioGroup`,
 `Input`; in both views, "Filter · N" with N active filters, named
 "Filter, N active") opens "Filter documents": "Edited" (Any time, Today,
-Last 7 days, Last 30 days; on Trash too the last edit), "Title contains",
-"Owner" on "Shared with me", and "Clear filters" (which also clears `q`
+Last 7 days, Last 30 days; on Trash too the last edit), "Title contains"
+and "Clear filters" (which also clears `q`
 and keeps `sort`). A change is `router.replace(path, { scroll: false })`
 with page 1: the period at once, a text 300 ms after the last keystroke
 (`DOCUMENTS_FILTER_DELAY`), and what is still waiting at once when the
 panel closes. The panel's fields are its own while it is open (the URL
-follows them, never back, so a trailing space survives; each takes at
+follows them, never back, so a trailing space survives; the text takes at
 most 200 characters; a URL change the panel did not ask for, such as
 Back, cancels a text still waiting); Next keeps the
 page's client components when only search parameters change, and
@@ -108,7 +114,7 @@ open with focus in its field. The header reads "3 of 12 documents"
 line, so a screen reader hears the new count after a filter. With `unfilteredTotal` 0
 the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
 "No documents match your filters" and a "Clear filters" link (the URL
-without `q`, `edited`, `title`, `owner`; `sort` and `view` stay;
+without `q`, `edited`, `title`; `sort` and `view` stay;
 `removeDocumentsFilters`), no "New document". The card view shows the
 first eight, and with `total` over eight a "Show all N in table" link
 under them to the table with the same state. Sorting (ADR-0012,
@@ -128,7 +134,7 @@ the key; the checked key or direction changes nothing (Radix calls
 current order's column turns its direction, on another column orders by
 it in that default direction; only the current order's `th` carries
 `aria-sort` (`ascending` / `descending`) and the chevron (turned up for
-ascending); "Versions" and "Shared by" do not sort; a list ordered by a
+ascending); "Versions" does not sort; a list ordered by a
 hidden column keeps its order and no `th` has `aria-sort`. Both replace the URL through `getDocumentsSortPath`
 (`router.replace(path, { scroll: false })`: page 1, filters and `q`
 kept, the tab's default order left out); the table is no longer keyed
@@ -143,8 +149,7 @@ its dash. The card view's heading names the key, not the direction:
 Columns (ADR-0012, decision 7; ticket document-filters/05, its «Решено
 при согласовании»): the table's "Columns" button (`DocumentsColumnsMenu`,
 a shadcn `DropdownMenu` of `DropdownMenuCheckboxItem`s, table view only)
-shows and hides "Shared by" (only on "Shared with me"), "Versions",
-"Created" and "Last edited" / on Trash "Deleted"
+shows and hides "Versions", "Created" and "Last edited" / on Trash "Deleted"
 (`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
 always show and are not in the menu. A choice keeps the menu open (Space
 and Enter toggle, Escape closes it and focus returns to the button).
@@ -172,8 +177,9 @@ only code that touches `session`). Another browser tab sees the choice on
 its next page load. The table is `table-fixed` and "Name" has no width,
 so it takes the room a hidden column leaves; the table's `min-width`
 keeps "Name" at 160px or more, and below that it scrolls sideways in its
-container (with every "Shared with me" column, in a window under about
-1120px; ADR-0012, «Уточнение 2026-10-21 (Columns)»).
+container (ADR-0012, «Уточнение 2026-10-21 (Columns)»). `shared-by`
+stays a known cookie name, though no tab offers "Shared by" since
+"Shared with me" is gone (ticket unified-documents-list/03 renames it).
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component
@@ -187,7 +193,8 @@ field in the URL's order, so a search keeps the tab, the table view, the
 filters and `sort` and starts on page 1; the field shows the `q` on
 screen (and follows it when the URL changes, focus kept) and its
 placeholder names the tab (`DOCUMENTS_SEARCH_PLACEHOLDERS`: "Search",
-"Search shared", "Search archive", "Search Trash"). In the editor
+which on "All documents" finds shared documents too, "Search archive",
+"Search Trash"). In the editor
 (`/documents/[id]`, `/documents/new`) it has no hidden fields: a search
 there lists the user's own active documents. Enter is `router.push` of
 that URL with `q` on one line (control characters and runs of whitespace
@@ -200,7 +207,7 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
-Every row of both views but those of "Shared with me" ends with a "…"
+Every row of both views ends with a "…"
 button, "More options for
 
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
@@ -209,11 +216,11 @@ table's selection bar offers the same actions for every selected row
 (ADR-0011, decision 9; ticket archive-and-trash/05, its «Решения»): the
 tab's actions from `DOCUMENTS_TAB_ACTIONS` (`as const satisfies
 Record<DocumentsTab, …>`) — All documents: Archive, Move to Trash;
-Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever;
-"Shared with me": none, no "…" button and no actions column (a member
-neither archives nor trashes; "Leave document" is not in this epic). The
-bar keeps the inert "Move to space" and "Share" on All documents and
-"Shared with me" only. `DocumentActionsProvider` (around the header and
+Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever (a
+member neither archives nor trashes; a shared row of All documents still
+offers them until ticket unified-documents-list/04, and the backend
+refuses them with 403). The bar keeps the inert "Move to space" and
+"Share" on All documents only. `DocumentActionsProvider` (around the header and
 the list in `documents.tsx`, with the URL on screen as `next`) runs them
 through ticket 03's server actions: one request for all the documents (a
 selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤

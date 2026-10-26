@@ -87,11 +87,10 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(within(menu).queryByText(/Shared by|Actions|Select/)).toBeNull();
   });
 
-  it("Shared with me: первым Shared by", async () => {
-    const menu = await openMenu(renderMenu("shared", []));
+  it("Archive: без Shared by — вкладки Shared with me нет", async () => {
+    const menu = await openMenu(renderMenu("archived", []));
 
     expect(getItems(menu)).toEqual([
-      ["Shared by", "true"],
       ["Versions", "true"],
       ["Created", "true"],
       ["Last edited", "true"],

@@ -164,7 +164,10 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
 
   it("выбор порядка по умолчанию убирает sort из адреса", async () => {
     const menu = await openMenu(
-      renderMenu({ tab: "shared", query: { owner: "ada", sort: "title-asc" } }),
+      renderMenu({
+        tab: "archived",
+        query: { title: "plan", sort: "title-asc" },
+      }),
     );
 
     fireEvent.click(
@@ -172,7 +175,7 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
     );
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(
-      "/?tab=shared&owner=ada",
+      "/?tab=archived&title=plan",
       { scroll: false },
     );
   });

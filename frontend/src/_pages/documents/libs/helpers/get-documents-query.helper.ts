@@ -8,8 +8,9 @@ type SearchParameters = Record<string, string | string[] | undefined>;
 
 // One parameter, checked by the schema of GET /documents together with the
 // tab as its `scope`, so the rules between keys are the backend's own:
-// `owner` only on "Shared with me", `sort=deleted-*` only on Trash. A
-// repeated key arrives as an array and is no value.
+// `sort=deleted-*` only on Trash. A repeated key arrives as an array and is
+// no value. `owner` is never read: no tab filters by owner (ADR-0013,
+// decision 6), and an old "Shared with me" URL drops it.
 const readParameter = <TKey extends keyof DocumentsQuery>(
   key: TKey,
   value: string | string[] | undefined,
@@ -39,14 +40,12 @@ const getDocumentsQuery = (
 ): DocumentsQuery => {
   const edited = readParameter("edited", searchParameters["edited"], tab);
   const title = readParameter("title", searchParameters["title"], tab);
-  const owner = readParameter("owner", searchParameters["owner"], tab);
   const q = readParameter("q", searchParameters["q"], tab);
   const sort = readParameter("sort", searchParameters["sort"], tab);
 
   return {
     ...(edited === undefined ? {} : { edited }),
     ...(title === undefined ? {} : { title }),
-    ...(owner === undefined ? {} : { owner }),
     ...(q === undefined ? {} : { q }),
     ...(sort === undefined || sort === getDefaultDocumentListSort(tab)
       ? {}

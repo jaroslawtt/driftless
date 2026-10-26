@@ -14,12 +14,6 @@ type Options = {
   page?: number;
 };
 
-// The text filters in the order the URL names them, after `q`.
-const TEXT_KEYS = [
-  "title",
-  "owner",
-] as const satisfies readonly (keyof DocumentsQuery)[];
-
 const setText = (
   search: URLSearchParams,
   key: string,
@@ -33,8 +27,8 @@ const setText = (
 };
 
 // A URL of the Documents screen, its parameters in the order `tab`, `view`,
-// `q`, `edited`, `title`, `owner`, `sort`, `page`: `/`, `/?tab=shared`,
-// `/?view=table&page=2`, `/?tab=shared&view=table&title=plan&page=2`.
+// `q`, `edited`, `title`, `sort`, `page`: `/`, `/?tab=archived`,
+// `/?view=table&page=2`, `/?tab=archived&view=table&title=plan&page=2`.
 // Defaults are left out — the user's own documents, the first page, empty
 // or blank text, the tab's default order — and text is trimmed; `view` is
 // left out only when not given, so the view switch can still name the card
@@ -61,9 +55,7 @@ const getDocumentsPath = ({
     search.set("edited", query.edited);
   }
 
-  for (const key of TEXT_KEYS) {
-    setText(search, key, query[key]);
-  }
+  setText(search, "title", query.title);
 
   if (
     query.sort !== undefined &&

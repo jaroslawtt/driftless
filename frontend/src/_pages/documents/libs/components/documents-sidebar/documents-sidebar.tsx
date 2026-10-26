@@ -34,9 +34,9 @@ type Properties = {
 const NAV_ITEM_CLASS =
   "flex h-[34px] items-center gap-[9px] rounded-lg px-2.5 text-[13px] transition-colors";
 
-// The shared sidebar with the Documents navigation: "All documents",
-// "Shared with me", "Archive" and "Trash" are the screen's four tabs;
-// "Recent" has no screen yet. The design's "Spaces" section is left out.
+// The shared sidebar with the Documents navigation: "All documents" (the
+// user's own and shared documents, ADR-0013, decision 1), "Archive" and
+// "Trash" are the screen's three tabs; "Recent" has no screen yet. The design's "Spaces" section is left out.
 // A tab's link opens it without filters, order or search (ADR-0012,
 // decision 5). The search looks in the tab on screen, in its view, with
 // its filters and order, and shows the search on screen (decision 6).

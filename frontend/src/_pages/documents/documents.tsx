@@ -28,7 +28,6 @@ import {
   getDocumentsView,
   getHiddenDocumentColumns,
   getPageNumber,
-  getSharedDocumentListItems,
   removeDocumentsFilters,
 } from "./libs/helpers/helpers";
 import {
@@ -38,7 +37,7 @@ import {
 } from "./libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts } from "~/libs/helpers/helpers";
-import { getDocuments, getSharedDocuments } from "~/packages/documents/api/api";
+import { getDocuments } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 
 type Properties = {
@@ -53,34 +52,17 @@ type DocumentList = {
 };
 
 // One page of the tab's documents from GET /documents, as the lists draw
-// them: the user's own, those shared with them (`scope=shared`), the
-// user's archive or Trash (`scope=archived`, `scope=trashed`), with the
-// URL's filters, order and search. One request, for the tab on screen.
+// them: the user's own and shared active documents (no `scope`; ADR-0013,
+// decision 1), the user's archive or Trash (`scope=archived`,
+// `scope=trashed`), with the URL's filters, order and search. One request,
+// for the tab on screen.
 const getDocumentList = async (
   tab: DocumentsTab,
   page: number,
   query: DocumentsQuery,
 ): Promise<DocumentList> => {
-  const listQuery = { page, pageSize: DOCUMENTS_PAGE_SIZE };
-
-  if (tab === DocumentListScope.SHARED) {
-    const { items, total, unfilteredTotal } = await getSharedDocuments({
-      ...listQuery,
-      ...query,
-    });
-
-    return {
-      items: getSharedDocumentListItems(items, new Date()),
-      total,
-      unfilteredTotal,
-    };
-  }
-
-  // The user's own lists have no `owner` filter (getDocumentsQuery keeps
-  // it only on "Shared with me").
-  const { edited, title, q, sort } = query;
   const { items, total, unfilteredTotal } = await getDocuments(
-    { ...listQuery, edited, title, q, sort },
+    { page, pageSize: DOCUMENTS_PAGE_SIZE, ...query },
     tab,
   );
 
@@ -98,16 +80,16 @@ const getDocumentList = async (
 // before the first byte is a real HTTP redirect, while one raised inside a
 // streamed boundary is left to client-side code.
 //
-// `?tab=shared` lists the documents shared with the user instead ("Shared
-// with me", ADR-0008), `?tab=archived` the user's archive and
-// `?tab=trashed` their Trash (ADR-0011); any other `tab` is the user's own
-// active documents. `?view=table`
-// shows the documents as a table, a page of them at a time (`&page=2`);
-// anything else shows the cards: the most recently edited documents. A page
-// past the last one redirects to the last page of the same tab, so the URL
-// always names the rows on screen. `edited`, `title`, `owner`, `q` and
-// `sort` filter, search and order the list (ADR-0012, decision 5;
-// getDocumentsQuery). With no documents at all, both views show the tab's
+// By default it lists the user's own active documents and those shared
+// with them ("All documents", ADR-0013, decision 1); `?tab=archived` the
+// user's archive and `?tab=trashed` their Trash (ADR-0011). Any other
+// `tab`, the old "Shared with me" `?tab=shared` included, is "All
+// documents" (ADR-0013, decision 3). `?view=table` shows the documents as a
+// table, a page of them at a time (`&page=2`); anything else shows the
+// cards: the most recently edited documents. A page past the last one
+// redirects to the last page of the same tab, so the URL always names the
+// rows on screen. `edited`, `title`, `q` and `sort` filter, search and
+// order the list (ADR-0012, decision 5; getDocumentsQuery). With no documents at all, both views show the tab's
 // empty state instead; with documents none of which matches the filters,
 // "No documents match your filters".
 //
@@ -232,9 +214,9 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   );
 };
 
-// The tab's title: "Syncpad" for the user's own documents, as before, and
-// the tab's heading before it for the others ("Shared with me · Syncpad",
-// "Archive · Syncpad", "Trash · Syncpad").
+// The tab's title: "Syncpad" for "All documents", as before, and the tab's
+// heading before it for the others ("Archive · Syncpad", "Trash ·
+// Syncpad").
 const generateDocumentsMetadata = async ({
   searchParams,
 }: Properties): Promise<Metadata> => {

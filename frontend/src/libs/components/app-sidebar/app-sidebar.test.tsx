@@ -84,15 +84,15 @@ describe("AppSidebar: поиск (document-filters/04)", () => {
   it("пустой и пробельный запрос — адрес без q", () => {
     renderSidebar({
       parameters: [
-        { name: "tab", value: "shared" },
+        { name: "tab", value: "archived" },
         { name: "q", value: "plan" },
       ],
-      placeholder: "Search shared",
+      placeholder: "Search archive",
     });
 
     submit("   ");
 
-    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?tab=shared");
+    expect(router.push).toHaveBeenCalledExactlyOnceWith("/?tab=archived");
 
     cleanup();
     router.push.mockClear();

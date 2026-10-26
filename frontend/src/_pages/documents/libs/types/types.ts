@@ -1,6 +1,5 @@
 import {
   type DocumentListQueryDto,
-  type DocumentListScope,
   type DocumentListSortValue,
   type DocumentRoleValue,
   type DocumentSummaryDto,
@@ -8,9 +7,9 @@ import {
 import {
   type DOCUMENT_ACTION_LABELS,
   type DOCUMENTS_COLUMNS,
+  type DOCUMENTS_TABS,
   type DOCUMENTS_VIEWS,
 } from "../constants/constants";
-import { type ValueOf } from "~/libs/types/types";
 
 type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
 
@@ -22,11 +21,11 @@ type DocumentsColumn = (typeof DOCUMENTS_COLUMNS)[number];
 type DocumentAction = keyof typeof DOCUMENT_ACTION_LABELS;
 
 // Which documents the screen lists, as the `tab` search parameter spells
-// it: the user's own (no parameter), those shared with them
-// (`?tab=shared`), the user's archive (`?tab=archived`) or their Trash
+// it: the user's own and shared active documents (no parameter; ADR-0013,
+// decision 1), the user's archive (`?tab=archived`) or their Trash
 // (`?tab=trashed`; ADR-0011, decision 9). The values are the `scope` of
 // GET /documents.
-type DocumentsTab = ValueOf<typeof DocumentListScope>;
+type DocumentsTab = (typeof DOCUMENTS_TABS)[number];
 
 // The filters, the order and the search of the list on screen, as the URL
 // carries them (ADR-0012, decision 5): the same names and values as the
@@ -34,7 +33,7 @@ type DocumentsTab = ValueOf<typeof DocumentListScope>;
 // default order.
 type DocumentsQuery = Pick<
   DocumentListQueryDto,
-  "edited" | "owner" | "q" | "sort" | "title"
+  "edited" | "q" | "sort" | "title"
 >;
 
 // A `sort` value split at its dash: `title-asc` is the key `title` and the
@@ -55,6 +54,7 @@ type DocumentsSortDirection =
 // for one of the user's own documents.
 type DocumentListItemSharing = {
   ownerEmail: string;
+  ownerFullName: string;
   role: DocumentRoleValue;
 } | null;
 

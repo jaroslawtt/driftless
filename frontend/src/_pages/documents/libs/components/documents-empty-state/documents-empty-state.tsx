@@ -15,14 +15,8 @@ const EMPTY_STATES = {
   [DocumentListScope.OWNED]: {
     icon: "file",
     heading: "No documents yet",
-    text: "Documents you create show up here, the most recently edited first.",
+    text: "Documents you create or that others share with you show up here, the most recently edited first.",
     offersNewDocument: true,
-  },
-  [DocumentListScope.SHARED]: {
-    icon: "users",
-    heading: "Nothing shared with you yet",
-    text: "Documents others share with you show up here, the most recently edited first.",
-    offersNewDocument: false,
   },
   [DocumentListScope.ARCHIVED]: {
     icon: "archive",
@@ -50,10 +44,10 @@ type Properties = {
   tab: DocumentsTab;
 };
 
-// In place of the lists while the tab has no documents. The user's own tab
+// In place of the lists while the tab has no documents. "All documents"
 // offers the sidebar's "New document", with its own fresh draft id; the
-// others offer nothing: a new document would not show up on "Shared with
-// me" (a document is shared by its owner), in the archive or in Trash.
+// others offer nothing: a new document would not show up in the archive or
+// in Trash.
 const DocumentsEmptyState: FC<Properties> = ({ tab }) => {
   const { icon, heading, text, offersNewDocument } = EMPTY_STATES[tab];
 

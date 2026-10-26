@@ -1,9 +1,7 @@
-import {
-  type DocumentSharedSummaryDto,
-  type DocumentSummaryDto,
-} from "@shared/index";
+import { DocumentAccess, type DocumentSummaryDto } from "@shared/index";
 import {
   type DocumentListItem,
+  type DocumentListItemSharing,
   type DocumentListItemTrash,
 } from "../types/types";
 import {
@@ -37,32 +35,42 @@ const getTrashLabels = (
   };
 };
 
+// Who shared the document with the user and their role in it, from the
+// row's `owner` and `access` (ADR-0013, decision 2); none for the user's
+// own document.
+const getSharing = ({
+  owner,
+  access,
+}: DocumentSummaryDto): DocumentListItemSharing => {
+  return access === DocumentAccess.OWNER
+    ? null
+    : { ownerEmail: owner.email, ownerFullName: owner.fullName, role: access };
+};
+
 const toDocumentListItem = (
-  {
+  document: DocumentSummaryDto,
+  now: Date,
+): DocumentListItem => {
+  const { id, title, excerpt, version, createdAt, updatedAt, trashedAt } =
+    document;
+
+  return {
     id,
     title,
     excerpt,
     version,
-    createdAt,
-    updatedAt,
-    trashedAt,
-  }: DocumentSummaryDto,
-  now: Date,
-): DocumentListItem => ({
-  id,
-  title,
-  excerpt,
-  version,
-  href: getDocumentPath(id),
-  editedLabel: capitalize(getRelativeTimeLabel(updatedAt, now)),
-  createdLabel: capitalize(getRelativeTimeLabel(createdAt, now)),
-  sharing: null,
-  trash: getTrashLabels(trashedAt, now),
-});
+    href: getDocumentPath(id),
+    editedLabel: capitalize(getRelativeTimeLabel(updatedAt, now)),
+    createdLabel: capitalize(getRelativeTimeLabel(createdAt, now)),
+    sharing: getSharing(document),
+    trash: getTrashLabels(trashedAt, now),
+  };
+};
 
 // The API's list items as the lists draw them, with labels from the moment
 // the page is drawn, in UTC as every list label ("Last edited", the table's
-// "Created"). A document in Trash (`scope=trashed`) also gets when it was
+// "Created"). A document shared with the user keeps who shared it and the
+// user's role; a document in Trash (`scope=trashed`) also gets when it was
 // deleted and when it will be deleted forever.
 const getDocumentListItems = (
   documents: readonly DocumentSummaryDto[],
@@ -71,16 +79,4 @@ const getDocumentListItems = (
   return documents.map((document) => toDocumentListItem(document, now));
 };
 
-// The same for GET /documents?scope=shared, keeping who shared each
-// document and the user's role in it.
-const getSharedDocumentListItems = (
-  documents: readonly DocumentSharedSummaryDto[],
-  now: Date,
-): DocumentListItem[] => {
-  return documents.map((document) => ({
-    ...toDocumentListItem(document, now),
-    sharing: { ownerEmail: document.owner.email, role: document.access },
-  }));
-};
-
-export { getDocumentListItems, getSharedDocumentListItems };
+export { getDocumentListItems };
