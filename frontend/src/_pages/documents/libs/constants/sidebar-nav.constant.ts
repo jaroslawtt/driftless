@@ -10,7 +10,7 @@ import { DocumentListScope } from "@shared/index";
 // has no tab until its screen exists: the sidebar shows it as a disabled
 // link.
 const SIDEBAR_NAV_ITEMS = [
-  { label: "All documents", icon: "file", tab: DocumentListScope.OWNED },
+  { label: "All documents", icon: "file", tab: DocumentListScope.ALL },
   { label: "Recent", icon: "clock", tab: null },
   { label: "Archive", icon: "archive", tab: DocumentListScope.ARCHIVED },
   { label: "Trash", icon: "trash", tab: DocumentListScope.TRASHED },

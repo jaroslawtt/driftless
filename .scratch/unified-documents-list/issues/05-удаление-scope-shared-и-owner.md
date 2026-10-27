@@ -1,7 +1,7 @@
 # 05 — Удаление `scope=shared`, фильтра `owner` и мёртвого кода; `CLAUDE.md` (backend + shared + frontend)
 
 Type: task
-Status: open
+Status: claimed 2026-10-26T20:12Z
 Blocked by: 02 — frontend перестаёт вызывать `scope=shared` и читать `owner`; 04 — чтобы
 сверка `CLAUDE.md` шла по законченному интерфейсу
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решения 6, 8
@@ -78,6 +78,20 @@ list query» (неизвестное значение), `owner=…` молча �
 
 - **`OwnedDocumentListScope`** в backend — после удаления `SHARED` совпадёт с
   `DocumentListScope`; слить типы или оставить ради читаемости. Решает реализация.
+
+## Решения
+
+- **`OwnedDocumentListScope` слит с `DocumentListScopeValue` (shared).** После удаления
+  `SHARED` типы совпали; файл типа и `DocumentSharedSummaryObject` удалены,
+  `OWNED_LIST_STATE` переименован в `LIST_STATE`. Имена `findOwnedPage` / `countOwned`
+  оставлены: переименование задело бы тесты вне тикета.
+- **`requestDocumentList` влит в `getDocuments`.** У обобщённой функции остался один
+  вызов и одна схема.
+- **`HANDOFF.md` и статус ADR-0013 не правятся в этом тикете.** Бриф оркестратора: их
+  правит документный PR волны, исполнитель не трогает файл состояния и ADR.
+- **Мёртвые ветки `scope === "shared"` в заглушке backend `documents.test.tsx`
+  оставлены** (файл вне «Где в коде»): экран этот `scope` не шлёт, комментарий заглушки
+  переписан.
 
 ## Тесты (сначала падают)
 

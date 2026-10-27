@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getDocuments, getSharedDocuments } from "./get-documents";
+import * as documentsApi from "./get-documents";
+import { getDocuments } from "./get-documents";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -124,14 +125,31 @@ describe("getDocuments", () => {
     },
   );
 
-  it("scope=owned — адрес без scope, как до архива", async () => {
+  it("scope=all — адрес без scope, как до архива", async () => {
     const fetchMock = stubFetch(200, LIST);
 
-    await getDocuments({ page: 1, pageSize: 8 }, "owned");
+    await getDocuments({ page: 1, pageSize: 8 }, "all");
 
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
       "http://localhost:3001/documents?page=1&pageSize=8",
     );
+  });
+
+  // ADR-0013, decision 6: the owner filter and the shared-only list are
+  // gone, so nothing sends `owner` or asks for the shared-only list.
+  it("owner не уходит в адрес, даже если он есть в объекте запроса", async () => {
+    const fetchMock = stubFetch(200, LIST);
+    const query = { page: 1, pageSize: 8, title: "plan", owner: "ada" };
+
+    await getDocuments(query);
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "http://localhost:3001/documents?page=1&pageSize=8&title=plan",
+    );
+  });
+
+  it("модуль экспортирует только getDocuments", () => {
+    expect(Object.keys(documentsApi)).toEqual(["getDocuments"]);
   });
 
   it("фильтры и sort — в адресе запроса после scope, закодированы", async () => {
@@ -169,78 +187,5 @@ describe("getDocuments", () => {
         getDocuments({ page: 1, pageSize: 8 }, "trashed"),
       ).rejects.toThrow("Something went wrong. Please try again.");
     }
-  });
-});
-
-describe("getSharedDocuments", () => {
-  const SHARED_LIST = {
-    ...LIST,
-    items: LIST.items.map((item) => ({
-      ...item,
-      owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
-      access: "editor",
-    })),
-  };
-
-  it("GET /documents?…&scope=shared с токеном сессии, ответ по shared-схеме", async () => {
-    const fetchMock = stubFetch(200, SHARED_LIST);
-
-    expect(await getSharedDocuments({ page: 2, pageSize: 8 })).toEqual(
-      SHARED_LIST,
-    );
-
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-
-    expect(url).toBe(
-      "http://localhost:3001/documents?page=2&pageSize=8&scope=shared",
-    );
-    expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
-  });
-
-  it("owner — в адресе запроса рядом с остальными фильтрами", async () => {
-    const fetchMock = stubFetch(200, SHARED_LIST);
-
-    await getSharedDocuments({
-      page: 1,
-      pageSize: 8,
-      edited: "today",
-      owner: "ada@example.com",
-    });
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "http://localhost:3001/documents?page=1&pageSize=8&scope=shared&edited=today&owner=ada%40example.com",
-    );
-  });
-
-  it("строки без владельца или с неизвестной ролью — исключение", async () => {
-    stubFetch(200, {
-      ...SHARED_LIST,
-      items: SHARED_LIST.items.map((item) =>
-        Object.fromEntries(
-          Object.entries(item).filter(([key]) => key !== "owner"),
-        ),
-      ),
-    });
-
-    await expect(
-      getSharedDocuments({ page: 1, pageSize: 8 }),
-    ).rejects.toThrow();
-
-    stubFetch(200, {
-      ...SHARED_LIST,
-      items: SHARED_LIST.items.map((item) => ({ ...item, access: "owner" })),
-    });
-
-    await expect(
-      getSharedDocuments({ page: 1, pageSize: 8 }),
-    ).rejects.toThrow();
-  });
-
-  it("401 уводит на /session-expired", async () => {
-    stubFetch(401, { message: "Authentication required" });
-
-    await expect(getSharedDocuments({ page: 1, pageSize: 8 })).rejects.toThrow(
-      "NEXT_REDIRECT /session-expired",
-    );
   });
 });

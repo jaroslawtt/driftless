@@ -46,28 +46,20 @@ const documentListQuery = z
       .optional()
       .default(DocumentValidationRule.PAGE_SIZE_DEFAULT),
     // No schema default: a missing scope stays absent and the backend reads
-    // it as `owned`, so a caller that builds this query for owned documents
+    // it as `all`, so a caller that builds this query for the default list
     // need not name the scope.
     scope: z.enum(DocumentListScope).optional(),
     // The filters and the order (ADR-0012, decisions 1 and 3). No default:
     // a missing filter filters nothing, a missing sort is
-    // getDefaultDocumentListSort(scope).
+    // getDefaultDocumentListSort(scope). The `owner` filter went with the
+    // shared-only list (ADR-0013, decision 6): like any key not listed
+    // here, it is dropped.
     edited: z.enum(DocumentEditedWithin).optional(),
     title: listText.optional(),
-    owner: listText.optional(),
     q: listText.optional(),
     sort: z.enum(DocumentListSort).optional(),
   })
-  .superRefine(({ owner, scope, sort }, context) => {
-    // Only a shared document has an owner other than the caller.
-    if (owner !== undefined && scope !== DocumentListScope.SHARED) {
-      context.addIssue({
-        code: "custom",
-        message: "owner requires scope=shared",
-        path: ["owner"],
-      });
-    }
-
+  .superRefine(({ scope, sort }, context) => {
     // Only a document in Trash has a `trashed_at` to order by.
     if (
       sort !== undefined &&

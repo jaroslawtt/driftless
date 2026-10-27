@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  DocumentAccess,
-  DocumentRole,
-  DocumentValidationRule,
-} from "../enums/enums";
+import { DocumentAccess, DocumentValidationRule } from "../enums/enums";
 
 // One row of a document list: no content, its first lines as `excerpt`
 // (getDocumentExcerpt) instead. Every row of every list carries its owner
@@ -44,22 +40,4 @@ const documentListResponse = z.object({
   ...listPage,
 });
 
-// A row of GET /documents?scope=shared: a document someone shared with the
-// caller (ADR-0008), whose access is always a member's role.
-const documentSharedSummary = documentSummary.extend({
-  access: z.enum(DocumentRole),
-});
-
-// GET /documents?scope=shared: the same page as documentListResponse, of
-// the documents the caller is a member of.
-const documentSharedListResponse = z.object({
-  items: z.array(documentSharedSummary),
-  ...listPage,
-});
-
-export {
-  documentListResponse,
-  documentSharedListResponse,
-  documentSharedSummary,
-  documentSummary,
-};
+export { documentListResponse, documentSummary };

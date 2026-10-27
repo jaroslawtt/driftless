@@ -35,7 +35,8 @@ const documentMemberModel = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.documentId, table.userId] }),
-    // For GET /documents?scope=shared and the cascade on user delete; the
+    // For the member ids of GET /documents' default list (ADR-0013,
+    // decision 7) and the cascade on user delete; the
     // primary key serves a document's members.
     index("document_members_user_id_index").on(table.userId),
     check(

@@ -12,7 +12,7 @@ import { getNewDocumentPath } from "~/libs/helpers/helpers";
 const HEADING_ID = "documents-empty-heading";
 
 const EMPTY_STATES = {
-  [DocumentListScope.OWNED]: {
+  [DocumentListScope.ALL]: {
     icon: "file",
     heading: "No documents yet",
     text: "Documents you create or that others share with you show up here, the most recently edited first.",

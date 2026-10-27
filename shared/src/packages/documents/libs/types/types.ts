@@ -17,8 +17,6 @@ export { type DocumentInlineNode } from "./document-inline-node.type";
 export { type DocumentListQueryDto } from "./document-list-query-dto.type";
 export {
   type DocumentListResponseDto,
-  type DocumentSharedListResponseDto,
-  type DocumentSharedSummaryDto,
   type DocumentSummaryDto,
 } from "./document-list-response-dto.type";
 export { type DocumentListScopeValue } from "./document-list-scope-value.type";

@@ -231,7 +231,7 @@ const generateDocumentsMetadata = async ({
 
   return {
     title:
-      tab === DocumentListScope.OWNED
+      tab === DocumentListScope.ALL
         ? "Syncpad"
         : `${DOCUMENTS_TAB_TITLES[tab]} · Syncpad`,
   };

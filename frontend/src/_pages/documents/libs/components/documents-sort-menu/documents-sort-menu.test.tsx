@@ -26,7 +26,7 @@ type Options = {
 };
 
 const renderMenu = ({
-  tab = "owned",
+  tab = "all",
   view = "cards",
   query = {},
 }: Options = {}): HTMLElement => {
@@ -205,8 +205,8 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
   });
 
   it.each([
-    ["owned", "title-desc", "Title"],
-    ["owned", "edited-asc", "Last edited"],
+    ["all", "title-desc", "Title"],
+    ["all", "edited-asc", "Last edited"],
     ["trashed", "deleted-asc", "Deleted"],
   ] as const)(
     "%s, sort=%s: повторный выбор отмеченного ключа «%s» не сбрасывает направление",

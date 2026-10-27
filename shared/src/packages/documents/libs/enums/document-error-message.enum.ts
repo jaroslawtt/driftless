@@ -17,9 +17,8 @@ const DocumentErrorMessage = {
   // GET /documents with a key of documentListQueryValidationSchema that is
   // invalid or repeated: a `page` or `pageSize` out of range or not a
   // number, an unknown `scope`, `edited` or `sort`, a text filter that is
-  // empty, too long or holds a control character, `owner` without
-  // `scope=shared` or `deleted-*` without `scope=trashed` (ADR-0012,
-  // decision 1).
+  // empty, too long or holds a control character, or `deleted-*` without
+  // `scope=trashed` (ADR-0012, decision 1).
   INVALID_QUERY: "Invalid list query",
   // The owner changed the role of a user who is not a member.
   MEMBER_NOT_FOUND: "Member not found",

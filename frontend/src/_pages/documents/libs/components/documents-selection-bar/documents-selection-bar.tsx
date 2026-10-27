@@ -20,7 +20,7 @@ const BUTTON_CLASS =
 // Spaces and sharing from the list have no screens yet, so these keep the
 // design's look, marked unavailable. They belong to active documents only.
 const INERT_ACTIONS = {
-  [DocumentListScope.OWNED]: ["Move to space", "Share"],
+  [DocumentListScope.ALL]: ["Move to space", "Share"],
   [DocumentListScope.ARCHIVED]: [],
   [DocumentListScope.TRASHED]: [],
 } as const satisfies Record<DocumentsTab, readonly string[]>;

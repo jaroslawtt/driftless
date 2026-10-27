@@ -2,8 +2,8 @@ import {
   COLLABORATION_FRAGMENT_NAME,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
+  documentListResponseValidationSchema,
   documentMemberResponseValidationSchema,
-  documentSharedListResponseValidationSchema,
   documentSharingResponseValidationSchema,
   encodeCollaborationState,
   shareLinkJoinResponseValidationSchema,
@@ -375,17 +375,18 @@ describe("GET /documents?scope=", () => {
     });
   };
 
-  test("shared: only the documents the caller is a member of, with owner and access", async () => {
+  // The shared-only list is gone (ADR-0013, decision 6): a member finds the
+  // shared document in the default list, with its owner and their role.
+  test("a member's default list: the shared document with its owner and the member's role", async () => {
     const { document, editor, owner, viewer } = await sharedDocument();
-    const ownOfEditor = await createDocument(editor, "Mine");
     // A document of the owner's the editor is not a member of.
-    await createDocument(owner, "Private");
+    const unshared = await createDocument(owner, "Private");
 
-    const response = await list(editor, "?scope=shared");
+    const response = await list(editor, "");
     const body = (await response.json()) as ListBody;
 
     expect(response.status).toBe(200);
-    expectSchema(documentSharedListResponseValidationSchema, body);
+    expectSchema(documentListResponseValidationSchema, body);
     expect(body).toEqual({
       items: [
         {
@@ -406,27 +407,20 @@ describe("GET /documents?scope=", () => {
       page: 1,
       pageSize: 8,
     });
-    expect(body.items.map((item) => item["id"])).not.toContain(ownOfEditor.id);
 
-    const viewerBody = (await (
-      await list(viewer, "?scope=shared")
-    ).json()) as ListBody;
-    expect(viewerBody.items[0]?.["access"]).toBe("viewer");
+    const viewerBody = (await (await list(viewer, "")).json()) as ListBody;
+    expect(viewerBody.items.map((item) => item["access"])).toEqual(["viewer"]);
 
-    // The owner's shared list holds none of their own documents.
-    const ownerBody = (await (
-      await list(owner, "?scope=shared")
-    ).json()) as ListBody;
-    expect(ownerBody).toEqual({
-      items: [],
-      total: 0,
-      unfilteredTotal: 0,
-      page: 1,
-      pageSize: 8,
-    });
+    // The owner's default list holds their own documents, as the owner.
+    const ownerBody = (await (await list(owner, "")).json()) as ListBody;
+    expect(
+      Object.fromEntries(
+        ownerBody.items.map((item) => [item["id"], item["access"]]),
+      ),
+    ).toEqual({ [document.id]: "owner", [unshared.id]: "owner" });
   });
 
-  test("shared: pages and the total, newest update first", async () => {
+  test("a member's default list: pages and the total, newest update first", async () => {
     const owner = await signUp();
     const member = await signUp();
     const documents = [
@@ -445,10 +439,10 @@ describe("GET /documents?scope=", () => {
     }
 
     const first = (await (
-      await list(member, "?scope=shared&page=1&pageSize=2")
+      await list(member, "?page=1&pageSize=2")
     ).json()) as ListBody;
     const second = (await (
-      await list(member, "?scope=shared&page=2&pageSize=2")
+      await list(member, "?page=2&pageSize=2")
     ).json()) as ListBody;
 
     expect(first.items.map((item) => item["title"])).toEqual(["C", "B"]);
@@ -459,7 +453,7 @@ describe("GET /documents?scope=", () => {
 
   // ADR-0013, decision 1: the default list holds the caller's own and
   // shared active documents.
-  test("owned and no scope: the caller's own and shared active documents", async () => {
+  test("all and no scope: the caller's own and shared active documents", async () => {
     const { document, editor, owner } = await sharedDocument();
     const own = await createDocument(editor, "Mine");
     // The owner's documents the editor is no member of, or that left the
@@ -482,7 +476,7 @@ describe("GET /documents?scope=", () => {
       .set({ trashedAt: new Date() })
       .where(eq(documentModel.id, trashed.id));
 
-    for (const query of ["", "?scope=owned"]) {
+    for (const query of ["", "?scope=all"]) {
       const body = (await (await list(editor, query)).json()) as ListBody;
       const listed = body.items.map((item) => item["id"]);
 
@@ -543,7 +537,10 @@ describe("GET /documents?scope=", () => {
     for (const query of [
       "?scope=other",
       "?scope=",
-      "?scope=owned&scope=shared",
+      "?scope=all&scope=archived",
+      // Gone (ADR-0013, decisions 6 and 8).
+      "?scope=shared",
+      "?scope=owned",
     ]) {
       const response = await list(user, query);
 
@@ -1004,7 +1001,7 @@ describe("without a session", () => {
       { method: "PATCH", path: `/documents/${id}/members/${id}` },
       { method: "DELETE", path: `/documents/${id}/members/${id}` },
       { method: "POST", path: "/share-links/some-token/join" },
-      { method: "GET", path: "/documents?scope=shared" },
+      { method: "GET", path: "/documents" },
     ];
 
     for (const { method, path } of routes) {

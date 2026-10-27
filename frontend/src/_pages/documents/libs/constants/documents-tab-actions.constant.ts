@@ -9,7 +9,7 @@ import { type DocumentAction, type DocumentsTab } from "../types/types";
 // user has no "…" menu and no checkbox (ADR-0013, decision 5). The backend
 // still refuses another's id with 403.
 const DOCUMENTS_TAB_ACTIONS = {
-  [DocumentListScope.OWNED]: ["archive", "trash"],
+  [DocumentListScope.ALL]: ["archive", "trash"],
   [DocumentListScope.ARCHIVED]: ["unarchive", "trash"],
   [DocumentListScope.TRASHED]: ["restore", "purge"],
 } as const satisfies Record<DocumentsTab, readonly DocumentAction[]>;

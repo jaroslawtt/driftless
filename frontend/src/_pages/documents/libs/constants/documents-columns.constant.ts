@@ -29,7 +29,7 @@ const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 // decision 4) only on "All documents": the archive and Trash hold only the
 // user's own documents. One choice covers every tab.
 const DOCUMENTS_TAB_COLUMNS = {
-  [DocumentListScope.OWNED]: [OWNER, VERSIONS, CREATED, LAST_EDITED],
+  [DocumentListScope.ALL]: [OWNER, VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.ARCHIVED]: [VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.TRASHED]: [
     VERSIONS,

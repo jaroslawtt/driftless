@@ -6,7 +6,6 @@ import {
   documentListQueryValidationSchema,
   documentListResponseValidationSchema,
   documentResponseValidationSchema,
-  documentSharedListResponseValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 
 // Archive and Trash (ADR-0011): the body of the four bulk routes, the two
@@ -55,7 +54,7 @@ describe("documentBulkValidationSchema", () => {
 });
 
 describe("archivedAt and trashedAt in document answers", () => {
-  it("a list item and a shared list item carry both, ISO or null", () => {
+  it("a list item carries both, ISO or null", () => {
     const page = { total: 1, unfilteredTotal: 1, page: 1, pageSize: 8 };
     const withoutArchivedAt = Object.fromEntries(
       Object.entries(summary).filter(([key]) => key !== "archivedAt"),
@@ -68,7 +67,7 @@ describe("archivedAt and trashedAt in document answers", () => {
       }).success,
     ).toBe(true);
     expect(
-      documentSharedListResponseValidationSchema.safeParse({
+      documentListResponseValidationSchema.safeParse({
         items: [{ ...summary, access: "editor" }],
         ...page,
       }).success,
@@ -112,10 +111,9 @@ describe("archivedAt and trashedAt in document answers", () => {
 });
 
 describe("list scopes and the retention", () => {
-  it("GET /documents takes the four scopes and nothing else", () => {
+  it("GET /documents takes the three scopes and nothing else", () => {
     expect(Object.values(DocumentListScope)).toEqual([
-      "owned",
-      "shared",
+      "all",
       "archived",
       "trashed",
     ]);
@@ -126,9 +124,13 @@ describe("list scopes and the retention", () => {
       );
     }
 
-    expect(
-      documentListQueryValidationSchema.safeParse({ scope: "other" }).success,
-    ).toBe(false);
+    // `shared` and `owned` are gone (ADR-0013, decisions 6 and 8): the
+    // shared documents are in the default list, now named `all`.
+    for (const scope of ["other", "shared", "owned"]) {
+      expect(
+        documentListQueryValidationSchema.safeParse({ scope }).success,
+      ).toBe(false);
+    }
   });
 
   it("a document stays in Trash for 30 days", () => {

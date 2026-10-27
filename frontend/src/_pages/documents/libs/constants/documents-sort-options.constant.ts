@@ -60,7 +60,7 @@ const DOCUMENTS_SORT_KEYS = {
 // "Deleted", its default, first; the other tabs have no `deleted-*`
 // (their documents have no `trashed_at`).
 const DOCUMENTS_TAB_SORT_KEYS = {
-  [DocumentListScope.OWNED]: ["edited", "created", "title"],
+  [DocumentListScope.ALL]: ["edited", "created", "title"],
   [DocumentListScope.ARCHIVED]: ["edited", "created", "title"],
   [DocumentListScope.TRASHED]: ["deleted", "edited", "created", "title"],
 } as const satisfies Record<DocumentsTab, readonly DocumentsSortKey[]>;

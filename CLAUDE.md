@@ -35,9 +35,12 @@ its first screens (`/sign-in`, `/sign-up`, and `/` — the Documents screen
 behind sign-in: the user's documents from `GET /documents` (`getDocuments`,
 `frontend/src/packages/documents/api/`): "All documents", the user's own
 and shared active documents in one list (ADR-0013, decisions 1 and 3;
-ticket unified-documents-list/02, its «Решения»). There is no "Shared
-with me" tab: `/?tab=shared` opens "All documents" without a redirect,
-as any unknown `tab` does. Each row is built from the item's `owner` and
+ticket unified-documents-list/02, its «Решения»), the `tab` and `scope`
+`all` (`DocumentListScope.ALL`). ADR-0013 removed the separate tab of
+documents shared with the user, its `scope` and its owner filter
+(decisions 3, 6 and 8; ticket unified-documents-list/05): an old link to
+that tab opens "All documents" without a redirect, as any unknown `tab`
+does. Each row is built from the item's `owner` and
 `access` (`getDocumentListItems`): `sharing` is `null` for the user's
 own, else `{ ownerEmail, ownerFullName, role }`. A shared row (ADR-0013,
 decision 4; ticket unified-documents-list/03, its «Решено при
@@ -55,8 +58,7 @@ design's "Shared" badge (`SharedBadge`, drawn as the editor's
 `ArchivedBadge`): outside the link, whose name stays the title, `shrink-0`
 while the title is cut, read as plain text, there with "Owner" hidden
 too. A shared row has no "…" menu and no selection checkbox (ticket
-unified-documents-list/04, below). `getSharedDocuments` is still exported but
-called nowhere (ticket 05 removes it with `scope=shared`) —
+unified-documents-list/04, below) —
 "Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
 by
@@ -85,7 +87,9 @@ the edit time's places under the heading "Recently deleted", in the
 table the dated column is "Deleted" (both labels) instead of "Last
 edited", and the header's sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
-list and the banner name the same day. Any other `tab` (a repeated one too, and `shared`) is "All documents"; the
+list and the banner name the same day. Any other `tab` (a repeated one
+too, and `owned`, the default tab's name before ADR-0013, decision 8) is
+"All documents"; the
 sidebar shows the count only on the current tab's item, from that list's
 `unfilteredTotal`, so the screen makes one list request. Filters, order
 and search live in the URL (ADR-0012, decision 5; ticket
@@ -99,8 +103,8 @@ defaults: empty or blank text, the tab's default sort
 `documentListQueryValidationSchema` with the tab as `scope`: an invalid,
 empty, repeated or misplaced key (`sort=deleted-*` off Trash) and the
 default sort are absent, the others stay, so the page never sends a
-query the backend refuses; `owner` is read on no tab (ADR-0013, decision
-6), so an old "Shared with me" URL drops it. The page passes them to
+query the backend refuses; any other key of the URL is not read. The
+page passes them to
 `getDocuments`, the redirect from a
 page past the last one keeps them, and so do the view switch, the page
 links and the row actions' return path; the sidebar's tab links drop
@@ -349,14 +353,17 @@ indexes, `(title gin_trgm_ops)` and `(excerpt gin_trgm_ops)` (migrations
 **the database must provide the `pg_trgm` extension and the ICU collation
 `und-x-icu`** (the local `postgres:18-alpine` has both). All its routes sit behind
 `sessionPlugin`, `POST /documents` also behind a 2 MiB body limit (413).
-`GET /documents?page=&pageSize=&scope=&edited=&title=&owner=&q=&sort=`
+`GET /documents?page=&pageSize=&scope=&edited=&title=&q=&sort=`
 (ADR-0012; page from 1, default 1; pageSize
-1–50, default 8; scope `owned`, `shared`, `archived` or `trashed`
-(`DocumentListScope`), absent means `owned`; the filters `edited` (`today`,
+1–50, default 8; scope `all`, `archived` or `trashed`
+(`DocumentListScope`), absent means `all`; ADR-0013, decisions 6 and 8,
+removed the scope of the documents shared with the caller, now in `all`,
+with its owner filter, and renamed `owned` to `all`, so both old values
+are 422 and an `owner` key is ignored like any key the schema does not
+name; the filters `edited` (`today`,
 `7d`, `30d`: `DocumentEditedWithin`, `updated_at` on or after the start of
 the current UTC date in the database's clock, minus 0, 6 or 29 days),
-`title` (substring of the title), `owner` (substring of the owner's email,
-`scope=shared` only) and `q` (substring of the title or of the excerpt):
+`title` (substring of the title) and `q` (substring of the title or of the excerpt):
 texts trimmed, 1–200 characters (`DocumentValidationRule.LIST_TEXT_MAX_LENGTH`),
 no control characters, matched with `ILIKE '%…%'` after
 `escapeLikePattern` (`backend/src/libs/helpers/`: `\`, `%`, `_` are
@@ -366,7 +373,7 @@ the last two `scope=trashed` only), absent means
 `getDefaultDocumentListSort(scope)` (shared: `deleted-desc` on Trash, else
 `edited-desc`); `id` follows every key in the same direction, a title sorts
 `COLLATE "und-x-icu"` (`apple < Eagle < Éclair < Zebra`); anything
-else, `1e1`, `""`, a text of spaces, `owner` without `scope=shared`,
+else, `1e1`, `""`, a text of spaces,
 `deleted-*` without `scope=trashed` and a repeated key of the schema
 included, is 422 `{ message: "Invalid list query" }`; the rules between
 keys live in the schema's `superRefine`, so the frontend reads a query by
@@ -374,9 +381,9 @@ the same rules) answers
 `{ items, total, unfilteredTotal, page, pageSize }`
 (`documentListResponseValidationSchema`): `total` counts the rows that
 match the filters (the pages follow it), `unfilteredTotal` the list without
-`edited`, `title`, `owner` and `q` — a second count in the same
+`edited`, `title` and `q` — a second count in the same
 transaction only when one of them is set, else equal to `total` (`sort` is
-no filter); by default (and with `scope=owned`; ADR-0013, decision 1;
+no filter); by default (and with `scope=all`; ADR-0013, decision 1;
 ticket unified-documents-list/01, its «Решения») the caller's own and
 shared active documents (neither archived nor in Trash; owner, or a member
 in `document_members`) in one list, by `updated_at desc, id desc` — one
@@ -392,11 +399,7 @@ two or `null`; `owner` the document's owner, the caller for their own;
 scope; `scope=archived` the caller's own
 archived documents not in Trash, in the same order (the index, rows
 of another state skipped); `scope=trashed` the caller's own documents in
-Trash by `trashed_at desc, id desc`, both with `access: "owner"`; with
-`scope=shared` the active documents the caller is a member of, in the same order
-and page, `access` always the member's role
-(`documentSharedListResponseValidationSchema`; kept until ticket
-unified-documents-list/05 removes it with the `owner` filter). The owner is
+Trash by `trashed_at desc, id desc`, both with `access: "owner"`. The owner is
 never a member row (ADR-0008), so one count over the documents counts each
 once. The list query
 selects only those columns, never `content`, and the page and both counts are
@@ -484,7 +487,8 @@ the registry's `closing` map —, so the stored content is final when the
 204 comes; a listener that throws after the commit is logged and the
 answer stays 204. Archive changes no access: an
 archived document opens and is edited as before, by its members too,
-and only leaves the `owned` and `shared` lists. Delete forever (ticket
+and only leaves the default (`all`) lists of the owner and the members.
+Delete forever (ticket
 archive-and-trash/02, its «Решения») is `POST /documents/purge`, the
 same body, limits, 204 and order of refusals (404, then 403), then any
 document not in Trash 409 `{ message: "Document is not in Trash" }`
@@ -529,7 +533,11 @@ backend before the frontend: the frontend's response schemas require
 (ADR-0012, decision 4). The frontend sends the URL's filters, `sort` and
 `q` (ticket document-filters/02) and sets `sort` from the sort menu and
 the table's headings (03) and `q` from the sidebar's search (04);
-Columns hides the table's columns by a cookie (05).
+Columns hides the table's columns by a cookie (05). The removal of the
+shared-only scope and the rename to `all` (ADR-0013, decisions 6 and 8)
+need no order: the frontend leaves the default scope out of its requests
+and asked for the shared-only list no more since ticket
+unified-documents-list/02.
 
 Sharing (ADR-0008; `backend/src/packages/document-sharing/`: models,
 repository, service, `DocumentSharingController` mounted under
@@ -538,8 +546,8 @@ repository, service, `DocumentSharingController` mounted under
 (`document_id` primary key, one link per document; `token` stored as is,
 not hashed, unique index, from `generate()` of the token package, so the
 owner can copy the link again; `role`) and `document_members`
-(`(document_id, user_id)` primary key, index `(user_id)` for
-`scope=shared`; `role`). A role is `viewer` or `editor` (`DocumentRole`,
+(`(document_id, user_id)` primary key, index `(user_id)` for the member
+ids of the default list; `role`). A role is `viewer` or `editor` (`DocumentRole`,
 shared), in the database `text` with a check constraint, not a pg enum.
 Both tables cascade on document delete, members also on user delete. The
 owner is never a member row. Owner-only routes, all behind

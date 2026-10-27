@@ -52,7 +52,7 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     editedLabel: `${String(index)} hours ago`,
     createdLabel: `${String(index)} Sep`,
     sharing:
-      tab === "owned" && index === 2
+      tab === "all" && index === 2
         ? {
             ownerEmail: "ada@example.com",
             ownerFullName: "Ada Lovelace",
@@ -73,7 +73,7 @@ const setColumnsCookie = (hiddenColumns: readonly DocumentsColumn[]): void => {
 
 // Без hiddenColumns — как без cookie: скрыта только Created.
 const renderTable = (
-  tab: DocumentsTab = "owned",
+  tab: DocumentsTab = "all",
   query: DocumentsQuery = {},
   hiddenColumns: readonly DocumentsColumn[] = ["created"],
   documents: readonly DocumentListItem[] = makeItems(tab),
@@ -147,13 +147,13 @@ describe("DocumentsTable: сортировка по заголовку (document
     // Created скрыта по умолчанию: ни один заголовок не помечен.
     ["created-desc", []],
   ] as const)("sort=%s — aria-sort %j", (sort, sorted) => {
-    renderTable("owned", { sort });
+    renderTable("all", { sort });
 
     expect(getSorted()).toEqual(sorted);
   });
 
   it("клик по Name — title-asc без page, с фильтрами; клик по Name при title-asc — title-desc", () => {
-    renderTable("owned", { q: "draft", edited: "7d" });
+    renderTable("all", { q: "draft", edited: "7d" });
 
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
     expect(router.replace).toHaveBeenLastCalledWith(
@@ -162,7 +162,7 @@ describe("DocumentsTable: сортировка по заголовку (document
     );
 
     cleanup();
-    renderTable("owned", { q: "draft", edited: "7d", sort: "title-asc" });
+    renderTable("all", { q: "draft", edited: "7d", sort: "title-asc" });
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
     expect(router.replace).toHaveBeenLastCalledWith(
       "/?view=table&q=draft&edited=7d&sort=title-desc",
@@ -180,7 +180,7 @@ describe("DocumentsTable: сортировка по заголовку (document
     );
 
     cleanup();
-    renderTable("owned", { sort: "edited-asc" });
+    renderTable("all", { sort: "edited-asc" });
     fireEvent.click(screen.getByRole("button", { name: "Last edited" }));
     expect(router.replace).toHaveBeenLastCalledWith("/?view=table", {
       scroll: false,
@@ -188,7 +188,7 @@ describe("DocumentsTable: сортировка по заголовку (document
   });
 
   it("первый клик по другой колонке — её направление по умолчанию: Last edited при title-asc — edited-desc", () => {
-    renderTable("owned", { sort: "title-asc" });
+    renderTable("all", { sort: "title-asc" });
 
     fireEvent.click(screen.getByRole("button", { name: "Last edited" }));
     expect(router.replace).toHaveBeenLastCalledWith("/?view=table", {
@@ -203,7 +203,7 @@ describe("DocumentsTable: сортировка по заголовку (document
     ["title-desc", "Last edited", "/?view=table"],
     ["created-asc", "Name", "/?view=table&sort=title-asc"],
   ] as const)("sort=%s: первый клик по «%s» — %s", (sort, column, path) => {
-    renderTable("owned", { sort });
+    renderTable("all", { sort });
 
     fireEvent.click(screen.getByRole("button", { name: column }));
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(path, {
@@ -219,7 +219,7 @@ describe("DocumentsTable: сортировка по заголовку (document
   ] as const)(
     "sort=%s: шеврон на «%s» повёрнут вверх — %s",
     (sort, column, isUp) => {
-      renderTable("owned", { sort });
+      renderTable("all", { sort });
 
       const icons = getHeader(column).querySelectorAll("svg");
 
@@ -229,13 +229,13 @@ describe("DocumentsTable: сортировка по заголовку (document
   );
 
   it("на несортированной колонке шеврона нет", () => {
-    renderTable("owned", { sort: "title-asc" });
+    renderTable("all", { sort: "title-asc" });
 
     expect(getHeader("Last edited").querySelector("svg")).toBeNull();
   });
 
   it("другая страница или порядок — выбор пуст, даже если выбранный документ снова на экране; тот же список после refresh — выбор остаётся", () => {
-    const items = makeItems("owned");
+    const items = makeItems("all");
     const renderList = (
       documents: DocumentListItem[],
       query: DocumentsQuery,
@@ -244,7 +244,7 @@ describe("DocumentsTable: сортировка по заголовку (document
       <DocumentActionsProvider path="/?view=table">
         <DocumentsColumnsProvider hiddenColumns={["created"]}>
           <DocumentsTable
-            tab="owned"
+            tab="all"
             documents={documents}
             owner={{ initials: "GH", tone: AvatarTone.DARK }}
             query={query}
@@ -341,7 +341,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   });
 
   it("ничего не скрыто — Created между Versions и Last edited, с меткой и сортировкой по клику", () => {
-    renderTable("owned", {}, []);
+    renderTable("all", {}, []);
 
     expect(getHeaderNames()).toEqual([
       "",
@@ -370,7 +370,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   });
 
   it("sort=created-asc и Created видна — aria-sort ascending на ней; второй клик — created-desc", () => {
-    renderTable("owned", { sort: "created-asc" }, []);
+    renderTable("all", { sort: "created-asc" }, []);
 
     expect(getSorted()).toEqual([["Created", "ascending"]]);
 
@@ -391,7 +391,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   ] as const)(
     "скрыты %j — шапка %j, строки без тех же ячеек",
     (hidden, headers) => {
-      renderTable("owned", {}, hidden);
+      renderTable("all", {}, hidden);
 
       expect(getHeaderNames()).toEqual(headers);
       expect(getRowTexts("Document 2")).toHaveLength(headers.length);
@@ -399,7 +399,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   );
 
   it("скрыта колонка текущей сортировки — aria-sort нет ни на одном заголовке, порядок списка тот же", () => {
-    renderTable("owned", { sort: "edited-asc" }, ["edited"]);
+    renderTable("all", { sort: "edited-asc" }, ["edited"]);
 
     expect(getSorted()).toEqual([]);
     expect(router.replace).not.toHaveBeenCalled();
@@ -415,7 +415,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   });
 
   it("Owner видна без cookie; скрыта cookie owner — ни в шапке, ни в строках", () => {
-    renderTable("owned", {}, ["owner", "created"]);
+    renderTable("all", {}, ["owner", "created"]);
 
     expect(getHeaderNames()).toEqual([
       "",
@@ -459,10 +459,10 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
 
   it.each([
     // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
-    ["owned", ["created"], 29 + 160 + 270 + 90 + 170 + 52],
-    ["owned", ["owner", "created"], 29 + 160 + 90 + 170 + 52],
+    ["all", ["created"], 29 + 160 + 270 + 90 + 170 + 52],
+    ["all", ["owner", "created"], 29 + 160 + 90 + 170 + 52],
     ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
-    ["owned", [], 29 + 160 + 270 + 90 + 120 + 170 + 52],
+    ["all", [], 29 + 160 + 270 + 90 + 120 + 170 + 52],
     ["archived", ["versions", "created", "edited"], 29 + 160 + 52],
   ] as const)(
     "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
@@ -532,7 +532,7 @@ describe("DocumentsTable: колонка Owner и бейдж Shared (ADR-0013, �
   });
 
   it("бейдж «Shared» остаётся, когда колонка Owner скрыта", () => {
-    renderTable("owned", {}, ["owner"]);
+    renderTable("all", {}, ["owner"]);
 
     expect(within(getRow("Document 2")).getByText("Shared")).toBeVisible();
   });
@@ -568,7 +568,7 @@ describe("DocumentsTable: действия только над своими ст
 
   // Страница только из документов, которыми поделились с пользователем.
   const makeSharedItems = (): DocumentListItem[] => {
-    return makeItems("owned").map((item) => ({
+    return makeItems("all").map((item) => ({
       ...item,
       sharing: {
         ownerEmail: "ada@example.com",
@@ -646,7 +646,7 @@ describe("DocumentsTable: действия только над своими ст
   });
 
   it("страница только из чужих строк: «Select all» disabled, клик ничего не выбирает, панели нет", () => {
-    renderTable("owned", {}, ["created"], makeSharedItems());
+    renderTable("all", {}, ["created"], makeSharedItems());
 
     const selectAll = getSelectAll();
 

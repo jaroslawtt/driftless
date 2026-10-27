@@ -1203,7 +1203,7 @@ describe("GET /documents", () => {
       limit: 8,
       offset: 0,
       userId: author.id,
-      scope: "owned",
+      scope: "all",
       sort: "edited-desc",
     });
 
@@ -1328,7 +1328,7 @@ describe("GET /documents", () => {
         const parameters = {
           filters: { edited: "today" },
           userId: author.id,
-          scope: "owned",
+          scope: "all",
         } as const;
 
         return [
@@ -1419,54 +1419,6 @@ describe("GET /documents", () => {
       ]);
     });
 
-    test("owner: %, _ and \\ are literal in the email", async () => {
-      const reader = await signUp();
-      const suffix = crypto.randomUUID();
-      const owners: Author[] = [];
-
-      // `_` is common in an address; unescaped it would match any character.
-      for (const local of ["owner_one", "ownerxone"]) {
-        const response = await request({
-          method: "POST",
-          path: "/auth/sign-up",
-          body: {
-            fullName: "Ada Lovelace",
-            email: `${local}-${suffix}@example.com`,
-            password: "lovelace1",
-            hasAcceptedTerms: true,
-          },
-        });
-        const body = (await response.json()) as {
-          session: { token: string };
-          user: { id: string };
-        };
-        createdUserIds.push(body.user.id);
-        expect(response.status).toBe(200);
-        owners.push({ id: body.user.id, token: body.session.token });
-      }
-
-      const [underscored, plain] = owners as [Author, Author];
-      const fromUnderscored = await titled(underscored, "Budget");
-      const fromPlain = await titled(plain, "Agenda");
-      await addMember(fromUnderscored.id, reader);
-      await addMember(fromPlain.id, reader);
-
-      expect(
-        ids(
-          await listBody(
-            reader,
-            query({ scope: "shared", owner: `owner_one-${suffix}` }),
-          ),
-        ),
-      ).toEqual([fromUnderscored.id]);
-      expect(
-        await listBody(
-          reader,
-          query({ scope: "shared", owner: `owner%one-${suffix}` }),
-        ),
-      ).toMatchObject({ total: 0, unfilteredTotal: 2 });
-    });
-
     test("unfilteredTotal counts the list's own scope on Archive and Trash", async () => {
       const author = await signUp();
       const now = new Date();
@@ -1498,11 +1450,14 @@ describe("GET /documents", () => {
         await listBody(author, query({ scope: "trashed", title: "plan" })),
       ).toMatchObject({ total: 1, unfilteredTotal: 4 });
       expect(
-        await listBody(author, query({ scope: "owned", title: "plan" })),
+        await listBody(author, query({ scope: "all", title: "plan" })),
       ).toMatchObject({ total: 1, unfilteredTotal: 1 });
     });
 
-    test("owner: part of the owner's email, on scope=shared only", async () => {
+    // The owner filter went with the shared-only list (ADR-0013, decision
+    // 6): `owner` is a key the schema does not name, ignored like any other,
+    // once or repeated, in every scope.
+    test("owner: ignored, the list not narrowed", async () => {
       const reader = await signUp();
       const first = await signUp("Alan Turing");
       const second = await signUp();
@@ -1510,39 +1465,25 @@ describe("GET /documents", () => {
       const fromSecond = await titled(second, "Agenda");
       await addMember(fromFirst.id, reader);
       await addMember(fromSecond.id, reader);
-      // The random part of the address, in capitals: emails are stored
-      // lowercased and the filter ignores case.
-      const part = (await emailOf(first)).slice(10, 30).toUpperCase();
+      const part = (await emailOf(first)).slice(10, 30);
+      const all = await listBody(reader, "");
 
-      const body = await listBody(
-        reader,
-        query({ scope: "shared", owner: part }),
-      );
+      expect(all).toMatchObject({ total: 2, unfilteredTotal: 2 });
 
-      expect(ids(body)).toEqual([fromFirst.id]);
-      expect(body).toMatchObject({ total: 1, unfilteredTotal: 2 });
-      expect(body.items[0]?.["owner"]).toEqual({
-        email: await emailOf(first),
-        fullName: "Alan Turing",
-      });
-      expect(
-        ids(
-          await listBody(reader, query({ scope: "shared", sort: "title-asc" })),
-        ),
-      ).toEqual([fromSecond.id, fromFirst.id]);
-      expect(
-        ids(
-          await listBody(
-            reader,
-            query({ scope: "shared", owner: part, q: "agenda" }),
-          ),
-        ),
-      ).toEqual([]);
+      for (const search of [
+        query({ owner: part }),
+        query({ scope: "all", owner: part }),
+        `?owner=${part}&owner=${part}`,
+        "?owner=",
+      ]) {
+        expect(await listBody(reader, search)).toEqual(all);
+      }
 
-      const owned = await list(first, query({ scope: "owned", owner: part }));
-
-      expect(owned.status).toBe(422);
-      expect(await owned.json()).toEqual({ message: "Invalid list query" });
+      for (const scope of ["archived", "trashed"]) {
+        expect(
+          await listBody(reader, query({ scope, owner: part })),
+        ).toMatchObject({ items: [], total: 0, unfilteredTotal: 0 });
+      }
     });
 
     test("sort: each value, id after an equal key in the same direction", async () => {
@@ -1708,7 +1649,7 @@ describe("GET /documents", () => {
       "?title=a&title=a",
       "?edited=today&edited=7d",
       "?sort=title-asc&sort=title-desc",
-      "?scope=shared&owner=a&owner=b",
+      "?scope=all&scope=all",
       "?title=",
       "?title=%20%20%20",
       `?title=${"a".repeat(201)}`,
@@ -1720,8 +1661,11 @@ describe("GET /documents", () => {
       "?sort=newest",
       "?sort=deleted-desc",
       "?scope=archived&sort=deleted-asc",
-      "?owner=ada",
-      "?scope=trashed&owner=ada",
+      // Gone (ADR-0013, decisions 6 and 8): the shared-only list, and the
+      // default list's old name, now `all`.
+      "?scope=shared",
+      "?scope=shared&owner=ada",
+      "?scope=owned",
     ])("422: %s", async (search) => {
       const author = await signUp();
 
@@ -1763,7 +1707,7 @@ describe("GET /documents", () => {
         const readerEmail = await emailOf(reader);
         const ownerEmail = await emailOf(owner);
 
-        for (const search of ["", query({ scope: "owned" })]) {
+        for (const search of ["", query({ scope: "all" })]) {
           const body = await listBody(reader, search);
 
           expect(ids(body)).toEqual([editable.id, own.id, readable.id]);
@@ -2237,7 +2181,7 @@ describe("archive and Trash", () => {
     return { links: links.length, members: members.length };
   };
 
-  test("archive hides a document from owned and from the members' shared, keeps it open and editable; unarchive brings it back", async () => {
+  test("archive hides a document from the owner's and the members' default lists, keeps it open and editable; unarchive brings it back", async () => {
     const owner = await signUp();
     const member = await signUp();
     const document = await createDocument(owner);
@@ -2247,9 +2191,9 @@ describe("archive and Trash", () => {
 
     await bulkOk(owner, "archive", [document.id]);
 
-    expect(await listIds(owner, "owned")).toEqual([other.id]);
+    expect(await listIds(owner, "all")).toEqual([other.id]);
     expect(await listIds(owner, "archived")).toEqual([document.id]);
-    expect(await listIds(member, "shared")).toEqual([]);
+    expect(await listIds(member, "all")).toEqual([]);
 
     for (const [user, access] of [
       [owner, "owner"],
@@ -2279,11 +2223,11 @@ describe("archive and Trash", () => {
 
     await bulkOk(owner, "unarchive", [document.id]);
 
-    expect((await listIds(owner, "owned")).sort()).toEqual(
+    expect((await listIds(owner, "all")).sort()).toEqual(
       [document.id, other.id].sort(),
     );
     expect(await listIds(owner, "archived")).toEqual([]);
-    expect(await listIds(member, "shared")).toEqual([document.id]);
+    expect(await listIds(member, "all")).toEqual([document.id]);
     expect(await lifecycle(document.id)).toEqual({
       ...before,
       archivedAt: null,
@@ -2313,9 +2257,9 @@ describe("archive and Trash", () => {
       trashedAt: expect.any(String),
     });
     expect(await listIds(owner, "trashed")).toEqual([document.id]);
-    expect(await listIds(owner, "owned")).toEqual([]);
+    expect(await listIds(owner, "all")).toEqual([]);
     expect(await listIds(owner, "archived")).toEqual([]);
-    expect(await listIds(member, "shared")).toEqual([]);
+    expect(await listIds(member, "all")).toEqual([]);
 
     const memberRead = await read(member, document.id);
     expect(memberRead.status).toBe(404);
@@ -2333,7 +2277,7 @@ describe("archive and Trash", () => {
       access: "viewer",
       trashedAt: null,
     });
-    expect(await listIds(owner, "owned")).toEqual([document.id]);
+    expect(await listIds(owner, "all")).toEqual([document.id]);
     expect(await listIds(owner, "trashed")).toEqual([]);
     expect(await lifecycle(document.id)).toEqual(before);
   });
@@ -2352,7 +2296,7 @@ describe("archive and Trash", () => {
     await bulkOk(owner, "restore", [document.id]);
 
     expect(await listIds(owner, "archived")).toEqual([document.id]);
-    expect(await listIds(owner, "owned")).toEqual([]);
+    expect(await listIds(owner, "all")).toEqual([]);
     expect((await lifecycle(document.id)).archivedAt).toEqual(archivedAt);
   });
 
@@ -2368,7 +2312,7 @@ describe("archive and Trash", () => {
     await bulkOk(owner, "trash", ids);
 
     expect((await listIds(owner, "trashed")).sort()).toEqual([...ids].sort());
-    expect(await listIds(owner, "owned")).toEqual([]);
+    expect(await listIds(owner, "all")).toEqual([]);
   });
 
   test("all or nothing: 404 before 403 before 409, and no row changes", async () => {
@@ -2572,16 +2516,16 @@ describe("archive and Trash", () => {
     expect(archived.total).toBe(3);
     expect(archived.items.map(({ id }) => id)).toEqual([c, b]);
     expect(await listIds(owner, "archived", "&pageSize=2&page=2")).toEqual([a]);
-    expect((await list(owner, "owned")).total).toBe(0);
+    expect((await list(owner, "all")).total).toBe(0);
   });
 
-  test("a member's shared list and its total drop an archived or trashed document and get it back; the member has no archive or Trash of the owner's", async () => {
+  test("a member's default list and its total drop an archived or trashed document and get it back; the member has no archive or Trash of the owner's", async () => {
     const owner = await signUp();
     const member = await signUp();
     const document = await createDocument(owner);
     await share(owner, member, document.id, "viewer");
     const shared = async () => {
-      const body = await list(member, "shared");
+      const body = await list(member, "all");
 
       return { ids: body.items.map(({ id }) => id), total: body.total };
     };
@@ -2622,7 +2566,7 @@ describe("archive and Trash", () => {
     expect(await listIds(owner, "archived")).toEqual([]);
     await bulkOk(owner, "trash", [a, b]);
     await bulkOk(owner, "restore", [a, b]);
-    expect((await listIds(owner, "owned")).sort()).toEqual([a, b].sort());
+    expect((await listIds(owner, "all")).sort()).toEqual([a, b].sort());
 
     const content: DocumentContent = {
       type: "doc",
@@ -2731,10 +2675,15 @@ describe("archive and Trash", () => {
     expect((await lifecycle(document.id)).trashedAt).toBeInstanceOf(Date);
   });
 
-  test("422: a scope that is none of the four", async () => {
+  test("422: a scope that is none of the three", async () => {
     const owner = await signUp();
 
-    for (const query of ["?scope=other", "?scope=archived&scope=trashed"]) {
+    for (const query of [
+      "?scope=other",
+      "?scope=archived&scope=trashed",
+      "?scope=shared",
+      "?scope=owned",
+    ]) {
       const response = await request({
         method: "GET",
         path: `/documents${query}`,

@@ -7,16 +7,16 @@ const LONGEST = "a".repeat(DocumentValidationRule.LIST_TEXT_MAX_LENGTH);
 
 describe("getDocumentsQuery", () => {
   it("без параметров — пустое состояние", () => {
-    expect(getDocumentsQuery({}, "owned")).toEqual({});
+    expect(getDocumentsQuery({}, "all")).toEqual({});
   });
 
   it.each([["today"], ["7d"], ["30d"]])("edited=%s", (edited) => {
-    expect(getDocumentsQuery({ edited }, "owned")).toEqual({ edited });
+    expect(getDocumentsQuery({ edited }, "all")).toEqual({ edited });
   });
 
   it("title и q — текст после trim, до 200 символов", () => {
     expect(
-      getDocumentsQuery({ title: "  plan  ", q: "100% a_b" }, "owned"),
+      getDocumentsQuery({ title: "  plan  ", q: "100% a_b" }, "all"),
     ).toEqual({ title: "plan", q: "100% a_b" });
     expect(getDocumentsQuery({ title: LONGEST }, "archived")).toEqual({
       title: LONGEST,
@@ -31,7 +31,7 @@ describe("getDocumentsQuery", () => {
       ),
     ).toEqual({ title: "plan" });
 
-    for (const tab of ["owned", "archived", "trashed"] as const) {
+    for (const tab of ["all", "archived", "trashed"] as const) {
       expect(getDocumentsQuery({ owner: "ada", title: "plan" }, tab)).toEqual({
         title: "plan",
       });
@@ -45,7 +45,7 @@ describe("getDocumentsQuery", () => {
     ["title-asc"],
     ["title-desc"],
   ])("sort=%s — на любой вкладке", (sort) => {
-    for (const tab of ["owned", "archived", "trashed"] as const) {
+    for (const tab of ["all", "archived", "trashed"] as const) {
       expect(getDocumentsQuery({ sort }, tab)).toEqual({ sort });
     }
   });
@@ -55,7 +55,7 @@ describe("getDocumentsQuery", () => {
       sort: "deleted-asc",
     });
 
-    for (const tab of ["owned", "archived"] as const) {
+    for (const tab of ["all", "archived"] as const) {
       expect(
         getDocumentsQuery({ sort: "deleted-asc", edited: "7d" }, tab),
       ).toEqual({ edited: "7d" });
@@ -63,7 +63,7 @@ describe("getDocumentsQuery", () => {
   });
 
   it("sort по умолчанию для вкладки читается как отсутствие", () => {
-    expect(getDocumentsQuery({ sort: "edited-desc" }, "owned")).toEqual({});
+    expect(getDocumentsQuery({ sort: "edited-desc" }, "all")).toEqual({});
     expect(getDocumentsQuery({ sort: "deleted-desc" }, "trashed")).toEqual({});
     expect(getDocumentsQuery({ sort: "edited-desc" }, "trashed")).toEqual({
       sort: "edited-desc",
@@ -94,13 +94,13 @@ describe("getDocumentsQuery", () => {
 
       delete expected[key];
 
-      expect(getDocumentsQuery({ ...valid, [key]: value }, "owned")).toEqual(
+      expect(getDocumentsQuery({ ...valid, [key]: value }, "all")).toEqual(
         expected,
       );
     }
 
     for (const q of ["", "  ", `${LONGEST}a`, ["a", "b"]]) {
-      expect(getDocumentsQuery({ q, title: "plan" }, "owned")).toEqual({
+      expect(getDocumentsQuery({ q, title: "plan" }, "all")).toEqual({
         title: "plan",
       });
     }
@@ -110,7 +110,7 @@ describe("getDocumentsQuery", () => {
     expect(
       getDocumentsQuery(
         { tab: "shared", view: "table", page: "2", scope: "trashed" },
-        "owned",
+        "all",
       ),
     ).toEqual({});
   });

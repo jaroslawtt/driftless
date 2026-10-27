@@ -8,7 +8,6 @@ import {
   type DocumentListResponseDto,
   DocumentListScope,
   type DocumentResponseDto,
-  type DocumentSharedListResponseDto,
   type DocumentSummaryDto,
   getDefaultDocumentListSort,
   getDocumentExcerpt,
@@ -45,14 +44,12 @@ type Constructor = {
   documentRepository: Pick<
     DocumentRepository,
     | "countOwned"
-    | "countShared"
     | "create"
     | "createForDraft"
     | "deleteTrashed"
     | "findAccessible"
     | "findLifecycleForUpdate"
     | "findOwnedPage"
-    | "findSharedPage"
     | "updateLifecycle"
   >;
 };
@@ -113,9 +110,8 @@ const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
 };
 
 // A list row as the API sends it: ISO dates, the stored excerpt, the owner
-// and the caller's access, as narrow as the row's (a member's role on the
-// shared list).
-const toDocumentSummary = <Access extends DocumentAccessValue>({
+// and the caller's access.
+const toDocumentSummary = ({
   access,
   archivedAt,
   createdAt,
@@ -124,9 +120,7 @@ const toDocumentSummary = <Access extends DocumentAccessValue>({
   trashedAt,
   updatedAt,
   ...summary
-}: DocumentSummaryObject & { access: Access }): DocumentSummaryDto & {
-  access: Access;
-} => {
+}: DocumentSummaryObject): DocumentSummaryDto => {
   return {
     ...summary,
     createdAt: createdAt.toISOString(),
@@ -293,24 +287,23 @@ class DocumentService {
     };
   }
 
-  // `owned` (the default) lists the user's own and shared active documents
-  // (ADR-0013, decision 1), `shared` the active ones the user is a member
-  // of, `archived` and `trashed` the user's own archived documents and
-  // those in Trash (ADR-0011, decision 4); every row with its owner and the
-  // user's access (ADR-0013, decision 2). The filters narrow the page
-  // and `total` alike; `unfilteredTotal` counts the list without them, by a
-  // second count in the same snapshot only when a filter is on: `sort`
-  // changes no number (ADR-0012, decision 4).
+  // `all` (the default) lists the user's own and shared active documents
+  // (ADR-0013, decisions 1 and 8), `archived` and `trashed` the user's own
+  // archived documents and those in Trash (ADR-0011, decision 4); every row
+  // with its owner and the user's access (ADR-0013, decision 2). The
+  // filters narrow the page and `total` alike; `unfilteredTotal` counts the
+  // list without them, by a second count in the same snapshot only when a
+  // filter is on: `sort` changes no number (ADR-0012, decision 4).
   public async findAll({
     page,
     pageSize,
-    scope = DocumentListScope.OWNED,
+    scope = DocumentListScope.ALL,
     sort,
     userId,
     ...filters
   }: DocumentListQueryDto & {
     userId: string;
-  }): Promise<DocumentListResponseDto | DocumentSharedListResponseDto> {
+  }): Promise<DocumentListResponseDto> {
     const window = {
       limit: pageSize,
       offset: (page - 1) * pageSize,
@@ -319,39 +312,6 @@ class DocumentService {
     const isFiltered = Object.values(filters).some(
       (value) => value !== undefined,
     );
-
-    if (scope === DocumentListScope.SHARED) {
-      const [documents, total, unfilteredTotal] = await this.readPage(
-        async (executor) => {
-          const filtered = await this.documentRepository.countShared(
-            { filters, userId },
-            executor,
-          );
-
-          return [
-            await this.documentRepository.findSharedPage(
-              { ...window, filters, userId },
-              executor,
-            ),
-            filtered,
-            isFiltered
-              ? await this.documentRepository.countShared(
-                  { filters: {}, userId },
-                  executor,
-                )
-              : filtered,
-          ] as const;
-        },
-      );
-
-      return {
-        items: documents.map((document) => toDocumentSummary(document)),
-        total,
-        unfilteredTotal,
-        page,
-        pageSize,
-      };
-    }
 
     const [documents, total, unfilteredTotal] = await this.readPage(
       async (executor) => {
