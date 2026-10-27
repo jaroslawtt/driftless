@@ -1448,45 +1448,62 @@ queue), `create-collaboration-connection.helper.test.ts` (a fake
 websocket and an in-memory room on y-protocols), the page tests with a
 fake connection.
 
-Local copies (ADR-0014, decisions 1–4, 6 and 8; ticket
-offline-resilience/01). A tab's unconfirmed changes survive closing,
-reloading or a crash of the tab: `frontend/src/libs/packages/local-copies/`
-keeps them in IndexedDB, database `driftless-local-copies` v1, store
-`copies` (key `[userId, documentKey, pageId]`: the signed-in user's id,
+Local copies (ADR-0014, decisions 1–4, 6 and 8, and its «Уточнение
+2026-10-27»; ticket offline-resilience/01). A tab's unconfirmed changes
+survive closing, reloading or a crash of the tab:
+`frontend/src/libs/packages/local-copies/` keeps them in IndexedDB,
+database `driftless-local-copies` v1. Store `copies` holds a record's head
+(key `[userId, documentKey, pageId]`: the signed-in user's id,
 `document:<id>`, and a random id of the editor page, so two tabs write two
-records; indexes `userId` and `userId_documentKey`) and store `meta`
-(created, not yet written). A record is `base` (`Y.encodeStateAsUpdate` of
-the whole Y.Doc when it was made), `updates` (every later update of the
-Y.Doc, the tab's own and the room's, merged into `base` with
-`Y.mergeUpdates` past 100), `knownClientIds`, `revision` (grows with every
-write), `schemaVersion` and `updatedAt`. `DocumentSaveProvider` of a stored
-document (owner or editor, not in Trash) makes the record with the first
-update that leaves `pendingChanges.made > confirmed`, then appends every
-update (`createLocalCopyWriter`: writes in order, updates that arrive
-while a write is out go together in the next; a record gone or a failed
-write is made again from the whole Y.Doc) and the grown `knownClientIds`,
-and deletes it when the connection's status becomes `saved`;
-`sendAfterLeaving` deletes it on its own ack. When the page opens it reads
-the user's records of the document before `createCollaborationConnection`
-and applies each (`base` and `updates`, origin `LOCAL_COPY_ORIGIN`, which
-is never written back; a record of another schema version is left alone),
-adds one to `pendingChanges.made` per record (so "Saving…" until the ack,
-and the connection's listener, made later, does not count them again),
-joins their `knownClientIds` (a room rebuilt from the JSON is
-`reloaded-elsewhere` after a reload too), then in one transaction writes
-its own record and deletes each record it read only while its `revision`
-is unchanged (a live second tab keeps its record). The sync step 2 sends
-the copy. A viewer reads and writes nothing; the page that created a
-document reads nothing. `beforeunload` asks only while a change is
-unconfirmed and the last write failed (`QuotaExceededError`, IndexedDB
-missing: then the page works as before, `console.warn` once per kind of
-failure). On any final status with a copy the status offers "Discard
-changes" in place of Reload (`hasLocalCopy`, `discardLocalChanges`: the
-page's own record and those it read, each only with an unchanged
-`revision`, are deleted, then `reloadWithoutPrompt`); Reload would apply
-the copy again and meet the same refusal. Tests use `fake-indexeddb`
-(frontend dev dependency, pinned). Drafts, "Save as a copy", Sign out and
-the Documents screen's mark are tickets 02–05 of the epic.
+records; indexes `userId` and `userId_documentKey`; `knownClientIds`,
+`revision`, which grows with every write, `schemaVersion`, `updatedAt`).
+Store `updates` holds the record's Yjs updates, one entry each (key
+`[userId, documentKey, pageId, sequence]`). Entry 0 is `base`, the whole
+Y.Doc. The rest are every later update, the tab's own and the room's,
+merged into `base` with `Y.mergeUpdates` past 100. An append writes small
+entries and the head, never `base`. Store `meta` is created, not yet
+written. `DocumentSaveProvider` of a stored document (owner or editor, not
+in Trash) uses `createLocalCopyWriter`. It makes the record (the whole
+Y.Doc) when a change of this tab is still unacknowledged a second later
+(`CREATE_DELAY`), or at once when the status is `offline` or final, or when
+the page is left with one. Online the ack usually comes first and nothing
+is written. The writer then appends every update and the grown
+`knownClientIds`: writes go in order, and updates that arrive while a write
+is out go together in the next one. A record that is gone, or a failed
+write, is made again from the whole Y.Doc. The record is deleted when the
+status becomes `saved`; a record queued before that ack is never written.
+`sendAfterLeaving` deletes it on its own ack. When the page opens, it reads
+the user's records of the document before `createCollaborationConnection`,
+waiting at most 1.5 s (`LOCAL_COPIES_READ_TIMEOUT`); after that it connects
+without them and does not apply a late answer. It applies each record
+(`base` and `updates`, origin `LOCAL_COPY_ORIGIN`, which is never written
+back; a record of another schema version is left alone). It adds one to
+`pendingChanges.made` per record, so the status says "Saving…" until the
+ack, and the connection's listener, created later, does not count them
+again. It joins their `knownClientIds`, so a room rebuilt from the JSON is
+`reloaded-elsewhere` after a reload too. Then, in one transaction, it
+writes its own record and deletes each record it read only while its
+`revision` is unchanged, so a live second tab keeps its record. Keys a page
+deleted (takeover, deletion after the ack, Discard) go to the tab's other
+pages and, through `BroadcastChannel("driftless-local-copies")` (`{ type:
+"taken", keys }`), to other tabs. A page whose changes are still
+unconfirmed writes its record again. The sync step 2 sends the copy. A
+viewer reads and writes nothing; the page that created a document reads
+nothing. `beforeunload` stays quiet only while every update is committed
+(`isWritten`: record written, last write fine, nothing buffered or in
+flight, read when the event comes). In the first second, while a write is
+out, after a failed write (`QuotaExceededError`) and without IndexedDB it
+asks, as before. Storage failures are a `console.warn`, once per kind of
+failure. On a final status with a copy the status offers "Discard changes"
+(`hasLocalCopy`, `discardLocalChanges`: the page's own record and those it
+read, each only with an unchanged `revision`, are deleted, then
+`reloadWithoutPrompt`). Reload stays beside it only on `rate-limited`,
+`protocol-conflict`, `cannot-open`, `closed` and `content-error`
+(`RELOADS_COPY`), where the refusal was not about the copy; elsewhere
+Reload would apply the copy again and meet the same refusal. Tests use
+`fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
+for `IDBKeyRange`). Drafts, "Save as a copy", Sign out and the Documents
+screen's mark are tickets 02–05 of the epic.
 
 Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 «Решения»). There is no autosave, no `PATCH` and no 409 any more. On
