@@ -23,9 +23,10 @@ type LocalCopyWriter = {
   // The user drops the changes: the same deletions, then nothing more is
   // written. Resolves once they are done.
   discard: () => Promise<void>;
-  // Nothing more is written or deleted, and the record stays as it is: the
-  // browser's session now belongs to another user, whose page this is not
-  // (ADR-0014, «Уточнение 2026-10-27»).
+  // The browser's session now belongs to another user, whose page this is
+  // not (ADR-0014, «Уточнение 2026-10-27»): what the page wrote before goes
+  // into the record (a record waiting for CREATE_DELAY is made, buffered
+  // updates are written), then nothing more is written or deleted.
   close: () => void;
   hasCopy: () => boolean;
   // Every update so far is committed to the store: closing the tab loses

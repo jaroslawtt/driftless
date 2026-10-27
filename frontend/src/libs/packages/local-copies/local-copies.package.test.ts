@@ -294,6 +294,42 @@ describe("local-copies: запись страницы", () => {
 
     expect(after?.revision).toBe(before?.revision);
     expect(after?.updates).toEqual([]);
+    expect(writer.isWritten()).toBe(true);
+  });
+
+  it("close(): обновления, сделанные до него, дописываются в запись; потом isWritten", async () => {
+    const writer = await createWritten();
+    const update = new Uint8Array([0, 0]);
+
+    writer.save(update);
+    writer.save(update);
+    writer.close();
+
     expect(writer.isWritten()).toBe(false);
+
+    await flush();
+
+    const [after] = await read();
+
+    expect(after?.updates).toHaveLength(2);
+    expect(writer.isWritten()).toBe(true);
+  });
+
+  it("close() при записи, ждущей своей секунды: запись заводится сразу, со всем Y.Doc", async () => {
+    const document = new Y.Doc();
+    const writer = createWriter("page-1", document);
+
+    document.getText("t").insert(0, "b");
+    writer.save(null);
+    writer.close();
+    await flush();
+
+    const [copy] = await read();
+    const restored = new Y.Doc();
+
+    Y.applyUpdate(restored, copy?.base ?? new Uint8Array([0, 0]));
+
+    expect(restored.getText("t").toString()).toBe("b");
+    expect(writer.isWritten()).toBe(true);
   });
 });

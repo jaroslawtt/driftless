@@ -136,6 +136,50 @@ const createLocalCopyWriter = ({
     });
   };
 
+  // Updates that arrive while a write is out go together in the next one,
+  // so a slow disk never builds a queue of single updates.
+  const queueFlush = (): void => {
+    if (isFlushQueued) {
+      return;
+    }
+
+    isFlushQueued = true;
+
+    const generation = removals;
+
+    void enqueue(async () => {
+      isFlushQueued = false;
+
+      const updates = buffer;
+
+      buffer = [];
+
+      // Removed on purpose since: the room has them.
+      if (generation !== removals) {
+        return;
+      }
+
+      if (
+        await appendLocalUpdates({
+          key,
+          updates,
+          knownClientIds: [...knownClientIds],
+        })
+      ) {
+        settle(true);
+
+        return;
+      }
+
+      // The record is gone (another tab took it over, an earlier write
+      // failed) or this write failed: made anew with the whole Y.Doc,
+      // unless the page removed it on purpose meanwhile.
+      if (generation === removals) {
+        startCreate();
+      }
+    });
+  };
+
   const listener: TakenListener = {
     key,
     onTaken: () => {
@@ -240,48 +284,7 @@ const createLocalCopyWriter = ({
       }
 
       writtenClientIds = knownClientIds.size;
-
-      // Updates that arrive while a write is out go together in the next
-      // one, so a slow disk never builds a queue of single updates.
-      if (isFlushQueued) {
-        return;
-      }
-
-      isFlushQueued = true;
-
-      const generation = removals;
-
-      void enqueue(async () => {
-        isFlushQueued = false;
-
-        const updates = buffer;
-
-        buffer = [];
-
-        // Removed on purpose since: the room has them.
-        if (generation !== removals) {
-          return;
-        }
-
-        if (
-          await appendLocalUpdates({
-            key,
-            updates,
-            knownClientIds: [...knownClientIds],
-          })
-        ) {
-          settle(true);
-
-          return;
-        }
-
-        // The record is gone (another tab took it over, an earlier write
-        // failed) or this write failed: made anew with the whole Y.Doc,
-        // unless the page removed it on purpose meanwhile.
-        if (generation === removals) {
-          startCreate();
-        }
-      });
+      queueFlush();
     },
     createNow: (): void => {
       if (createTimer !== null && !isStopped) {
@@ -301,14 +304,23 @@ const createLocalCopyWriter = ({
       return forget();
     },
     close: (): void => {
+      if (isStopped) {
+        return;
+      }
+
+      // What the page wrote before the session changed hands is the first
+      // user's, and goes into their record: a record waiting for its second
+      // is made now, buffered updates are written; then nothing more.
+      if (createTimer !== null) {
+        startCreate();
+      } else if (exists && buffer.length > 0) {
+        queueFlush();
+      }
+
       isStopped = true;
-      cancelCreate();
-      removals += 1;
-      buffer = [];
     },
     hasCopy,
     isWritten: (): boolean =>
-      !isStopped &&
       exists &&
       createTimer === null &&
       buffer.length === 0 &&
