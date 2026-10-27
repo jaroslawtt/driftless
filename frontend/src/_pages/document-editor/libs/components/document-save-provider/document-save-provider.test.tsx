@@ -2,13 +2,12 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
-import { type FC, StrictMode } from "react";
+import { type FC, type ReactElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { type CollaborationConnection } from "../../helpers/create-collaboration-connection.helper";
 import { reloadPage } from "../../helpers/reload-page.helper";
-import { documentCreateAction } from "~/packages/documents/documents";
 import {
   type CollaborationConnectionState,
   type CollaborationFinalStatus,
@@ -19,14 +18,15 @@ import {
   useDocumentSave,
 } from "./document-save-provider";
 import {
+  appendLocalUpdates,
+  createLocalCopy,
+} from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import {
   type LocalCopy,
   type LocalCopyKey,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
-import {
-  appendLocalUpdates,
-  createLocalCopy,
-} from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import { documentCreateAction } from "~/packages/documents/documents";
 
 // Присутствие страницы (тикет collaboration/04) и локальная копия
 // неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
@@ -1003,7 +1003,7 @@ describe("DocumentSaveProvider: локальная копия", () => {
 });
 
 describe("DocumentSaveProvider: локальная копия — края", () => {
-  const renderTree = (isTrashed: boolean): JSX.Element => (
+  const renderTree = (isTrashed: boolean): ReactElement => (
     <StrictMode>
       <DocumentSaveProvider
         document={DOCUMENT}

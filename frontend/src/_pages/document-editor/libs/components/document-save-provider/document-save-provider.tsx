@@ -319,7 +319,10 @@ const applyLocalCopies = (
         applyUpdate(trial, update);
       }
 
-      if (trial.store.pendingStructs !== null || trial.store.pendingDs !== null) {
+      if (
+        trial.store.pendingStructs !== null ||
+        trial.store.pendingDs !== null
+      ) {
         throw new Error("The local copy lacks structs its updates need");
       }
 

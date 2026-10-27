@@ -163,9 +163,7 @@ describe("collaborationTicketAction", () => {
   });
 
   it("ответ без id пользователя (backend старше frontend) — ошибка", async () => {
-    const { userId: _userId, ...withoutUserId } = ANSWER;
-
-    stubFetch(200, withoutUserId);
+    stubFetch(200, { ...ANSWER, userId: undefined });
 
     expect(
       await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),

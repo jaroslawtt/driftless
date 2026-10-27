@@ -231,9 +231,9 @@ describe("local-copies: запись страницы", () => {
       "page-1",
       "page-2",
     ]);
-    expect(
-      after.find(({ pageId }) => pageId === "page-1")?.revision,
-    ).not.toBe(taken?.revision);
+    expect(after.find(({ pageId }) => pageId === "page-1")?.revision).not.toBe(
+      taken?.revision,
+    );
   });
 
   it("сообщение другой вкладки (BroadcastChannel) о перехваченной записи — страница пишет её заново", async () => {

@@ -238,8 +238,7 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   const isFinal = isCollaborationFinal(status);
   const isProblemStatus = isFinal || status === "offline";
   const copyActions = getCopyActions(status);
-  const canDiscard =
-    isFinal && onDiscard !== null && copyActions !== "reload";
+  const canDiscard = isFinal && onDiscard !== null && copyActions !== "reload";
   const canReload =
     isFinal &&
     (!canDiscard || copyActions === "both") &&
