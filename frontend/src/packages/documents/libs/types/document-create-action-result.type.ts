@@ -7,6 +7,9 @@ type DocumentCreateActionResult =
   // draft's key already had one (200), which the backend answers with that
   // document (ticket collaboration-debt/02).
   | { status: "success"; data: DocumentSaveResponse; created: boolean }
+  // The session cookie is another user's than the page's: nothing was
+  // created.
+  | { status: "session-changed" }
   | DocumentSaveFailure;
 
 export { type DocumentCreateActionResult };

@@ -1,6 +1,11 @@
 "use server";
-import { ApiPath, documentCreateValidationSchema } from "@shared/index";
-import { type z } from "zod";
+import {
+  ApiPath,
+  AuthApiPath,
+  authMeResponseValidationSchema,
+  documentCreateValidationSchema,
+} from "@shared/index";
+import { z } from "zod";
 import {
   toDocumentSaveFailure,
   toDocumentSaveResponse,
@@ -21,15 +26,46 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // come back as their own results (toDocumentSaveFailure), every other
 // failure — a 403 or a 404 included — as an error the editor offers to
 // retry.
+//
+// `expectedUserId` is the user the page was drawn for. The session cookie
+// may belong to another user by now (signed out and in again in another
+// tab while the draft stayed open), and POST /documents would make that
+// user a document with the first one's text. So the action first asks GET
+// /auth/me with the same cookie the POST carries — one request reads it
+// once, so both go with one token — and answers session-changed, without
+// the POST, when it names someone else (ticket offline-resilience/02).
 const CREATED_STATUS_CODE = 201;
+
+const expectedUserIdValidationSchema = z.string().min(1);
 
 const documentCreateAction = async (
   payload: z.input<typeof documentCreateValidationSchema>,
+  expectedUserId: string,
 ): Promise<DocumentCreateActionResult> => {
   const request = documentCreateValidationSchema.safeParse(payload);
 
   if (!request.success) {
     return toRejectedPayloadFailure(payload);
+  }
+
+  if (!expectedUserIdValidationSchema.safeParse(expectedUserId).success) {
+    return { status: "invalid" };
+  }
+
+  const me = await requestApiWithSession(`${ApiPath.AUTH}${AuthApiPath.ME}`, {
+    method: "GET",
+  });
+  const sessionUser =
+    me.status === "error"
+      ? null
+      : authMeResponseValidationSchema.safeParse(me.data);
+
+  if (sessionUser === null || !sessionUser.success) {
+    return { status: "error", message: GENERIC_ERROR_MESSAGE };
+  }
+
+  if (sessionUser.data.user.id !== expectedUserId) {
+    return { status: "session-changed" };
   }
 
   const result = await requestApiWithSession(ApiPath.DOCUMENTS, {
