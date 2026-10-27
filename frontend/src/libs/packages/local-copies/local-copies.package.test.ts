@@ -1,12 +1,16 @@
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
   appendLocalUpdates,
   createLocalCopy,
+  createLocalCopyWriter,
   deleteLocalCopies,
   deleteLocalCopy,
   type LocalCopyKey,
+  type LocalCopyWriter,
   readLocalCopies,
 } from "./local-copies";
 
@@ -182,7 +186,7 @@ describe("local-copies: условное удаление", () => {
       knownClientIds: [9],
     });
 
-    expect(await deleteLocalCopies(read)).toBe(true);
+    expect(await deleteLocalCopies(read)).toEqual([getKey("page-1")]);
 
     const left = await readLocalCopies({
       userId: USER_ID,
@@ -221,7 +225,7 @@ describe("local-copies: база не открывается", () => {
       await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
     ).toEqual([]);
     expect(await deleteLocalCopy(getKey("page-1"))).toBe(false);
-    expect(await deleteLocalCopies([])).toBe(false);
+    expect(await deleteLocalCopies([])).toBeNull();
   });
 
   it("open с ошибкой: функции не бросают, чтение пустое, предупреждение в console.warn", async () => {
@@ -252,5 +256,231 @@ describe("local-copies: база не открывается", () => {
     expect(await createCopy(getKey("page-1"), new Uint8Array([0, 0]))).toBe(
       false,
     );
+  });
+});
+
+// Сколько записей в store, без обёртки пакета.
+const countRaw = (store: "copies" | "updates"): Promise<number> => {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("driftless-local-copies", 1);
+
+    request.onsuccess = (): void => {
+      const database = request.result;
+      const count = database.transaction(store).objectStore(store).count();
+
+      count.onsuccess = (): void => {
+        database.close();
+        resolve(count.result);
+      };
+    };
+    request.onerror = (): void => {
+      reject(request.error ?? new Error("open"));
+    };
+  });
+};
+
+const settle = (ms = 30): Promise<void> => {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+};
+
+describe("local-copies: раскладка", () => {
+  it("дописывание кладёт обновление отдельной записью: base не переписывается", async () => {
+    const big = new Y.Doc();
+
+    big.getText("t").insert(0, "x".repeat(200_000));
+    await createCopy(getKey("page-1"), Y.encodeStateAsUpdate(big));
+
+    const { IDBObjectStore } = await import("fake-indexeddb");
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+
+    await appendLocalUpdates({
+      key: getKey("page-1"),
+      updates: [new Uint8Array([0, 0])],
+      knownClientIds: [7],
+    });
+
+    // Байты записи, массивы обновлений тоже; ArrayBuffer.isView — и для
+    // значений из другого realm (так их отдаёт fake-indexeddb).
+    const getBytes = (field: unknown): number =>
+      ArrayBuffer.isView(field)
+        ? field.byteLength
+        : Array.isArray(field)
+          ? field.reduce<number>((sum, item) => sum + getBytes(item), 0)
+          : 0;
+    const written = put.mock.calls.map(([value]) =>
+      Object.values(value as Record<string, unknown>).reduce<number>(
+        (sum, field) => sum + getBytes(field),
+        0,
+      ),
+    );
+
+    expect(put).toHaveBeenCalled();
+    expect(Math.max(...written)).toBeLessThan(1000);
+  });
+
+  it("условное удаление уносит и обновления записи", async () => {
+    await createCopy(getKey("page-1"), new Uint8Array([0, 0]));
+    await appendLocalUpdates({
+      key: getKey("page-1"),
+      updates: [new Uint8Array([0, 0])],
+      knownClientIds: [],
+    });
+
+    expect(await countRaw("updates")).toBe(2);
+
+    await deleteLocalCopies(
+      await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
+    );
+
+    expect(await countRaw("copies")).toBe(0);
+    expect(await countRaw("updates")).toBe(0);
+  });
+});
+
+describe("local-copies: запись страницы", () => {
+  const writers: LocalCopyWriter[] = [];
+
+  const createWriter = (
+    pageId: string,
+    document = new Y.Doc(),
+    createDelay = 50,
+  ): LocalCopyWriter => {
+    const writer = createLocalCopyWriter({
+      key: getKey(pageId),
+      document,
+      knownClientIds: new Set([7]),
+      schemaVersion: "v1",
+      onStateChange: () => undefined,
+      createDelay,
+    });
+
+    writer.attach();
+    writers.push(writer);
+
+    return writer;
+  };
+
+  const readPages = async (): Promise<string[]> => {
+    return (
+      await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY })
+    ).map(({ pageId }) => pageId);
+  };
+
+  afterEach(() => {
+    for (const writer of writers.splice(0)) {
+      writer.detach();
+    }
+  });
+
+  it("запись появляется не раньше createDelay: правка, подтверждённая за это время, ничего не пишет", async () => {
+    const writer = createWriter("page-1", new Y.Doc(), 200);
+
+    writer.save(new Uint8Array([0, 0]));
+    await settle(50);
+
+    expect(await readPages()).toEqual([]);
+
+    writer.remove();
+    await settle(250);
+
+    expect(await readPages()).toEqual([]);
+  });
+
+  it("createNow пишет сразу; create, поставленный до remove, не пишет", async () => {
+    const writer = createWriter("page-1", new Y.Doc(), 10_000);
+
+    writer.save(new Uint8Array([0, 0]));
+    writer.createNow();
+    writer.remove();
+    await settle();
+
+    expect(await readPages()).toEqual([]);
+
+    writer.save(new Uint8Array([0, 0]));
+    writer.createNow();
+    await settle();
+
+    expect(await readPages()).toEqual(["page-1"]);
+  });
+
+  it("isWritten: false, пока запись не закоммичена и пока дописывание в полёте", async () => {
+    const writer = createWriter("page-1");
+
+    writer.save(new Uint8Array([0, 0]));
+
+    expect(writer.isWritten()).toBe(false);
+
+    writer.createNow();
+
+    expect(writer.isWritten()).toBe(false);
+
+    await settle();
+
+    expect(writer.isWritten()).toBe(true);
+
+    writer.save(new Uint8Array([0, 0]));
+
+    expect(writer.isWritten()).toBe(false);
+
+    await settle();
+
+    expect(writer.isWritten()).toBe(true);
+  });
+
+  it("remove() после adopt сразу снимает прочитанное: обновление комнаты после него записи не заводит", async () => {
+    await createCopy(getKey("previous"), new Uint8Array([0, 0]));
+
+    const read = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+    const writer = createWriter("page-1");
+
+    writer.adopt(read);
+
+    expect(writer.hasCopy()).toBe(true);
+
+    writer.remove();
+
+    expect(writer.hasCopy()).toBe(false);
+
+    await settle(150);
+
+    expect(await readPages()).toEqual([]);
+  });
+
+  it("запись, перехваченную другой страницей, страница пишет заново", async () => {
+    const document = new Y.Doc();
+
+    document.getText("t").insert(0, "a");
+
+    const first = createWriter("page-1", document);
+
+    first.save(null);
+    first.createNow();
+    await settle();
+
+    const [taken] = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+    const second = createWriter("page-2");
+
+    second.adopt(taken === undefined ? [] : [taken]);
+    await settle(100);
+
+    const after = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+    const restored = after.find(({ pageId }) => pageId === "page-1");
+
+    expect(after.map(({ pageId }) => pageId).sort()).toEqual([
+      "page-1",
+      "page-2",
+    ]);
+    expect(restored?.revision).not.toBe(taken?.revision);
   });
 });

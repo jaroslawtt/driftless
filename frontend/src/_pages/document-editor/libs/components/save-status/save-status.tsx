@@ -3,6 +3,7 @@ import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
 import { type FC, useState } from "react";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import {
+  type CollaborationFinalStatus,
   type CollaborationStatus,
   type DraftSaveStatus,
 } from "../../types/types";
@@ -42,7 +43,41 @@ const COLLABORATION_LABEL = {
   closed: "The connection to this document was closed.",
 } as const satisfies Record<CollaborationStatus, string>;
 
+// Whether Reload stays next to Discard changes on a final status while the
+// page keeps a local copy (ADR-0014, decision 6). Reload applies the copy
+// again: worth it where the refusal was not about the copy (too many
+// messages, another protocol, a room that could not open, a closed
+// connection, a remote change the editor could not show); where the server
+// refused the copy itself, or the document is gone, it would meet the same
+// refusal, so only Discard changes is offered.
+const RELOADS_COPY = {
+  "access-changed": false,
+  "access-revoked": false,
+  "cannot-open": true,
+  closed: true,
+  "content-error": true,
+  deleted: false,
+  "invalid-change": false,
+  "protocol-conflict": true,
+  "rate-limited": true,
+  "reloaded-elsewhere": false,
+  "schema-mismatch": false,
+  "too-large": false,
+  trashed: false,
+  unavailable: false,
+} as const satisfies Record<CollaborationFinalStatus, boolean>;
+
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
+
+const isFinalStatus = (
+  status: CollaborationStatus,
+): status is CollaborationFinalStatus => {
+  return isCollaborationFinal(status);
+};
+
+const isReloadingCopy = (status: CollaborationStatus): boolean => {
+  return isFinalStatus(status) && RELOADS_COPY[status];
+};
 
 // Statuses that are a problem to report, not progress to show.
 const isDraftProblem = (status: DraftSaveStatus): boolean => {
@@ -177,9 +212,9 @@ type ConnectionStatusProperties = {
 // (ViewOnlyBadge stands here), only a refusal. A document moved to Trash
 // (ADR-0011, decision 6) offers Reload to its owner only: the page loaded
 // again shows it in Trash, with Restore; a member's would be a 404. With a
-// local copy every refusal for good offers Discard changes in place of
-// Reload, to a member of a trashed document too: it deletes the copy, then
-// loads the page again.
+// local copy every refusal for good offers Discard changes, to a member of
+// a trashed document too: it deletes the copy, then loads the page again;
+// Reload stays beside it only where it may go through (RELOADS_COPY).
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   access,
@@ -193,7 +228,7 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   const canDiscard = isFinal && onDiscard !== null;
   const canReload =
     isFinal &&
-    !canDiscard &&
+    (!canDiscard || isReloadingCopy(status)) &&
     (status !== "trashed" || access === DocumentAccess.OWNER);
 
   if (isViewer && !isFinal) {
