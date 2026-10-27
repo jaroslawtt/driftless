@@ -1437,7 +1437,8 @@ editor's document different from the Y.Doc. The top bar's status:
 "Saving…", "Saved", "Offline — changes will sync when you reconnect"
 (an alert, with "Saved" announced when it ends) and the final messages;
 a viewer sees "View only" and only a final message. Closing the tab asks
-while the server has not acknowledged a change of this tab. "Edited just
+while the server has not acknowledged a change of this tab and its local
+copy (below) could not be written. "Edited just
 now" replaces the page's label once the Y.Doc changed after the sync; the
 status bar shows no version (it counts the room's writes). A ticket that
 brings another role calls `router.refresh()`: the page keys the provider
@@ -1446,6 +1447,46 @@ by `<id>:<access>`, so the editor starts over with the new role. Tests:
 queue), `create-collaboration-connection.helper.test.ts` (a fake
 websocket and an in-memory room on y-protocols), the page tests with a
 fake connection.
+
+Local copies (ADR-0014, decisions 1–4, 6 and 8; ticket
+offline-resilience/01). A tab's unconfirmed changes survive closing,
+reloading or a crash of the tab: `frontend/src/libs/packages/local-copies/`
+keeps them in IndexedDB, database `driftless-local-copies` v1, store
+`copies` (key `[userId, documentKey, pageId]`: the signed-in user's id,
+`document:<id>`, and a random id of the editor page, so two tabs write two
+records; indexes `userId` and `userId_documentKey`) and store `meta`
+(created, not yet written). A record is `base` (`Y.encodeStateAsUpdate` of
+the whole Y.Doc when it was made), `updates` (every later update of the
+Y.Doc, the tab's own and the room's, merged into `base` with
+`Y.mergeUpdates` past 100), `knownClientIds`, `revision` (grows with every
+write), `schemaVersion` and `updatedAt`. `DocumentSaveProvider` of a stored
+document (owner or editor, not in Trash) makes the record with the first
+update that leaves `pendingChanges.made > confirmed`, then appends every
+update (`createLocalCopyWriter`: writes in order, updates that arrive
+while a write is out go together in the next; a record gone or a failed
+write is made again from the whole Y.Doc) and the grown `knownClientIds`,
+and deletes it when the connection's status becomes `saved`;
+`sendAfterLeaving` deletes it on its own ack. When the page opens it reads
+the user's records of the document before `createCollaborationConnection`
+and applies each (`base` and `updates`, origin `LOCAL_COPY_ORIGIN`, which
+is never written back; a record of another schema version is left alone),
+adds one to `pendingChanges.made` per record (so "Saving…" until the ack,
+and the connection's listener, made later, does not count them again),
+joins their `knownClientIds` (a room rebuilt from the JSON is
+`reloaded-elsewhere` after a reload too), then in one transaction writes
+its own record and deletes each record it read only while its `revision`
+is unchanged (a live second tab keeps its record). The sync step 2 sends
+the copy. A viewer reads and writes nothing; the page that created a
+document reads nothing. `beforeunload` asks only while a change is
+unconfirmed and the last write failed (`QuotaExceededError`, IndexedDB
+missing: then the page works as before, `console.warn` once per kind of
+failure). On any final status with a copy the status offers "Discard
+changes" in place of Reload (`hasLocalCopy`, `discardLocalChanges`: the
+page's own record and those it read, each only with an unchanged
+`revision`, are deleted, then `reloadWithoutPrompt`); Reload would apply
+the copy again and meet the same refusal. Tests use `fake-indexeddb`
+(frontend dev dependency, pinned). Drafts, "Save as a copy", Sign out and
+the Documents screen's mark are tickets 02–05 of the epic.
 
 Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 «Решения»). There is no autosave, no `PATCH` and no 409 any more. On

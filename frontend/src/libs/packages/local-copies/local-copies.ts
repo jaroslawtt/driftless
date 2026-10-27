@@ -1,0 +1,17 @@
+export {
+  adoptLocalCopies,
+  appendLocalUpdates,
+  createLocalCopy,
+  createLocalCopyWriter,
+  deleteLocalCopies,
+  deleteLocalCopy,
+  isLocalCopyStorageAvailable,
+  LOCAL_COPY_ORIGIN,
+  type LocalCopy,
+  type LocalCopyDocumentKey,
+  type LocalCopyKey,
+  type LocalCopyRevision,
+  type LocalCopyState,
+  type LocalCopyWriter,
+  readLocalCopies,
+} from "./local-copies.package";

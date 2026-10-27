@@ -19,6 +19,7 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "./create-collaboration-connection.helper";
+import { LOCAL_COPY_ORIGIN } from "~/libs/packages/local-copies/local-copies";
 import {
   type CollaborationTicketActionResult,
   type CollaborationTicketAfterLeavingActionResult,
@@ -1189,5 +1190,92 @@ describe("createCollaborationConnection: присутствие", () => {
     expect(socket.lastAwareness?.get(clientDoc.clientID)).toMatchObject({
       cursor: 3,
     });
+  });
+});
+
+// Локальная копия (ADR-0014, решение 4): страница применяет запись прошлой
+// страницы к пустому Y.Doc до создания соединения и считает её сама.
+describe("createCollaborationConnection: локальная копия", () => {
+  // Запись прошлой страницы: Y.Doc, синхронизированный с комнатой, и правка,
+  // которую комната не подтвердила.
+  const createCopy = (
+    typed: string,
+  ): { update: Uint8Array; knownClientIds: number[] } => {
+    const previous = new Y.Doc();
+
+    Y.applyUpdate(previous, Y.encodeStateAsUpdate(FakeSocket.room!.doc));
+
+    const paragraph = previous.getXmlFragment("default").get(0);
+    const line =
+      paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
+
+    if (!(line instanceof Y.XmlText)) {
+      throw new Error("Нет текста");
+    }
+
+    line.insert(line.length, typed);
+
+    return {
+      update: Y.mergeUpdates([Y.encodeStateAsUpdate(previous)]),
+      knownClientIds: [FakeSocket.room!.doc.clientID],
+    };
+  };
+
+  const applyCopy = (copy: {
+    update: Uint8Array;
+    knownClientIds: number[];
+  }): void => {
+    Y.applyUpdate(clientDoc, copy.update, LOCAL_COPY_ORIGIN);
+    pendingChanges.made += 1;
+
+    for (const client of copy.knownClientIds) {
+      knownClientIds.add(client);
+    }
+  };
+
+  it("Y.Doc из записи на пустом документе после синхронизации равен комнате плюс правки копии; текст не удваивается, правка считается один раз", async () => {
+    applyCopy(createCopy(" world"));
+    start();
+
+    // Слушатель соединения подписан после применения копии: второго
+    // подсчёта нет.
+    expect(pendingChanges.made).toBe(1);
+    expect(states.at(-1)).toMatchObject({ hasUnconfirmedChanges: true });
+
+    const socket = await openSocket();
+
+    socket.deliver();
+
+    expect(pendingChanges.made).toBe(1);
+    expect(getText(FakeSocket.room!.doc)).toBe(
+      "<paragraph>Hello world</paragraph>",
+    );
+    expect(getText(clientDoc)).toBe(getText(FakeSocket.room!.doc));
+    expect(Y.encodeStateVector(clientDoc)).toEqual(
+      Y.encodeStateVector(FakeSocket.room!.doc),
+    );
+    expect(getStatus()).toBe("saved");
+  });
+
+  it("knownClientIds из записи: комната, пересобранная из JSON, — reloaded-elsewhere, Y.Doc не уходит", async () => {
+    const copy = createCopy(" world");
+
+    FakeSocket.room = new Room(createRoomDoc());
+    applyCopy(copy);
+    start();
+
+    const socket = await openSocket();
+
+    expect(getStatus()).toBe("reloaded-elsewhere");
+    expect(FakeSocket.room.received).toHaveLength(0);
+    // Только свой sync step 1, ни step 2, ни обновлений.
+    expect(
+      socket.sent.filter(
+        ([type, syncType]) =>
+          type === CollaborationYjsMessageType.SYNC &&
+          syncType !== syncProtocol.messageYjsSyncStep1,
+      ),
+    ).toEqual([]);
+    expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
   });
 });
