@@ -1,4 +1,4 @@
-# Передача контекста — снимок на 2026-10-26, main @ 233da18, prod отсутствует, эпик unified-documents-list 4/5
+# Передача контекста — снимок на 2026-10-27, main @ 46d137c, prod отсутствует, эпик unified-documents-list 5/5
 
 Файл переписывается целиком, а не дополняется снизу (ADR-0002). Форму проверяет
 `node scripts/check-handoff.mjs`.
@@ -75,7 +75,7 @@
   теряют доступ, комната закрывается кодом `4410`); из Trash — Restore или Delete forever,
   через 30 дней документ удаляет ежечасная очистка (`DocumentTrashPurger`, `SKIP LOCKED`).
   Колонки `archived_at`, `trashed_at` — миграция 0008. Backend: `POST
-  /documents/{archive,unarchive,trash,restore,purge}` с `{ ids }` (1–50, всё или ничего).
+/documents/{archive,unarchive,trash,restore,purge}` с `{ ids }` (1–50, всё или ничего).
   Frontend: меню «…» редактора, бейдж Archived и баннер удалённого документа (03); вкладки
   Archive и Trash на `/?tab=archived|trashed` с «Deleted forever in N days» (04); меню «…»
   строки и действия панели выбора, Move to Trash без вопроса с Undo в toast, Delete forever
@@ -92,14 +92,15 @@
   в cookie `documents-hidden-columns`. Всё состояние списка — в адресе. Каждый
   frontend-тикет прогнан в Chrome. Плюс tooling/02 (PR #60): тесты очистки Trash под
   advisory lock.
-- Эпик `unified-documents-list` (один список своих и общих документов, ADR-0013) — 4 из 5,
-  влиты 01–04 (PR #69–#72). `GET /documents` по умолчанию отдаёт свои и общие активные
+- Эпик `unified-documents-list` (один список своих и общих документов, ADR-0013) — 5 из 5,
+  влиты 01–05 (PR #69–#72, #74). `GET /documents` по умолчанию отдаёт свои и общие активные
   документы одним списком, в каждой строке `owner` и `access` (01). Вкладки «Shared with
   me» больше нет, «All documents» читает смешанный список (02). Чужая строка: аватар
   владельца, «<email> · Can edit», бейдж «Shared»; колонка таблицы «Shared by» стала
   «Owner» (03). У чужих строк нет «…» и флажка выбора, «Select all» и панель выбора — только
-  по своим строкам (04). Остался 05: убрать `scope=shared`, фильтр `owner` и мёртвый код,
-  сверить `CLAUDE.md`.
+  по своим строкам (04). `scope` теперь `all | archived | trashed`: `scope=shared` и
+  `scope=owned` — 422, ключ `owner` игнорируется; `getSharedDocuments` и мёртвый код
+  удалены, `CLAUDE.md` сверен (05).
   Остальные: эпики `sharing` — 4 из 4, `rich-text` — 5 из 5, `editor-polish/01` (PR #33) влит. Эпик `auth-aside` — 4 из 5, `03` (контраст и
   тёмная тема) отложен владельцем.
 
@@ -182,9 +183,7 @@
 
 ## Дальше
 
-- Тикет unified-documents-list/05 — удаление `scope=shared`, фильтра `owner` и мёртвого
-  кода, сверка `CLAUDE.md`; это последний тикет эпика.
-- Затем выбрать следующий эпик (решает владелец): диалог «New document» из макета, изображения, экран
+- Выбрать следующий эпик (решает владелец): диалог «New document» из макета, изображения, экран
   Version history, «Leave document» для участника, полнотекстовый поиск, CI в GitHub
   Actions, оптимизация нагрузки комнаты из тикета collaboration-debt/04.
 - В `.claude/worktrees/` остался `review-documents-02-design` (detached HEAD) — удалить,

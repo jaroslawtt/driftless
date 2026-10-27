@@ -1,7 +1,8 @@
 # 05 — Удаление `scope=shared`, фильтра `owner` и мёртвого кода; `CLAUDE.md` (backend + shared + frontend)
 
 Type: task
-Status: claimed 2026-10-26T20:12Z
+Status: done 2026-10-27T00:17Z
+PR: #74
 Blocked by: 02 — frontend перестаёт вызывать `scope=shared` и читать `owner`; 04 — чтобы
 сверка `CLAUDE.md` шла по законченному интерфейсу
 Source: [ADR-0013](../../../docs/adr/0013-unified-documents-list.md), решения 6, 8
