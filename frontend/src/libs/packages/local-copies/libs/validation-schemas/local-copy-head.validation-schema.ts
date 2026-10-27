@@ -18,6 +18,19 @@ const localCopyHeadValidationSchema = z.object({
   // The sequence number the next entry takes, and how many the record has.
   nextSequence: z.int().positive(),
   entries: z.int().positive(),
+  // Only on a new document's draft (`draft:<id>`; ADR-0014, decision 5):
+  // the key its next POST /documents carries, which changes after a 200
+  // found it taken; whether a create of it may have reached the backend,
+  // true from before its first POST until the record moves under
+  // `document:<id>`; and the client id of the draft's blank title and
+  // paragraph, which a room built from this draft holds.
+  draft: z
+    .object({
+      draftKey: z.uuid(),
+      hasUncertainCreate: z.boolean(),
+      draftClientId: z.int().nonnegative(),
+    })
+    .optional(),
 });
 
 export { localCopyHeadValidationSchema };

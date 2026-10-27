@@ -6,6 +6,7 @@ import {
 } from "../../helpers/helpers";
 import {
   type LocalCopy,
+  type LocalCopyDraft,
   type LocalCopyEntry,
   type LocalCopyHead,
   type LocalCopyInput,
@@ -242,6 +243,7 @@ const putRecord = (stores: Stores, input: LocalCopyInput): void => {
     updatedAt: Date.now(),
     nextSequence: 1,
     entries: 1,
+    ...(input.draft === undefined ? {} : { draft: input.draft }),
   } satisfies LocalCopyHead);
   stores.updates.put(toEntry(input, 0, input.base));
 };
@@ -305,18 +307,21 @@ const createLocalCopy = (input: LocalCopyInput): Promise<boolean> => {
 };
 
 // More updates for the page's record, in order (none: only its
-// knownClientIds changed). Each is an entry of its own; past MAX_UPDATES
-// they are merged into the base. False when there is no such record
-// (another tab took it over, or it was never written) or the write failed:
-// the caller makes it anew.
+// knownClientIds or its draft fields changed). Each is an entry of its own;
+// past MAX_UPDATES they are merged into the base. `draft`, when given,
+// replaces the draft's fields of the head. False when there is no such
+// record (another tab took it over, or it was never written) or the write
+// failed: the caller makes it anew.
 const appendLocalUpdates = ({
   key,
   updates: added,
   knownClientIds,
+  draft,
 }: {
   key: LocalCopyKey;
   updates: readonly Uint8Array[];
   knownClientIds: number[];
+  draft?: LocalCopyDraft | undefined;
 }): Promise<boolean> => {
   let isFound = false;
 
@@ -340,6 +345,7 @@ const appendLocalUpdates = ({
             knownClientIds,
             revision: getNextRevision(),
             updatedAt: Date.now(),
+            ...(draft === undefined ? {} : { draft }),
           };
 
           if (stored.entries + added.length <= LocalCopyRule.MAX_UPDATES + 1) {
@@ -433,6 +439,7 @@ const readLocalCopies = (
                   revision: head.revision,
                   schemaVersion: head.schemaVersion,
                   updatedAt: head.updatedAt,
+                  ...(head.draft === undefined ? {} : { draft: head.draft }),
                 },
               ];
         });
@@ -490,6 +497,62 @@ const deleteLocalCopies = (
   );
 };
 
+// The page's record moved under another document key, in one transaction:
+// a new document's draft once POST /documents created it (ADR-0014,
+// decision 5), its head without the draft's fields and its updates as they
+// are. The page that writes it keeps its page id. False when there is no
+// such record or the write failed.
+const moveLocalCopy = ({
+  key,
+  documentKey,
+}: {
+  key: LocalCopyKey;
+  documentKey: LocalCopyKey["documentKey"];
+}): Promise<boolean> => {
+  const target: LocalCopyKey = { ...key, documentKey };
+  let isFound = false;
+
+  return guard(false, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        const headRequest = stores.copies.get(toKey(key));
+        const entryRequest = stores.updates.getAll(getRecordEntries(key));
+
+        // Requests of one transaction succeed in order: the head is read.
+        entryRequest.onsuccess = step((current) => {
+          const stored = readHead(headRequest.result);
+
+          if (stored === null) {
+            return;
+          }
+
+          isFound = true;
+
+          const { draft: _draft, ...head } = stored;
+
+          current.copies.delete(toKey(key));
+          current.updates.delete(getRecordEntries(key));
+          current.updates.delete(getRecordEntries(target));
+          current.copies.put({
+            ...head,
+            documentKey,
+            revision: getNextRevision(),
+            updatedAt: Date.now(),
+          } satisfies LocalCopyHead);
+
+          for (const { sequence, update } of readEntries(
+            entryRequest.result,
+          )) {
+            current.updates.put(toEntry(target, sequence, update));
+          }
+        });
+      },
+      () => isFound,
+    ),
+  );
+};
+
 // Deletes the page's own record: only this page writes it.
 const deleteLocalCopy = (key: LocalCopyKey): Promise<boolean> => {
   return guard(false, () =>
@@ -511,5 +574,6 @@ export {
   deleteLocalCopies,
   deleteLocalCopy,
   isLocalCopyStorageAvailable,
+  moveLocalCopy,
   readLocalCopies,
 };

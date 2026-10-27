@@ -9,6 +9,7 @@ import {
   createLocalCopy,
   deleteLocalCopies,
   deleteLocalCopy,
+  moveLocalCopy,
   readLocalCopies,
 } from "./local-copy-store.package";
 
@@ -419,5 +420,118 @@ describe("local-copies: открытие заблокировано", () => {
     request.onsuccess?.(new Event("success"));
 
     expect(close).toHaveBeenCalledOnce();
+  });
+});
+
+// Черновик (ADR-0014, решение 5; тикет offline-resilience/02): запись
+// `draft:<id>` несёт ключ создания, флаг неуверенного создания и client id
+// пустого черновика; после создания переносится под `document:<id>`.
+describe("local-copies: черновик", () => {
+  const DRAFT_KEY = "draft:7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const DRAFT = {
+    draftKey: "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f",
+    hasUncertainCreate: true,
+    draftClientId: 42,
+  };
+  const draftKey: LocalCopyKey = {
+    userId: USER_ID,
+    documentKey: DRAFT_KEY,
+    pageId: "page",
+  };
+
+  it("поля черновика пишутся и читаются; дописывание их переписывает", async () => {
+    const doc = new Y.Doc();
+
+    doc.getText("t").insert(0, "a");
+    await createLocalCopy({
+      ...draftKey,
+      base: Y.encodeStateAsUpdate(doc),
+      knownClientIds: [],
+      schemaVersion: "v1",
+      draft: { ...DRAFT, hasUncertainCreate: false },
+    });
+
+    const [created] = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DRAFT_KEY,
+    });
+
+    expect(created?.draft).toEqual({ ...DRAFT, hasUncertainCreate: false });
+
+    expect(
+      await appendLocalUpdates({
+        key: draftKey,
+        updates: [],
+        knownClientIds: [],
+        draft: DRAFT,
+      }),
+    ).toBe(true);
+
+    const [appended] = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DRAFT_KEY,
+    });
+
+    expect(appended?.draft).toEqual(DRAFT);
+    expect(getText([appended?.base ?? new Uint8Array(), ...(appended?.updates ?? [])])).toBe("a");
+  });
+
+  it("перенос под document:<id>: голова и обновления в новом ключе, без полей черновика; под draft:<id> ничего", async () => {
+    const doc = new Y.Doc();
+    const updates: Uint8Array[] = [];
+
+    doc.getText("t").insert(0, "a");
+    await createLocalCopy({
+      ...draftKey,
+      base: Y.encodeStateAsUpdate(doc),
+      knownClientIds: [9],
+      schemaVersion: "v1",
+      draft: DRAFT,
+    });
+    doc.on("update", (update: Uint8Array) => {
+      updates.push(update);
+    });
+    doc.getText("t").insert(1, "b");
+    await appendLocalUpdates({ key: draftKey, updates, knownClientIds: [9] });
+
+    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
+      true,
+    );
+
+    expect(
+      await readLocalCopies({ userId: USER_ID, documentKey: DRAFT_KEY }),
+    ).toEqual([]);
+
+    const [moved] = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+
+    expect(moved).toMatchObject({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+      pageId: "page",
+      knownClientIds: [9],
+    });
+    expect(moved?.draft).toBeUndefined();
+    expect(getText([moved?.base ?? new Uint8Array(), ...(moved?.updates ?? [])])).toBe("ab");
+
+    // Дописывание после переноса идёт в новый ключ.
+    expect(
+      await appendLocalUpdates({
+        key: { ...draftKey, documentKey: DOCUMENT_KEY },
+        updates: [],
+        knownClientIds: [9],
+      }),
+    ).toBe(true);
+  });
+
+  it("перенос записи, которой нет, отвечает false и ничего не создаёт", async () => {
+    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
+      false,
+    );
+    expect(
+      await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
+    ).toEqual([]);
   });
 });

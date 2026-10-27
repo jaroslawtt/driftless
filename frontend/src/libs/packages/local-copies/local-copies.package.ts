@@ -12,8 +12,10 @@ import {
   createLocalCopy,
   deleteLocalCopies,
   deleteLocalCopy,
+  moveLocalCopy,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
+  type LocalCopyDraft,
   type LocalCopyInput,
   type LocalCopyKey,
   type LocalCopyRevision,
@@ -36,8 +38,14 @@ const toRevision = ({
 // unacknowledged CREATE_DELAY later (at once when the page asks: the
 // connection dropped, the page is left), and gets every later update of the
 // Y.Doc until the room has acknowledged everything.
+//
+// A new document's draft writes under `draft:<id>` with its draft fields
+// (setDraft), and once POST /documents created the document its record
+// moves under `document:<id>` (moveTo) and lives on as a document's. Every
+// operation writes under the key it was queued with: one queued before the
+// move writes the draft's record, which the move then carries over.
 const createLocalCopyWriter = ({
-  key,
+  key: initialKey,
   document,
   knownClientIds,
   schemaVersion,
@@ -69,6 +77,10 @@ const createLocalCopyWriter = ({
   let createTimer: null | ReturnType<typeof setTimeout> = null;
   let read: LocalCopyRevision[] = [];
   let state: LocalCopyState = { hasCopy: false };
+  let key = initialKey;
+  // A draft's fields, as the record should hold them; undefined for a
+  // stored document's record, and once the draft's moved under its id.
+  let draft: LocalCopyDraft | undefined;
 
   const hasCopy = (): boolean => exists || read.length > 0;
 
@@ -91,14 +103,15 @@ const createLocalCopyWriter = ({
     return queue;
   };
 
-  const getInput = (): LocalCopyInput => {
+  const getInput = (target: LocalCopyKey): LocalCopyInput => {
     writtenClientIds = knownClientIds.size;
 
     return {
-      ...key,
+      ...target,
       base: encodeStateAsUpdate(document),
       knownClientIds: [...knownClientIds],
       schemaVersion,
+      ...(draft === undefined || target !== key ? {} : { draft }),
     };
   };
 
@@ -124,6 +137,7 @@ const createLocalCopyWriter = ({
     buffer = [];
 
     const generation = removals;
+    const target = key;
 
     void enqueue(async () => {
       // The room acknowledged everything (or the user discarded) before
@@ -132,7 +146,7 @@ const createLocalCopyWriter = ({
         return;
       }
 
-      settle(await createLocalCopy(getInput()));
+      settle(await createLocalCopy(getInput(target)));
     });
   };
 
@@ -146,6 +160,7 @@ const createLocalCopyWriter = ({
     isFlushQueued = true;
 
     const generation = removals;
+    const target = key;
 
     void enqueue(async () => {
       isFlushQueued = false;
@@ -161,9 +176,10 @@ const createLocalCopyWriter = ({
 
       if (
         await appendLocalUpdates({
-          key,
+          key: target,
           updates,
           knownClientIds: [...knownClientIds],
+          draft: target === key ? draft : undefined,
         })
       ) {
         settle(true);
@@ -181,7 +197,7 @@ const createLocalCopyWriter = ({
   };
 
   const listener: TakenListener = {
-    key,
+    key: initialKey,
     onTaken: () => {
       // Another page took this record over (it read it while this page was
       // idle) or deleted it: this page's changes are still unconfirmed, so
@@ -199,8 +215,11 @@ const createLocalCopyWriter = ({
     },
   };
 
-  const removeAll = async (taken: LocalCopyRevision[]): Promise<void> => {
-    await deleteLocalCopy(key);
+  const removeAll = async (
+    target: LocalCopyKey,
+    taken: LocalCopyRevision[],
+  ): Promise<void> => {
+    await deleteLocalCopy(target);
 
     if (taken.length > 0) {
       announceTakenLocalCopies(
@@ -217,18 +236,21 @@ const createLocalCopyWriter = ({
     buffer = [];
 
     const taken = read;
+    const target = key;
 
     read = [];
     report();
 
-    return enqueue(() => removeAll(taken));
+    return enqueue(() => removeAll(target, taken));
   };
 
   return {
-    adopt: ({ applied, rejected }): void => {
+    adopt: ({ applied, rejected, draft: adopted }): void => {
       if (isStopped || applied.length + rejected.length === 0) {
         return;
       }
+
+      draft = adopted ?? draft;
 
       const generation = removals;
       const dropped = rejected.map(toRevision);
@@ -254,6 +276,7 @@ const createLocalCopyWriter = ({
       report();
 
       const taken = [...read, ...dropped];
+      const target = key;
 
       void enqueue(async () => {
         if (generation !== removals) {
@@ -261,7 +284,7 @@ const createLocalCopyWriter = ({
         }
 
         const deleted = await adoptLocalCopies({
-          own: getInput(),
+          own: getInput(target),
           read: taken,
         });
 
@@ -297,6 +320,62 @@ const createLocalCopyWriter = ({
       if (createTimer !== null && !isStopped) {
         startCreate();
       }
+    },
+    setDraft: (next): Promise<void> => {
+      if (isStopped) {
+        return queue;
+      }
+
+      const isChanged =
+        draft?.draftKey !== next.draftKey ||
+        draft.hasUncertainCreate !== next.hasUncertainCreate ||
+        draft.draftClientId !== next.draftClientId;
+
+      draft = next;
+
+      if (!exists) {
+        startCreate();
+      } else if (isChanged) {
+        queueFlush();
+      }
+
+      return queue;
+    },
+    moveTo: (documentKey): void => {
+      if (isStopped || documentKey === key.documentKey) {
+        return;
+      }
+
+      const from = key;
+
+      key = { ...key, documentKey };
+      listener.key = key;
+      draft = undefined;
+
+      // A record waiting for CREATE_DELAY is made under the new key.
+      if (!exists) {
+        return;
+      }
+
+      const generation = removals;
+
+      void enqueue(async () => {
+        if (generation !== removals) {
+          return;
+        }
+
+        // The draft's record is gone (another page took it over, its write
+        // failed): the document's is made anew from the whole Y.Doc.
+        if (!(await moveLocalCopy({ key: from, documentKey }))) {
+          if (generation === removals && exists) {
+            startCreate();
+          }
+
+          return;
+        }
+
+        settle(true);
+      });
     },
     remove: (): void => {
       if (isStopped || (!hasCopy() && createTimer === null)) {

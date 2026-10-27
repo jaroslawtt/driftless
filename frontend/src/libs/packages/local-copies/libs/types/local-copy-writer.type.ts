@@ -1,13 +1,17 @@
+import { type LocalCopyDocumentKey } from "./local-copy-document-key.type";
+import { type LocalCopyDraft } from "./local-copy-draft.type";
 import { type LocalCopy } from "./local-copy.type";
 
 type LocalCopyWriter = {
   // Takes over the records read when the page opened, whose changes the
   // page has applied to its Y.Doc (`applied`): its own record holds them
   // from now on. The records it could not apply (`rejected`: bytes Yjs
-  // cannot read) are deleted, each while it is as read.
+  // cannot read) are deleted, each while it is as read. A restored draft
+  // passes the draft's fields its record holds from now on.
   adopt: (copies: {
     applied: readonly LocalCopy[];
     rejected: readonly LocalCopy[];
+    draft?: LocalCopyDraft;
   }) => void;
   // Writes one update of the Y.Doc (null: the known client ids may have
   // changed) into the page's record. Without a record yet, the record is
@@ -17,6 +21,15 @@ type LocalCopyWriter = {
   // Makes the record now if one is waiting for CREATE_DELAY: the
   // connection dropped, or the page is left.
   createNow: () => void;
+  // A new document's draft (ADR-0014, decision 5): the fields its record
+  // holds from now on, written at once — the record is made now if there
+  // is none. Resolves once the write queued so far is done: POST
+  // /documents waits for it, so the record says its create may have
+  // reached the backend before it can.
+  setDraft: (draft: LocalCopyDraft) => Promise<void>;
+  // The draft is a document now: its record moves under `documentKey` in
+  // one transaction, and the writer writes there from now on.
+  moveTo: (documentKey: LocalCopyDocumentKey) => void;
   // The room has acknowledged everything: the page's record and those it
   // took over go.
   remove: () => void;
