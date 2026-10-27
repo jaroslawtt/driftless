@@ -592,8 +592,11 @@ exists, an OT branch would add its own). Limits and timings live in
 `libs/constants/collaboration-rule.constant.ts`. `POST
 /documents/:id/collaboration-ticket { schemaVersion }` (behind
 `sessionPlugin`, body ≤ 1 KiB: 413, bad body 422, no access 404 as
-everywhere) → `{ ticket, expiresAt, access }`
-(`collaborationTicketResponseValidationSchema`): 32 random bytes from the
+everywhere) → `{ ticket, expiresAt, access, userId }`
+(`collaborationTicketResponseValidationSchema`; `userId` is the caller's,
+the user the session behind the cookie belongs to, ADR-0014, «Уточнение
+2026-10-27»; deploy the backend before the frontend, whose schema
+requires it): 32 random bytes from the
 token package, kept in memory by SHA-256 with the user (and their full
 name, for presence), document, session token hash, schema version and
 the role it answered with, valid 30 s, single use, at most 20 live per
@@ -1290,7 +1293,10 @@ single-use ticket from the server action `collaborationTicketAction`
 /documents/:id/collaboration-ticket` with the schema version from
 `getDocumentSchemaVersion`, the answer checked with the shared schema, a
 401 to `/session-expired?next=/documents/<id>`; the browser gets `{
-ticket, url, access }` or `not-found`) and opens
+ticket, url, access, userId }` or `not-found`; a ticket whose `userId` is
+not the page's user — someone signed in as another user in this browser
+since the page was drawn — stops the connection with the final status
+`session-changed`, "You're signed in as another user now." + Reload) and opens
 `<url>/yjs/<documentId>?ticket=…`. `url` comes from `COLLABORATION_URL`,
 a server-side variable next to `API_BASE_URL` (`getCollaborationUrl`,
 `libs/packages/api/`: a `ws:` or `wss:` origin, `wss:` only under
@@ -1452,7 +1458,14 @@ Local copies (ADR-0014, decisions 1–4, 6 and 8, and its «Уточнение
 2026-10-27»; ticket offline-resilience/01). A tab's unconfirmed changes
 survive closing, reloading or a crash of the tab:
 `frontend/src/libs/packages/local-copies/` keeps them in IndexedDB,
-database `driftless-local-copies` v1. Store `copies` holds a record's head
+database `driftless-local-copies` v1. The package is the writer
+(`local-copies.package.ts`) over two inner packages, the IndexedDB layer
+(`libs/packages/local-copy-store/`) and the cross-tab notice
+(`libs/packages/local-copy-notice/`); its barrel exports only
+`createLocalCopyWriter`, `readLocalCopies`, `isLocalCopyStorageAvailable`,
+`LOCAL_COPY_ORIGIN` and the types. What is read back is checked with Zod
+schemas (`libs/validation-schemas/`: Yjs client ids non-negative integers,
+updates bytes); a head or an entry off them is no record. Store `copies` holds a record's head
 (key `[userId, documentKey, pageId]`: the signed-in user's id,
 `document:<id>`, and a random id of the editor page, so two tabs write two
 records; indexes `userId` and `userId_documentKey`; `knownClientIds`,
@@ -1477,7 +1490,10 @@ the user's records of the document before `createCollaborationConnection`,
 waiting at most 1.5 s (`LOCAL_COPIES_READ_TIMEOUT`); after that it connects
 without them and does not apply a late answer. It applies each record
 (`base` and `updates`, origin `LOCAL_COPY_ORIGIN`, which is never written
-back; a record of another schema version is left alone). It adds one to
+back; a record of another schema version is left alone) through a Y.Doc of
+its own first: a record that throws or leaves structs waiting for ones it
+lacks never reaches the page's Y.Doc and is deleted (logged by error name
+only). It adds one to
 `pendingChanges.made` per record, so the status says "Saving…" until the
 ack, and the connection's listener, created later, does not count them
 again. It joins their `knownClientIds`, so a room rebuilt from the JSON is
@@ -1497,10 +1513,16 @@ asks, as before. Storage failures are a `console.warn`, once per kind of
 failure. On a final status with a copy the status offers "Discard changes"
 (`hasLocalCopy`, `discardLocalChanges`: the page's own record and those it
 read, each only with an unchanged `revision`, are deleted, then
-`reloadWithoutPrompt`). Reload stays beside it only on `rate-limited`,
-`protocol-conflict`, `cannot-open`, `closed` and `content-error`
-(`RELOADS_COPY`), where the refusal was not about the copy; elsewhere
-Reload would apply the copy again and meet the same refusal. Tests use
+`reloadWithoutPrompt`). Reload stays beside it on `rate-limited`,
+`protocol-conflict`, `cannot-open`, `closed`, `content-error`,
+`schema-mismatch` (the new version skips and keeps a copy of the old
+schema) and `trashed` (owner only; Trash reads no copy and keeps it for
+after Restore): `COPY_ACTIONS` in `save-status.tsx`. Elsewhere Reload
+would apply the copy again and meet the same refusal. On
+`session-changed` only Reload: the copy is the first user's, the writer
+stops (`close()`: nothing more written or deleted) and Discard would
+delete it under the new session. The writer and the read are cached per
+user and document. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
 for `IDBKeyRange`). Drafts, "Save as a copy", Sign out and the Documents
 screen's mark are tickets 02–05 of the epic.
@@ -1539,9 +1561,9 @@ carried. Then `history.replaceState` moves the URL to `/documents/<id>`
 editor and the caret stay; `router.replace` would render the `[id]` page
 and start the editor over; an answer that comes back after the page was
 left moves nothing), and the same Y.Doc connects to the room: its sync
-step 2 carries what the request did not, and closing the tab asks until
-that is acknowledged (`hasUnconfirmedChanges` counts before the first
-sync too). A failed create is not retried by itself: the next change or
+step 2 carries what the request did not, and closing the tab asks while
+that is neither acknowledged nor in a written local copy (see "Local
+copies" above; `hasUnconfirmedChanges` counts before the first sync too). A failed create is not retried by itself: the next change or
 Retry sends the whole Y.Doc again, and unmounting after a failure sends
 it once more (best effort). The top bar's `SaveStatus` is a
 `role="status"` region; before the document exists it shows nothing,
