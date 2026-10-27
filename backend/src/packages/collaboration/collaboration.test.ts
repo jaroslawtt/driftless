@@ -412,7 +412,7 @@ describe("POST /documents/:id/collaboration-ticket", () => {
     expect(response.status).toBe(422);
   });
 
-  test("the answer passes the shared schema and carries the role", async () => {
+  test("the answer passes the shared schema and carries the role and the caller's id", async () => {
     const owner = await signUp();
     const viewer = await signUp();
     const documentId = await createDocument(owner);
@@ -429,6 +429,7 @@ describe("POST /documents/:id/collaboration-ticket", () => {
 
       expect(response.status).toBe(200);
       expect(parsed.access).toBe(access);
+      expect(parsed.userId).toBe(user.id);
       expect(parsed.ticket).toMatch(/^[\w-]{43}$/);
 
       const lifetime = Date.parse(parsed.expiresAt) - Date.now();

@@ -3,6 +3,7 @@ import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
 import { type FC, useState } from "react";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import {
+  type CollaborationFinalStatus,
   type CollaborationStatus,
   type DraftSaveStatus,
 } from "../../types/types";
@@ -35,6 +36,7 @@ const COLLABORATION_LABEL = {
   "too-large": "This document is too large to save.",
   "invalid-change": "This change couldn't be saved.",
   "schema-mismatch": "A new version is available.",
+  "session-changed": "You're signed in as another user now.",
   "rate-limited":
     "Too many changes at once. Your latest edits may not be saved.",
   "content-error": "This document has content this page can't show.",
@@ -42,7 +44,51 @@ const COLLABORATION_LABEL = {
   closed: "The connection to this document was closed.",
 } as const satisfies Record<CollaborationStatus, string>;
 
+// What a final status offers while the page keeps a local copy (ADR-0014,
+// decision 6 and «Уточнение 2026-10-27»). "both": Reload, which applies the
+// copy again, and Discard changes. Reload is worth it where the refusal was
+// not about the copy (too many messages, another protocol, a room that
+// could not open, a closed connection, a remote change the editor could not
+// show), and where the copy waits: a new version skips a copy of the old
+// schema version and keeps it, a document in Trash reads no copy and keeps
+// it for after Restore. "discard": the server refused the copy itself, or
+// the document is gone; Reload would meet the same refusal.
+// "reload": the copy is another user's (the browser's session changed
+// hands), and Discard would delete it for them.
+const COPY_ACTIONS = {
+  "access-changed": "discard",
+  "access-revoked": "discard",
+  "cannot-open": "both",
+  closed: "both",
+  "content-error": "both",
+  deleted: "discard",
+  "invalid-change": "discard",
+  "protocol-conflict": "both",
+  "rate-limited": "both",
+  "reloaded-elsewhere": "discard",
+  "schema-mismatch": "both",
+  "session-changed": "reload",
+  "too-large": "discard",
+  trashed: "both",
+  unavailable: "discard",
+} as const satisfies Record<
+  CollaborationFinalStatus,
+  "both" | "discard" | "reload"
+>;
+
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
+
+const isFinalStatus = (
+  status: CollaborationStatus,
+): status is CollaborationFinalStatus => {
+  return isCollaborationFinal(status);
+};
+
+const getCopyActions = (
+  status: CollaborationStatus,
+): (typeof COPY_ACTIONS)[CollaborationFinalStatus] | null => {
+  return isFinalStatus(status) ? COPY_ACTIONS[status] : null;
+};
 
 // Statuses that are a problem to report, not progress to show.
 const isDraftProblem = (status: DraftSaveStatus): boolean => {
@@ -100,6 +146,8 @@ type StatusViewProperties = {
   announcement: string;
   onRetry: (() => void) | null;
   onReload: (() => void) | null;
+  // In place of Reload while the page keeps a local copy (ADR-0014).
+  onDiscard?: (() => void) | null;
 };
 
 const StatusView: FC<StatusViewProperties> = ({
@@ -108,6 +156,7 @@ const StatusView: FC<StatusViewProperties> = ({
   announcement,
   onRetry,
   onReload,
+  onDiscard = null,
 }) => {
   return (
     <div className="flex items-center gap-2">
@@ -139,6 +188,16 @@ const StatusView: FC<StatusViewProperties> = ({
           Reload
         </Button>
       )}
+      {onDiscard !== null && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={onDiscard}
+        >
+          Discard changes
+        </Button>
+      )}
     </div>
   );
 };
@@ -149,6 +208,10 @@ type ConnectionStatusProperties = {
   // "Saved" once after a problem (useRecoveryAnnouncement in SaveStatus).
   announcement: string;
   onReload: () => void;
+  // The page keeps a local copy of changes the room has not acknowledged
+  // (ADR-0014): on a refusal for good Reload would apply it again and meet
+  // the same refusal, so the status offers Discard changes instead.
+  onDiscard: (() => void) | null;
 };
 
 // Where a stored document's connection stands: "Connecting…" until the
@@ -159,18 +222,27 @@ type ConnectionStatusProperties = {
 // refusals are problems (alert). A viewer has no progress to show
 // (ViewOnlyBadge stands here), only a refusal. A document moved to Trash
 // (ADR-0011, decision 6) offers Reload to its owner only: the page loaded
-// again shows it in Trash, with Restore; a member's would be a 404.
+// again shows it in Trash, with Restore; a member's would be a 404. With a
+// local copy a refusal for good offers Discard changes, to a member of a
+// trashed document too: it deletes the copy, then loads the page again;
+// Reload stays beside it only where it may go through, and stands alone
+// where the copy is another user's (COPY_ACTIONS).
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   access,
   announcement,
   onReload,
+  onDiscard,
 }) => {
   const isViewer = access === DocumentAccess.VIEWER;
   const isFinal = isCollaborationFinal(status);
   const isProblemStatus = isFinal || status === "offline";
+  const copyActions = getCopyActions(status);
+  const canDiscard = isFinal && onDiscard !== null && copyActions !== "reload";
   const canReload =
-    isFinal && (status !== "trashed" || access === DocumentAccess.OWNER);
+    isFinal &&
+    (!canDiscard || copyActions === "both") &&
+    (status !== "trashed" || access === DocumentAccess.OWNER);
 
   if (isViewer && !isFinal) {
     return null;
@@ -183,6 +255,7 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
       announcement={isViewer ? "" : announcement}
       onRetry={null}
       onReload={canReload ? onReload : null}
+      onDiscard={canDiscard ? onDiscard : null}
     />
   );
 };
@@ -209,8 +282,10 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // page. Reload, after a connection refused for good, loads the page
 // again; until then the text stays in the editor, so it can still be
 // copied, and closing or reloading the tab asks first (beforeunload,
-// DocumentSaveProvider). Reload itself does not ask: pressing it is the
-// choice to drop those changes (reloadWithoutPrompt).
+// DocumentSaveProvider) unless a local copy holds them. Reload itself does
+// not ask: pressing it is the choice to drop those changes
+// (reloadWithoutPrompt). With a local copy, Discard changes stands in its
+// place.
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
 // instead, and only a refusal for good shows.
@@ -222,6 +297,8 @@ const SaveStatus: FC = () => {
     collaboration,
     retry,
     reloadWithoutPrompt,
+    hasLocalCopy,
+    discardLocalChanges,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
   const connectionStatus =
@@ -247,6 +324,7 @@ const SaveStatus: FC = () => {
         access={access}
         announcement={announcement}
         onReload={reloadWithoutPrompt}
+        onDiscard={hasLocalCopy ? discardLocalChanges : null}
       />
     );
   }

@@ -40,9 +40,11 @@ type StoredDocument = {
 // (reloaded-elsewhere: sending this tab's Y.Doc to it would double the
 // text), or a role change the page did not redraw for (access-changed).
 // trashed: the owner moved the document to Trash (4410, ADR-0011,
-// decision 6). Each has its message, and Reload — but trashed only for
-// the owner, whose reload shows the document in Trash; a member's would be
-// a 404. None reconnects by itself.
+// decision 6). session-changed: the ticket was issued to another user than
+// the page's — someone signed in as another user in this browser since the
+// page was drawn (ADR-0014, «Уточнение 2026-10-27»). Each has its message,
+// and Reload — but trashed only for the owner, whose reload shows the
+// document in Trash; a member's would be a 404. None reconnects by itself.
 type CollaborationFinalStatus =
   | "access-changed"
   | "access-revoked"
@@ -55,6 +57,7 @@ type CollaborationFinalStatus =
   | "rate-limited"
   | "reloaded-elsewhere"
   | "schema-mismatch"
+  | "session-changed"
   | "too-large"
   | "trashed"
   | "unavailable";

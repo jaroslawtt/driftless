@@ -58,6 +58,12 @@ type Options = {
   // The role the page was drawn for. A ticket that names another one means
   // the owner changed it: the page is drawn again (onAccessChange).
   access: DocumentAccessValue;
+  // The user the page was drawn for. A ticket issued to another user means
+  // the browser's session changed hands (signed out, someone else signed
+  // in): the connection stops with session-changed and sends nothing as
+  // that user, and the page writes no more to the first user's local copy
+  // (ADR-0014, «Уточнение 2026-10-27»).
+  userId: string;
   // collaborationTicketAction for the page; for the connection that sends
   // a left page's changes, collaborationTicketAfterLeavingAction, which
   // answers unauthorized where the other redirects.
@@ -178,6 +184,7 @@ const createCollaborationConnection = ({
   awareness: pageAwareness,
   knownClientIds,
   access,
+  userId,
   getTicket,
   onStateChange,
   onAccessChange,
@@ -344,6 +351,12 @@ const createCollaborationConnection = ({
 
     switch (result.status) {
       case "success": {
+        if (result.data.userId !== userId) {
+          finish("session-changed");
+
+          return;
+        }
+
         if (result.data.access !== access) {
           stop();
           onAccessChange();

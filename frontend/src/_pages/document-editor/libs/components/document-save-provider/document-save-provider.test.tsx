@@ -1,39 +1,381 @@
-import { act, render } from "@testing-library/react";
-import { type FC, StrictMode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { type FC, type ReactElement, StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Awareness } from "y-protocols/awareness";
+import * as Y from "yjs";
+import { type CollaborationConnection } from "../../helpers/create-collaboration-connection.helper";
+import { reloadPage } from "../../helpers/reload-page.helper";
+import {
+  type CollaborationConnectionState,
+  type CollaborationFinalStatus,
+} from "../../types/types";
+import { SaveStatus } from "../save-status/save-status";
 import {
   DocumentSaveProvider,
   useDocumentSave,
 } from "./document-save-provider";
+import {
+  appendLocalUpdates,
+  createLocalCopy,
+} from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import {
+  type LocalCopy,
+  type LocalCopyKey,
+  readLocalCopies,
+} from "~/libs/packages/local-copies/local-copies";
+import { documentCreateAction } from "~/packages/documents/documents";
 
-// Присутствие страницы (тикет collaboration/04): одно Awareness на страницу,
-// уничтожается вместе с ней.
+// Присутствие страницы (тикет collaboration/04) и локальная копия
+// неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
+
+// Один router на все рендеры, как у Next: эффект соединения зависит от него.
+const router = vi.hoisted(() => ({ refresh: (): void => undefined }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: vi.fn(() => ({ refresh: vi.fn() })),
+  useRouter: vi.fn(() => router),
 }));
 
 vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(() => new Promise(() => undefined)),
+  collaborationTicketAction: vi.fn(),
+  collaborationTicketAfterLeavingAction: vi.fn(),
 }));
 
+vi.mock("../../helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
+
+// Что сделать сразу после следующего чтения копий: живая вторая вкладка
+// пишет в свою запись между чтением и перехватом.
+const readHook = vi.hoisted(() => ({
+  next: null as (() => Promise<void>) | null,
+}));
+
+vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/libs/packages/local-copies/local-copies")
+    >();
+
+  return {
+    ...actual,
+    readLocalCopies: async (
+      query: Parameters<typeof actual.readLocalCopies>[0],
+    ): Promise<LocalCopy[]> => {
+      const copies = await actual.readLocalCopies(query);
+      const hook = readHook.next;
+
+      readHook.next = null;
+      await hook?.();
+
+      return copies;
+    },
+  };
+});
+
+const afterNextRead = (hook: () => Promise<void>): void => {
+  readHook.next = hook;
+};
+
+// Соединение с комнатой проверяется в своём тесте
+// (create-collaboration-connection.helper.test.ts); здесь — подделка с тем
+// же учётом правок: всё, что применено не комнатой, — своя правка
+// (`made`), ack подтверждает всё сделанное, статус — как у настоящего.
+type FakeConnection = Omit<CollaborationConnection, "provider"> & {
+  options: Parameters<
+    typeof import("../../helpers/create-collaboration-connection.helper").createCollaborationConnection
+  >[0];
+  // Что было на момент создания соединения.
+  madeAtCreation: number;
+  textAtCreation: string;
+  knownClientIdsAtCreation: number[];
+  sync: (room: Y.Doc) => void;
+  goOffline: () => void;
+  relay: (update: Uint8Array) => void;
+  ack: () => void;
+};
+
+const fake = vi.hoisted(() => ({
+  connections: [] as unknown[],
+  ROOM: Symbol("room"),
+}));
+
+vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
+  const { Awareness: PageAwareness } = await import("y-protocols/awareness");
+  const yjs = await import("yjs");
+
+  return {
+    createPendingChanges: () => ({ made: 0, confirmed: 0 }),
+    createCollaborationConnection: vi.fn(
+      (options: FakeConnection["options"]): FakeConnection => {
+        const { pendingChanges, document } = options;
+        let isSynced = false;
+        let isOffline = false;
+        let finalStatus: CollaborationFinalStatus | null = null;
+        const getState = (): CollaborationConnectionState => {
+          const hasUnconfirmedChanges =
+            options.access !== "viewer" &&
+            pendingChanges.made > pendingChanges.confirmed;
+
+          return {
+            status:
+              finalStatus ??
+              (isOffline
+                ? "offline"
+                : isSynced
+                  ? hasUnconfirmedChanges
+                    ? "saving"
+                    : "saved"
+                  : "connecting"),
+            isSynced,
+            hasUnconfirmedChanges,
+            hasChanged: false,
+          };
+        };
+        const emit = (): void => {
+          options.onStateChange(getState());
+        };
+        const onUpdate = (_update: Uint8Array, origin: unknown): void => {
+          if (origin !== fake.ROOM) {
+            pendingChanges.made += 1;
+          }
+
+          emit();
+        };
+
+        document.on("update", onUpdate);
+
+        const connection: FakeConnection = {
+          options,
+          madeAtCreation: pendingChanges.made,
+          textAtCreation: document.getText("t").toString(),
+          knownClientIdsAtCreation: [...options.knownClientIds],
+          awareness: options.awareness ?? new PageAwareness(document),
+          connect: vi.fn(emit),
+          sync: (room): void => {
+            yjs.applyUpdate(document, yjs.encodeStateAsUpdate(room), fake.ROOM);
+            isSynced = true;
+            isOffline = false;
+            emit();
+          },
+          goOffline: (): void => {
+            isOffline = true;
+            emit();
+          },
+          relay: (update): void => {
+            yjs.applyUpdate(document, update, fake.ROOM);
+          },
+          ack: (): void => {
+            pendingChanges.confirmed = pendingChanges.made;
+            emit();
+          },
+          fail: vi.fn((status: CollaborationFinalStatus) => {
+            finalStatus = status;
+            emit();
+          }),
+          destroy: vi.fn(() => {
+            document.off("update", onUpdate);
+          }),
+        };
+
+        fake.connections.push(connection);
+
+        return connection;
+      },
+    ),
+  };
+});
+
 const USER = { id: "user-id", name: "Ada Lovelace" };
+const DOCUMENT = { id: "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d", version: 1 };
+const DOCUMENT_KEY = `document:${DOCUMENT.id}` as const;
 
 // y-protocols' Awareness checks its states every outdatedTimeout / 10.
 const AWARENESS_CHECK_INTERVAL = 3000;
 
 const seen: (Awareness | null)[] = [];
+const pages: ReturnType<typeof useDocumentSave>[] = [];
 
 const Probe: FC = () => {
-  seen.push(useDocumentSave().presence?.awareness ?? null);
+  const save = useDocumentSave();
+
+  seen.push(save.presence?.awareness ?? null);
+  pages.push(save);
 
   return null;
 };
 
+const getConnections = (): FakeConnection[] => {
+  return fake.connections as FakeConnection[];
+};
+
+const getLastConnection = (): FakeConnection => {
+  const connection = getConnections().at(-1);
+
+  if (connection === undefined) {
+    throw new Error("Соединения нет");
+  }
+
+  return connection;
+};
+
+const readCopies = (): Promise<LocalCopy[]> => {
+  return readLocalCopies({ userId: USER.id, documentKey: DOCUMENT_KEY });
+};
+
+const getCopyText = (copy: LocalCopy | undefined): string => {
+  const doc = new Y.Doc();
+
+  if (copy !== undefined) {
+    Y.applyUpdate(doc, Y.mergeUpdates([copy.base, ...copy.updates]));
+  }
+
+  return doc.getText("t").toString();
+};
+
+// Комната с текстом «Hello».
+const createRoom = (): Y.Doc => {
+  const room = new Y.Doc();
+
+  room.getText("t").insert(0, "Hello");
+
+  return room;
+};
+
+// Запись прошлой страницы: всё, что она видела, — комнату и свою правку.
+const seedCopy = async (
+  pageId: string,
+  room: Y.Doc,
+  typed: string,
+  schemaVersion?: string,
+): Promise<LocalCopyKey> => {
+  const previous = new Y.Doc();
+
+  Y.applyUpdate(previous, Y.encodeStateAsUpdate(room));
+  previous.getText("t").insert(previous.getText("t").length, typed);
+
+  const key = { userId: USER.id, documentKey: DOCUMENT_KEY, pageId };
+
+  await createLocalCopy({
+    ...key,
+    base: Y.encodeStateAsUpdate(previous),
+    knownClientIds: [room.clientID, previous.clientID],
+    schemaVersion:
+      schemaVersion ??
+      (await import("@shared/index")).getDocumentSchemaVersion(),
+  });
+
+  return key;
+};
+
+const renderPage = (
+  access: "editor" | "owner" | "viewer" = "editor",
+): ReturnType<typeof render> => {
+  return render(
+    <DocumentSaveProvider document={DOCUMENT} access={access} user={USER}>
+      <Probe />
+      <SaveStatus />
+    </DocumentSaveProvider>,
+  );
+};
+
+const getPage = (): ReturnType<typeof useDocumentSave> => {
+  const page = pages.at(-1);
+
+  if (page === undefined) {
+    throw new Error("Страницы нет");
+  }
+
+  return page;
+};
+
+const typeInPage = (text: string): void => {
+  act(() => {
+    const yText = getPage().yDocument.getText("t");
+
+    yText.insert(yText.length, text);
+  });
+};
+
+// Правка другого клиента, которую комната рассылает.
+const relayFromRoom = (room: Y.Doc, text: string): void => {
+  const before = Y.encodeStateVector(room);
+
+  room.getText("t").insert(room.getText("t").length, text);
+  act(() => {
+    getLastConnection().relay(Y.encodeStateAsUpdate(room, before));
+  });
+};
+
+// Секунда до записи копии и 1.5 s до отказа от чтения — поддельные
+// setTimeout/clearTimeout; IndexedDB (fake-indexeddb) идёт через настоящий
+// setImmediate. Под поддельным setTimeout waitFor из testing-library не
+// заканчивается (его asyncWrapper ждёт setTimeout(0)): такие тесты ждут
+// через settle и advance.
+const useFakeTimeouts = (): void => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+};
+
+// Задачи IndexedDB и обещания после них.
+const flushTasks = async (): Promise<void> => {
+  for (let index = 0; index < 30; index += 1) {
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+};
+
+const settle = async (): Promise<void> => {
+  await act(flushTasks);
+};
+
+const advance = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flushTasks();
+  });
+};
+
+// Страница открыта, копии прочитаны, соединение есть и синхронизировано.
+const renderSynced = async (
+  room: Y.Doc,
+  access: "editor" | "owner" | "viewer" = "editor",
+): Promise<FakeConnection> => {
+  renderPage(access);
+  await settle();
+
+  const connection = getLastConnection();
+
+  act(() => {
+    connection.sync(room);
+  });
+
+  return connection;
+};
+
+const dispatchBeforeUnload = (): boolean => {
+  const event = new Event("beforeunload", { cancelable: true });
+
+  window.dispatchEvent(event);
+
+  return event.defaultPrevented;
+};
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  // Страница прошлого теста, размонтированная после её afterEach, могла
+  // открыть соединение sendAfterLeaving.
+  fake.connections.length = 0;
+});
+
 afterEach(() => {
   seen.length = 0;
+  pages.length = 0;
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.mocked(reloadPage).mockClear();
 });
 
 describe("DocumentSaveProvider: присутствие", () => {
@@ -80,4 +422,862 @@ describe("DocumentSaveProvider: присутствие", () => {
     expect(isDestroyed).toBe(true);
     expect(awareness?.getLocalState()).toBeNull();
   });
+});
+
+describe("DocumentSaveProvider: локальная копия", () => {
+  it("правка editor'а без ack создаёт запись с base через секунду; обновление из комнаты дописывается; ack — запись удалена", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await renderSynced(room);
+
+    expect(await readCopies()).toEqual([]);
+
+    typeInPage(" world");
+    await advance(999);
+
+    expect(await readCopies()).toEqual([]);
+
+    await advance(1);
+
+    const [copy] = await readCopies();
+
+    expect(copy?.updates).toEqual([]);
+    expect(getCopyText(copy)).toBe("Hello world");
+
+    relayFromRoom(room, "!");
+    await settle();
+
+    const [updated, ...rest] = await readCopies();
+
+    expect(rest).toHaveLength(0);
+    expect(updated?.updates).toHaveLength(1);
+    // Порядок одновременных вставок решает Yjs; копия — тот же Y.Doc.
+    expect(getCopyText(updated)).toBe(
+      getPage().yDocument.getText("t").toString(),
+    );
+    expect(getCopyText(updated)).toContain("!");
+
+    act(() => {
+      getLastConnection().ack();
+    });
+    await settle();
+
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("документ без неподтверждённых правок записи не имеет: обновления комнаты не пишутся", async () => {
+    const room = createRoom();
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(room);
+    });
+    relayFromRoom(room, "!");
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("viewer: ни записи, ни чтения", async () => {
+    const room = createRoom();
+    const seeded = await seedCopy("previous-page", room, " world");
+    const [before] = await readCopies();
+
+    renderPage("viewer");
+
+    // Ни чтения: соединение создано сразу, Y.Doc пуст, правок нет.
+    expect(getConnections()).toHaveLength(1);
+    expect(getLastConnection().textAtCreation).toBe("");
+    expect(getLastConnection().madeAtCreation).toBe(0);
+
+    act(() => {
+      getLastConnection().sync(room);
+    });
+    relayFromRoom(room, "!");
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    const copies = await readCopies();
+
+    expect(copies.map(({ pageId }) => pageId)).toEqual([seeded.pageId]);
+    expect(copies[0]?.revision).toBe(before?.revision);
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello!");
+  });
+
+  it("копия прошлой страницы применяется до создания соединения: made больше на один, не на два; Saving…, пока нет ack", async () => {
+    const room = createRoom();
+    const seeded = await seedCopy("previous-page", room, " world");
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    const connection = getLastConnection();
+
+    expect(connection.textAtCreation).toBe("Hello world");
+    expect(connection.madeAtCreation).toBe(1);
+
+    act(() => {
+      connection.sync(room);
+    });
+
+    expect(connection.options.pendingChanges.made).toBe(1);
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).toBeNull();
+
+    // Запись страницы перехватила прочитанную и не получила её обновлений
+    // второй раз: применённое с LOCAL_COPY_ORIGIN не дописывается.
+    await waitFor(async () => {
+      const copies = await readCopies();
+
+      expect(copies).toHaveLength(1);
+      expect(copies[0]?.pageId).not.toBe(seeded.pageId);
+      expect(copies[0]?.updates).toEqual([]);
+      expect(getCopyText(copies[0])).toBe("Hello world");
+    });
+
+    act(() => {
+      connection.ack();
+    });
+
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
+  });
+
+  it("knownClientIds из копии доходят до соединения", async () => {
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+
+    const [copy] = await readCopies();
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    expect(getLastConnection().knownClientIdsAtCreation).toEqual(
+      expect.arrayContaining(copy?.knownClientIds ?? [-1]),
+    );
+  });
+
+  it("две страницы одного документа пишут две записи; третья сливает обе, удаляет только неизменённую, а живая страница пишет свою заново", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+    const first = renderPage();
+
+    await settle();
+
+    expect(getConnections()).toHaveLength(1);
+
+    const firstConnection = getLastConnection();
+    const firstPage = getPage();
+
+    act(() => {
+      firstConnection.sync(room);
+    });
+
+    const second = renderPage();
+
+    await settle();
+
+    expect(getConnections()).toHaveLength(2);
+
+    const secondConnection = getLastConnection();
+    const secondPage = getPage();
+
+    act(() => {
+      secondConnection.sync(room);
+      firstPage.yDocument.getText("t").insert(5, " one");
+      secondPage.yDocument.getText("t").insert(0, "Two ");
+    });
+
+    await advance(1000);
+
+    expect(await readCopies()).toHaveLength(2);
+
+    const before = await readCopies();
+    const firstCopy = before.find((copy) => getCopyText(copy).endsWith("one"));
+    const secondCopy = before.find((copy) =>
+      getCopyText(copy).startsWith("Two"),
+    );
+
+    // Третья страница читает обе; вторая, живая, пишет после этого чтения.
+    afterNextRead(async () => {
+      act(() => {
+        secondPage.yDocument.getText("t").insert(9, "!");
+      });
+      await flushTasks();
+
+      const changed = (await readCopies()).find(
+        ({ pageId }) => pageId === secondCopy?.pageId,
+      );
+
+      expect(changed?.revision).not.toBe(secondCopy?.revision);
+    });
+
+    renderPage();
+    // Чтение ждёт правку второй страницы и её запись.
+    await settle();
+    await settle();
+
+    expect(getConnections()).toHaveLength(3);
+
+    expect(getLastConnection().textAtCreation).toBe("Two Hello one");
+    expect(getLastConnection().madeAtCreation).toBe(2);
+
+    await settle();
+
+    const after = await readCopies();
+    const firstAfter = after.find(({ pageId }) => pageId === firstCopy?.pageId);
+    const secondAfter = after.find(
+      ({ pageId }) => pageId === secondCopy?.pageId,
+    );
+
+    // Своя запись третьей, вторая (изменённая после чтения) осталась.
+    // Первая не менялась — третья её удалила, и живая первая страница,
+    // чьи правки так и не подтверждены, записала её заново.
+    expect(after).toHaveLength(3);
+    expect(secondAfter).toBeDefined();
+    expect(firstAfter).toBeDefined();
+    expect(firstAfter?.revision).not.toBe(firstCopy?.revision);
+
+    first.unmount();
+    second.unmount();
+  });
+
+  it("beforeunload: при записанной копии не спрашивает; пока запись не заведена или дописывание в полёте — спрашивает", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    typeInPage(" world");
+
+    // Первая секунда: запись ещё не заведена — спрашивает, как раньше.
+    await advance(999);
+
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    await advance(1);
+
+    expect(await readCopies()).toHaveLength(1);
+    expect(dispatchBeforeUnload()).toBe(false);
+
+    // Дописывание в полёте: последние символы ещё не в IndexedDB.
+    typeInPage("!");
+
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    await settle();
+
+    expect(dispatchBeforeUnload()).toBe(false);
+  });
+
+  it("beforeunload: при отказе записи (QuotaExceededError) спрашивает", async () => {
+    useFakeTimeouts();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await renderSynced(createRoom());
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    typeInPage(" world");
+    await advance(1000);
+
+    expect(await readCopies()).toEqual([]);
+    expect(dispatchBeforeUnload()).toBe(true);
+  });
+
+  it("QuotaExceededError посреди сессии: запись была, дописывание и новая запись упали — beforeunload спрашивает", async () => {
+    useFakeTimeouts();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const connection = await renderSynced(createRoom());
+
+    act(() => {
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await settle();
+
+    expect(await readCopies()).toHaveLength(1);
+    expect(dispatchBeforeUnload()).toBe(false);
+
+    const put = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+
+    typeInPage("!");
+    await settle();
+
+    // Дописывание и запись заново — обе упёрлись в квоту.
+    expect(put.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(dispatchBeforeUnload()).toBe(true);
+  });
+
+  it("IndexedDB нет: как раньше — соединение сразу, закрытие вкладки спрашивает", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("indexedDB", undefined);
+
+    renderPage();
+
+    expect(getConnections()).toHaveLength(1);
+
+    act(() => {
+      getLastConnection().sync(createRoom());
+    });
+    typeInPage(" world");
+
+    expect(dispatchBeforeUnload()).toBe(true);
+  });
+
+  it("конечный статус без копии — Reload", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(createRoom());
+      getLastConnection().fail("invalid-change");
+    });
+
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Discard changes" }),
+    ).toBeNull();
+  });
+
+  it("конечный статус при копии: Discard changes вместо Reload; удаляет свою и прочитанные записи, кроме изменённой второй вкладкой, и перезагружает", async () => {
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+
+    const live = await seedCopy("live-page", room, " again");
+
+    afterNextRead(async () => {
+      await appendLocalUpdates({
+        key: live,
+        updates: [],
+        knownClientIds: [1, 2, 3],
+      });
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(room);
+    });
+
+    // Перехват: прочитанная неизменённая удалена, своя записана.
+    await waitFor(async () => {
+      const pageIds = (await readCopies()).map(({ pageId }) => pageId);
+
+      expect(pageIds).toHaveLength(2);
+      expect(pageIds).toContain(live.pageId);
+      expect(pageIds).not.toContain("previous-page");
+    });
+
+    act(() => {
+      getLastConnection().fail("invalid-change");
+    });
+
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+
+    act(() => {
+      screen.getByRole("button", { name: "Discard changes" }).click();
+    });
+
+    await waitFor(() => {
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+    });
+
+    const left = await readCopies();
+
+    expect(left.map(({ pageId }) => pageId)).toEqual([live.pageId]);
+    // Перезагрузка кнопкой не спрашивает.
+    expect(dispatchBeforeUnload()).toBe(false);
+  });
+
+  it("после ack копия снимается сразу: обновление комнаты в этот момент записи не заводит", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+    await renderSynced(room);
+    await settle();
+
+    expect(
+      (await readCopies()).some(({ pageId }) => pageId !== "previous-page"),
+    ).toBe(true);
+
+    act(() => {
+      getLastConnection().ack();
+    });
+    relayFromRoom(room, "!");
+    await advance(1000);
+
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("онлайн: правка, подтверждённая за секунду, записи не заводит и ничего не пишет", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+
+    const put = vi.spyOn(IDBObjectStore.prototype, "put");
+
+    typeInPage(" world");
+    await advance(999);
+    act(() => {
+      getLastConnection().ack();
+    });
+    await advance(1000);
+
+    expect(put).not.toHaveBeenCalled();
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("офлайн: запись заводится сразу, не через секунду", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(createRoom());
+      getLastConnection().goOffline();
+    });
+    typeInPage(" world");
+
+    await waitFor(
+      async () => {
+        expect(await readCopies()).toHaveLength(1);
+      },
+      { timeout: 500 },
+    );
+  });
+
+  it("неподтверждённая правка, затем обрыв: ждущая запись заводится сразу", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(createRoom());
+    });
+    typeInPage(" world");
+    act(() => {
+      getLastConnection().goOffline();
+    });
+
+    await waitFor(
+      async () => {
+        expect(await readCopies()).toHaveLength(1);
+      },
+      { timeout: 500 },
+    );
+  });
+
+  it("конечный статус, не связанный с копией (rate-limited), при копии: Reload и Discard changes", async () => {
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(room);
+      getLastConnection().fail("rate-limited");
+    });
+
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeInTheDocument();
+  });
+
+  it("чтение копий зависло: через 1.5 s соединение без копии; поздний ответ не применяется", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+
+    let release = (): void => undefined;
+
+    afterNextRead(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    renderPage();
+    await advance(1499);
+
+    expect(getConnections()).toHaveLength(0);
+
+    await advance(1);
+
+    expect(getConnections()).toHaveLength(1);
+
+    expect(getLastConnection().textAtCreation).toBe("");
+    expect(getLastConnection().madeAtCreation).toBe(0);
+
+    release();
+    await settle();
+
+    expect(getPage().yDocument.getText("t").toString()).toBe("");
+    expect(getLastConnection().options.pendingChanges.made).toBe(0);
+    expect((await readCopies()).map(({ pageId }) => pageId)).toEqual([
+      "previous-page",
+    ]);
+  });
+
+  it("вторая страница перехватила запись живой первой и нажала Discard changes: запись первой остаётся", async () => {
+    const room = createRoom();
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    const firstConnection = getLastConnection();
+
+    act(() => {
+      firstConnection.sync(room);
+      firstConnection.goOffline();
+    });
+    typeInPage(" world");
+    await waitFor(async () => {
+      expect(await readCopies()).toHaveLength(1);
+    });
+
+    const [firstCopy] = await readCopies();
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(2);
+    });
+    act(() => {
+      getLastConnection().sync(room);
+      getLastConnection().fail("invalid-change");
+    });
+    // Первая страница узнала, что её запись перехвачена, и записала её
+    // заново.
+    await waitFor(async () => {
+      const again = (await readCopies()).find(
+        ({ pageId }) => pageId === firstCopy?.pageId,
+      );
+
+      expect(again?.revision).toBeGreaterThan(firstCopy?.revision ?? 0);
+    });
+
+    act(() => {
+      screen.getAllByRole("button", { name: "Discard changes" })[0]?.click();
+    });
+    await waitFor(() => {
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+    });
+
+    const left = await readCopies();
+
+    expect(left.map(({ pageId }) => pageId)).toEqual([firstCopy?.pageId]);
+    expect(getCopyText(left[0])).toBe("Hello world");
+  });
+});
+
+describe("DocumentSaveProvider: локальная копия — края", () => {
+  const renderTree = (isTrashed: boolean): ReactElement => (
+    <StrictMode>
+      <DocumentSaveProvider
+        document={DOCUMENT}
+        access="editor"
+        user={USER}
+        isTrashed={isTrashed}
+      >
+        <Probe />
+        <SaveStatus />
+      </DocumentSaveProvider>
+    </StrictMode>
+  );
+
+  it("размонтирование во время чтения копий: соединения после него нет", async () => {
+    useFakeTimeouts();
+    await seedCopy("previous-page", createRoom(), " world");
+
+    let release = (): void => undefined;
+
+    afterNextRead(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const page = renderPage();
+
+    await settle();
+    page.unmount();
+    release();
+    await advance(1500);
+
+    expect(getConnections()).toHaveLength(0);
+  });
+
+  it("StrictMode и повторный запуск эффекта (Trash → Restore): копия применена один раз, made +1", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+
+    const page = render(renderTree(false));
+
+    await settle();
+
+    expect(getConnections()).toHaveLength(1);
+    expect(getLastConnection().options.pendingChanges.made).toBe(1);
+
+    page.rerender(renderTree(true));
+    await settle();
+    page.rerender(renderTree(false));
+    await settle();
+
+    expect(getLastConnection().options.pendingChanges.made).toBe(1);
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello world");
+    page.unmount();
+  });
+
+  it("ушли со страницей с неподтверждённой правкой: ack соединения sendAfterLeaving удаляет запись", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+    const page = renderPage();
+
+    await settle();
+
+    const connection = getLastConnection();
+
+    act(() => {
+      connection.sync(room);
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await settle();
+
+    expect(await readCopies()).toHaveLength(1);
+
+    page.unmount();
+    await settle();
+
+    const leaving = getLastConnection();
+
+    expect(leaving).not.toBe(connection);
+
+    act(() => {
+      leaving.sync(room);
+      leaving.ack();
+    });
+    await settle();
+
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("страница, создавшая документ, копий не читает", async () => {
+    useFakeTimeouts();
+
+    const seeded = await seedCopy("previous-page", createRoom(), " world");
+    const [before] = await readCopies();
+
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "success",
+      data: {
+        id: DOCUMENT.id,
+        version: 1,
+        createdAt: "2026-10-28T00:00:00.000Z",
+        updatedAt: "2026-10-28T00:00:00.000Z",
+      },
+      created: true,
+    });
+    render(
+      <DocumentSaveProvider
+        document={null}
+        access="owner"
+        user={USER}
+        draftId="7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+      >
+        <Probe />
+        <SaveStatus />
+      </DocumentSaveProvider>,
+    );
+    typeInPage("New");
+    await advance(0);
+
+    expect(getConnections()).toHaveLength(1);
+    expect(getLastConnection().textAtCreation).toBe("New");
+
+    const copies = await readCopies();
+
+    expect(copies.map(({ pageId }) => pageId)).toEqual([seeded.pageId]);
+    expect(copies[0]?.revision).toBe(before?.revision);
+  });
+
+  it("копия другой версии схемы не применяется и остаётся в store", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await seedCopy("old-schema", room, " world", "older-schema");
+
+    const [before] = await readCopies();
+    const connection = await renderSynced(room);
+
+    await settle();
+
+    expect(connection.textAtCreation).toBe("");
+    expect(connection.madeAtCreation).toBe(0);
+
+    const copies = await readCopies();
+
+    expect(copies.map(({ pageId }) => pageId)).toEqual(["old-schema"]);
+    expect(copies[0]?.revision).toBe(before?.revision);
+  });
+
+  it("запись, которую Yjs не читает целиком (обрезана или ждёт чужих structs), не попадает в Y.Doc и удаляется", async () => {
+    useFakeTimeouts();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const room = createRoom();
+    const schemaVersion = (
+      await import("@shared/index")
+    ).getDocumentSchemaVersion();
+
+    await seedCopy("good", room, " world");
+
+    const cut = new Y.Doc();
+
+    cut.getText("t").insert(0, "Cut ".repeat(50));
+
+    const full = Y.encodeStateAsUpdate(cut);
+
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DOCUMENT_KEY,
+      pageId: "cut",
+      base: full.slice(0, full.length - 40),
+      knownClientIds: [],
+      schemaVersion,
+    });
+
+    const waiting = new Y.Doc();
+
+    Y.applyUpdate(waiting, Y.encodeStateAsUpdate(room));
+
+    const known = Y.encodeStateVector(waiting);
+
+    waiting.getText("t").insert(5, "?");
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DOCUMENT_KEY,
+      pageId: "waiting",
+      base: Y.encodeStateAsUpdate(waiting, known),
+      knownClientIds: [],
+      schemaVersion,
+    });
+
+    const connection = await renderSynced(room);
+
+    await settle();
+
+    const document = getPage().yDocument;
+
+    expect(connection.textAtCreation).toBe("Hello world");
+    expect(connection.madeAtCreation).toBe(1);
+    expect(document.store.pendingStructs).toBeNull();
+    expect(document.store.pendingDs).toBeNull();
+
+    const pageIds = (await readCopies()).map(({ pageId }) => pageId);
+
+    expect(pageIds).toHaveLength(1);
+    expect(pageIds).not.toContain("cut");
+    expect(pageIds).not.toContain("waiting");
+    expect(pageIds).not.toContain("good");
+  });
+
+  it("сессия браузера стала чужой (session-changed): userId уходит в соединение; запись остаётся как есть, ничего не дописывается; Reload без Discard", async () => {
+    useFakeTimeouts();
+
+    const connection = await renderSynced(createRoom());
+
+    expect(connection.options.userId).toBe(USER.id);
+
+    act(() => {
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await settle();
+
+    const [before] = await readCopies();
+
+    expect(before).toBeDefined();
+
+    act(() => {
+      connection.fail("session-changed");
+    });
+    typeInPage("!");
+    await advance(1000);
+
+    const [after] = await readCopies();
+
+    expect(after?.revision).toBe(before?.revision);
+    expect(after?.updates).toEqual([]);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Discard changes" }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["schema-mismatch", "editor", true],
+    ["trashed", "owner", true],
+    ["trashed", "editor", false],
+  ] as const)(
+    "копия и конечный статус %s (%s): Discard changes, Reload — %s",
+    async (status, access, hasReload) => {
+      useFakeTimeouts();
+
+      const room = createRoom();
+
+      await seedCopy("previous-page", room, " world");
+
+      const connection = await renderSynced(room, access);
+
+      act(() => {
+        connection.fail(status);
+      });
+
+      expect(
+        screen.getByRole("button", { name: "Discard changes" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Reload" }) !== null).toBe(
+        hasReload,
+      );
+    },
+  );
 });

@@ -7,6 +7,7 @@ import {
   documentContentToYXmlFragment,
   documentContentValidationSchema,
   encodeCollaborationState,
+  getDocumentSchemaVersion,
   getPresenceColor,
 } from "@shared/index";
 import { type Editor } from "@tiptap/react";
@@ -23,7 +24,7 @@ import {
   useState,
 } from "react";
 import { Awareness } from "y-protocols/awareness";
-import { Doc, encodeStateAsUpdate } from "yjs";
+import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { NEW_DOCUMENT } from "../../constants/constants";
 import {
   type CollaborationConnection,
@@ -38,6 +39,15 @@ import {
 } from "../../types/types";
 import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath } from "~/libs/helpers/helpers";
+import {
+  createLocalCopyWriter,
+  isLocalCopyStorageAvailable,
+  LOCAL_COPY_ORIGIN,
+  type LocalCopy,
+  type LocalCopyState,
+  type LocalCopyWriter,
+  readLocalCopies,
+} from "~/libs/packages/local-copies/local-copies";
 import {
   collaborationTicketAction,
   collaborationTicketAfterLeavingAction,
@@ -83,6 +93,14 @@ type DocumentSave = {
   // Reload after a connection refused for good): pressing it is the user's
   // choice to drop the edits that cannot be saved.
   reloadWithoutPrompt: () => void;
+  // This page's local copy of its unconfirmed changes is in the browser
+  // (ADR-0014), or a copy it read when it opened is: on a refusal for good
+  // the status offers Discard changes instead of Reload, which would apply
+  // the copy again and meet the same refusal.
+  hasLocalCopy: boolean;
+  // Deletes the records this page wrote and those it read (each only while
+  // no other tab has written to it since), then reloads without asking.
+  discardLocalChanges: () => void;
   // Resolves once the room has acknowledged every change of this tab, or
   // the connection stopped for good (nothing more will be saved): true.
   // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
@@ -137,6 +155,11 @@ const CONNECTING: CollaborationConnectionState = {
 // (sendAfterLeaving) before it gives up.
 const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
 
+// How long a stored document's page waits for its local copies to be read
+// before it connects without them (an IndexedDB that never answers would
+// leave it on "Connecting…").
+const LOCAL_COPIES_READ_TIMEOUT = 1500;
+
 // How long waitForSavedChanges waits for the room's acknowledgement.
 const SAVED_CHANGES_TIMEOUT = 10_000;
 
@@ -157,10 +180,22 @@ const sendAfterLeaving = ({
   documentId,
   knownClientIds,
   pendingChanges,
+  userId,
+  onSaved,
 }: Pick<
   Parameters<typeof createCollaborationConnection>[0],
-  "access" | "document" | "documentId" | "knownClientIds" | "pendingChanges"
->): void => {
+  | "access"
+  | "document"
+  | "documentId"
+  | "knownClientIds"
+  | "pendingChanges"
+  | "userId"
+> & {
+  // The room has acknowledged them: the page's local copy goes (ADR-0014,
+  // decision 3). Not after a refusal or the timeout: the copy stays for the
+  // next opening.
+  onSaved?: () => void;
+}): void => {
   let timer: null | ReturnType<typeof setTimeout> = null;
   let isClosed = false;
   const close = (): void => {
@@ -183,8 +218,13 @@ const sendAfterLeaving = ({
     awareness: null,
     knownClientIds,
     access,
+    userId,
     getTicket: collaborationTicketAfterLeavingAction,
     onStateChange: (state) => {
+      if (state.isSynced && !state.hasUnconfirmedChanges && !isClosed) {
+        onSaved?.();
+      }
+
       if (
         isCollaborationFinal(state.status) ||
         (state.isSynced && !state.hasUnconfirmedChanges)
@@ -249,6 +289,60 @@ const createDocument = (isNew: boolean): Doc => {
   return document;
 };
 
+// Applies the local copies read when a stored document's page opened
+// (ADR-0014, decision 4) to its Y.Doc, before any connection exists: each
+// record's base and updates, with LOCAL_COPY_ORIGIN, so they are not written
+// to the store again. Each record is read into a Y.Doc of its own first: a
+// cut-off update may throw after Yjs has integrated part of it, or leave
+// structs waiting for ones it lacks, and neither may reach the page's
+// Y.Doc (the room would refuse the waiting ones with 4422). Such a record
+// is rejected, and the page deletes it. A record of another schema version
+// is left as it is: its blocks may not fit this editor (offline-resilience/03
+// offers it as a copy).
+const applyLocalCopies = (
+  document: Doc,
+  copies: readonly LocalCopy[],
+): { applied: LocalCopy[]; rejected: LocalCopy[] } => {
+  const schemaVersion = getDocumentSchemaVersion();
+  const applied: LocalCopy[] = [];
+  const rejected: LocalCopy[] = [];
+
+  for (const copy of copies) {
+    if (copy.schemaVersion !== schemaVersion) {
+      continue;
+    }
+
+    const trial = new Doc();
+
+    try {
+      for (const update of [copy.base, ...copy.updates]) {
+        applyUpdate(trial, update);
+      }
+
+      if (
+        trial.store.pendingStructs !== null ||
+        trial.store.pendingDs !== null
+      ) {
+        throw new Error("The local copy lacks structs its updates need");
+      }
+
+      applyUpdate(document, encodeStateAsUpdate(trial), LOCAL_COPY_ORIGIN);
+      applied.push(copy);
+    } catch (error) {
+      // Its bytes say nothing of the document; the error's name is enough.
+      console.warn(
+        "A local copy could not be applied and is deleted:",
+        error instanceof Error ? error.name : "unknown error",
+      );
+      rejected.push(copy);
+    } finally {
+      trial.destroy();
+    }
+  }
+
+  return { applied, rejected };
+};
+
 type PageDocument = {
   yDocument: Doc;
   getAwareness: () => Awareness | null;
@@ -305,10 +399,19 @@ const createPageDocument = (isNew: boolean): PageDocument => {
 // through one connection of its own once the answer is back
 // (sendAfterLeaving).
 //
+// A stored document's page keeps a local copy of its unconfirmed changes in
+// IndexedDB (ADR-0014; libs/packages/local-copies): a record made by the
+// first change the room has not acknowledged, then every update of the
+// Y.Doc, deleted once the room has acknowledged everything. The next page
+// of the document applies the records it finds before it connects, and its
+// sync sends them. A viewer's page, and a document in Trash, keep none.
+//
 // Closing or reloading the tab asks first (beforeunload) while a change of
-// this tab is not on the server: the create has not succeeded, or the room
-// has not acknowledged it. The status's Reload does not ask: the user
-// chose to drop those changes (reloadWithoutPrompt).
+// this tab is not on the server and not in a local copy: the create has not
+// succeeded, or the room has not acknowledged it and the copy could not be
+// written. The status's Reload does not ask: the user chose to drop those
+// changes (reloadWithoutPrompt); with a copy, Discard changes deletes it
+// first.
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
@@ -355,6 +458,26 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Y.Doc for the same reason: every connection on this Y.Doc refuses a
   // room rebuilt from the stored JSON (createCollaborationConnection).
   const knownClientIdsRef = useRef(new Set<number>());
+  // This page's local copy of its unconfirmed changes (ADR-0014): the key's
+  // page id, the writer of the record (one per document id) and the records
+  // read when the page opened, applied once to the Y.Doc. Viewers, and a
+  // document in Trash, have none.
+  const [pageId] = useState(createDraftKey);
+  // Both kept per user and document: the page's user changes only when it
+  // is drawn again for another session.
+  const localCopyWriter = useRef<{
+    key: string;
+    writer: LocalCopyWriter;
+  } | null>(null);
+  const localCopiesRead = useRef<{
+    key: string;
+    copies: Promise<LocalCopy[] | null>;
+    isApplied: boolean;
+  } | null>(null);
+  const [localCopy, setLocalCopy] = useState<LocalCopyState>({
+    hasCopy: false,
+  });
+  const isDiscarding = useRef(false);
   // This tab's presence, next to its Y.Doc for the same reason: every
   // connection of the page sends it (createCollaborationConnection), and
   // the editor's carets need it from the editor's first render, which on
@@ -497,6 +620,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             documentId: created.id,
             knownClientIds,
             pendingChanges,
+            userId,
           });
         }
 
@@ -513,7 +637,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument]);
+  }, [yDocument, userId]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -576,6 +700,30 @@ const DocumentSaveProvider: FC<Properties> = ({
 
   const documentId = document?.id ?? null;
 
+  // The page's local copy writer for this document: one for the page's
+  // life, kept across the effect's runs.
+  const getLocalCopyWriter = useCallback(
+    (id: string): LocalCopyWriter => {
+      const key = `${userId}:${id}`;
+
+      if (localCopyWriter.current?.key !== key) {
+        localCopyWriter.current = {
+          key,
+          writer: createLocalCopyWriter({
+            key: { userId, documentKey: `document:${id}`, pageId },
+            document: yDocument,
+            knownClientIds: knownClientIdsRef.current,
+            schemaVersion: getDocumentSchemaVersion(),
+            onStateChange: setLocalCopy,
+          }),
+        };
+      }
+
+      return localCopyWriter.current.writer;
+    },
+    [userId, pageId, yDocument],
+  );
+
   useEffect(() => {
     if (documentId === null || isTrashed) {
       return;
@@ -584,34 +732,179 @@ const DocumentSaveProvider: FC<Properties> = ({
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
     const waiters = savedChangesWaiters.current;
+    // A viewer writes no copy and reads none (ADR-0014, decision 3): its
+    // changes are never acknowledged, and it makes none of its own.
+    const writer =
+      access === DocumentAccess.VIEWER ? null : getLocalCopyWriter(documentId);
+    let isCancelled = false;
+    let current: CollaborationConnection | null = null;
     let lastConnectionStatus: CollaborationConnectionState["status"] =
       CONNECTING.status;
-    const current = createCollaborationConnection({
-      documentId,
-      document: yDocument,
-      pendingChanges,
-      awareness,
-      knownClientIds,
-      access,
-      getTicket: collaborationTicketAction,
-      onStateChange: (state) => {
-        lastConnectionStatus = state.status;
-        lastStatus.current = state.status;
-        setConnectionState(state);
+    // The room cannot acknowledge a change now: a copy waits no longer.
+    const isCut = (): boolean =>
+      lastConnectionStatus === "offline" ||
+      isCollaborationFinal(lastConnectionStatus);
 
-        for (const waiter of waiters) {
-          waiter(false);
+    writer?.attach();
+
+    // Every update of the Y.Doc goes into the copy while it exists, the
+    // room's too: the record alone is the whole Y.Doc the tab saw. A change
+    // of this tab still unacknowledged a second later makes it (at once
+    // while offline); online the ack usually comes first and nothing is
+    // written (ADR-0014, «Уточнение 2026-10-27»). Listened to after the
+    // connection's own listener, so `made` already counts this update. What
+    // the page applied from a copy is in the store already.
+    const onDocumentUpdate = (update: Uint8Array, origin: unknown): void => {
+      if (writer === null || origin === LOCAL_COPY_ORIGIN) {
+        return;
+      }
+
+      if (writer.hasCopy() || pendingChanges.made > pendingChanges.confirmed) {
+        writer.save(update);
+
+        if (isCut()) {
+          writer.createNow();
         }
-      },
-      onAccessChange: () => {
-        router.refresh();
-      },
-    });
+      }
+    };
 
-    connection.current = current;
-    current.connect();
+    const open = (): void => {
+      const opened = createCollaborationConnection({
+        documentId,
+        document: yDocument,
+        pendingChanges,
+        awareness,
+        knownClientIds,
+        access,
+        userId,
+        getTicket: collaborationTicketAction,
+        onStateChange: (state) => {
+          lastConnectionStatus = state.status;
+          lastStatus.current = state.status;
+          setConnectionState(state);
+
+          // The room has acknowledged everything: the copy goes. The
+          // browser's session is another user's now: the copy stays as it
+          // is and nothing more is written to it. The connection dropped or
+          // stopped: a copy waiting for its second is made now. Otherwise
+          // the client ids seen in the room's state may have grown (a sync
+          // step 1, an ack), and the copy keeps them.
+          if (writer !== null && state.status === "session-changed") {
+            writer.close();
+          } else if (writer !== null && state.status === "saved") {
+            writer.remove();
+          } else if (writer !== null) {
+            if (isCut()) {
+              writer.createNow();
+            }
+
+            if (writer.hasCopy()) {
+              writer.save(null);
+            }
+          }
+
+          for (const waiter of waiters) {
+            waiter(false);
+          }
+        },
+        onAccessChange: () => {
+          router.refresh();
+        },
+      });
+
+      current = opened;
+      yDocument.on("update", onDocumentUpdate);
+      connection.current = opened;
+
+      // Changes already unconfirmed (made while POST /documents was out on
+      // the page that created the document) go into a copy at once.
+      if (
+        writer !== null &&
+        !writer.hasCopy() &&
+        pendingChanges.made > pendingChanges.confirmed
+      ) {
+        writer.save(null);
+      }
+
+      opened.connect();
+    };
+
+    // The copies of this document's earlier pages are read once, before the
+    // first connection, and applied to the Y.Doc while the page still shows
+    // the static text: the connection's sync step 2 then sends them to the
+    // room. Applied before the connection exists, so its listener does not
+    // count them again; counted here, one change a record, so the page says
+    // "Saving…" and keeps the copy until the room acknowledges them. The
+    // page that created the document reads nothing: no earlier page had its
+    // id. Without IndexedDB the page connects at once, as it did before.
+    if (writer === null || isNew || !isLocalCopyStorageAvailable()) {
+      open();
+    } else {
+      const readKey = `${userId}:${documentId}`;
+
+      if (localCopiesRead.current?.key !== readKey) {
+        localCopiesRead.current = {
+          key: readKey,
+          copies: Promise.race([
+            readLocalCopies({
+              userId,
+              documentKey: `document:${documentId}`,
+            }),
+            new Promise<null>((resolve) => {
+              setTimeout(() => {
+                resolve(null);
+              }, LOCAL_COPIES_READ_TIMEOUT);
+            }),
+          ]),
+          isApplied: false,
+        };
+      }
+
+      const read = localCopiesRead.current;
+
+      void read.copies.then((copies) => {
+        if (isCancelled) {
+          return;
+        }
+
+        // null: the read took too long (an IndexedDB that never answers);
+        // the page connects without the copy, which stays in the store, and
+        // a result that comes later is not applied (the race has settled).
+        if (!read.isApplied && copies !== null) {
+          read.isApplied = true;
+
+          const { applied, rejected } = applyLocalCopies(yDocument, copies);
+
+          pendingChanges.made += applied.length;
+
+          for (const copy of applied) {
+            for (const client of copy.knownClientIds) {
+              knownClientIds.add(client);
+            }
+          }
+
+          writer.adopt({ applied, rejected });
+        }
+
+        open();
+      });
+    }
 
     return (): void => {
+      isCancelled = true;
+      yDocument.off("update", onDocumentUpdate);
+      writer?.detach();
+
+      if (current === null) {
+        return;
+      }
+
+      // Leaving with a change the room has not acknowledged: a copy waiting
+      // for its second is made now, in case the delivery below fails.
+      if (writer !== null && pendingChanges.made > pendingChanges.confirmed) {
+        writer.createNow();
+      }
+
       current.destroy();
       connection.current = null;
 
@@ -623,9 +916,9 @@ const DocumentSaveProvider: FC<Properties> = ({
       }
 
       // Left with changes the room has not acknowledged: they go on through
-      // a connection of their own. Not after a refusal for good — the room
-      // would refuse them again, and after "reloaded elsewhere" sending
-      // this Y.Doc would double the text.
+      // a connection of their own, and its ack deletes the copy. Not after a
+      // refusal for good — the room would refuse them again, and after
+      // "reloaded elsewhere" sending this Y.Doc would double the text.
       if (
         access !== DocumentAccess.VIEWER &&
         !isCollaborationFinal(lastConnectionStatus) &&
@@ -637,13 +930,32 @@ const DocumentSaveProvider: FC<Properties> = ({
           documentId,
           knownClientIds,
           pendingChanges,
+          userId,
+          ...(writer === null ? {} : { onSaved: writer.remove }),
         });
       }
     };
-  }, [yDocument, awareness, documentId, isTrashed, access, router]);
+  }, [
+    yDocument,
+    awareness,
+    documentId,
+    isNew,
+    isTrashed,
+    access,
+    router,
+    userId,
+    getLocalCopyWriter,
+  ]);
 
-  const isGuarded =
-    draftStatus !== "idle" || connectionState.hasUnconfirmedChanges;
+  // Closing the tab asks while a change of this tab is neither on the
+  // server nor committed to a local copy: the create has not succeeded, or
+  // the room has not acknowledged it and the copy is not (yet) written — in
+  // its first second, while a write is out, after a failed write or without
+  // IndexedDB (ADR-0014, decision 6 and «Уточнение 2026-10-27»). With every
+  // update written it goes quietly: the next opening sends them. Read when
+  // the event comes, so a keystroke renders nothing here.
+  const isDraftGuarded = draftStatus !== "idle";
+  const isGuarded = isDraftGuarded || connectionState.hasUnconfirmedChanges;
 
   useEffect(() => {
     if (!isGuarded) {
@@ -659,6 +971,13 @@ const DocumentSaveProvider: FC<Properties> = ({
         return;
       }
 
+      if (
+        !isDraftGuarded &&
+        localCopyWriter.current?.writer.isWritten() === true
+      ) {
+        return;
+      }
+
       event.preventDefault();
     };
 
@@ -667,7 +986,12 @@ const DocumentSaveProvider: FC<Properties> = ({
     return (): void => {
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [isGuarded]);
+  }, [isGuarded, isDraftGuarded]);
+
+  const reloadWithoutPrompt = useCallback((): void => {
+    isReloadRequested.current = true;
+    reloadPage();
+  }, []);
 
   const value = useMemo(
     (): DocumentSave => ({
@@ -689,9 +1013,20 @@ const DocumentSaveProvider: FC<Properties> = ({
         void create();
         editor.current?.commands.focus();
       },
-      reloadWithoutPrompt: (): void => {
-        isReloadRequested.current = true;
-        reloadPage();
+      reloadWithoutPrompt,
+      hasLocalCopy: localCopy.hasCopy,
+      discardLocalChanges: (): void => {
+        if (isDiscarding.current) {
+          return;
+        }
+
+        isDiscarding.current = true;
+
+        const writer = localCopyWriter.current?.writer;
+
+        void (writer === undefined ? Promise.resolve() : writer.discard()).then(
+          reloadWithoutPrompt,
+        );
       },
       isTextFocusRequested,
       requestTextFocus: (): void => {
@@ -748,6 +1083,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       user,
       connectionState,
       create,
+      reloadWithoutPrompt,
+      localCopy.hasCopy,
     ],
   );
 

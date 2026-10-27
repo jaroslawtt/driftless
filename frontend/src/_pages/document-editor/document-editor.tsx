@@ -106,12 +106,16 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     // Keyed by the access too: the provider decides once, when it is
     // created, whether this page saves at all. A soft navigation that brings
     // the same document with another role (the owner changed it) starts the
-    // page's editing part over — the saver, the editor and its toolbar.
+    // page's editing part over — the saver, the editor and its toolbar. And
+    // by the user: a page drawn again for another user of this browser (one
+    // signed out, another signed in) must not carry the first user's Y.Doc,
+    // whose unacknowledged changes would go to the room and to a local copy
+    // as the second (ADR-0014, «Уточнение 2026-10-27»).
     // Restore of a document in Trash (its router.refresh) needs no key of
     // its own: the provider connects as soon as `isTrashed` turns false,
     // and the editor mounts in place of the static text.
     <DocumentSaveProvider
-      key={`${document.id}:${document.access}`}
+      key={`${document.id}:${document.access}:${userId}`}
       document={{ id: document.id, version: document.version }}
       access={document.access}
       user={{ id: userId, name: fullName }}
@@ -183,7 +187,11 @@ type NewDocumentProperties = {
 // `?draft=` names this draft (getNewDocumentPath). The provider is keyed by
 // it, so "New document" clicked here — a link with another id — remounts the
 // draft: title, text, templates and its Y.Doc start over. The bare route is
-// a draft too.
+// a draft too. It is keyed by the user as well: the same draft drawn again
+// for another user of this browser starts over, so the first user's text
+// is not edited further as the second's. A create that failed before is
+// still retried on that unmount, under the cookie of whoever is signed in
+// now (ticket offline-resilience/02 adds the user check).
 //
 // The same id is the key that makes creating the document idempotent
 // (ticket collaboration-debt/02): every create of this draft carries it,
@@ -210,7 +218,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
     : crypto.randomUUID();
 
   return (
-    <DraftDocumentProvider key={draftId}>
+    <DraftDocumentProvider key={`${draftId}:${userId}`}>
       <DocumentSaveProvider
         document={null}
         access={DocumentAccess.OWNER}

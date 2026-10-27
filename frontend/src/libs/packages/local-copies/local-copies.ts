@@ -1,0 +1,13 @@
+export { LOCAL_COPY_ORIGIN } from "./libs/constants/constants";
+export {
+  isLocalCopyStorageAvailable,
+  readLocalCopies,
+} from "./libs/packages/local-copy-store/local-copy-store";
+export {
+  type LocalCopy,
+  type LocalCopyDocumentKey,
+  type LocalCopyKey,
+  type LocalCopyState,
+  type LocalCopyWriter,
+} from "./libs/types/types";
+export { createLocalCopyWriter } from "./local-copies.package";

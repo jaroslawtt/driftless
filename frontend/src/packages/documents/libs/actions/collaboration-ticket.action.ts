@@ -29,7 +29,8 @@ const documentIdSchema = z.guid();
 // A single-use ticket to the document's collaboration room (ADR-0010,
 // decision 3), taken before every websocket attempt: the session token
 // stays in the httpOnly cookie, the browser gets only the ticket, the
-// endpoint from COLLABORATION_URL and the caller's role. The id and the
+// endpoint from COLLABORATION_URL, the caller's role and the id of the user
+// the session behind the cookie belongs to. The id and the
 // schema version come from the browser and are checked before anything is
 // sent; the answer is checked against the shared schema, and its
 // `expiresAt` stays here. A 404 — no access, or no such document — comes
@@ -83,6 +84,7 @@ const requestCollaborationTicket = async <
           ticket: response.data.ticket,
           url,
           access: response.data.access,
+          userId: response.data.userId,
         },
       }
     : { status: "error", message: GENERIC_ERROR_MESSAGE };

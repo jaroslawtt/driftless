@@ -19,6 +19,7 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "./create-collaboration-connection.helper";
+import { LOCAL_COPY_ORIGIN } from "~/libs/packages/local-copies/local-copies";
 import {
   type CollaborationTicketActionResult,
   type CollaborationTicketAfterLeavingActionResult,
@@ -33,6 +34,7 @@ import {
 
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const URL_BASE = "ws://localhost:3001/collaboration";
+const USER_ID = "5f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 
 const encode = (write: (encoder: encoding.Encoder) => void): Uint8Array => {
   const encoder = encoding.createEncoder();
@@ -243,6 +245,8 @@ const getText = (doc: Y.Doc): string => {
 
 let tickets = 0;
 let access: "editor" | "owner" | "viewer" = "editor";
+// Пользователь, которому backend выдал ticket: сессия cookie.
+let ticketUserId = USER_ID;
 let ticketResult: (() => CollaborationTicketAfterLeavingActionResult) | null =
   null;
 const getTicket = vi.fn(
@@ -250,7 +254,12 @@ const getTicket = vi.fn(
     Promise.resolve(
       ticketResult?.() ?? {
         status: "success",
-        data: { ticket: `T${String((tickets += 1))}`, url: URL_BASE, access },
+        data: {
+          ticket: `T${String((tickets += 1))}`,
+          url: URL_BASE,
+          access,
+          userId: ticketUserId,
+        },
       },
     ),
 );
@@ -281,6 +290,7 @@ const start = (
     pendingChanges: changes,
     awareness: presence === "page" ? pageAwareness : null,
     knownClientIds,
+    userId: USER_ID,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -345,6 +355,7 @@ beforeEach(() => {
   FakeSocket.room = new Room(createRoomDoc());
   tickets = 0;
   access = "editor";
+  ticketUserId = USER_ID;
   ticketResult = null;
   states = [];
   clientDoc = new Y.Doc();
@@ -679,7 +690,12 @@ describe("createCollaborationConnection", () => {
           setTimeout(() => {
             resolve({
               status: "success",
-              data: { ticket: "T2", url: URL_BASE, access: "editor" },
+              data: {
+                ticket: "T2",
+                url: URL_BASE,
+                access: "editor",
+                userId: USER_ID,
+              },
             });
           }, 500);
         }),
@@ -805,6 +821,25 @@ describe("createCollaborationConnection", () => {
     expect(getStatus()).not.toBe("access-changed");
     expect(getTicket).toHaveBeenCalledTimes(3);
     expect(FakeSocket.instances).toHaveLength(3);
+  });
+
+  it("ticket выдан другому пользователю (в браузере вошёл другой) — session-changed, сокета нет", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    ticketUserId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    socket.serverClose(CollaborationCloseCode.SESSION_ENDED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(getStatus()).toBe("session-changed");
+    expect(FakeSocket.instances).toEqual([socket]);
+    expect(onAccessChange).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(FakeSocket.instances).toEqual([socket]);
   });
 
   it("ticket с другой ролью, а страница так и не пересобралась — через 5 s access-changed с Reload", async () => {
@@ -1189,5 +1224,92 @@ describe("createCollaborationConnection: присутствие", () => {
     expect(socket.lastAwareness?.get(clientDoc.clientID)).toMatchObject({
       cursor: 3,
     });
+  });
+});
+
+// Локальная копия (ADR-0014, решение 4): страница применяет запись прошлой
+// страницы к пустому Y.Doc до создания соединения и считает её сама.
+describe("createCollaborationConnection: локальная копия", () => {
+  // Запись прошлой страницы: Y.Doc, синхронизированный с комнатой, и правка,
+  // которую комната не подтвердила.
+  const createCopy = (
+    typed: string,
+  ): { update: Uint8Array; knownClientIds: number[] } => {
+    const previous = new Y.Doc();
+
+    Y.applyUpdate(previous, Y.encodeStateAsUpdate(FakeSocket.room!.doc));
+
+    const paragraph = previous.getXmlFragment("default").get(0);
+    const line =
+      paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
+
+    if (!(line instanceof Y.XmlText)) {
+      throw new Error("Нет текста");
+    }
+
+    line.insert(line.length, typed);
+
+    return {
+      update: Y.mergeUpdates([Y.encodeStateAsUpdate(previous)]),
+      knownClientIds: [FakeSocket.room!.doc.clientID],
+    };
+  };
+
+  const applyCopy = (copy: {
+    update: Uint8Array;
+    knownClientIds: number[];
+  }): void => {
+    Y.applyUpdate(clientDoc, copy.update, LOCAL_COPY_ORIGIN);
+    pendingChanges.made += 1;
+
+    for (const client of copy.knownClientIds) {
+      knownClientIds.add(client);
+    }
+  };
+
+  it("Y.Doc из записи на пустом документе после синхронизации равен комнате плюс правки копии; текст не удваивается, правка считается один раз", async () => {
+    applyCopy(createCopy(" world"));
+    start();
+
+    // Слушатель соединения подписан после применения копии: второго
+    // подсчёта нет.
+    expect(pendingChanges.made).toBe(1);
+    expect(states.at(-1)).toMatchObject({ hasUnconfirmedChanges: true });
+
+    const socket = await openSocket();
+
+    socket.deliver();
+
+    expect(pendingChanges.made).toBe(1);
+    expect(getText(FakeSocket.room!.doc)).toBe(
+      "<paragraph>Hello world</paragraph>",
+    );
+    expect(getText(clientDoc)).toBe(getText(FakeSocket.room!.doc));
+    expect(Y.encodeStateVector(clientDoc)).toEqual(
+      Y.encodeStateVector(FakeSocket.room!.doc),
+    );
+    expect(getStatus()).toBe("saved");
+  });
+
+  it("knownClientIds из записи: комната, пересобранная из JSON, — reloaded-elsewhere, Y.Doc не уходит", async () => {
+    const copy = createCopy(" world");
+
+    FakeSocket.room = new Room(createRoomDoc());
+    applyCopy(copy);
+    start();
+
+    const socket = await openSocket();
+
+    expect(getStatus()).toBe("reloaded-elsewhere");
+    expect(FakeSocket.room.received).toHaveLength(0);
+    // Только свой sync step 1, ни step 2, ни обновлений.
+    expect(
+      socket.sent.filter(
+        ([type, syncType]) =>
+          type === CollaborationYjsMessageType.SYNC &&
+          syncType !== syncProtocol.messageYjsSyncStep1,
+      ),
+    ).toEqual([]);
+    expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
   });
 });
