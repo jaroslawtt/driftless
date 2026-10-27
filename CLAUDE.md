@@ -595,8 +595,9 @@ exists, an OT branch would add its own). Limits and timings live in
 everywhere) → `{ ticket, expiresAt, access, userId }`
 (`collaborationTicketResponseValidationSchema`; `userId` is the caller's,
 the user the session behind the cookie belongs to, ADR-0014, «Уточнение
-2026-10-27»; deploy the backend before the frontend, whose schema
-requires it): 32 random bytes from the
+2026-10-27»; deploy the backend and the frontend together: the schema is
+a `z.strictObject`, so a frontend from before refuses the extra field and
+the new one refuses an answer without it): 32 random bytes from the
 token package, kept in memory by SHA-256 with the user (and their full
 name, for presence), document, session token hash, schema version and
 the role it answered with, valid 30 s, single use, at most 20 live per
@@ -1520,9 +1521,13 @@ schema) and `trashed` (owner only; Trash reads no copy and keeps it for
 after Restore): `COPY_ACTIONS` in `save-status.tsx`. Elsewhere Reload
 would apply the copy again and meet the same refusal. On
 `session-changed` only Reload: the copy is the first user's, the writer
-stops (`close()`: nothing more written or deleted) and Discard would
-delete it under the new session. The writer and the read are cached per
-user and document. Tests use
+stops (`close()`: the updates made before it still go into the first
+user's record, a record waiting for its second is made now, then nothing
+more is written or deleted) and Discard would delete it under the new
+session. The writer and the read are cached per user and document, and
+both editor pages key their providers by the user too
+(`<id>:<access>:<userId>`; the draft's `<draft>:<userId>`), so a page drawn
+again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
 for `IDBKeyRange`). Drafts, "Save as a copy", Sign out and the Documents
 screen's mark are tickets 02–05 of the epic.
