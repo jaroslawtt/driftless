@@ -321,10 +321,7 @@ const createLocalCopyWriter = ({
     },
     hasCopy,
     isWritten: (): boolean =>
-      exists &&
-      createTimer === null &&
-      buffer.length === 0 &&
-      pending === 0,
+      exists && createTimer === null && buffer.length === 0 && pending === 0,
     attach: (): void => {
       stopListening ??= listenForTakenLocalCopy(listener);
     },
