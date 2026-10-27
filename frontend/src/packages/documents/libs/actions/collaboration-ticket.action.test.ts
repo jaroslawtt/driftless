@@ -19,10 +19,12 @@ const TICKET = "collaboration-ticket-".padEnd(43, "t");
 const SCHEMA_VERSION = "1a2b3c4d";
 const API = "http://localhost:3001";
 const GENERIC = "Something went wrong. Please try again.";
+const USER_ID = "5f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 const ANSWER = {
   ticket: TICKET,
   expiresAt: "2026-10-06T10:00:30.000Z",
   access: "editor",
+  userId: USER_ID,
 };
 
 const stubFetch = (
@@ -60,7 +62,7 @@ afterEach(() => {
 });
 
 describe("collaborationTicketAction", () => {
-  it("POST с сессией и версией схемы; в браузер — ticket, адрес и роль, без expiresAt", async () => {
+  it("POST с сессией и версией схемы; в браузер — ticket, адрес, роль и id пользователя, без expiresAt", async () => {
     const fetchMock = stubFetch(200, ANSWER);
 
     expect(
@@ -71,6 +73,7 @@ describe("collaborationTicketAction", () => {
         ticket: TICKET,
         url: "ws://localhost:3001/collaboration",
         access: "editor",
+        userId: USER_ID,
       },
     });
 
@@ -159,6 +162,16 @@ describe("collaborationTicketAction", () => {
     ).toEqual({ status: "error", message: GENERIC });
   });
 
+  it("ответ без id пользователя (backend старше frontend) — ошибка", async () => {
+    const { userId: _userId, ...withoutUserId } = ANSWER;
+
+    stubFetch(200, withoutUserId);
+
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "error", message: GENERIC });
+  });
+
   it("404 — not-found", async () => {
     stubFetch(404, { message: "Document not found" });
 
@@ -217,6 +230,7 @@ describe("collaborationTicketAfterLeavingAction", () => {
         ticket: TICKET,
         url: "ws://localhost:3001/collaboration",
         access: "editor",
+        userId: USER_ID,
       },
     });
   });

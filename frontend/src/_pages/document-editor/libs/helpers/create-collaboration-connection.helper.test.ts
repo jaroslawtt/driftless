@@ -34,6 +34,7 @@ import {
 
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const URL_BASE = "ws://localhost:3001/collaboration";
+const USER_ID = "5f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 
 const encode = (write: (encoder: encoding.Encoder) => void): Uint8Array => {
   const encoder = encoding.createEncoder();
@@ -244,6 +245,8 @@ const getText = (doc: Y.Doc): string => {
 
 let tickets = 0;
 let access: "editor" | "owner" | "viewer" = "editor";
+// Пользователь, которому backend выдал ticket: сессия cookie.
+let ticketUserId = USER_ID;
 let ticketResult: (() => CollaborationTicketAfterLeavingActionResult) | null =
   null;
 const getTicket = vi.fn(
@@ -251,7 +254,12 @@ const getTicket = vi.fn(
     Promise.resolve(
       ticketResult?.() ?? {
         status: "success",
-        data: { ticket: `T${String((tickets += 1))}`, url: URL_BASE, access },
+        data: {
+          ticket: `T${String((tickets += 1))}`,
+          url: URL_BASE,
+          access,
+          userId: ticketUserId,
+        },
       },
     ),
 );
@@ -282,6 +290,7 @@ const start = (
     pendingChanges: changes,
     awareness: presence === "page" ? pageAwareness : null,
     knownClientIds,
+    userId: USER_ID,
     getTicket,
     onStateChange: (state) => {
       states.push(state);
@@ -346,6 +355,7 @@ beforeEach(() => {
   FakeSocket.room = new Room(createRoomDoc());
   tickets = 0;
   access = "editor";
+  ticketUserId = USER_ID;
   ticketResult = null;
   states = [];
   clientDoc = new Y.Doc();
@@ -680,7 +690,12 @@ describe("createCollaborationConnection", () => {
           setTimeout(() => {
             resolve({
               status: "success",
-              data: { ticket: "T2", url: URL_BASE, access: "editor" },
+              data: {
+                ticket: "T2",
+                url: URL_BASE,
+                access: "editor",
+                userId: USER_ID,
+              },
             });
           }, 500);
         }),
@@ -806,6 +821,25 @@ describe("createCollaborationConnection", () => {
     expect(getStatus()).not.toBe("access-changed");
     expect(getTicket).toHaveBeenCalledTimes(3);
     expect(FakeSocket.instances).toHaveLength(3);
+  });
+
+  it("ticket выдан другому пользователю (в браузере вошёл другой) — session-changed, сокета нет", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    ticketUserId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+    socket.serverClose(CollaborationCloseCode.SESSION_ENDED);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(getStatus()).toBe("session-changed");
+    expect(FakeSocket.instances).toEqual([socket]);
+    expect(onAccessChange).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getTicket).toHaveBeenCalledTimes(2);
+    expect(FakeSocket.instances).toEqual([socket]);
   });
 
   it("ticket с другой ролью, а страница так и не пересобралась — через 5 s access-changed с Reload", async () => {

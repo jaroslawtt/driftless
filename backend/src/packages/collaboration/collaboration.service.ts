@@ -172,7 +172,12 @@ class CollaborationService {
       userName,
     });
 
-    return { ticket, expiresAt: expiresAt.toISOString(), access: found.access };
+    return {
+      ticket,
+      expiresAt: expiresAt.toISOString(),
+      access: found.access,
+      userId,
+    };
   }
 }
 

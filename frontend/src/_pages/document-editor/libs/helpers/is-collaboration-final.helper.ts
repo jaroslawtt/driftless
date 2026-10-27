@@ -21,6 +21,7 @@ const isCollaborationFinal = (status: CollaborationStatus): boolean => {
     case "rate-limited":
     case "reloaded-elsewhere":
     case "schema-mismatch":
+    case "session-changed":
     case "too-large":
     case "trashed":
     case "unavailable": {

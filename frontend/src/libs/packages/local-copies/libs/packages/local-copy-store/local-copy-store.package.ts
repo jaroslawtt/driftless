@@ -1,0 +1,515 @@
+import { mergeUpdates } from "yjs";
+import { LocalCopyDatabase, LocalCopyRule } from "../../constants/constants";
+import {
+  clearLocalCopiesWarning,
+  warnLocalCopiesUnavailable,
+} from "../../helpers/helpers";
+import {
+  type LocalCopy,
+  type LocalCopyEntry,
+  type LocalCopyHead,
+  type LocalCopyInput,
+  type LocalCopyKey,
+  type LocalCopyRevision,
+} from "../../types/types";
+import {
+  localCopyEntryValidationSchema,
+  localCopyHeadValidationSchema,
+} from "../../validation-schemas/validation-schemas";
+
+// The IndexedDB layer of the local copies (ADR-0014 and its «Уточнение
+// 2026-10-27»): one database, a record per editor page (tab) of a document.
+// IndexedDB directly, behind a thin Promise wrapper; every failure is a
+// console.warn and an answer the caller can read (false, null, an empty
+// list), never a throw (decision 8): the editor works as it did without a
+// copy.
+//
+// A record is a small head in the copies store (the known client ids, the
+// revision) and its Yjs updates, one entry each, in the updates store: the
+// first is the base (the whole Y.Doc when the record was made), the rest
+// every later update. An append writes one small entry and the head; the
+// base is written once and again only when the updates are merged into it.
+// What is read back is checked against the schemas: a head or an entry off
+// their shape is no record.
+
+const { COPIES_STORE, DOCUMENT_INDEX, UPDATES_STORE } = LocalCopyDatabase;
+
+let lastRevision = 0;
+
+// Only this tab writes its own pages' records, so a counter of this module
+// orders them. It starts from the clock in microseconds, so a record made
+// again under the same key never repeats a revision an earlier one had
+// (that would take more than 1000 writes a millisecond).
+const getNextRevision = (): number => {
+  lastRevision = Math.max(Date.now() * 1000, lastRevision + 1);
+
+  return lastRevision;
+};
+
+const getFactory = (): IDBFactory | undefined => {
+  return typeof indexedDB === "undefined" ? undefined : indexedDB;
+};
+
+const isLocalCopyStorageAvailable = (): boolean => {
+  return getFactory() !== undefined;
+};
+
+let opened: { factory: IDBFactory; database: Promise<IDBDatabase> } | null =
+  null;
+
+const forgetDatabase = (database: Promise<IDBDatabase>): void => {
+  if (opened?.database === database) {
+    opened = null;
+  }
+};
+
+// Opened once per factory and kept; opened again after a failure, a close
+// or another version taking over (another tab of a newer app). Blocked by
+// another tab's older connection, the open fails at once rather than wait:
+// a connection that never opens would leave the page without its copy.
+const openDatabase = (): Promise<IDBDatabase> => {
+  const factory = getFactory();
+
+  if (factory === undefined) {
+    return Promise.reject(new Error("IndexedDB is not available"));
+  }
+
+  if (opened?.factory === factory) {
+    return opened.database;
+  }
+
+  const database = new Promise<IDBDatabase>((resolve, reject) => {
+    let isSettled = false;
+    const request = factory.open(
+      LocalCopyDatabase.NAME,
+      LocalCopyDatabase.VERSION,
+    );
+
+    request.onupgradeneeded = (): void => {
+      const upgraded = request.result;
+      const copies = upgraded.createObjectStore(COPIES_STORE, {
+        keyPath: ["userId", "documentKey", "pageId"],
+      });
+
+      copies.createIndex(LocalCopyDatabase.USER_INDEX, "userId");
+      copies.createIndex(DOCUMENT_INDEX, ["userId", "documentKey"]);
+      upgraded.createObjectStore(UPDATES_STORE, {
+        keyPath: ["userId", "documentKey", "pageId", "sequence"],
+      });
+      upgraded.createObjectStore(LocalCopyDatabase.META_STORE);
+    };
+    request.onsuccess = (): void => {
+      const result = request.result;
+
+      // Opened after the open was given up (blocked): not kept.
+      if (isSettled) {
+        result.close();
+
+        return;
+      }
+
+      isSettled = true;
+      result.onversionchange = (): void => {
+        result.close();
+        forgetDatabase(database);
+      };
+      result.onclose = (): void => {
+        forgetDatabase(database);
+      };
+      resolve(result);
+    };
+    request.onerror = (): void => {
+      isSettled = true;
+      reject(request.error ?? new Error("IndexedDB did not open"));
+    };
+    request.onblocked = (): void => {
+      isSettled = true;
+      reject(new Error("IndexedDB open is blocked by another tab"));
+    };
+  });
+
+  opened = { factory, database };
+  database.catch(() => {
+    forgetDatabase(database);
+  });
+
+  return database;
+};
+
+type Stores = { copies: IDBObjectStore; updates: IDBObjectStore };
+type Step = (stores: Stores) => void;
+
+// Runs `run` in one transaction of both stores and resolves with what
+// `getResult` reads once it has committed. A throw inside a request's
+// callback (`step`) aborts the transaction.
+const transact = async <Result>(
+  mode: IDBTransactionMode,
+  run: (stores: Stores, step: (callback: Step) => () => void) => void,
+  getResult: () => Result,
+): Promise<Result> => {
+  const database = await openDatabase();
+
+  return new Promise<Result>((resolve, reject) => {
+    const transaction = database.transaction(
+      [COPIES_STORE, UPDATES_STORE],
+      mode,
+    );
+    const stores = {
+      copies: transaction.objectStore(COPIES_STORE),
+      updates: transaction.objectStore(UPDATES_STORE),
+    };
+    const step = (callback: Step) => (): void => {
+      try {
+        callback(stores);
+      } catch (error) {
+        reject(error);
+        transaction.abort();
+      }
+    };
+
+    transaction.oncomplete = (): void => {
+      clearLocalCopiesWarning();
+      resolve(getResult());
+    };
+    transaction.onabort = (): void => {
+      reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
+    };
+
+    try {
+      run(stores, step);
+    } catch (error) {
+      reject(error);
+      transaction.abort();
+    }
+  });
+};
+
+const toKey = ({ userId, documentKey, pageId }: LocalCopyKey): string[] => {
+  return [userId, documentKey, pageId];
+};
+
+// Every entry of one record: a key array is greater than any number, so
+// the upper bound takes every sequence.
+const getRecordEntries = (key: LocalCopyKey): IDBKeyRange => {
+  return IDBKeyRange.bound(toKey(key), [...toKey(key), []]);
+};
+
+const getDocumentEntries = ({
+  userId,
+  documentKey,
+}: Pick<LocalCopyKey, "documentKey" | "userId">): IDBKeyRange => {
+  return IDBKeyRange.bound([userId, documentKey], [userId, documentKey, []]);
+};
+
+const readHead = (value: unknown): LocalCopyHead | null => {
+  const parsed = localCopyHeadValidationSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+};
+
+const readEntries = (values: unknown[]): LocalCopyEntry[] => {
+  return values.flatMap((value) => {
+    const parsed = localCopyEntryValidationSchema.safeParse(value);
+
+    return parsed.success ? [parsed.data] : [];
+  });
+};
+
+const toEntry = (
+  key: LocalCopyKey,
+  sequence: number,
+  update: Uint8Array,
+): LocalCopyEntry => {
+  return {
+    userId: key.userId,
+    documentKey: key.documentKey,
+    pageId: key.pageId,
+    sequence,
+    update,
+  };
+};
+
+// Puts a record anew: its earlier entries go, the base is entry 0.
+const putRecord = (stores: Stores, input: LocalCopyInput): void => {
+  stores.updates.delete(getRecordEntries(input));
+  stores.copies.put({
+    userId: input.userId,
+    documentKey: input.documentKey,
+    pageId: input.pageId,
+    knownClientIds: input.knownClientIds,
+    revision: getNextRevision(),
+    schemaVersion: input.schemaVersion,
+    updatedAt: Date.now(),
+    nextSequence: 1,
+    entries: 1,
+  } satisfies LocalCopyHead);
+  stores.updates.put(toEntry(input, 0, input.base));
+};
+
+// Deletes each record of `read` whose revision is still the one read, and
+// collects the keys it deleted.
+const deleteIfUnchanged = (
+  stores: Stores,
+  step: (callback: Step) => () => void,
+  read: readonly LocalCopyRevision[],
+  deleted: LocalCopyKey[],
+): void => {
+  for (const copy of read) {
+    const request = stores.copies.get(toKey(copy));
+
+    request.onsuccess = step((current) => {
+      const stored: unknown = request.result;
+
+      if (
+        typeof stored === "object" &&
+        stored !== null &&
+        "revision" in stored &&
+        stored.revision === copy.revision
+      ) {
+        current.copies.delete(toKey(copy));
+        current.updates.delete(getRecordEntries(copy));
+        deleted.push({
+          userId: copy.userId,
+          documentKey: copy.documentKey,
+          pageId: copy.pageId,
+        });
+      }
+    });
+  }
+};
+
+const guard = async <Result>(
+  fallback: Result,
+  run: () => Promise<Result>,
+): Promise<Result> => {
+  try {
+    return await run();
+  } catch (error) {
+    warnLocalCopiesUnavailable(error);
+
+    return fallback;
+  }
+};
+
+// The page's record, made anew (an earlier one under the key is replaced).
+const createLocalCopy = (input: LocalCopyInput): Promise<boolean> => {
+  return guard(false, () =>
+    transact(
+      "readwrite",
+      (stores) => {
+        putRecord(stores, input);
+      },
+      () => true,
+    ),
+  );
+};
+
+// More updates for the page's record, in order (none: only its
+// knownClientIds changed). Each is an entry of its own; past MAX_UPDATES
+// they are merged into the base. False when there is no such record
+// (another tab took it over, or it was never written) or the write failed:
+// the caller makes it anew.
+const appendLocalUpdates = ({
+  key,
+  updates: added,
+  knownClientIds,
+}: {
+  key: LocalCopyKey;
+  updates: readonly Uint8Array[];
+  knownClientIds: number[];
+}): Promise<boolean> => {
+  let isFound = false;
+
+  return guard(false, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        const request = stores.copies.get(toKey(key));
+
+        request.onsuccess = step((current) => {
+          const stored = readHead(request.result);
+
+          if (stored === null) {
+            return;
+          }
+
+          isFound = true;
+
+          const head: LocalCopyHead = {
+            ...stored,
+            knownClientIds,
+            revision: getNextRevision(),
+            updatedAt: Date.now(),
+          };
+
+          if (stored.entries + added.length <= LocalCopyRule.MAX_UPDATES + 1) {
+            added.forEach((update, index) => {
+              current.updates.put(
+                toEntry(key, stored.nextSequence + index, update),
+              );
+            });
+            current.copies.put({
+              ...head,
+              nextSequence: stored.nextSequence + added.length,
+              entries: stored.entries + added.length,
+            } satisfies LocalCopyHead);
+
+            return;
+          }
+
+          const entries = current.updates.getAll(getRecordEntries(key));
+
+          entries.onsuccess = step((merging) => {
+            const base = mergeUpdates([
+              ...readEntries(entries.result).map(({ update }) => update),
+              ...added,
+            ]);
+
+            merging.updates.delete(getRecordEntries(key));
+            merging.updates.put(toEntry(key, stored.nextSequence, base));
+            merging.copies.put({
+              ...head,
+              nextSequence: stored.nextSequence + 1,
+              entries: 1,
+            } satisfies LocalCopyHead);
+          });
+        });
+      },
+      () => isFound,
+    ),
+  );
+};
+
+// Every record of the user for the document, of every page; empty when the
+// store cannot be read. A head or an entry off the schema is left out.
+const readLocalCopies = (
+  query: Pick<LocalCopyKey, "documentKey" | "userId">,
+): Promise<LocalCopy[]> => {
+  let heads: unknown[] = [];
+  let entries: unknown[] = [];
+
+  return guard([], () =>
+    transact(
+      "readonly",
+      (stores) => {
+        const headRequest = stores.copies
+          .index(DOCUMENT_INDEX)
+          .getAll([query.userId, query.documentKey]);
+        const entryRequest = stores.updates.getAll(getDocumentEntries(query));
+
+        headRequest.onsuccess = (): void => {
+          heads = headRequest.result;
+        };
+        entryRequest.onsuccess = (): void => {
+          entries = entryRequest.result;
+        };
+      },
+      () => {
+        // Entries come in key order: by page, then by sequence.
+        const byPage = new Map<string, Uint8Array[]>();
+
+        for (const entry of readEntries(entries)) {
+          byPage.set(entry.pageId, [
+            ...(byPage.get(entry.pageId) ?? []),
+            entry.update,
+          ]);
+        }
+
+        return heads.flatMap((value): LocalCopy[] => {
+          const head = readHead(value);
+          const [base, ...updates] =
+            head === null ? [] : (byPage.get(head.pageId) ?? []);
+
+          return head === null || base === undefined
+            ? []
+            : [
+                {
+                  userId: head.userId,
+                  documentKey: head.documentKey,
+                  pageId: head.pageId,
+                  base,
+                  updates,
+                  knownClientIds: head.knownClientIds,
+                  revision: head.revision,
+                  schemaVersion: head.schemaVersion,
+                  updatedAt: head.updatedAt,
+                },
+              ];
+        });
+      },
+    ),
+  );
+};
+
+// In one transaction: the page's own record, which holds what it applied
+// from `read`, and the deletion of each record of `read` whose revision has
+// not changed since. A record a live tab wrote meanwhile stays: its new
+// changes are not lost, and what was read goes with this page's sync.
+// Resolves with the keys deleted, null when the write failed.
+const adoptLocalCopies = ({
+  own,
+  read,
+}: {
+  own: LocalCopyInput;
+  read: readonly LocalCopyRevision[];
+}): Promise<LocalCopyKey[] | null> => {
+  const deleted: LocalCopyKey[] = [];
+
+  return guard(null, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        putRecord(stores, own);
+        deleteIfUnchanged(
+          stores,
+          step,
+          read.filter(({ pageId }) => pageId !== own.pageId),
+          deleted,
+        );
+      },
+      () => deleted,
+    ),
+  );
+};
+
+// Deletes the records read, each only while its revision is the one read.
+// Resolves with the keys deleted, null when the write failed.
+const deleteLocalCopies = (
+  read: readonly LocalCopyRevision[],
+): Promise<LocalCopyKey[] | null> => {
+  const deleted: LocalCopyKey[] = [];
+
+  return guard(null, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        deleteIfUnchanged(stores, step, read, deleted);
+      },
+      () => deleted,
+    ),
+  );
+};
+
+// Deletes the page's own record: only this page writes it.
+const deleteLocalCopy = (key: LocalCopyKey): Promise<boolean> => {
+  return guard(false, () =>
+    transact(
+      "readwrite",
+      (stores) => {
+        stores.copies.delete(toKey(key));
+        stores.updates.delete(getRecordEntries(key));
+      },
+      () => true,
+    ),
+  );
+};
+
+export {
+  adoptLocalCopies,
+  appendLocalUpdates,
+  createLocalCopy,
+  deleteLocalCopies,
+  deleteLocalCopy,
+  isLocalCopyStorageAvailable,
+  readLocalCopies,
+};

@@ -36,6 +36,7 @@ const COLLABORATION_LABEL = {
   "too-large": "This document is too large to save.",
   "invalid-change": "This change couldn't be saved.",
   "schema-mismatch": "A new version is available.",
+  "session-changed": "You're signed in as another user now.",
   "rate-limited":
     "Too many changes at once. Your latest edits may not be saved.",
   "content-error": "This document has content this page can't show.",
@@ -43,29 +44,37 @@ const COLLABORATION_LABEL = {
   closed: "The connection to this document was closed.",
 } as const satisfies Record<CollaborationStatus, string>;
 
-// Whether Reload stays next to Discard changes on a final status while the
-// page keeps a local copy (ADR-0014, decision 6). Reload applies the copy
-// again: worth it where the refusal was not about the copy (too many
-// messages, another protocol, a room that could not open, a closed
-// connection, a remote change the editor could not show); where the server
-// refused the copy itself, or the document is gone, it would meet the same
-// refusal, so only Discard changes is offered.
-const RELOADS_COPY = {
-  "access-changed": false,
-  "access-revoked": false,
-  "cannot-open": true,
-  closed: true,
-  "content-error": true,
-  deleted: false,
-  "invalid-change": false,
-  "protocol-conflict": true,
-  "rate-limited": true,
-  "reloaded-elsewhere": false,
-  "schema-mismatch": false,
-  "too-large": false,
-  trashed: false,
-  unavailable: false,
-} as const satisfies Record<CollaborationFinalStatus, boolean>;
+// What a final status offers while the page keeps a local copy (ADR-0014,
+// decision 6 and «Уточнение 2026-10-27»). "both": Reload, which applies the
+// copy again, and Discard changes. Reload is worth it where the refusal was
+// not about the copy (too many messages, another protocol, a room that
+// could not open, a closed connection, a remote change the editor could not
+// show), and where the copy waits: a new version skips a copy of the old
+// schema version and keeps it, a document in Trash reads no copy and keeps
+// it for after Restore. "discard": the server refused the copy itself, or
+// the document is gone; Reload would meet the same refusal.
+// "reload": the copy is another user's (the browser's session changed
+// hands), and Discard would delete it for them.
+const COPY_ACTIONS = {
+  "access-changed": "discard",
+  "access-revoked": "discard",
+  "cannot-open": "both",
+  closed: "both",
+  "content-error": "both",
+  deleted: "discard",
+  "invalid-change": "discard",
+  "protocol-conflict": "both",
+  "rate-limited": "both",
+  "reloaded-elsewhere": "discard",
+  "schema-mismatch": "both",
+  "session-changed": "reload",
+  "too-large": "discard",
+  trashed: "both",
+  unavailable: "discard",
+} as const satisfies Record<
+  CollaborationFinalStatus,
+  "both" | "discard" | "reload"
+>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
@@ -75,8 +84,10 @@ const isFinalStatus = (
   return isCollaborationFinal(status);
 };
 
-const isReloadingCopy = (status: CollaborationStatus): boolean => {
-  return isFinalStatus(status) && RELOADS_COPY[status];
+const getCopyActions = (
+  status: CollaborationStatus,
+): (typeof COPY_ACTIONS)[CollaborationFinalStatus] | null => {
+  return isFinalStatus(status) ? COPY_ACTIONS[status] : null;
 };
 
 // Statuses that are a problem to report, not progress to show.
@@ -212,9 +223,10 @@ type ConnectionStatusProperties = {
 // (ViewOnlyBadge stands here), only a refusal. A document moved to Trash
 // (ADR-0011, decision 6) offers Reload to its owner only: the page loaded
 // again shows it in Trash, with Restore; a member's would be a 404. With a
-// local copy every refusal for good offers Discard changes, to a member of
-// a trashed document too: it deletes the copy, then loads the page again;
-// Reload stays beside it only where it may go through (RELOADS_COPY).
+// local copy a refusal for good offers Discard changes, to a member of a
+// trashed document too: it deletes the copy, then loads the page again;
+// Reload stays beside it only where it may go through, and stands alone
+// where the copy is another user's (COPY_ACTIONS).
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   access,
@@ -225,10 +237,12 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   const isViewer = access === DocumentAccess.VIEWER;
   const isFinal = isCollaborationFinal(status);
   const isProblemStatus = isFinal || status === "offline";
-  const canDiscard = isFinal && onDiscard !== null;
+  const copyActions = getCopyActions(status);
+  const canDiscard =
+    isFinal && onDiscard !== null && copyActions !== "reload";
   const canReload =
     isFinal &&
-    (!canDiscard || isReloadingCopy(status)) &&
+    (!canDiscard || copyActions === "both") &&
     (status !== "trashed" || access === DocumentAccess.OWNER);
 
   if (isViewer && !isFinal) {

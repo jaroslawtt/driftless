@@ -2,11 +2,14 @@ import { type DocumentAccessValue } from "@shared/index";
 
 // What the browser needs to open the collaboration websocket (ADR-0010,
 // decision 3): the single-use ticket, the endpoint to open it at and the
-// caller's role as the backend read it when issuing the ticket.
+// caller's role as the backend read it when issuing the ticket, and the id
+// of the user the ticket was issued to (the cookie's session, which may
+// have changed hands since the page was drawn).
 type CollaborationTicket = {
   ticket: string;
   url: string;
   access: DocumentAccessValue;
+  userId: string;
 };
 
 // The ticket action's answer: a ticket, not-found — the document is gone

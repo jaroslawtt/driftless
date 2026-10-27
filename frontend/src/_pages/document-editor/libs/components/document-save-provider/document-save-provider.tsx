@@ -24,7 +24,7 @@ import {
   useState,
 } from "react";
 import { Awareness } from "y-protocols/awareness";
-import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
+import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { NEW_DOCUMENT } from "../../constants/constants";
 import {
   type CollaborationConnection,
@@ -180,10 +180,16 @@ const sendAfterLeaving = ({
   documentId,
   knownClientIds,
   pendingChanges,
+  userId,
   onSaved,
 }: Pick<
   Parameters<typeof createCollaborationConnection>[0],
-  "access" | "document" | "documentId" | "knownClientIds" | "pendingChanges"
+  | "access"
+  | "document"
+  | "documentId"
+  | "knownClientIds"
+  | "pendingChanges"
+  | "userId"
 > & {
   // The room has acknowledged them: the page's local copy goes (ADR-0014,
   // decision 3). Not after a refusal or the timeout: the copy stays for the
@@ -212,6 +218,7 @@ const sendAfterLeaving = ({
     awareness: null,
     knownClientIds,
     access,
+    userId,
     getTicket: collaborationTicketAfterLeavingAction,
     onStateChange: (state) => {
       if (state.isSynced && !state.hasUnconfirmedChanges && !isClosed) {
@@ -285,35 +292,52 @@ const createDocument = (isNew: boolean): Doc => {
 // Applies the local copies read when a stored document's page opened
 // (ADR-0014, decision 4) to its Y.Doc, before any connection exists: each
 // record's base and updates, with LOCAL_COPY_ORIGIN, so they are not written
-// to the store again. A record of another schema version is left as it is:
-// its blocks may not fit this editor (offline-resilience/03 offers it as a
-// copy). Returns the records applied.
+// to the store again. Each record is read into a Y.Doc of its own first: a
+// cut-off update may throw after Yjs has integrated part of it, or leave
+// structs waiting for ones it lacks, and neither may reach the page's
+// Y.Doc (the room would refuse the waiting ones with 4422). Such a record
+// is rejected, and the page deletes it. A record of another schema version
+// is left as it is: its blocks may not fit this editor (offline-resilience/03
+// offers it as a copy).
 const applyLocalCopies = (
   document: Doc,
   copies: readonly LocalCopy[],
-): LocalCopy[] => {
+): { applied: LocalCopy[]; rejected: LocalCopy[] } => {
   const schemaVersion = getDocumentSchemaVersion();
+  const applied: LocalCopy[] = [];
+  const rejected: LocalCopy[] = [];
 
-  return copies.filter((copy) => {
+  for (const copy of copies) {
     if (copy.schemaVersion !== schemaVersion) {
-      return false;
+      continue;
     }
+
+    const trial = new Doc();
 
     try {
-      applyUpdate(
-        document,
-        mergeUpdates([copy.base, ...copy.updates]),
-        LOCAL_COPY_ORIGIN,
-      );
+      for (const update of [copy.base, ...copy.updates]) {
+        applyUpdate(trial, update);
+      }
 
-      return true;
+      if (trial.store.pendingStructs !== null || trial.store.pendingDs !== null) {
+        throw new Error("The local copy lacks structs its updates need");
+      }
+
+      applyUpdate(document, encodeStateAsUpdate(trial), LOCAL_COPY_ORIGIN);
+      applied.push(copy);
     } catch (error) {
-      // Bytes Yjs cannot read: the record stays, the page opens without it.
-      console.warn("A local copy could not be applied:", error);
-
-      return false;
+      // Its bytes say nothing of the document; the error's name is enough.
+      console.warn(
+        "A local copy could not be applied and is deleted:",
+        error instanceof Error ? error.name : "unknown error",
+      );
+      rejected.push(copy);
+    } finally {
+      trial.destroy();
     }
-  });
+  }
+
+  return { applied, rejected };
 };
 
 type PageDocument = {
@@ -436,12 +460,14 @@ const DocumentSaveProvider: FC<Properties> = ({
   // read when the page opened, applied once to the Y.Doc. Viewers, and a
   // document in Trash, have none.
   const [pageId] = useState(createDraftKey);
+  // Both kept per user and document: the page's user changes only when it
+  // is drawn again for another session.
   const localCopyWriter = useRef<{
-    documentId: string;
+    key: string;
     writer: LocalCopyWriter;
   } | null>(null);
   const localCopiesRead = useRef<{
-    documentId: string;
+    key: string;
     copies: Promise<LocalCopy[] | null>;
     isApplied: boolean;
   } | null>(null);
@@ -591,6 +617,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             documentId: created.id,
             knownClientIds,
             pendingChanges,
+            userId,
           });
         }
 
@@ -607,7 +634,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument]);
+  }, [yDocument, userId]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -674,9 +701,11 @@ const DocumentSaveProvider: FC<Properties> = ({
   // life, kept across the effect's runs.
   const getLocalCopyWriter = useCallback(
     (id: string): LocalCopyWriter => {
-      if (localCopyWriter.current?.documentId !== id) {
+      const key = `${userId}:${id}`;
+
+      if (localCopyWriter.current?.key !== key) {
         localCopyWriter.current = {
-          documentId: id,
+          key,
           writer: createLocalCopyWriter({
             key: { userId, documentKey: `document:${id}`, pageId },
             document: yDocument,
@@ -744,6 +773,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         awareness,
         knownClientIds,
         access,
+        userId,
         getTicket: collaborationTicketAction,
         onStateChange: (state) => {
           lastConnectionStatus = state.status;
@@ -751,10 +781,14 @@ const DocumentSaveProvider: FC<Properties> = ({
           setConnectionState(state);
 
           // The room has acknowledged everything: the copy goes. The
-          // connection dropped or stopped: a copy waiting for its second is
-          // made now. Otherwise the client ids seen in the room's state may
-          // have grown (a sync step 1, an ack), and the copy keeps them.
-          if (writer !== null && state.status === "saved") {
+          // browser's session is another user's now: the copy stays as it
+          // is and nothing more is written to it. The connection dropped or
+          // stopped: a copy waiting for its second is made now. Otherwise
+          // the client ids seen in the room's state may have grown (a sync
+          // step 1, an ack), and the copy keeps them.
+          if (writer !== null && state.status === "session-changed") {
+            writer.close();
+          } else if (writer !== null && state.status === "saved") {
             writer.remove();
           } else if (writer !== null) {
             if (isCut()) {
@@ -803,9 +837,11 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (writer === null || isNew || !isLocalCopyStorageAvailable()) {
       open();
     } else {
-      if (localCopiesRead.current?.documentId !== documentId) {
+      const readKey = `${userId}:${documentId}`;
+
+      if (localCopiesRead.current?.key !== readKey) {
         localCopiesRead.current = {
-          documentId,
+          key: readKey,
           copies: Promise.race([
             readLocalCopies({
               userId,
@@ -834,7 +870,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         if (!read.isApplied && copies !== null) {
           read.isApplied = true;
 
-          const applied = applyLocalCopies(yDocument, copies);
+          const { applied, rejected } = applyLocalCopies(yDocument, copies);
 
           pendingChanges.made += applied.length;
 
@@ -844,7 +880,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             }
           }
 
-          writer.adopt(applied);
+          writer.adopt({ applied, rejected });
         }
 
         open();
@@ -891,6 +927,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           documentId,
           knownClientIds,
           pendingChanges,
+          userId,
           ...(writer === null ? {} : { onSaved: writer.remove }),
         });
       }

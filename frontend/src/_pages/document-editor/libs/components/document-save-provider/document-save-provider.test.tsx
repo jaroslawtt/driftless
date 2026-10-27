@@ -18,12 +18,14 @@ import {
   useDocumentSave,
 } from "./document-save-provider";
 import {
-  appendLocalUpdates,
-  createLocalCopy,
   type LocalCopy,
   type LocalCopyKey,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
+import {
+  appendLocalUpdates,
+  createLocalCopy,
+} from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
 
 // Присутствие страницы (тикет collaboration/04) и локальная копия
 // неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
