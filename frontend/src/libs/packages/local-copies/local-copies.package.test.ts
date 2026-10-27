@@ -274,7 +274,7 @@ describe("local-copies: запись страницы", () => {
     expect(await readPages()).toEqual([]);
   });
 
-  it("close(): запись остаётся как есть, дальше ничего не пишется и не удаляется", async () => {
+  it("close(): запись остаётся как есть, дальше ничего не пишется и не удаляется; перехваченная — уже не своя", async () => {
     const writer = await createWritten();
     const [before] = await read();
 
@@ -282,6 +282,8 @@ describe("local-copies: запись страницы", () => {
     writer.save(new Uint8Array([0, 0]));
     writer.createNow();
     writer.remove();
+    await flush();
+    expect(writer.isWritten()).toBe(true);
 
     const otherTab = new BroadcastChannel("driftless-local-copies");
 
@@ -294,7 +296,7 @@ describe("local-copies: запись страницы", () => {
 
     expect(after?.revision).toBe(before?.revision);
     expect(after?.updates).toEqual([]);
-    expect(writer.isWritten()).toBe(true);
+    expect(writer.isWritten()).toBe(false);
   });
 
   it("close(): обновления, сделанные до него, дописываются в запись; потом isWritten", async () => {

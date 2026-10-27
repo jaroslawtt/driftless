@@ -189,7 +189,9 @@ type NewDocumentProperties = {
 // draft: title, text, templates and its Y.Doc start over. The bare route is
 // a draft too. It is keyed by the user as well: the same draft drawn again
 // for another user of this browser starts over, so the first user's text
-// is not created as the second's document.
+// is not edited further as the second's. A create that failed before is
+// still retried on that unmount, under the cookie of whoever is signed in
+// now (ticket offline-resilience/02 adds the user check).
 //
 // The same id is the key that makes creating the document idempotent
 // (ticket collaboration-debt/02): every create of this draft carries it,

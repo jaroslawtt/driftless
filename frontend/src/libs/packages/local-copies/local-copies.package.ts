@@ -185,8 +185,15 @@ const createLocalCopyWriter = ({
     onTaken: () => {
       // Another page took this record over (it read it while this page was
       // idle) or deleted it: this page's changes are still unconfirmed, so
-      // the record is written again.
-      if (exists && !isStopped) {
+      // the record is written again. A closed writer writes nothing more:
+      // the record is the other page's now, so this one no longer counts
+      // as written.
+      if (isStopped) {
+        exists = false;
+        return;
+      }
+
+      if (exists) {
         startCreate();
       }
     },
