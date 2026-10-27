@@ -235,6 +235,14 @@ const USER = {
   fullName: "Grace Brewster Hopper",
 };
 
+// Другой пользователь того же браузера: вошёл, пока страница первого была
+// открыта (ADR-0014, «Уточнение 2026-10-27»).
+const OTHER_USER = {
+  id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  email: "ada@example.com",
+  fullName: "Ada Lovelace",
+};
+
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const CREATED_ID = "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a";
 
@@ -343,10 +351,11 @@ const stubFetch = (response: (url: string) => Response): FetchMock => {
 const stubBackend = (
   document: null | Record<string, unknown> = getBackendDocument(),
   recentList: Record<string, unknown> = getRecentList(),
+  user: typeof USER = USER,
 ): FetchMock => {
   return stubFetch((url) => {
     if (url.endsWith("/auth/me")) {
-      return Response.json({ user: USER });
+      return Response.json({ user });
     }
 
     if (url.includes("/documents?")) {
@@ -1038,6 +1047,26 @@ describe("NewDocumentEditorPage", () => {
 
   // Переход на тот же адрес App Router делает без перемонтирования, поэтому
   // у каждой ссылки New document свой ?draft=, и черновик ключуется по нему.
+  it("черновик перерисован для другого пользователя (тот же ?draft=): всё сначала", async () => {
+    const { editor, rerenderWithDraft } = await renderNewDocument("first");
+
+    act(() => {
+      editor.commands.insertContent("Grace's draft");
+    });
+    expect(getCurrentCrumb()).toHaveTextContent("Grace's draft");
+
+    stubFetch((url) =>
+      url.includes("/documents?")
+        ? Response.json(getRecentList())
+        : Response.json({ user: OTHER_USER }),
+    );
+    await rerenderWithDraft("first");
+
+    await waitFor(() => {
+      expect(getCurrentCrumb()).toHaveTextContent("Untitled");
+    });
+  });
+
   it("New document на странице черновика ведёт на новый черновик и сбрасывает его", async () => {
     const { editor, rerenderWithDraft } = await renderNewDocument("first");
 
@@ -2445,6 +2474,45 @@ describe("роль в редакторе (ADR-0008)", () => {
 
     return findEditor();
   };
+
+  it("та же страница перерисована для другого пользователя с той же ролью: новый provider и Y.Doc, правки первого не уходят под вторым", async () => {
+    stubBackend(
+      { ...getBackendDocument(), access: "editor" },
+      getRecentList({ withCurrent: false }),
+    );
+
+    const { rerender } = render(
+      await DocumentEditorPage(pageProperties(DOCUMENT_ID)),
+    );
+    const { editor } = await findEditor();
+    const first = getConnection();
+
+    expect(first.options.userId).toBe(USER.id);
+
+    type(editor, "Grace's edit ");
+
+    expect(
+      first.options.document.getXmlFragment("default").toString(),
+    ).toContain("Grace's edit ");
+
+    stubBackend(
+      { ...getBackendDocument(), access: "editor" },
+      getRecentList({ withCurrent: false }),
+      OTHER_USER,
+    );
+    rerender(await DocumentEditorPage(pageProperties(DOCUMENT_ID)));
+    await waitFor(() => {
+      expect(getConnection().options.userId).toBe(OTHER_USER.id);
+    });
+
+    const second = getConnection();
+
+    expect(first.destroy).toHaveBeenCalled();
+    expect(second.options.document).not.toBe(first.options.document);
+    expect(
+      second.options.document.getXmlFragment("default").toString(),
+    ).not.toContain("Grace's edit");
+  });
 
   it("смена роли viewer → editor на той же странице: новое соединение, панель есть, правка уходит в Y.Doc", async () => {
     stubBackend(
