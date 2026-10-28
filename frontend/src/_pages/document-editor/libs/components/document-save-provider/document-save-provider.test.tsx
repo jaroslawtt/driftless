@@ -1735,6 +1735,24 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     expect(getCopyText(copy)).toBe("Hello");
     expect(copy?.userId).toBe(USER.id);
+    // POST не уходил: флаг в записи — как до этой отправки.
+    expect(copy?.draft?.hasUncertainCreate).toBe(false);
+  });
+
+  it("пользователя проверить не удалось (not-sent): Couldn't save и Retry, флаг в записи снят обратно", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValue({ status: "not-sent" });
+    renderDraft();
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForText("Couldn't save");
+
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+
+    await waitUntil(
+      async () =>
+        (await readDraftCopies())[0]?.draft?.hasUncertainCreate === false,
+      "флаг снят",
+    );
   });
 
   it("beforeunload черновика: пока запись в полёте — спрашивает; записана — нет", async () => {

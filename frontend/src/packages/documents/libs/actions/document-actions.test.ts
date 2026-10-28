@@ -221,16 +221,36 @@ describe("documentCreateAction", () => {
     );
   });
 
-  it("backend недоступен (fetch отклонён) — общая ошибка", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new TypeError("fetch failed"))),
+  // Проверка пользователя не прошла, POST не уходил: не «error», после
+  // которого страница считает, что документ мог быть создан (ревью PR #79).
+  it("backend недоступен (fetch отклонён) — not-sent, POST не уходит", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.reject(new TypeError("fetch failed")),
     );
 
+    vi.stubGlobal("fetch", fetchMock);
+
     expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
-      status: "error",
-      message: "Something went wrong. Please try again.",
+      status: "not-sent",
     });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("GET /auth/me ответил 500 — not-sent, POST не уходит", async () => {
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith(ME_PATH)
+          ? Response.json({ message: "boom" }, { status: 500 })
+          : Response.json(BACKEND_DOCUMENT, { status: 201 }),
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
+      status: "not-sent",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   // Server action зовут с любым аргументом, в том числе без объекта.
@@ -305,7 +325,7 @@ describe("documentCreateAction", () => {
     ]);
   });
 
-  it("GET /auth/me не ответил по схеме — общая ошибка, POST не уходит", async () => {
+  it("GET /auth/me не ответил по схеме — not-sent, POST не уходит", async () => {
     const fetchMock = vi.fn((url: string) =>
       Promise.resolve(
         url.endsWith(ME_PATH)
@@ -317,8 +337,7 @@ describe("documentCreateAction", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
-      status: "error",
-      message: "Something went wrong. Please try again.",
+      status: "not-sent",
     });
     expect(fetchMock).toHaveBeenCalledOnce();
   });

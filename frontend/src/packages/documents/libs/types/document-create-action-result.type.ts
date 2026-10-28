@@ -10,6 +10,10 @@ type DocumentCreateActionResult =
   // The session cookie is another user's than the page's: nothing was
   // created.
   | { status: "session-changed" }
+  // The session's user could not be read (GET /auth/me failed or answered
+  // off the schema), so POST /documents was not sent: the page may retry,
+  // and nothing can have been created by this request.
+  | { status: "not-sent" }
   | DocumentSaveFailure;
 
 export { type DocumentCreateActionResult };

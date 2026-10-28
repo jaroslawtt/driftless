@@ -33,7 +33,10 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // user a document with the first one's text. So the action first asks GET
 // /auth/me with the same cookie the POST carries — one request reads it
 // once, so both go with one token — and answers session-changed, without
-// the POST, when it names someone else (ticket offline-resilience/02).
+// the POST, when it names someone else (ticket offline-resilience/02). A
+// check that fails (the backend down, a 500, an answer off the schema)
+// answers not-sent: no POST left, so unlike an error after the POST the
+// page knows this request created nothing.
 const CREATED_STATUS_CODE = 201;
 
 const expectedUserIdValidationSchema = z.string().min(1);
@@ -61,7 +64,7 @@ const documentCreateAction = async (
       : authMeResponseValidationSchema.safeParse(me.data);
 
   if (sessionUser === null || !sessionUser.success) {
-    return { status: "error", message: GENERIC_ERROR_MESSAGE };
+    return { status: "not-sent" };
   }
 
   if (sessionUser.data.user.id !== expectedUserId) {

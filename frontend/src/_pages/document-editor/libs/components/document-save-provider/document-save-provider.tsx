@@ -680,6 +680,26 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     isCreating.current = false;
 
+    // No POST left this time (the action's user check refused or failed):
+    // the copy's flag goes back to what it was before this send. The flag
+    // is written before the action because the check and the POST are one
+    // server request, so the page cannot write between them.
+    if (result.status === "session-changed" || result.status === "not-sent") {
+      const draftId = draftKey.current;
+
+      if (
+        writer !== null &&
+        draftId !== undefined &&
+        draftClientId.current !== null
+      ) {
+        void writer.setDraft({
+          draftKey: draftId,
+          hasUncertainCreate: hasUncertainCreate.current,
+          draftClientId: draftClientId.current,
+        });
+      }
+    }
+
     // Signed out and in as someone else meanwhile (the action's check):
     // nothing more is created or written, and the copy stays the page
     // user's (ADR-0014, «Уточнение 2026-10-27»).
@@ -687,6 +707,14 @@ const DocumentSaveProvider: FC<Properties> = ({
       isSessionChanged.current = true;
       writer?.close();
       setDraftStatus("session-changed");
+
+      return;
+    }
+
+    // The user check failed: offered again like any failed create, without
+    // marking it uncertain.
+    if (result.status === "not-sent") {
+      setDraftStatus("error");
 
       return;
     }
