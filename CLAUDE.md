@@ -1555,13 +1555,21 @@ one change, takes the record over like a document's page (`adopt`) and is
 created at once. Before every `POST /documents` the writer's `setDraft`
 writes `hasUncertainCreate: true` with the current key (the record is made
 then if there is none; the POST waits for that write, at most
-`LOCAL_COPIES_READ_TIMEOUT`); the flag is cleared only when the record
-moves. A 200 then means "maybe this page's document": the page connects,
-and a room without `draftClientId` is `reloaded-elsewhere`. After the
-create the page puts `draftClientId` into `knownClientIds`, not its own
-client id, and `moveTo` moves the record under `document:<id>` in one
+`LOCAL_COPIES_READ_TIMEOUT`, `settleWithin` in `libs/helpers/`). The
+flag is cleared when the record moves, and goes back to its earlier value
+when no POST left: the action answered `session-changed` or `not-sent`
+(`GET /auth/me` failed or answered off the schema; shown as "Couldn't
+save" + Retry, not counted as an uncertain create). It is written before
+the action because the user check and the POST are one server request.
+A 200 then means "maybe this page's document": the page connects, and a
+room without `draftClientId` is `reloaded-elsewhere`. After the create
+the page puts `draftClientId` into `knownClientIds`, not its own client
+id, and `moveTo` moves the record under `document:<id>` in one
 transaction (`moveLocalCopy`), where the connection writes and deletes it
-as any document's. While the draft is uncreated `beforeunload` is quiet when
+as any document's: after a 201 at once, after a 200 only once the
+connection is synced, i.e. the room's sync step 1 held `draftClientId`;
+a room without it leaves the record under `draft:<draftId>`, an
+abandoned copy (ADR-0014, «Уточнение 2026-10-28»). While the draft is uncreated `beforeunload` is quiet when
 its record is written, as on a document. `documentCreateAction(payload,
 expectedUserId)` first asks `GET /auth/me` with the same cookie the POST
 carries and answers `session-changed` without the POST when the session is
@@ -1611,10 +1619,14 @@ copies" above; `hasUnconfirmedChanges` counts before the first sync too). A fail
 Retry sends the whole Y.Doc again, and unmounting after a failure sends
 it once more (best effort). The top bar's `SaveStatus` is a
 `role="status"` region; before the document exists it shows nothing,
-"Saving…", "Couldn't save" + Retry, "This document is too large to
-save" (413, or a state over the limit refused before sending) or "This
-document can't be saved" (422), and closing the tab asks while one of
-those four stands. Once the document exists it is the connection's status,
+"Saving…", "Couldn't save" + Retry (a failed create, or `not-sent`: the
+action could not read the session's user), "This document is too large
+to save" (413, or a state over the limit refused before sending), "This
+document can't be saved" (422) or "You're signed in as another user
+now." + Reload (`session-changed`). Closing the tab asks while one of
+those five stands and the draft's local copy is not written; with a
+written copy it does not ask, since the next page brings the draft back
+(see "Draft copies"). Once the document exists it is the connection's status,
 with "Saving…" in place of "Connecting…" until the first sync on the
 page that created it. A connection refused for good makes the editor
 read-only, as on a stored document. The status's Reload goes through
