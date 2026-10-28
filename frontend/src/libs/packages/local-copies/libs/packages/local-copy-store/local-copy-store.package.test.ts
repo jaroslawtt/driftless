@@ -498,10 +498,21 @@ describe("local-copies: черновик", () => {
     });
     doc.getText("t").insert(1, "b");
     await appendLocalUpdates({ key: draftKey, updates, knownClientIds: [9] });
+    // Обновление, оставшееся под ключом документа от прежней записи: перенос
+    // его убирает, а не читает как часть новой.
+    await putRaw("updates", {
+      ...draftKey,
+      documentKey: DOCUMENT_KEY,
+      sequence: 7,
+      update: new Uint8Array([1, 2, 3]),
+    });
 
-    expect(
-      await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY }),
-    ).toBe(true);
+    expect(await countRaw("updates")).toBe(3);
+    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
+      true,
+    );
+    // Под draft:<id> обновлений не осталось, под документом — только его два.
+    expect(await countRaw("updates")).toBe(2);
 
     expect(
       await readLocalCopies({ userId: USER_ID, documentKey: DRAFT_KEY }),
@@ -531,6 +542,34 @@ describe("local-copies: черновик", () => {
         knownClientIds: [9],
       }),
     ).toBe(true);
+  });
+
+  it.each([
+    ["draftKey не UUID", { ...DRAFT, draftKey: "x" }],
+    ["draftClientId не целое", { ...DRAFT, draftClientId: 1.5 }],
+    ["hasUncertainCreate не boolean", { ...DRAFT, hasUncertainCreate: "yes" }],
+  ])("голова черновика, где %s, — не запись", async (_name, draft) => {
+    await createLocalCopy({
+      ...draftKey,
+      base: new Uint8Array([0, 0]),
+      knownClientIds: [],
+      schemaVersion: "v1",
+      draft: DRAFT,
+    });
+    await putRaw("copies", {
+      ...draftKey,
+      knownClientIds: [],
+      revision: 1,
+      schemaVersion: "v1",
+      updatedAt: 0,
+      nextSequence: 1,
+      entries: 1,
+      draft,
+    });
+
+    expect(
+      await readLocalCopies({ userId: USER_ID, documentKey: DRAFT_KEY }),
+    ).toEqual([]);
   });
 
   it("перенос записи, которой нет, отвечает false и ничего не создаёт", async () => {
