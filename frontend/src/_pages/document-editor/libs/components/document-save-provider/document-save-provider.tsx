@@ -723,6 +723,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     knownClientIds.add(draftClientId.current ?? yDocument.clientID);
 
     const created = { id: result.data.id, version: result.data.version };
+    const isCreated = result.created;
 
     // The draft's copy is the document's now, in one transaction; the
     // connection keeps writing it and deletes it on the room's ack. After a
@@ -734,7 +735,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (writer !== null) {
       localCopyWriter.current = { key: `${userId}:${created.id}`, writer };
 
-      if (result.created) {
+      if (isCreated) {
         writer.moveTo(`document:${created.id}`);
       } else {
         pendingDraftMove.current = `document:${created.id}`;
@@ -766,9 +767,11 @@ const DocumentSaveProvider: FC<Properties> = ({
             userId,
             ...(writer === null ? {} : { onSaved: writer.remove }),
           });
-        } else {
+        } else if (isCreated) {
           writer?.remove();
         }
+        // A 200 may be another tab's document of the same `?draft=` and no
+        // room was asked: the draft's record stays, an abandoned copy.
 
         return;
       }

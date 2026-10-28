@@ -1520,6 +1520,38 @@ describe("DocumentSaveProvider: копия черновика", () => {
     expect(getLastConnection().textAtCreation).toBe("Hello");
   });
 
+  it("ответ 200 пришёл после ухода со страницы, новых правок нет: запись черновика остаётся", async () => {
+    let answer: (
+      value: Awaited<ReturnType<typeof documentCreateAction>>,
+    ) => void = () => undefined;
+
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const { unmount } = renderDraft();
+
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForCreateCalls(1);
+    unmount();
+
+    // 200 может быть документом другой вкладки с тем же ?draft=: комната
+    // не спрошена, поэтому копию не трогают.
+    await act(async () => {
+      answer({ ...CREATED, created: false });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await settle();
+
+    const copies = await readDraftCopies();
+
+    expect(copies).toHaveLength(1);
+    expect(getCopyText(copies[0])).toBe("Hello");
+  });
+
   it("ответ 201: запись под document:<id>, под draft:<id> её нет", async () => {
     vi.mocked(documentCreateAction).mockResolvedValue({
       ...CREATED,
