@@ -44,6 +44,7 @@ import {
   isLocalCopyStorageAvailable,
   LOCAL_COPY_ORIGIN,
   type LocalCopy,
+  type LocalCopyDocumentKey,
   type LocalCopyState,
   type LocalCopyWriter,
   readLocalCopies,
@@ -485,6 +486,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   // POST /documents answered that the session is another user's now: the
   // draft is not created, and its copy stays the page user's.
   const isSessionChanged = useRef(false);
+  // The document key the draft's copy moves under once the room has shown
+  // it is this draft's document (a 200, see create): null when there is
+  // nothing to move.
+  const pendingDraftMove = useRef<LocalCopyDocumentKey | null>(null);
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
@@ -709,10 +714,20 @@ const DocumentSaveProvider: FC<Properties> = ({
     const created = { id: result.data.id, version: result.data.version };
 
     // The draft's copy is the document's now, in one transaction; the
-    // connection keeps writing it and deletes it on the room's ack.
+    // connection keeps writing it and deletes it on the room's ack. After a
+    // 200 the document may be another tab's of the same `?draft=` (ADR-0014,
+    // «Уточнение 2026-10-28»): the copy stays under the draft until the
+    // room's sync step 1 holds draftClientId (the connection is synced, not
+    // reloaded-elsewhere), else it would reach every page of that document.
+    // Until then the same writer goes on writing the draft's record.
     if (writer !== null) {
-      writer.moveTo(`document:${created.id}`);
       localCopyWriter.current = { key: `${userId}:${created.id}`, writer };
+
+      if (result.created) {
+        writer.moveTo(`document:${created.id}`);
+      } else {
+        pendingDraftMove.current = `document:${created.id}`;
+      }
     }
 
     // Our workaround for Next 16.2.9; check it again when Next is upgraded
@@ -1005,6 +1020,16 @@ const DocumentSaveProvider: FC<Properties> = ({
           // stopped: a copy waiting for its second is made now. Otherwise
           // the client ids seen in the room's state may have grown (a sync
           // step 1, an ack), and the copy keeps them.
+          if (
+            writer !== null &&
+            pendingDraftMove.current !== null &&
+            state.isSynced &&
+            !isCollaborationFinal(state.status)
+          ) {
+            writer.moveTo(pendingDraftMove.current);
+            pendingDraftMove.current = null;
+          }
+
           if (writer !== null && state.status === "session-changed") {
             writer.close();
           } else if (writer !== null && state.status === "saved") {

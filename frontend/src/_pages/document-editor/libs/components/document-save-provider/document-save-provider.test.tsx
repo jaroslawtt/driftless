@@ -98,6 +98,9 @@ type FakeConnection = Omit<CollaborationConnection, "provider"> & {
   textAtCreation: string;
   knownClientIdsAtCreation: number[];
   sync: (room: Y.Doc) => void;
+  // Как настоящее соединение: комната, в чьём sync step 1 нет клиента из
+  // knownClientIds, пересобрана — reloaded-elsewhere, ничего не слито.
+  syncChecked: (room: Y.Doc) => void;
   goOffline: () => void;
   relay: (update: Uint8Array) => void;
   ack: () => void;
@@ -165,6 +168,24 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
             isSynced = true;
             isOffline = false;
             emit();
+          },
+          syncChecked: (room): void => {
+            const roomClients = yjs.decodeStateVector(
+              yjs.encodeStateVector(room),
+            );
+
+            if (
+              [...options.knownClientIds].some(
+                (client) => !roomClients.has(client),
+              )
+            ) {
+              finalStatus = "reloaded-elsewhere";
+              emit();
+
+              return;
+            }
+
+            connection.sync(room);
           },
           goOffline: (): void => {
             isOffline = true;
@@ -1546,6 +1567,95 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     expect(known).toContain(draftClientId);
     expect(known).not.toContain(getPage().yDocument.clientID);
+  });
+
+  // Ревью PR #79: 200 после неуверенного создания может быть документом
+  // другой вкладки того же ?draft=. Запись остаётся под draft:<id>, пока
+  // sync step 1 комнаты не покажет клиента пустого черновика.
+  it("200 после неуверенного создания: запись под draft:<id>, пока комната не покажет draftClientId; затем под document:<id>", async () => {
+    await leaveFailedDraft();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+    await settle();
+
+    expect(await readCopies()).toEqual([]);
+    expect(await readDraftCopies()).toHaveLength(1);
+
+    // Правка, которую комната ещё не подтвердила: копия нужна и дальше и
+    // пишется под ключом черновика.
+    typeInPage("!");
+    await settle();
+
+    expect(getCopyText((await readDraftCopies())[0])).toBe("Hello!");
+
+    // Комната построена из этого черновика: в ней его клиент.
+    const room = new Y.Doc();
+
+    Y.applyUpdate(room, Y.encodeStateAsUpdate(getPage().yDocument));
+    act(() => {
+      getLastConnection().syncChecked(room);
+    });
+    await waitUntil(
+      async () => (await readCopies()).length === 1,
+      "запись перенесена под document:<id>",
+    );
+
+    expect(await readDraftCopies()).toEqual([]);
+    expect(getCopyText((await readCopies())[0])).toBe("Hello!");
+  });
+
+  it("200 после неуверенного создания, комната без draftClientId: reloaded-elsewhere, текст не слит, копия остаётся под draft:<id>", async () => {
+    await leaveFailedDraft();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+
+    // Документ D создала другая вкладка того же ?draft=.
+    const other = createRoom();
+
+    act(() => {
+      getLastConnection().syncChecked(other);
+    });
+    await waitForText("This document was reloaded elsewhere.");
+    await settle();
+
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello");
+    expect(await readCopies()).toEqual([]);
+
+    const [copy] = await readDraftCopies();
+
+    expect(getCopyText(copy)).toBe("Hello");
+  });
+
+  it("запись с ключом создания не из адреса (после 200 и нового ключа): создание несёт ключ записи", async () => {
+    const recordKey = "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b";
+    const previous = new Y.Doc();
+
+    previous.getText("t").insert(0, "Hello");
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DRAFT_KEY,
+      pageId: "previous-page",
+      base: Y.encodeStateAsUpdate(previous),
+      knownClientIds: [],
+      schemaVersion: getDocumentSchemaVersion(),
+      draft: {
+        draftKey: recordKey,
+        hasUncertainCreate: true,
+        draftClientId: previous.clientID,
+      },
+    });
+    renderDraft();
+    await waitForCreateCalls(1);
+
+    expect(getCreateCalls()).toEqual([recordKey]);
   });
 
   it("ответ 200 на запись без hasUncertainCreate: новый ключ, записан в копию до второй отправки", async () => {
