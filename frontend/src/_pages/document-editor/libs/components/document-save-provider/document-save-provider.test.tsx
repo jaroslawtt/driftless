@@ -1357,7 +1357,51 @@ describe("DocumentSaveProvider: копия черновика", () => {
       .mock.calls.map(([payload]) => payload.draftId);
   };
 
-  // Первая страница черновика: правка, создание не удалось.
+  // До создания соединения у черновика длинная цепочка: чтение копии,
+  // запись копии перед POST, server action, setTimeout(0) провайдера.
+  // Фиксированное число задач её не покрывает (ревью PR #79): тест ждёт
+  // условия, гоняя задачи IndexedDB и настоящие таймеры.
+  const waitUntil = async (
+    check: () => boolean | Promise<boolean>,
+    label: string,
+  ): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (await check()) {
+        return;
+      }
+
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        await flushTasks();
+      });
+    }
+
+    throw new Error(`Не дождались: ${label}`);
+  };
+
+  const waitForDraft = (): Promise<void> => {
+    return waitUntil(() => pages.at(-1)?.isDraftReady === true, "черновик");
+  };
+
+  const waitForCreateCalls = (count: number): Promise<void> => {
+    return waitUntil(
+      () => getCreateCalls().length >= count,
+      `${count} вызовов создания`,
+    );
+  };
+
+  const waitForConnection = (): Promise<void> => {
+    return waitUntil(() => getConnections().length > 0, "соединение");
+  };
+
+  const waitForText = (text: string): Promise<void> => {
+    return waitUntil(() => screen.queryByText(text) !== null, text);
+  };
+
+  // Первая страница черновика: правка, создание не удалось; повтор при
+  // уходе тоже.
   const leaveFailedDraft = async (): Promise<number> => {
     vi.mocked(documentCreateAction).mockResolvedValue({
       status: "error",
@@ -1366,13 +1410,14 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     const { unmount } = renderDraft();
 
-    await settle();
+    await waitForDraft();
     typeInPage("Hello");
-    await settle();
+    await waitForText("Couldn't save");
 
     const clientId = getPage().yDocument.clientID;
 
     unmount();
+    await waitForCreateCalls(2);
     await settle();
     vi.mocked(documentCreateAction).mockReset();
     vi.mocked(documentCreateAction).mockReturnValue(
@@ -1388,7 +1433,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
       message: "",
     });
     renderDraft();
-    await settle();
+    await waitForDraft();
 
     expect(getBlockTypes(getPage().yDocument)).toEqual([
       "heading",
@@ -1396,9 +1441,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
     ]);
 
     typeInPage("Hello");
-    await settle();
-
-    expect(screen.getByText("Couldn't save")).toBeVisible();
+    await waitForText("Couldn't save");
 
     const [copy] = await readDraftCopies();
 
@@ -1415,7 +1458,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
   it("новая страница с той же записью строит Y.Doc из неё: один заголовок, один абзац, текст на месте; создание сразу, тем же draftId", async () => {
     await leaveFailedDraft();
     renderDraft();
-    await settle();
+    await waitForCreateCalls(1);
 
     const page = getPage();
 
@@ -1432,9 +1475,10 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     const { unmount } = renderDraft();
 
-    await settle();
+    await waitForDraft();
     typeInPage("Hello");
-    await settle();
+    // POST уходит только после записи копии с флагом.
+    await waitForCreateCalls(1);
 
     const [copy] = await readDraftCopies();
 
@@ -1448,7 +1492,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
       created: false,
     });
     renderDraft();
-    await settle();
+    await waitForConnection();
 
     expect(getCreateCalls()).toEqual([DRAFT_ID]);
     expect(getLastConnection().options.documentId).toBe(DOCUMENT.id);
@@ -1461,16 +1505,19 @@ describe("DocumentSaveProvider: копия черновика", () => {
       created: true,
     });
     renderDraft();
-    await settle();
+    await waitForDraft();
     typeInPage("Hello");
-    await settle();
+    await waitForConnection();
 
     expect(getLastConnection().options.documentId).toBe(DOCUMENT.id);
+    await waitUntil(
+      async () => (await readCopies()).length === 1,
+      "запись под document:<id>",
+    );
     expect(await readDraftCopies()).toEqual([]);
 
     const copies = await readCopies();
 
-    expect(copies).toHaveLength(1);
     expect(copies[0]?.draft).toBeUndefined();
     expect(getCopyText(copies[0])).toBe("Hello");
 
@@ -1479,9 +1526,10 @@ describe("DocumentSaveProvider: копия черновика", () => {
       getLastConnection().sync(new Y.Doc());
       getLastConnection().ack();
     });
-    await settle();
-
-    expect(await readCopies()).toEqual([]);
+    await waitUntil(
+      async () => (await readCopies()).length === 0,
+      "запись снята после ack",
+    );
   });
 
   it("после восстановления knownClientIds содержит draftClientId, не client id новой страницы", async () => {
@@ -1492,7 +1540,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
       created: false,
     });
     renderDraft();
-    await settle();
+    await waitForConnection();
 
     const known = getLastConnection().knownClientIdsAtCreation;
 
@@ -1531,7 +1579,8 @@ describe("DocumentSaveProvider: копия черновика", () => {
       .mockResolvedValueOnce({ ...CREATED, created: false })
       .mockReturnValue(new Promise(() => undefined));
     renderDraft();
-    await settle();
+    // Второй POST уходит только после записи нового ключа в копию.
+    await waitForCreateCalls(2);
 
     const [first, second] = getCreateCalls();
 
@@ -1556,13 +1605,10 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     const { unmount } = renderDraft();
 
-    await settle();
+    await waitForDraft();
     typeInPage("Hello");
-    await settle();
+    await waitForText("You're signed in as another user now.");
 
-    expect(
-      screen.getByText("You're signed in as another user now."),
-    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 
@@ -1586,13 +1632,11 @@ describe("DocumentSaveProvider: копия черновика", () => {
       new Promise(() => undefined),
     );
     renderDraft();
-    await settle();
+    await waitForDraft();
     typeInPage("Hello");
 
     expect(dispatchBeforeUnload()).toBe(true);
 
-    await settle();
-
-    expect(dispatchBeforeUnload()).toBe(false);
+    await waitUntil(() => !dispatchBeforeUnload(), "запись копии");
   });
 });
