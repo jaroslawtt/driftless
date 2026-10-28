@@ -25,7 +25,10 @@ import {
 } from "react";
 import { Awareness } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
-import { NEW_DOCUMENT } from "../../constants/constants";
+import {
+  LOCAL_COPIES_READ_TIMEOUT,
+  NEW_DOCUMENT,
+} from "../../constants/constants";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
@@ -179,11 +182,6 @@ const CONNECTING: CollaborationConnectionState = {
 // How long a page that was left keeps trying to deliver its last changes
 // (sendAfterLeaving) before it gives up.
 const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
-
-// How long a stored document's page waits for its local copies to be read
-// before it connects without them (an IndexedDB that never answers would
-// leave it on "Connecting…").
-const LOCAL_COPIES_READ_TIMEOUT = 1500;
 
 // How long waitForSavedChanges waits for the room's acknowledgement.
 const SAVED_CHANGES_TIMEOUT = 10_000;
