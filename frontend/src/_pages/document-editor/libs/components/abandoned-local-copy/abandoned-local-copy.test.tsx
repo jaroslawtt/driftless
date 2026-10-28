@@ -153,12 +153,10 @@ describe("AbandonedLocalCopy", () => {
       discard.click();
     });
 
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("button", { name: "Save as a copy" }),
-      ).toBeNull();
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
     });
-    expect(await readCopies()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
     expect(documentCreateAction).not.toHaveBeenCalled();
   });
 });

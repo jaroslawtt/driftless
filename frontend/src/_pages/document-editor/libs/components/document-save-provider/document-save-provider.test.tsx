@@ -1800,13 +1800,17 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     created: true,
   } as const;
 
-  afterEach(async () => {
-    cleanup();
-    await flushTasks();
+  // Без своего ответа создание копии не заканчивается.
+  beforeEach(() => {
     vi.mocked(documentCreateAction).mockReset();
     vi.mocked(documentCreateAction).mockReturnValue(
       new Promise(() => undefined),
     );
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await flushTasks();
     router.push.mockReset();
   });
 
