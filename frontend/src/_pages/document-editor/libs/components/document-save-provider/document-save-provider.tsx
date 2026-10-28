@@ -31,7 +31,11 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
-import { isCollaborationFinal, reloadPage } from "../../helpers/helpers";
+import {
+  isCollaborationFinal,
+  reloadPage,
+  settleWithin,
+} from "../../helpers/helpers";
 import {
   type CollaborationConnectionState,
   type DraftSaveStatus,
@@ -44,6 +48,7 @@ import {
   isLocalCopyStorageAvailable,
   LOCAL_COPY_ORIGIN,
   type LocalCopy,
+  type LocalCopyDocumentKey,
   type LocalCopyState,
   type LocalCopyWriter,
   readLocalCopies,
@@ -63,6 +68,14 @@ type DocumentSave = {
   document: null | StoredDocument;
   // The page opened as /documents/new: this page creates the document.
   isNew: boolean;
+  // The draft's id, the `?draft=` its address carries from the mount on
+  // (NewDocumentWorkspace); null on a stored document.
+  draftId: null | string;
+  // The draft's Y.Doc is filled — from its local copy after a reload, else
+  // as the blank document — and the editor may bind to it. Until then the
+  // page shows the blank draft without an editor, so no change lands in a
+  // Y.Doc the copy would then replace. Always true on a stored document.
+  isDraftReady: boolean;
   // What the signed-in user may do with the document (ADR-0008): a viewer
   // reads, an editor edits, the owner also shares.
   access: DocumentAccessValue;
@@ -272,21 +285,15 @@ const createDraftKey = (): string => {
   }
 };
 
-// The Y.Doc a page starts with: empty for a stored document, which the
-// first sync fills from the room; the blank new document otherwise, built
-// here, in this tab, so that the state its first edit sends (POST
-// /documents) and the room later built from it share its structs.
-const createDocument = (isNew: boolean): Doc => {
-  const document = new Doc();
-
-  if (isNew) {
-    documentContentToYXmlFragment(
-      NEW_DOCUMENT_CONTENT,
-      document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
-    );
-  }
-
-  return document;
+// The blank new document, built into the draft's Y.Doc in this tab, so
+// that the state its first edit sends (POST /documents) and the room later
+// built from it share its structs. A stored document's Y.Doc stays empty
+// until the first sync fills it from the room.
+const fillBlankDraft = (document: Doc): void => {
+  documentContentToYXmlFragment(
+    NEW_DOCUMENT_CONTENT,
+    document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
 };
 
 // Applies the local copies read when a stored document's page opened
@@ -355,8 +362,8 @@ type PageDocument = {
 // would leave behind. Not made with the Y.Doc: React calls a useState
 // initializer twice in StrictMode, and the Awareness of the copy it drops
 // would keep its timer; this copy makes none, since no render asks it.
-const createPageDocument = (isNew: boolean): PageDocument => {
-  const yDocument = createDocument(isNew);
+const createPageDocument = (): PageDocument => {
+  const yDocument = new Doc();
   let awareness: Awareness | null | undefined;
 
   return {
@@ -442,12 +449,34 @@ const DocumentSaveProvider: FC<Properties> = ({
   // or a lost answer): it may have reached the backend and made the
   // document. Until then a 200 cannot be this page's own document.
   const hasUncertainCreate = useRef(false);
+  // The client id under which the draft's blank title and paragraph were
+  // built: this page's own, or the one its local copy names after a reload
+  // (ADR-0014, decision 5). A room built from this draft holds it.
+  const draftClientId = useRef<null | number>(null);
+  // The draft's Y.Doc is filled (isDraftReady), and how: once for the
+  // page's life, across the effect's runs.
+  const [isDraftReady, setIsDraftReady] = useState(!isNew);
+  const draftFill = useRef<{ isRestored: boolean } | null>(null);
+  const draftRead = useRef<Promise<LocalCopy[] | null> | null>(null);
+  // The draft's copy is keyed by the id the page opened with (its
+  // `?draft=`), whatever key its create carries later.
+  const [firstDraftId] = useState(initialDraftId ?? null);
+  const draftDocumentKey =
+    firstDraftId === null ? null : (`draft:${firstDraftId}` as const);
+  // The draft's local copy writer, one for the page's life; once the
+  // document exists it is the document's writer too (getLocalCopyWriter).
+  const draftWriter = useRef<LocalCopyWriter | null | undefined>(undefined);
+  // POST /documents answered that the session is another user's now: the
+  // draft is not created, and its copy stays the page user's.
+  const isSessionChanged = useRef(false);
+  // The document key the draft's copy moves under once the room has shown
+  // it is this draft's document (a 200, see create): null when there is
+  // nothing to move.
+  const pendingDraftMove = useRef<LocalCopyDocumentKey | null>(null);
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
-  const [{ yDocument, getAwareness }] = useState(() =>
-    createPageDocument(isNew),
-  );
+  const [{ yDocument, getAwareness }] = useState(createPageDocument);
   // This tab's unconfirmed changes belong with the Y.Doc, not with one
   // connection: a connection created again on the same Y.Doc must still
   // count them (createPendingChanges), and the new document counts its
@@ -508,6 +537,33 @@ const DocumentSaveProvider: FC<Properties> = ({
   // reload fires lets the page go.
   const isReloadRequested = useRef(false);
 
+  // The draft's writer, made the first time it is asked for in the browser
+  // with a store. Its record is the user's: a page drawn for another user
+  // is another provider (the page keys it by the user).
+  const getDraftWriter = useCallback((): LocalCopyWriter | null => {
+    if (draftWriter.current === undefined) {
+      draftWriter.current =
+        draftDocumentKey === null || !isLocalCopyStorageAvailable()
+          ? null
+          : createLocalCopyWriter({
+              key: { userId, documentKey: draftDocumentKey, pageId },
+              document: yDocument,
+              knownClientIds: knownClientIdsRef.current,
+              schemaVersion: getDocumentSchemaVersion(),
+              onStateChange: setLocalCopy,
+            });
+
+      if (draftWriter.current !== null) {
+        localCopyWriter.current = {
+          key: `${userId}:${draftDocumentKey ?? ""}`,
+          writer: draftWriter.current,
+        };
+      }
+    }
+
+    return draftWriter.current;
+  }, [draftDocumentKey, userId, pageId, yDocument]);
+
   useEffect(() => {
     // A draft page shown at a document's address: the browser went back to
     // an entry whose URL this page itself replaced after creating the
@@ -528,25 +584,56 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Sends the new document as the Y.Doc holds it now. One request at a
   // time; the changes it carries are confirmed by its answer.
   const create = useCallback(async (): Promise<void> => {
-    if (isCreating.current || createdId.current !== null) {
+    if (
+      isCreating.current ||
+      createdId.current !== null ||
+      isSessionChanged.current
+    ) {
       return;
     }
 
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
+    const writer = getDraftWriter();
+    let carried = pendingChanges.made;
 
     isCreating.current = true;
     setDraftStatus("saving");
 
-    // One request with the whole Y.Doc and the draft's current key.
+    // One request with the whole Y.Doc and the draft's current key. Its
+    // local copy says first that this create may reach the backend, and
+    // under which key (ADR-0014, decision 5): a tab closed while the
+    // request is out leaves a copy whose next page treats a 200 as maybe
+    // its own document, not as a key taken by another draft. Bounded: a
+    // store that never answers does not hold the create.
     const send = async (): Promise<DocumentCreateActionResult> => {
       const draftId = draftKey.current;
 
+      if (
+        writer !== null &&
+        draftId !== undefined &&
+        draftClientId.current !== null
+      ) {
+        await settleWithin(
+          writer.setDraft({
+            draftKey: draftId,
+            hasUncertainCreate: true,
+            draftClientId: draftClientId.current,
+          }),
+          LOCAL_COPIES_READ_TIMEOUT,
+        );
+      }
+
+      carried = pendingChanges.made;
+
       try {
-        return await documentCreateAction({
-          state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
-          ...(draftId === undefined ? {} : { draftId }),
-        });
+        return await documentCreateAction(
+          {
+            state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
+            ...(draftId === undefined ? {} : { draftId }),
+          },
+          userId,
+        );
       } catch {
         // The action could not be reached (the Next server is down), or
         // its answer was lost on the way back.
@@ -554,7 +641,6 @@ const DocumentSaveProvider: FC<Properties> = ({
       }
     };
 
-    let carried = pendingChanges.made;
     let result = await send();
 
     // The key already had a document (200) although no create of this page
@@ -572,11 +658,49 @@ const DocumentSaveProvider: FC<Properties> = ({
       !hasUncertainCreate.current
     ) {
       draftKey.current = createDraftKey();
-      carried = pendingChanges.made;
       result = await send();
     }
 
     isCreating.current = false;
+
+    // No POST left this time (the action's user check refused or failed):
+    // the copy's flag goes back to what it was before this send. The flag
+    // is written before the action because the check and the POST are one
+    // server request, so the page cannot write between them.
+    if (result.status === "session-changed" || result.status === "not-sent") {
+      const draftId = draftKey.current;
+
+      if (
+        writer !== null &&
+        draftId !== undefined &&
+        draftClientId.current !== null
+      ) {
+        void writer.setDraft({
+          draftKey: draftId,
+          hasUncertainCreate: hasUncertainCreate.current,
+          draftClientId: draftClientId.current,
+        });
+      }
+    }
+
+    // Signed out and in as someone else meanwhile (the action's check):
+    // nothing more is created or written, and the copy stays the page
+    // user's (ADR-0014, «Уточнение 2026-10-27»).
+    if (result.status === "session-changed") {
+      isSessionChanged.current = true;
+      writer?.close();
+      setDraftStatus("session-changed");
+
+      return;
+    }
+
+    // The user check failed: offered again like any failed create, without
+    // marking it uncertain.
+    if (result.status === "not-sent") {
+      setDraftStatus("error");
+
+      return;
+    }
 
     if (result.status !== "success") {
       hasUncertainCreate.current ||= result.status === "error";
@@ -593,10 +717,30 @@ const DocumentSaveProvider: FC<Properties> = ({
     // the same draft opened again, whose repeat got the document its first
     // create made — and this Y.Doc's sync step 2 would double the text, so
     // every connection of the page refuses it (knownClientIds,
-    // reloaded-elsewhere).
-    knownClientIds.add(yDocument.clientID);
+    // reloaded-elsewhere). After a reload the blank was built by the page
+    // before it, under the client id its copy names: this page's own may
+    // be in no room yet.
+    knownClientIds.add(draftClientId.current ?? yDocument.clientID);
 
     const created = { id: result.data.id, version: result.data.version };
+    const isCreated = result.created;
+
+    // The draft's copy is the document's now, in one transaction; the
+    // connection keeps writing it and deletes it on the room's ack. After a
+    // 200 the document may be another tab's of the same `?draft=` (ADR-0014,
+    // «Уточнение 2026-10-28»): the copy stays under the draft until the
+    // room's sync step 1 holds draftClientId (the connection is synced, not
+    // reloaded-elsewhere), else it would reach every page of that document.
+    // Until then the same writer goes on writing the draft's record.
+    if (writer !== null) {
+      localCopyWriter.current = { key: `${userId}:${created.id}`, writer };
+
+      if (isCreated) {
+        writer.moveTo(`document:${created.id}`);
+      } else {
+        pendingDraftMove.current = `document:${created.id}`;
+      }
+    }
 
     // Our workaround for Next 16.2.9; check it again when Next is upgraded
     // (ticket collaboration/03, «Решения»). This code runs in the microtask
@@ -621,8 +765,13 @@ const DocumentSaveProvider: FC<Properties> = ({
             knownClientIds,
             pendingChanges,
             userId,
+            ...(writer === null ? {} : { onSaved: writer.remove }),
           });
+        } else if (isCreated) {
+          writer?.remove();
         }
+        // A 200 may be another tab's document of the same `?draft=` and no
+        // room was asked: the draft's record stays, an abandoned copy.
 
         return;
       }
@@ -637,7 +786,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument, userId]);
+  }, [yDocument, userId, getDraftWriter]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -666,26 +815,122 @@ const DocumentSaveProvider: FC<Properties> = ({
     }
 
     const pendingChanges = pendingChangesRef.current;
+    const knownClientIds = knownClientIdsRef.current;
+    const writer = getDraftWriter();
+    let isCancelled = false;
 
     isMounted.current = true;
+    writer?.attach();
 
-    // Until a connection exists, this tab's changes are counted here; the
-    // connection counts them from then on. The first change creates the
-    // document; after a failure, the next change tries again.
-    const onDocumentUpdate = (): void => {
-      if (connection.current !== null) {
+    // Until a connection exists, this tab's changes are counted here and
+    // written to the draft's copy; the connection does both from then on.
+    // The first change creates the document; after a failure, the next
+    // change tries again.
+    const onDocumentUpdate = (update: Uint8Array, origin: unknown): void => {
+      if (connection.current !== null || origin === LOCAL_COPY_ORIGIN) {
         return;
       }
 
       pendingChanges.made += 1;
+      writer?.save(update);
       void create();
     };
 
-    yDocument.on("update", onDocumentUpdate);
+    // Fills the draft's Y.Doc once: from the newest local copy of this
+    // draft that applies (ADR-0014, decision 5), else as the blank
+    // document. A copy is applied to the empty Y.Doc, not over the blank:
+    // that would add a second title and paragraph. Its key, its uncertain
+    // create and its blank's client id carry on; the copies of other pages
+    // of this draft that are not applied stay where they are. True when a
+    // copy was applied.
+    const fill = (copies: LocalCopy[] | null): boolean => {
+      const rejected: LocalCopy[] = [];
+      const candidates = (copies ?? [])
+        .filter((copy) => copy.draft !== undefined)
+        .sort((left, right) => right.updatedAt - left.updatedAt);
+
+      for (const copy of candidates) {
+        const result = applyLocalCopies(yDocument, [copy]);
+
+        rejected.push(...result.rejected);
+
+        if (copy.draft !== undefined && result.applied.length > 0) {
+          draftKey.current = copy.draft.draftKey;
+          hasUncertainCreate.current = copy.draft.hasUncertainCreate;
+          draftClientId.current = copy.draft.draftClientId;
+          pendingChanges.made += 1;
+
+          for (const client of copy.knownClientIds) {
+            knownClientIds.add(client);
+          }
+
+          writer?.adopt({
+            applied: result.applied,
+            rejected,
+            draft: copy.draft,
+          });
+
+          return true;
+        }
+      }
+
+      writer?.adopt({ applied: [], rejected });
+      fillBlankDraft(yDocument);
+      draftClientId.current = yDocument.clientID;
+
+      return false;
+    };
+
+    const listen = (): void => {
+      yDocument.on("update", onDocumentUpdate);
+    };
+
+    // The first fill makes the draft editable; a draft brought back with
+    // its changes is created at once.
+    const begin = (copies: LocalCopy[] | null): void => {
+      const isRestored = fill(copies);
+
+      draftFill.current = { isRestored };
+      listen();
+      setIsDraftReady(true);
+
+      if (isRestored) {
+        void create();
+      }
+    };
+
+    // Without a store the draft is blank at once, as before; with one the
+    // page waits for the read (a few milliseconds, at most
+    // LOCAL_COPIES_READ_TIMEOUT), started once for the page's life. A later
+    // run of the effect only listens again.
+    if (draftFill.current !== null) {
+      listen();
+    } else if (writer === null || draftDocumentKey === null) {
+      begin(null);
+    } else {
+      draftRead.current ??= settleWithin(
+        readLocalCopies({ userId, documentKey: draftDocumentKey }),
+        LOCAL_COPIES_READ_TIMEOUT,
+      );
+
+      void draftRead.current.then((copies) => {
+        if (isCancelled) {
+          return;
+        }
+
+        if (draftFill.current === null) {
+          begin(copies);
+        } else {
+          listen();
+        }
+      });
+    }
 
     return (): void => {
+      isCancelled = true;
       isMounted.current = false;
       yDocument.off("update", onDocumentUpdate);
+      writer?.detach();
 
       // Leaving for another page of the app after a failed create: one
       // more try, best effort.
@@ -696,7 +941,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         void create();
       }
     };
-  }, [isNew, yDocument, create]);
+  }, [isNew, yDocument, create, getDraftWriter, draftDocumentKey, userId]);
 
   const documentId = document?.id ?? null;
 
@@ -789,6 +1034,16 @@ const DocumentSaveProvider: FC<Properties> = ({
           // stopped: a copy waiting for its second is made now. Otherwise
           // the client ids seen in the room's state may have grown (a sync
           // step 1, an ack), and the copy keeps them.
+          if (
+            writer !== null &&
+            pendingDraftMove.current !== null &&
+            state.isSynced &&
+            !isCollaborationFinal(state.status)
+          ) {
+            writer.moveTo(pendingDraftMove.current);
+            pendingDraftMove.current = null;
+          }
+
           if (writer !== null && state.status === "session-changed") {
             writer.close();
           } else if (writer !== null && state.status === "saved") {
@@ -845,17 +1100,13 @@ const DocumentSaveProvider: FC<Properties> = ({
       if (localCopiesRead.current?.key !== readKey) {
         localCopiesRead.current = {
           key: readKey,
-          copies: Promise.race([
+          copies: settleWithin(
             readLocalCopies({
               userId,
               documentKey: `document:${documentId}`,
             }),
-            new Promise<null>((resolve) => {
-              setTimeout(() => {
-                resolve(null);
-              }, LOCAL_COPIES_READ_TIMEOUT);
-            }),
-          ]),
+            LOCAL_COPIES_READ_TIMEOUT,
+          ),
           isApplied: false,
         };
       }
@@ -971,10 +1222,9 @@ const DocumentSaveProvider: FC<Properties> = ({
         return;
       }
 
-      if (
-        !isDraftGuarded &&
-        localCopyWriter.current?.writer.isWritten() === true
-      ) {
+      // A draft's copy counts too (ADR-0014, decision 3): its next page
+      // brings it back and creates it.
+      if (localCopyWriter.current?.writer.isWritten() === true) {
         return;
       }
 
@@ -986,7 +1236,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     return (): void => {
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [isGuarded, isDraftGuarded]);
+  }, [isGuarded]);
 
   const reloadWithoutPrompt = useCallback((): void => {
     isReloadRequested.current = true;
@@ -998,6 +1248,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       draftStatus,
       document,
       isNew,
+      draftId: firstDraftId,
+      isDraftReady,
       access,
       yDocument,
       presence: awareness === null ? null : { awareness, user },
@@ -1075,6 +1327,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       draftStatus,
       document,
       isNew,
+      firstDraftId,
+      isDraftReady,
       isTextFocusRequested,
       archived.value,
       access,

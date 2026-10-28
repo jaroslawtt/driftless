@@ -179,7 +179,8 @@ type NewDocumentProperties = {
 // the first edit (ADR-0007, decision 5), so the draft has no document id and
 // lives at its own route; the first edit creates it and moves the address
 // to /documents/<id> without reloading (DocumentSaveProvider). A reload
-// before that starts the draft again. Until the document exists the
+// before that brings the draft back from its local copy and creates it
+// (ADR-0014, decision 5). Until the document exists the
 // signed-in user is the one avatar in the top bar. The draft's
 // name is typed in the editor and shown in the top bar and the sidebar, so
 // the page sits inside DraftDocumentProvider, which carries it between them.
@@ -190,8 +191,8 @@ type NewDocumentProperties = {
 // a draft too. It is keyed by the user as well: the same draft drawn again
 // for another user of this browser starts over, so the first user's text
 // is not edited further as the second's. A create that failed before is
-// still retried on that unmount, under the cookie of whoever is signed in
-// now (ticket offline-resilience/02 adds the user check).
+// still retried on that unmount, and documentCreateAction refuses it
+// (session-changed) when the cookie is another user's than the page's.
 //
 // The same id is the key that makes creating the document idempotent
 // (ticket collaboration-debt/02): every create of this draft carries it,

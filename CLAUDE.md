@@ -1529,17 +1529,64 @@ both editor pages key their providers by the user too
 (`<id>:<access>:<userId>`; the draft's `<draft>:<userId>`), so a page drawn
 again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
-for `IDBKeyRange`). Drafts, "Save as a copy", Sign out and the Documents
-screen's mark are tickets 02–05 of the epic.
+for `IDBKeyRange`). "Save as a copy", Sign out and the Documents
+screen's mark are tickets 03–05 of the epic.
+
+Draft copies (ADR-0014, decision 5; ticket offline-resilience/02, its
+«Результат»). A draft on `/documents/new` keeps a local copy too, under
+`draft:<draftId>`, `draftId` being the page's `?draft=`. The address
+carries it from the mount: `NewDocumentWorkspace` puts `?draft=<id>` into a
+bare `/documents/new` (or one whose `draft` is no UUID) with
+`history.replaceState` before any edit, never from the create (Next 16
+undoes a `replaceState` made while a server action is out). The draft's
+record head also holds `draft: { draftKey, hasUncertainCreate,
+draftClientId }`: the key the next `POST /documents` carries (it changes
+after a 200 that found it taken), whether a create may have reached the
+backend, and the client id of the draft's blank title and paragraph. The
+provider's Y.Doc starts empty: the draft effect reads the user's records of
+`draft:<draftId>` (at most `LOCAL_COPIES_READ_TIMEOUT`) and fills it from
+the newest record that applies (through a Y.Doc of its own, origin
+`LOCAL_COPY_ORIGIN`; the other pages' records of the draft stay), else
+builds the blank `NEW_DOCUMENT` into it; until then (`isDraftReady`) the
+workspace is `PendingDocumentWorkspace`, the blank draft without an editor.
+Without IndexedDB the blank is built in the effect at once. A restored
+draft takes the record's key, uncertain flag and `draftClientId`, counts
+one change, takes the record over like a document's page (`adopt`) and is
+created at once. Before every `POST /documents` the writer's `setDraft`
+writes `hasUncertainCreate: true` with the current key (the record is made
+then if there is none; the POST waits for that write, at most
+`LOCAL_COPIES_READ_TIMEOUT`, `settleWithin` in `libs/helpers/`). The
+flag is cleared when the record moves, and goes back to its earlier value
+when no POST left: the action answered `session-changed` or `not-sent`
+(`GET /auth/me` failed or answered off the schema; shown as "Couldn't
+save" + Retry, not counted as an uncertain create). It is written before
+the action because the user check and the POST are one server request.
+A 200 then means "maybe this page's document": the page connects, and a
+room without `draftClientId` is `reloaded-elsewhere`. After the create
+the page puts `draftClientId` into `knownClientIds`, not its own client
+id, and `moveTo` moves the record under `document:<id>` in one
+transaction (`moveLocalCopy`), where the connection writes and deletes it
+as any document's: after a 201 at once, after a 200 only once the
+connection is synced, i.e. the room's sync step 1 held `draftClientId`;
+a room without it leaves the record under `draft:<draftId>`, an
+abandoned copy (ADR-0014, «Уточнение 2026-10-28»). While the draft is uncreated `beforeunload` is quiet when
+its record is written, as on a document. `documentCreateAction(payload,
+expectedUserId)` first asks `GET /auth/me` with the same cookie the POST
+carries and answers `session-changed` without the POST when the session is
+another user's than the page's: the draft shows "You're signed in as
+another user now." with Reload only, the editor is read-only, the writer
+is closed (the copy stays the first user's) and nothing is created again,
+the unmount's retry included.
 
 Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 «Решения»). There is no autosave, no `PATCH` and no 409 any more. On
 `/documents/new` `DocumentSaveProvider` builds the page's Y.Doc from
-`NEW_DOCUMENT` (`documentContentToYXmlFragment`) and
-`NewDocumentWorkspace` binds the editor to it from the start
+`NEW_DOCUMENT` (`documentContentToYXmlFragment`), or from the draft's
+local copy after a reload (see "Draft copies"), and
+`NewDocumentWorkspace` binds the editor to it once it is built
 (`collaboration: { document, onContentError }`, so undo is Yjs's there
 too). The first change of the Y.Doc, a template included, calls the
-server action `documentCreateAction({ state, draftId })` at once, no
+server action `documentCreateAction({ state, draftId }, userId)` at once, no
 pause: `encodeCollaborationState(Y.encodeStateAsUpdate(doc))` and the
 draft's key — `?draft=` when it is a UUID, else a UUID the page makes
 (`NewDocumentEditorPage`); the provider keeps the first one for its life,
@@ -1572,10 +1619,14 @@ copies" above; `hasUnconfirmedChanges` counts before the first sync too). A fail
 Retry sends the whole Y.Doc again, and unmounting after a failure sends
 it once more (best effort). The top bar's `SaveStatus` is a
 `role="status"` region; before the document exists it shows nothing,
-"Saving…", "Couldn't save" + Retry, "This document is too large to
-save" (413, or a state over the limit refused before sending) or "This
-document can't be saved" (422), and closing the tab asks while one of
-those four stands. Once the document exists it is the connection's status,
+"Saving…", "Couldn't save" + Retry (a failed create, or `not-sent`: the
+action could not read the session's user), "This document is too large
+to save" (413, or a state over the limit refused before sending), "This
+document can't be saved" (422) or "You're signed in as another user
+now." + Reload (`session-changed`). Closing the tab asks while one of
+those five stands and the draft's local copy is not written; with a
+written copy it does not ask, since the next page brings the draft back
+(see "Draft copies"). Once the document exists it is the connection's status,
 with "Saving…" in place of "Connecting…" until the first sync on the
 page that created it. A connection refused for good makes the editor
 read-only, as on a stored document. The status's Reload goes through

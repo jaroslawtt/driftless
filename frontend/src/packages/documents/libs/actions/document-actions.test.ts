@@ -53,9 +53,28 @@ const SAVE_RESPONSE = {
   updatedAt: "2026-09-25T09:30:00.000Z",
 };
 
-const stubFetch = (status: number, body: unknown): ReturnType<typeof vi.fn> => {
-  const fetchMock = vi.fn(() =>
-    Promise.resolve(Response.json(body, { status })),
+// Пользователь сессии: GET /auth/me, которым создание проверяет, что cookie
+// всё ещё того, чья страница (offline-resilience/02).
+const USER_ID = "5f0c2e4a-1b3d-4c5e-8f6a-7b8c9d0e1f2a";
+const ME_PATH = "/auth/me";
+
+const stubFetch = (
+  status: number,
+  body: unknown,
+  sessionUserId = USER_ID,
+): ReturnType<typeof vi.fn> => {
+  const fetchMock = vi.fn((url: string) =>
+    Promise.resolve(
+      url.endsWith(ME_PATH)
+        ? Response.json({
+            user: {
+              id: sessionUserId,
+              email: "ada@example.com",
+              fullName: "Ada Lovelace",
+            },
+          })
+        : Response.json(body, { status }),
+    ),
   );
 
   vi.stubGlobal("fetch", fetchMock);
@@ -63,10 +82,13 @@ const stubFetch = (status: number, body: unknown): ReturnType<typeof vi.fn> => {
   return fetchMock;
 };
 
+// Первый запрос, кроме проверки пользователя.
 const getRequest = (
   fetchMock: ReturnType<typeof vi.fn>,
 ): { url: string; init: RequestInit } => {
-  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  const [url, init] = (fetchMock.mock.calls as [string, RequestInit][]).find(
+    ([called]) => !called.endsWith(ME_PATH),
+  ) ?? ["", {}];
 
   return { url, init };
 };
@@ -91,7 +113,7 @@ describe("documentCreateAction", () => {
   it("POST /documents с токеном сессии; клиенту — id, версия и даты", async () => {
     const fetchMock = stubFetch(201, { ...BACKEND_DOCUMENT, version: 1 });
 
-    const result = await documentCreateAction({ state: STATE });
+    const result = await documentCreateAction({ state: STATE }, USER_ID);
 
     expect(result).toEqual({
       status: "success",
@@ -116,7 +138,10 @@ describe("documentCreateAction", () => {
     const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
     const fetchMock = stubFetch(200, { ...BACKEND_DOCUMENT, version: 1 });
 
-    const result = await documentCreateAction({ state: STATE, draftId });
+    const result = await documentCreateAction(
+      { state: STATE, draftId },
+      USER_ID,
+    );
 
     expect(result).toEqual({
       status: "success",
@@ -132,10 +157,10 @@ describe("documentCreateAction", () => {
   it("ключ черновика не UUID — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
-    const result = await documentCreateAction({
-      state: STATE,
-      draftId: "draft-1",
-    });
+    const result = await documentCreateAction(
+      { state: STATE, draftId: "draft-1" },
+      USER_ID,
+    );
 
     expect(result).toEqual({ status: "invalid" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -144,7 +169,10 @@ describe("documentCreateAction", () => {
   it("state не base64 — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
-    const result = await documentCreateAction({ state: "not base64!" });
+    const result = await documentCreateAction(
+      { state: "not base64!" },
+      USER_ID,
+    );
 
     expect(result).toEqual({ status: "invalid" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -153,9 +181,10 @@ describe("documentCreateAction", () => {
   it("state длиннее предела backend — too-large без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
-    const result = await documentCreateAction({
-      state: "A".repeat(DocumentValidationRule.STATE_MAX_LENGTH + 4),
-    });
+    const result = await documentCreateAction(
+      { state: "A".repeat(DocumentValidationRule.STATE_MAX_LENGTH + 4) },
+      USER_ID,
+    );
 
     expect(result).toEqual({ status: "too-large" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -169,6 +198,7 @@ describe("documentCreateAction", () => {
     const result = await documentCreateAction(
       // Нарочно не по типу: так action вызвал бы старый клиент.
       { title: "Untitled", content: CONTENT } as unknown as { state: string },
+      USER_ID,
     );
 
     expect(result).toEqual({ status: "invalid" });
@@ -186,19 +216,41 @@ describe("documentCreateAction", () => {
   ])("ответ %i — %o", async (statusCode, expected) => {
     stubFetch(statusCode, { message: "Internal server error" });
 
-    expect(await documentCreateAction({ state: STATE })).toEqual(expected);
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual(
+      expected,
+    );
   });
 
-  it("backend недоступен (fetch отклонён) — общая ошибка", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => Promise.reject(new TypeError("fetch failed"))),
+  // Проверка пользователя не прошла, POST не уходил: не «error», после
+  // которого страница считает, что документ мог быть создан (ревью PR #79).
+  it("backend недоступен (fetch отклонён) — not-sent, POST не уходит", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.reject(new TypeError("fetch failed")),
     );
 
-    expect(await documentCreateAction({ state: STATE })).toEqual({
-      status: "error",
-      message: "Something went wrong. Please try again.",
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
+      status: "not-sent",
     });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("GET /auth/me ответил 500 — not-sent, POST не уходит", async () => {
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith(ME_PATH)
+          ? Response.json({ message: "boom" }, { status: 500 })
+          : Response.json(BACKEND_DOCUMENT, { status: 201 }),
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
+      status: "not-sent",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   // Server action зовут с любым аргументом, в том числе без объекта.
@@ -208,7 +260,10 @@ describe("documentCreateAction", () => {
       const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
       expect(
-        await documentCreateAction(payload as unknown as { state: string }),
+        await documentCreateAction(
+          payload as unknown as { state: string },
+          USER_ID,
+        ),
       ).toEqual({ status: "invalid" });
       expect(fetchMock).not.toHaveBeenCalled();
     },
@@ -217,7 +272,7 @@ describe("documentCreateAction", () => {
   it("ответ другой формы — общая ошибка", async () => {
     stubFetch(201, { id: ID });
 
-    expect(await documentCreateAction({ state: STATE })).toEqual({
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
       status: "error",
       message: "Something went wrong. Please try again.",
     });
@@ -226,10 +281,81 @@ describe("documentCreateAction", () => {
   it("401 уводит на /session-expired", async () => {
     stubFetch(401, { message: "Authentication required" });
 
-    await expect(documentCreateAction({ state: STATE })).rejects.toThrow(
-      "NEXT_REDIRECT /session-expired",
-    );
+    await expect(
+      documentCreateAction({ state: STATE }, USER_ID),
+    ).rejects.toThrow("NEXT_REDIRECT /session-expired");
   });
+
+  // Вопрос тикета offline-resilience/02: cookie браузера могло стать чужим,
+  // пока страница черновика открыта. Создание сперва спрашивает GET
+  // /auth/me тем же токеном, что пойдёт в POST, и не создаёт документ
+  // другому пользователю.
+  it("cookie другого пользователя — session-changed, POST не уходит", async () => {
+    const fetchMock = stubFetch(
+      201,
+      BACKEND_DOCUMENT,
+      "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+    );
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
+      status: "session-changed",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(url).toBe(`http://localhost:3001${ME_PATH}`);
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+  });
+
+  it("пользователь сессии тот же — проверка, затем POST тем же токеном", async () => {
+    const fetchMock = stubFetch(201, { ...BACKEND_DOCUMENT, version: 1 });
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toMatchObject(
+      { status: "success" },
+    );
+
+    const urls = (fetchMock.mock.calls as [string, RequestInit][]).map(
+      ([url, init]) => [url, init.method],
+    );
+
+    expect(urls).toEqual([
+      [`http://localhost:3001${ME_PATH}`, "GET"],
+      ["http://localhost:3001/documents", "POST"],
+    ]);
+  });
+
+  it("GET /auth/me не ответил по схеме — not-sent, POST не уходит", async () => {
+    const fetchMock = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith(ME_PATH)
+          ? Response.json({ user: { id: 1 } })
+          : Response.json(BACKEND_DOCUMENT, { status: 201 }),
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual({
+      status: "not-sent",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([undefined, "", 42])(
+    "ожидаемый пользователь %s — invalid без запроса",
+    async (expected) => {
+      const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
+
+      expect(
+        await documentCreateAction(
+          { state: STATE },
+          expected as unknown as string,
+        ),
+      ).toEqual({ status: "invalid" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // Архив и корзина (ADR-0011, решение 5): один маршрут на действие, тело

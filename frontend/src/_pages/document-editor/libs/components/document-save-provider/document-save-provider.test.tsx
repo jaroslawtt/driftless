@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
+  getDocumentSchemaVersion,
+  yXmlFragmentToDocumentContent,
+} from "@shared/index";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -91,6 +98,9 @@ type FakeConnection = Omit<CollaborationConnection, "provider"> & {
   textAtCreation: string;
   knownClientIdsAtCreation: number[];
   sync: (room: Y.Doc) => void;
+  // Как настоящее соединение: комната, в чьём sync step 1 нет клиента из
+  // knownClientIds, пересобрана — reloaded-elsewhere, ничего не слито.
+  syncChecked: (room: Y.Doc) => void;
   goOffline: () => void;
   relay: (update: Uint8Array) => void;
   ack: () => void;
@@ -158,6 +168,24 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
             isSynced = true;
             isOffline = false;
             emit();
+          },
+          syncChecked: (room): void => {
+            const roomClients = yjs.decodeStateVector(
+              yjs.encodeStateVector(room),
+            );
+
+            if (
+              [...options.knownClientIds].some(
+                (client) => !roomClients.has(client),
+              )
+            ) {
+              finalStatus = "reloaded-elsewhere";
+              emit();
+
+              return;
+            }
+
+            connection.sync(room);
           },
           goOffline: (): void => {
             isOffline = true;
@@ -1126,16 +1154,25 @@ describe("DocumentSaveProvider: локальная копия — края", () 
         <SaveStatus />
       </DocumentSaveProvider>,
     );
+    // Черновик ждёт чтения своей копии (offline-resilience/02), создание —
+    // записи копии перед отправкой.
+    await settle();
     typeInPage("New");
+    await advance(0);
     await advance(0);
 
     expect(getConnections()).toHaveLength(1);
     expect(getLastConnection().textAtCreation).toBe("New");
 
+    // Запись прошлой страницы не тронута; рядом может лежать своя запись
+    // черновика, перенесённая под id документа.
     const copies = await readCopies();
+    const previous = copies.find(({ pageId }) => pageId === seeded.pageId);
 
-    expect(copies.map(({ pageId }) => pageId)).toEqual([seeded.pageId]);
-    expect(copies[0]?.revision).toBe(before?.revision);
+    expect(previous?.revision).toBe(before?.revision);
+    expect(
+      copies.filter(({ pageId }) => pageId !== seeded.pageId),
+    ).toHaveLength(copies.length - 1);
   });
 
   it("копия другой версии схемы не применяется и остаётся в store", async () => {
@@ -1280,4 +1317,486 @@ describe("DocumentSaveProvider: локальная копия — края", () 
       );
     },
   );
+});
+
+// Черновик /documents/new переживает перезагрузку (ADR-0014, решение 5;
+// тикет offline-resilience/02): запись `draft:<id>` с ключом создания,
+// флагом неуверенного создания и client id пустого черновика.
+describe("DocumentSaveProvider: копия черновика", () => {
+  const DRAFT_ID = "7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+  const DRAFT_KEY = `draft:${DRAFT_ID}` as const;
+  const CREATED = {
+    status: "success",
+    data: {
+      id: DOCUMENT.id,
+      version: 1,
+      createdAt: "2026-10-28T00:00:00.000Z",
+      updatedAt: "2026-10-28T00:00:00.000Z",
+    },
+  } as const;
+
+  // Страница прошлого теста, снятая общим cleanup, повторила бы создание
+  // уже в этом тесте: снимается здесь, и её запросы доходят до конца.
+  afterEach(async () => {
+    cleanup();
+    await flushTasks();
+    vi.mocked(documentCreateAction).mockReset();
+  });
+
+  const readDraftCopies = (): Promise<LocalCopy[]> => {
+    return readLocalCopies({ userId: USER.id, documentKey: DRAFT_KEY });
+  };
+
+  const renderDraft = (): ReturnType<typeof render> => {
+    return render(
+      <DocumentSaveProvider
+        document={null}
+        access="owner"
+        user={USER}
+        draftId={DRAFT_ID}
+      >
+        <Probe />
+        <SaveStatus />
+      </DocumentSaveProvider>,
+    );
+  };
+
+  // Блоки фрагмента документа: пустой черновик — заголовок и абзац.
+  const getBlockTypes = (doc: Y.Doc): unknown[] => {
+    const content = documentContentValidationSchema.parse(
+      yXmlFragmentToDocumentContent(
+        doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    );
+
+    return (content.content ?? []).map(({ type }) => type);
+  };
+
+  const getCreateCalls = (): (string | undefined)[] => {
+    return vi
+      .mocked(documentCreateAction)
+      .mock.calls.map(([payload]) => payload.draftId);
+  };
+
+  // До создания соединения у черновика длинная цепочка: чтение копии,
+  // запись копии перед POST, server action, setTimeout(0) провайдера.
+  // Фиксированное число задач её не покрывает (ревью PR #79): тест ждёт
+  // условия, гоняя задачи IndexedDB и настоящие таймеры.
+  const waitUntil = async (
+    check: () => boolean | Promise<boolean>,
+    label: string,
+  ): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (await check()) {
+        return;
+      }
+
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        await flushTasks();
+      });
+    }
+
+    throw new Error(`Не дождались: ${label}`);
+  };
+
+  const waitForDraft = (): Promise<void> => {
+    return waitUntil(() => pages.at(-1)?.isDraftReady === true, "черновик");
+  };
+
+  const waitForCreateCalls = (count: number): Promise<void> => {
+    return waitUntil(
+      () => getCreateCalls().length >= count,
+      `${count} вызовов создания`,
+    );
+  };
+
+  const waitForConnection = (): Promise<void> => {
+    return waitUntil(() => getConnections().length > 0, "соединение");
+  };
+
+  const waitForText = (text: string): Promise<void> => {
+    return waitUntil(() => screen.queryByText(text) !== null, text);
+  };
+
+  // Первая страница черновика: правка, создание не удалось; повтор при
+  // уходе тоже.
+  const leaveFailedDraft = async (): Promise<number> => {
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      status: "error",
+      message: "",
+    });
+
+    const { unmount } = renderDraft();
+
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForText("Couldn't save");
+
+    const clientId = getPage().yDocument.clientID;
+
+    unmount();
+    await waitForCreateCalls(2);
+    await settle();
+    vi.mocked(documentCreateAction).mockReset();
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise(() => undefined),
+    );
+
+    return clientId;
+  };
+
+  it("правка при ошибке создания пишет запись draft:<id>: base, draftKey, draftClientId; Couldn't save", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      status: "error",
+      message: "",
+    });
+    renderDraft();
+    await waitForDraft();
+
+    expect(getBlockTypes(getPage().yDocument)).toEqual([
+      "heading",
+      "paragraph",
+    ]);
+
+    typeInPage("Hello");
+    await waitForText("Couldn't save");
+
+    const [copy] = await readDraftCopies();
+
+    expect(copy?.draft).toEqual({
+      draftKey: DRAFT_ID,
+      hasUncertainCreate: true,
+      draftClientId: getPage().yDocument.clientID,
+    });
+    expect(getCopyText(copy)).toBe("Hello");
+    // Создание несёт ожидаемого пользователя страницы.
+    expect(vi.mocked(documentCreateAction).mock.calls[0]?.[1]).toBe(USER.id);
+  });
+
+  it("новая страница с той же записью строит Y.Doc из неё: один заголовок, один абзац, текст на месте; создание сразу, тем же draftId", async () => {
+    await leaveFailedDraft();
+    renderDraft();
+    await waitForCreateCalls(1);
+
+    const page = getPage();
+
+    expect(getBlockTypes(page.yDocument)).toEqual(["heading", "paragraph"]);
+    expect(page.yDocument.getText("t").toString()).toBe("Hello");
+    expect(getCreateCalls()).toEqual([DRAFT_ID]);
+    expect(screen.getByText("Saving…")).toBeVisible();
+  });
+
+  it("перезагрузка во время создания: в записи hasUncertainCreate; восстановленная страница на 200 подключается, второго ключа нет", async () => {
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise(() => undefined),
+    );
+
+    const { unmount } = renderDraft();
+
+    await waitForDraft();
+    typeInPage("Hello");
+    // POST уходит только после записи копии с флагом.
+    await waitForCreateCalls(1);
+
+    const [copy] = await readDraftCopies();
+
+    expect(copy?.draft?.hasUncertainCreate).toBe(true);
+    expect(getCreateCalls()).toEqual([DRAFT_ID]);
+
+    unmount();
+    vi.mocked(documentCreateAction).mockReset();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+
+    expect(getCreateCalls()).toEqual([DRAFT_ID]);
+    expect(getLastConnection().options.documentId).toBe(DOCUMENT.id);
+    expect(getLastConnection().textAtCreation).toBe("Hello");
+  });
+
+  it("ответ 200 пришёл после ухода со страницы, новых правок нет: запись черновика остаётся", async () => {
+    let answer: (
+      value: Awaited<ReturnType<typeof documentCreateAction>>,
+    ) => void = () => undefined;
+
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const { unmount } = renderDraft();
+
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForCreateCalls(1);
+    unmount();
+
+    // 200 может быть документом другой вкладки с тем же ?draft=: комната
+    // не спрошена, поэтому копию не трогают.
+    await act(async () => {
+      answer({ ...CREATED, created: false });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await settle();
+
+    const copies = await readDraftCopies();
+
+    expect(copies).toHaveLength(1);
+    expect(getCopyText(copies[0])).toBe("Hello");
+  });
+
+  it("ответ 201: запись под document:<id>, под draft:<id> её нет", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: true,
+    });
+    renderDraft();
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForConnection();
+
+    expect(getLastConnection().options.documentId).toBe(DOCUMENT.id);
+    await waitUntil(
+      async () => (await readCopies()).length === 1,
+      "запись под document:<id>",
+    );
+    expect(await readDraftCopies()).toEqual([]);
+
+    const copies = await readCopies();
+
+    expect(copies[0]?.draft).toBeUndefined();
+    expect(getCopyText(copies[0])).toBe("Hello");
+
+    // ack комнаты снимает её, как у любого документа.
+    act(() => {
+      getLastConnection().sync(new Y.Doc());
+      getLastConnection().ack();
+    });
+    await waitUntil(
+      async () => (await readCopies()).length === 0,
+      "запись снята после ack",
+    );
+  });
+
+  it("после восстановления knownClientIds содержит draftClientId, не client id новой страницы", async () => {
+    const draftClientId = await leaveFailedDraft();
+
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+
+    const known = getLastConnection().knownClientIdsAtCreation;
+
+    expect(known).toContain(draftClientId);
+    expect(known).not.toContain(getPage().yDocument.clientID);
+  });
+
+  // Ревью PR #79: 200 после неуверенного создания может быть документом
+  // другой вкладки того же ?draft=. Запись остаётся под draft:<id>, пока
+  // sync step 1 комнаты не покажет клиента пустого черновика.
+  it("200 после неуверенного создания: запись под draft:<id>, пока комната не покажет draftClientId; затем под document:<id>", async () => {
+    await leaveFailedDraft();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+    await settle();
+
+    expect(await readCopies()).toEqual([]);
+    expect(await readDraftCopies()).toHaveLength(1);
+
+    // Правка, которую комната ещё не подтвердила: копия нужна и дальше и
+    // пишется под ключом черновика.
+    typeInPage("!");
+    await settle();
+
+    expect(getCopyText((await readDraftCopies())[0])).toBe("Hello!");
+
+    // Комната построена из этого черновика: в ней его клиент.
+    const room = new Y.Doc();
+
+    Y.applyUpdate(room, Y.encodeStateAsUpdate(getPage().yDocument));
+    act(() => {
+      getLastConnection().syncChecked(room);
+    });
+    await waitUntil(
+      async () => (await readCopies()).length === 1,
+      "запись перенесена под document:<id>",
+    );
+
+    expect(await readDraftCopies()).toEqual([]);
+    expect(getCopyText((await readCopies())[0])).toBe("Hello!");
+  });
+
+  it("200 после неуверенного создания, комната без draftClientId: reloaded-elsewhere, текст не слит, копия остаётся под draft:<id>", async () => {
+    await leaveFailedDraft();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      ...CREATED,
+      created: false,
+    });
+    renderDraft();
+    await waitForConnection();
+
+    // Документ D создала другая вкладка того же ?draft=.
+    const other = createRoom();
+
+    act(() => {
+      getLastConnection().syncChecked(other);
+    });
+    await waitForText("This document was reloaded elsewhere.");
+    await settle();
+
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello");
+    expect(await readCopies()).toEqual([]);
+
+    const [copy] = await readDraftCopies();
+
+    expect(getCopyText(copy)).toBe("Hello");
+  });
+
+  it("запись с ключом создания не из адреса (после 200 и нового ключа): создание несёт ключ записи", async () => {
+    const recordKey = "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b";
+    const previous = new Y.Doc();
+
+    previous.getText("t").insert(0, "Hello");
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DRAFT_KEY,
+      pageId: "previous-page",
+      base: Y.encodeStateAsUpdate(previous),
+      knownClientIds: [],
+      schemaVersion: getDocumentSchemaVersion(),
+      draft: {
+        draftKey: recordKey,
+        hasUncertainCreate: true,
+        draftClientId: previous.clientID,
+      },
+    });
+    renderDraft();
+    await waitForCreateCalls(1);
+
+    expect(getCreateCalls()).toEqual([recordKey]);
+  });
+
+  it("ответ 200 на запись без hasUncertainCreate: новый ключ, записан в копию до второй отправки", async () => {
+    const previous = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      {
+        type: "doc",
+        content: [
+          { type: "heading", attrs: { level: 1 } },
+          { type: "paragraph" },
+        ],
+      },
+      previous.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+    previous.getText("t").insert(0, "Hello");
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DRAFT_KEY,
+      pageId: "previous-page",
+      base: Y.encodeStateAsUpdate(previous),
+      knownClientIds: [],
+      schemaVersion: getDocumentSchemaVersion(),
+      draft: {
+        draftKey: DRAFT_ID,
+        hasUncertainCreate: false,
+        draftClientId: previous.clientID,
+      },
+    });
+    vi.mocked(documentCreateAction)
+      .mockResolvedValueOnce({ ...CREATED, created: false })
+      .mockReturnValue(new Promise(() => undefined));
+    renderDraft();
+    // Второй POST уходит только после записи нового ключа в копию.
+    await waitForCreateCalls(2);
+
+    const [first, second] = getCreateCalls();
+
+    expect(first).toBe(DRAFT_ID);
+    expect(second).toBeDefined();
+    expect(second).not.toBe(DRAFT_ID);
+
+    const [copy] = await readDraftCopies();
+
+    expect(copy?.draft).toEqual({
+      draftKey: second,
+      hasUncertainCreate: true,
+      draftClientId: previous.clientID,
+    });
+    expect(getCopyText(copy)).toBe("Hello");
+  });
+
+  it("сессия стала чужой (session-changed): сообщение и Reload, запись остаётся, больше ни одного создания", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      status: "session-changed",
+    });
+
+    const { unmount } = renderDraft();
+
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForText("You're signed in as another user now.");
+
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+
+    typeInPage(" world");
+    await settle();
+    unmount();
+    await settle();
+
+    expect(getCreateCalls()).toEqual([DRAFT_ID]);
+
+    // Запись — как была при смене сессии: она пользователя страницы, и
+    // после смены в неё ничего не пишется (редактор уже только для чтения).
+    const [copy] = await readDraftCopies();
+
+    expect(getCopyText(copy)).toBe("Hello");
+    expect(copy?.userId).toBe(USER.id);
+    // POST не уходил: флаг в записи — как до этой отправки.
+    expect(copy?.draft?.hasUncertainCreate).toBe(false);
+  });
+
+  it("пользователя проверить не удалось (not-sent): Couldn't save и Retry, флаг в записи снят обратно", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValue({ status: "not-sent" });
+    renderDraft();
+    await waitForDraft();
+    typeInPage("Hello");
+    await waitForText("Couldn't save");
+
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+
+    await waitUntil(
+      async () =>
+        (await readDraftCopies())[0]?.draft?.hasUncertainCreate === false,
+      "флаг снят",
+    );
+  });
+
+  it("beforeunload черновика: пока запись в полёте — спрашивает; записана — нет", async () => {
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise(() => undefined),
+    );
+    renderDraft();
+    await waitForDraft();
+    typeInPage("Hello");
+
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    await waitUntil(() => !dispatchBeforeUnload(), "запись копии");
+  });
 });

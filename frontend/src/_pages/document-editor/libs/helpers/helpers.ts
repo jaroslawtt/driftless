@@ -19,6 +19,7 @@ export { isTableAllowed } from "./is-table-allowed.helper";
 export { reloadPage } from "./reload-page.helper";
 export { runInsertItem } from "./run-insert-item.helper";
 export { setCallout } from "./set-callout.helper";
+export { settleWithin } from "./settle-within.helper";
 export {
   normalizeColumnWidths,
   normalizeTableSpan,
