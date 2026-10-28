@@ -1466,6 +1466,89 @@ describe("создание нового документа", () => {
     );
   });
 
+  // ADR-0014, решение 5 (offline-resilience/02): ключ черновика в адресе
+  // с монтирования, до правки, а не из создания, иначе перезагрузка дала бы
+  // новый ключ и копию черновика не найти.
+  it("голый /documents/new: ?draft= в адресе сразу после монтирования; первая правка уходит с этим ключом, редактор тот же", async () => {
+    window.history.replaceState(null, "", "/documents/new");
+
+    const pending = createDeferred<DocumentCreateActionResult>();
+
+    vi.mocked(documentCreateAction).mockReturnValueOnce(pending.promise);
+
+    const { editor, textbox } = await renderNewDocument();
+    const draft = new URLSearchParams(window.location.search).get("draft");
+
+    expect(`${window.location.pathname}${window.location.search}`).toMatch(
+      NEW_DOCUMENT_LINK,
+    );
+    expect(documentCreateAction).not.toHaveBeenCalled();
+
+    type(editor, "Q4 planning");
+    await settle();
+
+    expect(vi.mocked(documentCreateAction).mock.calls).toEqual([
+      [expect.objectContaining({ draftId: draft }), USER.id],
+    ]);
+    expect(window.location.search).toBe(`?draft=${draft ?? ""}`);
+    expect(screen.getByRole("textbox", { name: "Document text" })).toBe(
+      textbox,
+    );
+    expect(editor.isDestroyed).toBe(false);
+
+    await act(async () => {
+      pending.resolve({
+        status: "success",
+        created: true,
+        data: getSaveResponse(CREATED_ID, 1),
+      });
+      await pending.promise;
+    });
+    await settle();
+
+    expect(window.location.pathname).toBe(`/documents/${CREATED_ID}`);
+    expect(screen.getByRole("textbox", { name: "Document text" })).toBe(
+      textbox,
+    );
+  });
+
+  it("?draft= с UUID в адресе остаётся как есть", async () => {
+    const draft = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+
+    window.history.replaceState(null, "", `/documents/new?draft=${draft}`);
+
+    // Шпион прошлых тестов тот же объект: его вызовы до этой строки не в счёт.
+    const replaceState = vi.spyOn(window.history, "replaceState");
+
+    replaceState.mockClear();
+    await renderNewDocument(draft);
+
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(`?draft=${draft}`);
+  });
+
+  it("сессия стала чужой (session-changed): сообщение, Reload, редактор только для чтения", async () => {
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "session-changed",
+    });
+
+    const { editor, textbox } = await renderNewDocument();
+
+    type(editor, "Q4 planning");
+    await settle();
+
+    expect(getSaveAlert()).toHaveTextContent(
+      "You're signed in as another user now.",
+    );
+    expect(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Reload",
+      }),
+    ).toBeVisible();
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(createCollaborationConnection).not.toHaveBeenCalled();
+  });
+
   it("правка во время POST остаётся в Y.Doc и уходит в комнату с подключением, не в POST", async () => {
     const pending = createDeferred<DocumentCreateActionResult>();
 
