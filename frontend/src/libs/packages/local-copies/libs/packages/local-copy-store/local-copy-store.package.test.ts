@@ -508,9 +508,9 @@ describe("local-copies: черновик", () => {
     });
 
     expect(await countRaw("updates")).toBe(3);
-    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
-      true,
-    );
+    expect(
+      await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY }),
+    ).toBe(true);
     // Под draft:<id> обновлений не осталось, под документом — только его два.
     expect(await countRaw("updates")).toBe(2);
 
