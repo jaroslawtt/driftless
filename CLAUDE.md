@@ -1320,7 +1320,10 @@ viewer's change with 4000, and a tab whose Y.Doc holds one would send it
 on every attempt) (both `access-changed`) and the editor's `contentError`
 (`enableContentCheck`; only what y-tiptap's `createChecked` lets through
 reaches it, such as `code` with another mark) are final: a message and Reload
-(`reloadWithoutPrompt`), the editor read-only, no new attempt. The ack
+(`reloadWithoutPrompt`), the editor read-only, no new attempt; with a local
+copy of this tab's changes the message offers the choice of ADR-0014,
+decision 6 instead — "Save as a copy", Reload, "Discard changes" by status
+(see "Local copies" and "Save as a copy"). The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
 `provider.messageHandlers`) goes to the change's author only, once per
 accepted message. "Saving…" while this tab has changes no ack has covered,
@@ -1491,7 +1494,7 @@ the user's records of the document before `createCollaborationConnection`,
 waiting at most 1.5 s (`LOCAL_COPIES_READ_TIMEOUT`); after that it connects
 without them and does not apply a late answer. It applies each record
 (`base` and `updates`, origin `LOCAL_COPY_ORIGIN`, which is never written
-back; a record of another schema version is left alone) through a Y.Doc of
+back) through a Y.Doc of
 its own first: a record that throws or leaves structs waiting for ones it
 lacks never reaches the page's Y.Doc and is deleted (logged by error name
 only). It adds one to
@@ -1504,22 +1507,35 @@ writes its own record and deletes each record it read only while its
 deleted (takeover, deletion after the ack, Discard) go to the tab's other
 pages and, through `BroadcastChannel("driftless-local-copies")` (`{ type:
 "taken", keys }`), to other tabs. A page whose changes are still
-unconfirmed writes its record again. The sync step 2 sends the copy. A
-viewer reads and writes nothing; the page that created a document reads
-nothing. `beforeunload` stays quiet only while every update is committed
+unconfirmed writes its record again. The sync step 2 sends the copy. If
+any record read is of another schema version, the page applies none, holds
+them all (`writer.keep`: no write) and does not connect: it offers "Save as
+a copy" and "Discard changes" at once ("Your unsaved changes are from an
+earlier version of the editor."; `hasOutdatedCopy`). A viewer's page (after
+the owner lowered the role) and the owner's page of a document in Trash
+read the records too and only hold them: nothing is applied to the page's
+Y.Doc or written, the viewer's connection opens at once, and in Trash the
+copy waits for Restore, after which the same provider applies it. The page
+that created a document reads nothing. `beforeunload` stays quiet only while every update is committed
 (`isWritten`: record written, last write fine, nothing buffered or in
 flight, read when the event comes). In the first second, while a write is
 out, after a failed write (`QuotaExceededError`) and without IndexedDB it
 asks, as before. Storage failures are a `console.warn`, once per kind of
-failure. On a final status with a copy the status offers "Discard changes"
-(`hasLocalCopy`, `discardLocalChanges`: the page's own record and those it
-read, each only with an unchanged `revision`, are deleted, then
-`reloadWithoutPrompt`). Reload stays beside it on `rate-limited`,
-`protocol-conflict`, `cannot-open`, `closed`, `content-error`,
-`schema-mismatch` (the new version skips and keeps a copy of the old
-schema) and `trashed` (owner only; Trash reads no copy and keeps it for
-after Restore): `COPY_ACTIONS` in `save-status.tsx`. Elsewhere Reload
-would apply the copy again and meet the same refusal. On
+failure. On a final status with a copy the status offers what
+`COPY_ACTIONS` (`save-status.tsx`, the table of ADR-0014, decision 6) says.
+"Discard changes" everywhere but `session-changed` (`hasLocalCopy`,
+`discardLocalChanges`: the page's own record and those it read or holds,
+each only with an unchanged `revision`, are deleted, then
+`reloadWithoutPrompt`). "Save as a copy" on `reloaded-elsewhere`,
+`trashed`, `deleted`, `unavailable`, `access-revoked`, `access-changed`,
+`schema-mismatch`, `invalid-change` and `too-large`. Reload on
+`rate-limited`, `protocol-conflict`, `cannot-open`, `closed` and
+`content-error` (it sends the copy again), and, as in ADR-0014's
+«Уточнение 2026-10-27», on `schema-mismatch` (the new version offers the
+copy at once) and `trashed` (owner only; Trash keeps the copy for after
+Restore). A viewer's page with a copy offers "Save as a copy" and
+"Discard changes" before any refusal ("Your unsaved changes can't be
+applied: you can only view this document."). On
 `session-changed` only Reload: the copy is the first user's, the writer
 stops (`close()`: the updates made before it still go into the first
 user's record, a record waiting for its second is made now, then nothing
@@ -1529,8 +1545,43 @@ both editor pages key their providers by the user too
 (`<id>:<access>:<userId>`; the draft's `<draft>:<userId>`), so a page drawn
 again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
-for `IDBKeyRange`). "Save as a copy", Sign out and the Documents
-screen's mark are tickets 03–05 of the epic.
+for `IDBKeyRange`). Sign out and the Documents screen's mark are tickets
+04–05 of the epic.
+
+Save as a copy (ADR-0014, decision 6 and «Решено при согласовании»;
+ticket offline-resilience/03). `useSaveAsCopy` (`_pages/document-editor/
+libs/hooks/`) makes a page's local copy a new document of the user and
+opens it: the writer's `collect()` reads, once every queued write is done,
+the page's own record and those it read or holds, each still at the
+`revision` it read; `buildDocumentCopy` (`libs/helpers/`) merges their
+`base` and `updates` in a Y.Doc of its own (never the page's, which after a
+reload with no room or on a viewer's page lacks the copy, and never the
+room's: a rebuilt room would double the text; a record Yjs cannot read
+whole is left out), reads its JSON (`yXmlFragmentToDocumentContent`),
+repairs it (`repairDocumentContent`), checks it with
+`documentContentValidationSchema`, sanitizes it, writes "Copy of " before
+the title `getDocumentTitle` reads (no heading, or an empty one: a "Copy of
+Untitled" heading first, or in it), builds a new Y.Doc from the JSON
+(`documentContentToYXmlFragment`; no history of deletions, so a 1.1–4 MiB
+Y.Doc fits POST /documents' 1.5 MiB) and checks it as POST /documents does
+(`checkYjsDocument`, `documentCreateValidationSchema`); `null` when any
+step refuses. Then `documentCreateAction({ state, draftId }, userId)` with
+a draft id of the copy's own (`createDraftKey`, kept for the page's life,
+so a repeat after a lost answer gets the same document). Success: the
+collected records are deleted as Discard deletes them (`discard(records)`,
+each while its `revision` is as collected), then `router.push` to the
+copy. A local refusal, 413 or 422: "This copy can't be saved." and only
+"Discard changes"; the copy stays until the user chooses. An error or
+`not-sent`: "Couldn't save the copy", and the same button tries again with
+the same draft id. `session-changed`: Reload only. While it runs, "Saving a
+copy…" and no button. The editor's status (`ConnectionStatus`) shows it;
+on a document in Trash `TrashedDocumentBanner` adds "Save as a copy" (and
+"Discard changes" after a refusal). The 404 of `/documents/[id]`
+(`app/documents/[id]/not-found.tsx`, `DocumentNotFoundPage`, "This
+document isn't available") holds `AbandonedLocalCopy`, a client component
+that reads the signed-in user's records of the id in the address
+(`useParams`, at most `LOCAL_COPIES_READ_TIMEOUT`) and, if there are any,
+offers the same two buttons.
 
 Draft copies (ADR-0014, decision 5; ticket offline-resilience/02, its
 «Результат»). A draft on `/documents/new` keeps a local copy too, under
