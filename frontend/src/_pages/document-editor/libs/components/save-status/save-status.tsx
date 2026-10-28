@@ -5,6 +5,7 @@ import { isCollaborationFinal } from "../../helpers/helpers";
 import {
   type CollaborationFinalStatus,
   type CollaborationStatus,
+  type DocumentCopyStatus,
   type DraftSaveStatus,
 } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
@@ -46,36 +47,62 @@ const COLLABORATION_LABEL = {
 } as const satisfies Record<CollaborationStatus, string>;
 
 // What a final status offers while the page keeps a local copy (ADR-0014,
-// decision 6 and «Уточнение 2026-10-27»). "both": Reload, which applies the
-// copy again, and Discard changes. Reload is worth it where the refusal was
-// not about the copy (too many messages, another protocol, a room that
-// could not open, a closed connection, a remote change the editor could not
-// show), and where the copy waits: a new version skips a copy of the old
-// schema version and keeps it, a document in Trash reads no copy and keeps
-// it for after Restore. "discard": the server refused the copy itself, or
-// the document is gone; Reload would meet the same refusal.
-// "reload": the copy is another user's (the browser's session changed
-// hands), and Discard would delete it for them.
+// decision 6, its table, and «Уточнение 2026-10-27»). Discard changes
+// everywhere but session-changed, where the copy is another user's (the
+// browser's session changed hands) and Discard would delete it for them:
+// Reload alone. Save as a copy where the server refused the copy itself or
+// can no longer take it: the document is gone, in Trash, no longer this
+// user's to edit, rebuilt elsewhere, of another schema version, or the
+// change was refused (4422, 4413), which the copy's clean-up may get past.
+// Reload where the refusal was not about the copy (too many messages,
+// another protocol, a room that could not open, a closed connection, a
+// remote change the editor could not show): it sends the copy again. And
+// where the copy waits for the page loaded again: a new version offers it
+// at once, Trash keeps it for after Restore (the owner's only; a member's
+// reload would be a 404).
 const COPY_ACTIONS = {
-  "access-changed": "discard",
-  "access-revoked": "discard",
-  "cannot-open": "both",
-  closed: "both",
-  "content-error": "both",
-  deleted: "discard",
-  "invalid-change": "discard",
-  "protocol-conflict": "both",
-  "rate-limited": "both",
-  "reloaded-elsewhere": "discard",
-  "schema-mismatch": "both",
-  "session-changed": "reload",
-  "too-large": "discard",
-  trashed: "both",
-  unavailable: "discard",
+  "access-changed": { saveCopy: true, reload: false, discard: true },
+  "access-revoked": { saveCopy: true, reload: false, discard: true },
+  "cannot-open": { saveCopy: false, reload: true, discard: true },
+  closed: { saveCopy: false, reload: true, discard: true },
+  "content-error": { saveCopy: false, reload: true, discard: true },
+  deleted: { saveCopy: true, reload: false, discard: true },
+  "invalid-change": { saveCopy: true, reload: false, discard: true },
+  "protocol-conflict": { saveCopy: false, reload: true, discard: true },
+  "rate-limited": { saveCopy: false, reload: true, discard: true },
+  "reloaded-elsewhere": { saveCopy: true, reload: false, discard: true },
+  "schema-mismatch": { saveCopy: true, reload: true, discard: true },
+  "session-changed": { saveCopy: false, reload: true, discard: false },
+  "too-large": { saveCopy: true, reload: false, discard: true },
+  trashed: { saveCopy: true, reload: true, discard: true },
+  unavailable: { saveCopy: true, reload: false, discard: true },
 } as const satisfies Record<
   CollaborationFinalStatus,
-  "both" | "discard" | "reload"
+  { saveCopy: boolean; reload: boolean; discard: boolean }
 >;
+
+// A page that holds a copy it does not apply offers the same choice before
+// any refusal: a viewer's, whose changes the room would refuse, and one
+// whose copy is of another schema version, which opens no connection.
+const HELD_COPY_ACTIONS = {
+  saveCopy: true,
+  reload: false,
+  discard: true,
+} as const;
+
+const HELD_COPY_LABEL = {
+  viewer:
+    "Your unsaved changes can't be applied: you can only view this document.",
+  outdated: "Your unsaved changes are from an earlier version of the editor.",
+} as const;
+
+// Where Save as a copy stands once pressed (useSaveAsCopy).
+const COPY_LABEL = {
+  saving: "Saving a copy…",
+  error: "Couldn't save the copy",
+  refused: "This copy can't be saved.",
+  "session-changed": "You're signed in as another user now.",
+} as const satisfies Record<Exclude<DocumentCopyStatus, "idle">, string>;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
@@ -83,12 +110,6 @@ const isFinalStatus = (
   status: CollaborationStatus,
 ): status is CollaborationFinalStatus => {
   return isCollaborationFinal(status);
-};
-
-const getCopyActions = (
-  status: CollaborationStatus,
-): (typeof COPY_ACTIONS)[CollaborationFinalStatus] | null => {
-  return isFinalStatus(status) ? COPY_ACTIONS[status] : null;
 };
 
 // Statuses that are a problem to report, not progress to show.
@@ -147,7 +168,8 @@ type StatusViewProperties = {
   announcement: string;
   onRetry: (() => void) | null;
   onReload: (() => void) | null;
-  // In place of Reload while the page keeps a local copy (ADR-0014).
+  // While the page keeps a local copy (ADR-0014).
+  onSaveCopy?: (() => void) | null;
   onDiscard?: (() => void) | null;
 };
 
@@ -157,6 +179,7 @@ const StatusView: FC<StatusViewProperties> = ({
   announcement,
   onRetry,
   onReload,
+  onSaveCopy = null,
   onDiscard = null,
 }) => {
   return (
@@ -177,6 +200,16 @@ const StatusView: FC<StatusViewProperties> = ({
           onClick={onRetry}
         >
           Retry
+        </Button>
+      )}
+      {onSaveCopy !== null && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={onSaveCopy}
+        >
+          Save as a copy
         </Button>
       )}
       {onReload !== null && (
@@ -209,10 +242,16 @@ type ConnectionStatusProperties = {
   // "Saved" once after a problem (useRecoveryAnnouncement in SaveStatus).
   announcement: string;
   onReload: () => void;
-  // The page keeps a local copy of changes the room has not acknowledged
-  // (ADR-0014): on a refusal for good Reload would apply it again and meet
-  // the same refusal, so the status offers Discard changes instead.
-  onDiscard: (() => void) | null;
+  // The page keeps a local copy of changes the room has not acknowledged,
+  // or holds one it does not apply (ADR-0014): on a refusal for good, and
+  // on a page that holds it, the status offers what COPY_ACTIONS says.
+  copy: null | {
+    // The copy is of another schema version: the page did not connect.
+    isOutdated: boolean;
+    status: DocumentCopyStatus;
+    onSave: () => void;
+    onDiscard: () => void;
+  };
 };
 
 // Where a stored document's connection stands: "Connecting…" until the
@@ -224,39 +263,69 @@ type ConnectionStatusProperties = {
 // (ViewOnlyBadge stands here), only a refusal. A document moved to Trash
 // (ADR-0011, decision 6) offers Reload to its owner only: the page loaded
 // again shows it in Trash, with Restore; a member's would be a 404. With a
-// local copy a refusal for good offers Discard changes, to a member of a
-// trashed document too: it deletes the copy, then loads the page again;
-// Reload stays beside it only where it may go through, and stands alone
-// where the copy is another user's (COPY_ACTIONS).
+// local copy a refusal for good offers what COPY_ACTIONS says — Save as a
+// copy, Reload, Discard changes —, and so does a page that holds a copy it
+// does not apply (a viewer's, one of another schema version) at once.
+// Once Save as a copy is pressed its own message stands instead: "Saving a
+// copy…" with no buttons, "Couldn't save the copy" with the same choice
+// (the button tries again), "This copy can't be saved." with Discard
+// changes only, and the session's change with Reload only.
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   access,
   announcement,
   onReload,
-  onDiscard,
+  copy,
 }) => {
   const isViewer = access === DocumentAccess.VIEWER;
-  const isFinal = isCollaborationFinal(status);
-  const isProblemStatus = isFinal || status === "offline";
-  const copyActions = getCopyActions(status);
-  const canDiscard = isFinal && onDiscard !== null && copyActions !== "reload";
-  const canReload =
-    isFinal &&
-    (!canDiscard || copyActions === "both") &&
-    (status !== "trashed" || access === DocumentAccess.OWNER);
+  const isFinal = isFinalStatus(status);
+  const isHeld = copy !== null && !isFinal && (isViewer || copy.isOutdated);
+  const actions =
+    copy === null
+      ? null
+      : isFinal
+        ? COPY_ACTIONS[status]
+        : isHeld
+          ? HELD_COPY_ACTIONS
+          : null;
+  const copyStatus = copy?.status ?? "idle";
+  const isProblemStatus = isFinal || status === "offline" || isHeld;
 
-  if (isViewer && !isFinal) {
+  if (isViewer && !isFinal && !isHeld) {
     return null;
   }
 
+  const label =
+    copyStatus !== "idle" && actions !== null
+      ? COPY_LABEL[copyStatus]
+      : isHeld
+        ? HELD_COPY_LABEL[copy.isOutdated ? "outdated" : "viewer"]
+        : COLLABORATION_LABEL[status];
+  // What the copy's own status leaves of the choice.
+  const canSaveCopy =
+    actions?.saveCopy === true &&
+    (copyStatus === "idle" || copyStatus === "error");
+  const canDiscard =
+    actions?.discard === true &&
+    (copyStatus === "idle" ||
+      copyStatus === "error" ||
+      copyStatus === "refused");
+  const canReload =
+    isFinal &&
+    (actions === null ||
+      (actions.reload && (copyStatus === "idle" || copyStatus === "error")) ||
+      copyStatus === "session-changed") &&
+    (status !== "trashed" || access === DocumentAccess.OWNER);
+
   return (
     <StatusView
-      progress={isProblemStatus ? "" : COLLABORATION_LABEL[status]}
-      problem={isProblemStatus ? COLLABORATION_LABEL[status] : ""}
+      progress={isProblemStatus ? "" : label}
+      problem={isProblemStatus ? label : ""}
       announcement={isViewer ? "" : announcement}
       onRetry={null}
       onReload={canReload ? onReload : null}
-      onDiscard={canDiscard ? onDiscard : null}
+      onSaveCopy={canSaveCopy && copy !== null ? copy.onSave : null}
+      onDiscard={canDiscard && copy !== null ? copy.onDiscard : null}
     />
   );
 };
@@ -301,7 +370,10 @@ const SaveStatus: FC = () => {
     retry,
     reloadWithoutPrompt,
     hasLocalCopy,
+    hasOutdatedCopy,
     discardLocalChanges,
+    saveAsCopy,
+    copyStatus,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
   const connectionStatus =
@@ -327,7 +399,16 @@ const SaveStatus: FC = () => {
         access={access}
         announcement={announcement}
         onReload={reloadWithoutPrompt}
-        onDiscard={hasLocalCopy ? discardLocalChanges : null}
+        copy={
+          hasLocalCopy
+            ? {
+                isOutdated: hasOutdatedCopy,
+                status: copyStatus,
+                onSave: saveAsCopy,
+                onDiscard: discardLocalChanges,
+              }
+            : null
+        }
       />
     );
   }

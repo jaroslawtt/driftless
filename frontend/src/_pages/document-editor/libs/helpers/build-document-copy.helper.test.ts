@@ -6,6 +6,7 @@ import {
   documentCreateValidationSchema,
   DocumentValidationRule,
   getDocumentTitle,
+  sanitizeDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { describe, expect, it } from "vitest";
@@ -15,9 +16,7 @@ import { buildDocumentCopy } from "./build-document-copy.helper";
 // Копия локальных правок как новый документ (ADR-0014, решение 6; тикет
 // offline-resilience/03): из base и updates записей, в отдельном Y.Doc.
 
-const toRecord = (
-  doc: Y.Doc,
-): { base: Uint8Array; updates: Uint8Array[] } => ({
+const toRecord = (doc: Y.Doc): { base: Uint8Array; updates: Uint8Array[] } => ({
   base: Y.encodeStateAsUpdate(doc),
   updates: [],
 });
@@ -45,7 +44,9 @@ const readCopy = (state: string): unknown => {
 
 const getTitle = (state: string): string => {
   return getDocumentTitle({
-    content: documentContentValidationSchema.parse(readCopy(state)),
+    content: sanitizeDocumentContent(
+      documentContentValidationSchema.parse(readCopy(state)),
+    ),
     fallback: "",
   });
 };
@@ -222,9 +223,9 @@ describe("buildDocumentCopy", () => {
     const record = toRecord(doc);
 
     expect(record.base.byteLength).toBeGreaterThan(1.1 * 1024 * 1024);
-    expect(
-      Math.ceil(record.base.byteLength / 3) * 4,
-    ).toBeGreaterThan(DocumentValidationRule.STATE_MAX_LENGTH);
+    expect(Math.ceil(record.base.byteLength / 3) * 4).toBeGreaterThan(
+      DocumentValidationRule.STATE_MAX_LENGTH,
+    );
 
     const copy = buildDocumentCopy([record]);
 

@@ -2028,7 +2028,9 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       expect(
         screen.getByRole("button", { name: "Discard changes" }),
       ).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save as a copy" }),
+      ).toBeNull();
       expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
       expect(router.push).not.toHaveBeenCalled();
       expect(await readCopies()).toHaveLength(1);
@@ -2180,7 +2182,9 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       ).toBeInTheDocument();
     });
     expect(getConnections()).toHaveLength(0);
-    expect(getPage().yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME).length).toBe(0);
+    expect(
+      getPage().yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME).length,
+    ).toBe(0);
 
     clickSaveAsCopy();
 

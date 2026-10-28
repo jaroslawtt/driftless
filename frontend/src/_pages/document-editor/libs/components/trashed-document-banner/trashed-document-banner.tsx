@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { type FC, useState } from "react";
 import { toast } from "sonner";
 import { TRASH_PATH } from "../../constants/constants";
+import { type DocumentCopyStatus } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
   AlertDialog,
@@ -29,6 +30,13 @@ type Properties = {
   deletionLabel: string;
 };
 
+const COPY_MESSAGE = {
+  saving: "Saving a copy…",
+  error: "Couldn't save the copy",
+  refused: "This copy can't be saved.",
+  "session-changed": "You're signed in as another user now.",
+} as const satisfies Record<Exclude<DocumentCopyStatus, "idle">, string>;
+
 const BUTTON_CLASS =
   "h-[28px] px-2.5 text-[12.5px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
@@ -45,13 +53,28 @@ const BUTTON_CLASS =
 // Delete forever goes to the
 // Documents screen's Trash tab. A failure is a toast with the backend's
 // message; one request at a time, both buttons aria-disabled meanwhile.
+//
+// With a local copy of unsaved changes in this browser (ADR-0014, «Решено
+// при согласовании»), which waits for Restore and is then sent, the banner
+// also offers Save as a copy: a new document "Copy of <title>", opened at
+// once. Its message follows the copy: "Saving a copy…", "Couldn't save the
+// copy" (the same button tries again), "This copy can't be saved." with
+// Discard changes instead.
 const TrashedDocumentBanner: FC<Properties> = ({
   documentId,
   title,
   deletionLabel,
 }) => {
   const router = useRouter();
-  const { requestTextFocus } = useDocumentSave();
+  const {
+    requestTextFocus,
+    hasLocalCopy,
+    copyStatus,
+    saveAsCopy,
+    discardLocalChanges,
+  } = useDocumentSave();
+  const copyMessage =
+    copyStatus === "idle" || !hasLocalCopy ? "" : COPY_MESSAGE[copyStatus];
   const [isPending, setIsPending] = useState(false);
   const path = getDocumentPath(documentId);
 
@@ -100,9 +123,29 @@ const TrashedDocumentBanner: FC<Properties> = ({
     >
       <p className="text-[13px] text-foreground-700">
         This document is in Trash. It will be deleted forever on {deletionLabel}
-        .
+        . <span role="alert">{copyMessage}</span>
       </p>
       <div className="flex shrink-0 items-center gap-2">
+        {hasLocalCopy && (copyStatus === "idle" || copyStatus === "error") && (
+          <Button
+            type="button"
+            variant="outline"
+            className={BUTTON_CLASS}
+            onClick={saveAsCopy}
+          >
+            Save as a copy
+          </Button>
+        )}
+        {hasLocalCopy && copyStatus === "refused" && (
+          <Button
+            type="button"
+            variant="outline"
+            className={BUTTON_CLASS}
+            onClick={discardLocalChanges}
+          >
+            Discard changes
+          </Button>
+        )}
         <Button
           type="button"
           variant="outline"

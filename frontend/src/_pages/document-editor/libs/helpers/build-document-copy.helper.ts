@@ -51,7 +51,9 @@ const findFirstHeading = (content: JsonObject): JsonObject | null => {
       return node;
     }
 
-    if (typeof node["type"] === "string" && HEADING_CONTAINERS.has(node.type)) {
+    const type = node["type"];
+
+    if (typeof type === "string" && HEADING_CONTAINERS.has(type)) {
       stack.push(...[...getChildren(node)].reverse());
     }
   }
