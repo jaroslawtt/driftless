@@ -18,6 +18,7 @@ const DRAFT_LABEL = {
   error: "Couldn't save",
   "too-large": "This document is too large to save",
   invalid: "This document can't be saved",
+  "session-changed": "You're signed in as another user now.",
 } as const satisfies Record<DraftSaveStatus, string>;
 
 // A stored document's connection (ADR-0010, decisions 9 and 11).
@@ -92,7 +93,7 @@ const getCopyActions = (
 
 // Statuses that are a problem to report, not progress to show.
 const isDraftProblem = (status: DraftSaveStatus): boolean => {
-  return status === "error" || status === "invalid" || status === "too-large";
+  return status !== "idle" && status !== "saving";
 };
 
 // What the screen reader hears besides problems: "Saved" once, when the
@@ -268,7 +269,9 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // change (the Draft badge says it), "Saving…" while POST /documents is
 // out, "Couldn't save" with Retry, and why the backend refused the
 // document (too large, cannot be stored), where the same request would
-// fail again.
+// fail again. A session that is another user's now stops the draft with
+// Reload only, as it stops a document's connection: the draft's local copy
+// is the page user's, and the reloaded page belongs to whoever is signed in.
 //
 // Progress is shown, not announced: a screen reader would hear "Saving…"
 // and "Saved" after every pause in typing. Problems go to an alert region,
@@ -335,7 +338,7 @@ const SaveStatus: FC = () => {
       problem={hasProblem ? DRAFT_LABEL[draftStatus] : ""}
       announcement={announcement}
       onRetry={draftStatus === "error" ? retry : null}
-      onReload={null}
+      onReload={draftStatus === "session-changed" ? reloadWithoutPrompt : null}
     />
   );
 };

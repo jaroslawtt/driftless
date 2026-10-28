@@ -246,7 +246,13 @@ describe("DocumentWorkspace", () => {
       "Untitled",
       "Start writing",
     ]);
-    for (const button of within(templates).getAllByRole("button")) {
+    // Черновик рисуется без редактора, пока его Y.Doc не заполнен
+    // (offline-resilience/02): шаблоны после этого — уже другие узлы.
+    const mountedTemplates = within(container).getByRole("group", {
+      name: "Or start from a template",
+    });
+
+    for (const button of within(mountedTemplates).getAllByRole("button")) {
       expect(button).not.toHaveAttribute("aria-disabled");
     }
 

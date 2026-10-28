@@ -24,7 +24,15 @@ type DocumentInsertItem = (typeof DOCUMENT_INSERT_ITEMS)[number];
 // next try; too-large (413) and invalid (422): the backend refused the
 // document as it is, so the same request fails again until the text
 // changes.
-type DraftSaveStatus = "error" | "idle" | "invalid" | "saving" | "too-large";
+// session-changed: the session cookie is another user's than the page's,
+// and the draft is not created (ticket offline-resilience/02).
+type DraftSaveStatus =
+  | "error"
+  | "idle"
+  | "invalid"
+  | "saving"
+  | "session-changed"
+  | "too-large";
 
 // A document the backend has: its id and its version, which counts the
 // writes of its room.

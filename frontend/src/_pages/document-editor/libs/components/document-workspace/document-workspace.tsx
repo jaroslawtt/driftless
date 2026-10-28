@@ -314,7 +314,12 @@ const DocumentWorkspace: FC<Properties> = ({
 
 type PendingProperties = Pick<
   Properties,
-  "content" | "createdLabel" | "editedLabel" | "title"
+  | "className"
+  | "content"
+  | "createdLabel"
+  | "editedLabel"
+  | "renderEmptyState"
+  | "title"
 > & {
   isEditable: boolean;
 };
@@ -322,13 +327,16 @@ type PendingProperties = Pick<
 // The workspace of a collaborative document before its first sync
 // (ADR-0010, decision 7): the same frame and static HTML, with no editor
 // yet. An editor bound to the still empty Y.Doc would write its own empty
-// paragraph into it, which every client would then receive.
+// paragraph into it, which every client would then receive. The new
+// document shows it too while its draft's local copy is read.
 const PendingDocumentWorkspace: FC<PendingProperties> = ({
   title,
   editedLabel,
   createdLabel,
   content,
   isEditable,
+  renderEmptyState,
+  className,
 }) => {
   const [extensions] = useState(() => {
     return getDocumentExtensions(editedLabel, { isEditable });
@@ -348,6 +356,8 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
       editedLabel={editedLabel}
       createdLabel={createdLabel}
       isEditable={isEditable}
+      renderEmptyState={renderEmptyState}
+      className={className}
     />
   );
 };

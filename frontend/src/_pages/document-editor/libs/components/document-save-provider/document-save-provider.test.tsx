@@ -1,10 +1,17 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
   documentContentToYXmlFragment,
+  documentContentValidationSchema,
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -1132,9 +1139,11 @@ describe("DocumentSaveProvider: локальная копия — края", () 
         <SaveStatus />
       </DocumentSaveProvider>,
     );
-    // Черновик ждёт чтения своей копии (offline-resilience/02).
+    // Черновик ждёт чтения своей копии (offline-resilience/02), создание —
+    // записи копии перед отправкой.
     await settle();
     typeInPage("New");
+    await advance(0);
     await advance(0);
 
     expect(getConnections()).toHaveLength(1);
@@ -1311,6 +1320,14 @@ describe("DocumentSaveProvider: копия черновика", () => {
     },
   } as const;
 
+  // Страница прошлого теста, снятая общим cleanup, повторила бы создание
+  // уже в этом тесте: снимается здесь, и её запросы доходят до конца.
+  afterEach(async () => {
+    cleanup();
+    await flushTasks();
+    vi.mocked(documentCreateAction).mockReset();
+  });
+
   const readDraftCopies = (): Promise<LocalCopy[]> => {
     return readLocalCopies({ userId: USER.id, documentKey: DRAFT_KEY });
   };
@@ -1330,12 +1347,14 @@ describe("DocumentSaveProvider: копия черновика", () => {
   };
 
   // Блоки фрагмента документа: пустой черновик — заголовок и абзац.
-  const getBlockTypes = (doc: Y.Doc): (string | undefined)[] => {
-    return (
+  const getBlockTypes = (doc: Y.Doc): unknown[] => {
+    const content = documentContentValidationSchema.parse(
       yXmlFragmentToDocumentContent(
         doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
-      ).content ?? []
-    ).map(({ type }) => type);
+      ),
+    );
+
+    return (content.content ?? []).map(({ type }) => type);
   };
 
   const getCreateCalls = (): (string | undefined)[] => {
@@ -1554,9 +1573,12 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     expect(getCreateCalls()).toEqual([DRAFT_ID]);
 
+    // Запись — как была при смене сессии: она пользователя страницы, и
+    // после смены в неё ничего не пишется (редактор уже только для чтения).
     const [copy] = await readDraftCopies();
 
-    expect(getCopyText(copy)).toBe("Hello world");
+    expect(getCopyText(copy)).toBe("Hello");
+    expect(copy?.userId).toBe(USER.id);
   });
 
   it("beforeunload черновика: пока запись в полёте — спрашивает; записана — нет", async () => {

@@ -274,7 +274,7 @@ describe("documentCreateAction", () => {
     });
     expect(fetchMock).toHaveBeenCalledOnce();
 
-    const [[url, init]] = fetchMock.mock.calls as [string, RequestInit][];
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
 
     expect(url).toBe(`http://localhost:3001${ME_PATH}`);
     expect(init.headers).toMatchObject({ authorization: `Bearer ${TOKEN}` });
