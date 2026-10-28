@@ -473,7 +473,12 @@ describe("local-copies: черновик", () => {
     });
 
     expect(appended?.draft).toEqual(DRAFT);
-    expect(getText([appended?.base ?? new Uint8Array(), ...(appended?.updates ?? [])])).toBe("a");
+    expect(
+      getText([
+        appended?.base ?? new Uint8Array(),
+        ...(appended?.updates ?? []),
+      ]),
+    ).toBe("a");
   });
 
   it("перенос под document:<id>: голова и обновления в новом ключе, без полей черновика; под draft:<id> ничего", async () => {
@@ -494,9 +499,9 @@ describe("local-copies: черновик", () => {
     doc.getText("t").insert(1, "b");
     await appendLocalUpdates({ key: draftKey, updates, knownClientIds: [9] });
 
-    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
-      true,
-    );
+    expect(
+      await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY }),
+    ).toBe(true);
 
     expect(
       await readLocalCopies({ userId: USER_ID, documentKey: DRAFT_KEY }),
@@ -514,7 +519,9 @@ describe("local-copies: черновик", () => {
       knownClientIds: [9],
     });
     expect(moved?.draft).toBeUndefined();
-    expect(getText([moved?.base ?? new Uint8Array(), ...(moved?.updates ?? [])])).toBe("ab");
+    expect(
+      getText([moved?.base ?? new Uint8Array(), ...(moved?.updates ?? [])]),
+    ).toBe("ab");
 
     // Дописывание после переноса идёт в новый ключ.
     expect(
@@ -527,9 +534,9 @@ describe("local-copies: черновик", () => {
   });
 
   it("перенос записи, которой нет, отвечает false и ничего не создаёт", async () => {
-    expect(await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY })).toBe(
-      false,
-    );
+    expect(
+      await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY }),
+    ).toBe(false);
     expect(
       await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
     ).toEqual([]);

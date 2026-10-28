@@ -5,13 +5,7 @@ import {
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -1510,7 +1504,13 @@ describe("DocumentSaveProvider: копия черновика", () => {
     const previous = new Y.Doc();
 
     documentContentToYXmlFragment(
-      { type: "doc", content: [{ type: "heading", attrs: { level: 1 } }, { type: "paragraph" }] },
+      {
+        type: "doc",
+        content: [
+          { type: "heading", attrs: { level: 1 } },
+          { type: "paragraph" },
+        ],
+      },
       previous.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
     );
     previous.getText("t").insert(0, "Hello");

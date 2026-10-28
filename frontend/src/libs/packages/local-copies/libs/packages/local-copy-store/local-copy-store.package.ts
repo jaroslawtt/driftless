@@ -529,21 +529,23 @@ const moveLocalCopy = ({
 
           isFound = true;
 
-          const { draft: _draft, ...head } = stored;
-
           current.copies.delete(toKey(key));
           current.updates.delete(getRecordEntries(key));
           current.updates.delete(getRecordEntries(target));
+          // A document's head: the draft's fields stay behind.
           current.copies.put({
-            ...head,
+            userId: stored.userId,
             documentKey,
+            pageId: stored.pageId,
+            knownClientIds: stored.knownClientIds,
             revision: getNextRevision(),
+            schemaVersion: stored.schemaVersion,
             updatedAt: Date.now(),
+            nextSequence: stored.nextSequence,
+            entries: stored.entries,
           } satisfies LocalCopyHead);
 
-          for (const { sequence, update } of readEntries(
-            entryRequest.result,
-          )) {
+          for (const { sequence, update } of readEntries(entryRequest.result)) {
             current.updates.put(toEntry(target, sequence, update));
           }
         });

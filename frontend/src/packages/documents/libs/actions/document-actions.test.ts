@@ -138,7 +138,10 @@ describe("documentCreateAction", () => {
     const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
     const fetchMock = stubFetch(200, { ...BACKEND_DOCUMENT, version: 1 });
 
-    const result = await documentCreateAction({ state: STATE, draftId }, USER_ID);
+    const result = await documentCreateAction(
+      { state: STATE, draftId },
+      USER_ID,
+    );
 
     expect(result).toEqual({
       status: "success",
@@ -166,7 +169,10 @@ describe("documentCreateAction", () => {
   it("state не base64 — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 
-    const result = await documentCreateAction({ state: "not base64!" }, USER_ID);
+    const result = await documentCreateAction(
+      { state: "not base64!" },
+      USER_ID,
+    );
 
     expect(result).toEqual({ status: "invalid" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -210,7 +216,9 @@ describe("documentCreateAction", () => {
   ])("ответ %i — %o", async (statusCode, expected) => {
     stubFetch(statusCode, { message: "Internal server error" });
 
-    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual(expected);
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toEqual(
+      expected,
+    );
   });
 
   it("backend недоступен (fetch отклонён) — общая ошибка", async () => {
@@ -253,9 +261,9 @@ describe("documentCreateAction", () => {
   it("401 уводит на /session-expired", async () => {
     stubFetch(401, { message: "Authentication required" });
 
-    await expect(documentCreateAction({ state: STATE }, USER_ID)).rejects.toThrow(
-      "NEXT_REDIRECT /session-expired",
-    );
+    await expect(
+      documentCreateAction({ state: STATE }, USER_ID),
+    ).rejects.toThrow("NEXT_REDIRECT /session-expired");
   });
 
   // Вопрос тикета offline-resilience/02: cookie браузера могло стать чужим,
@@ -283,9 +291,9 @@ describe("documentCreateAction", () => {
   it("пользователь сессии тот же — проверка, затем POST тем же токеном", async () => {
     const fetchMock = stubFetch(201, { ...BACKEND_DOCUMENT, version: 1 });
 
-    expect(
-      await documentCreateAction({ state: STATE }, USER_ID),
-    ).toMatchObject({ status: "success" });
+    expect(await documentCreateAction({ state: STATE }, USER_ID)).toMatchObject(
+      { status: "success" },
+    );
 
     const urls = (fetchMock.mock.calls as [string, RequestInit][]).map(
       ([url, init]) => [url, init.method],
