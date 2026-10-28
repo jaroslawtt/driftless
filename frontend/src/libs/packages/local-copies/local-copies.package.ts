@@ -13,8 +13,10 @@ import {
   deleteLocalCopies,
   deleteLocalCopy,
   moveLocalCopy,
+  readLocalCopies,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
+  type LocalCopy,
   type LocalCopyDraft,
   type LocalCopyInput,
   type LocalCopyKey,
@@ -229,13 +231,15 @@ const createLocalCopyWriter = ({
     }
   };
 
-  const forget = (): Promise<void> => {
+  const forget = (
+    records: readonly LocalCopyRevision[] = read,
+  ): Promise<void> => {
     cancelCreate();
     exists = false;
     removals += 1;
     buffer = [];
 
-    const taken = read;
+    const taken = records.map(toRevision);
     const target = key;
 
     read = [];
@@ -291,6 +295,41 @@ const createLocalCopyWriter = ({
         settle(deleted !== null);
         announceTakenLocalCopies(deleted ?? [], listener);
       });
+    },
+    keep: (copies): void => {
+      if (isStopped || copies.length === 0) {
+        return;
+      }
+
+      const held = new Set(read.map(({ pageId }) => pageId));
+
+      read = [
+        ...read,
+        ...copies.filter(({ pageId }) => !held.has(pageId)).map(toRevision),
+      ];
+      report();
+    },
+    collect: async (): Promise<LocalCopy[]> => {
+      // A record waiting for its second holds changes too.
+      if (createTimer !== null && !isStopped) {
+        startCreate();
+      }
+
+      await queue;
+
+      const target = key;
+      const revisions = new Map(
+        read.map(({ pageId, revision }) => [pageId, revision]),
+      );
+      const copies = await readLocalCopies({
+        userId: target.userId,
+        documentKey: target.documentKey,
+      });
+
+      return copies.filter(
+        ({ pageId, revision }) =>
+          pageId === target.pageId || revisions.get(pageId) === revision,
+      );
     },
     save: (update): void => {
       if (isStopped) {
@@ -384,10 +423,10 @@ const createLocalCopyWriter = ({
 
       void forget();
     },
-    discard: (): Promise<void> => {
+    discard: (records): Promise<void> => {
       isStopped = true;
 
-      return forget();
+      return forget(records);
     },
     close: (): void => {
       if (isStopped) {
