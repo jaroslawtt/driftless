@@ -31,7 +31,11 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
-import { isCollaborationFinal, reloadPage } from "../../helpers/helpers";
+import {
+  isCollaborationFinal,
+  reloadPage,
+  settleWithin,
+} from "../../helpers/helpers";
 import {
   type CollaborationConnectionState,
   type DraftSaveStatus,
@@ -290,27 +294,6 @@ const fillBlankDraft = (document: Doc): void => {
     NEW_DOCUMENT_CONTENT,
     document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
   );
-};
-
-// Settles with `promise`, or with null after `timeout` ms.
-const settleWithin = <Value,>(
-  promise: Promise<Value>,
-  timeout: number,
-): Promise<null | Value> => {
-  let timer: null | ReturnType<typeof setTimeout> = null;
-
-  return Promise.race([
-    promise,
-    new Promise<null>((resolve) => {
-      timer = setTimeout(() => {
-        resolve(null);
-      }, timeout);
-    }),
-  ]).finally(() => {
-    if (timer !== null) {
-      clearTimeout(timer);
-    }
-  });
 };
 
 // Applies the local copies read when a stored document's page opened
@@ -1114,17 +1097,13 @@ const DocumentSaveProvider: FC<Properties> = ({
       if (localCopiesRead.current?.key !== readKey) {
         localCopiesRead.current = {
           key: readKey,
-          copies: Promise.race([
+          copies: settleWithin(
             readLocalCopies({
               userId,
               documentKey: `document:${documentId}`,
             }),
-            new Promise<null>((resolve) => {
-              setTimeout(() => {
-                resolve(null);
-              }, LOCAL_COPIES_READ_TIMEOUT);
-            }),
-          ]),
+            LOCAL_COPIES_READ_TIMEOUT,
+          ),
           isApplied: false,
         };
       }
