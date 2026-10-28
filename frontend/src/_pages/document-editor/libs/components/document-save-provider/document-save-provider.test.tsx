@@ -1,5 +1,6 @@
 import {
   COLLABORATION_FRAGMENT_NAME,
+  decodeCollaborationState,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
   getDocumentSchemaVersion,
@@ -20,6 +21,7 @@ import {
   type CollaborationFinalStatus,
 } from "../../types/types";
 import { SaveStatus } from "../save-status/save-status";
+import { TrashedDocumentBanner } from "../trashed-document-banner/trashed-document-banner";
 import {
   DocumentSaveProvider,
   useDocumentSave,
@@ -39,7 +41,10 @@ import { documentCreateAction } from "~/packages/documents/documents";
 // неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
 
 // Один router на все рендеры, как у Next: эффект соединения зависит от него.
-const router = vi.hoisted(() => ({ refresh: (): void => undefined }));
+const router = vi.hoisted(() => ({
+  refresh: (): void => undefined,
+  push: vi.fn<(href: string) => void>(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: vi.fn(() => router),
@@ -515,33 +520,33 @@ describe("DocumentSaveProvider: локальная копия", () => {
     expect(await readCopies()).toEqual([]);
   });
 
-  it("viewer: ни записи, ни чтения", async () => {
+  it("viewer с записью этого документа: ничего не применено к Y.Doc страницы и не записано, hasLocalCopy", async () => {
     const room = createRoom();
     const seeded = await seedCopy("previous-page", room, " world");
     const [before] = await readCopies();
 
     renderPage("viewer");
 
-    // Ни чтения: соединение создано сразу, Y.Doc пуст, правок нет.
+    // Копия не применяется: соединение создано сразу, Y.Doc пуст, правок нет.
     expect(getConnections()).toHaveLength(1);
     expect(getLastConnection().textAtCreation).toBe("");
     expect(getLastConnection().madeAtCreation).toBe(0);
+
+    await waitFor(() => {
+      expect(getPage().hasLocalCopy).toBe(true);
+    });
 
     act(() => {
       getLastConnection().sync(room);
     });
     relayFromRoom(room, "!");
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
-    });
 
     const copies = await readCopies();
 
     expect(copies.map(({ pageId }) => pageId)).toEqual([seeded.pageId]);
     expect(copies[0]?.revision).toBe(before?.revision);
     expect(getPage().yDocument.getText("t").toString()).toBe("Hello!");
+    expect(getLastConnection().options.pendingChanges.made).toBe(0);
   });
 
   it("копия прошлой страницы применяется до создания соединения: made больше на один, не на два; Saving…, пока нет ack", async () => {
@@ -1175,20 +1180,25 @@ describe("DocumentSaveProvider: локальная копия — края", () 
     ).toHaveLength(copies.length - 1);
   });
 
-  it("копия другой версии схемы не применяется и остаётся в store", async () => {
-    useFakeTimeouts();
-
+  it("копия другой версии схемы не применяется и остаётся в store: соединения нет, сразу Save as a copy и Discard changes", async () => {
     const room = createRoom();
 
     await seedCopy("old-schema", room, " world", "older-schema");
 
     const [before] = await readCopies();
-    const connection = await renderSynced(room);
 
-    await settle();
+    renderPage();
 
-    expect(connection.textAtCreation).toBe("");
-    expect(connection.madeAtCreation).toBe(0);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeInTheDocument();
+    expect(getConnections()).toHaveLength(0);
+    expect(getPage().yDocument.getText("t").toString()).toBe("");
 
     const copies = await readCopies();
 
@@ -1289,34 +1299,6 @@ describe("DocumentSaveProvider: локальная копия — края", () 
       screen.queryByRole("button", { name: "Discard changes" }),
     ).toBeNull();
   });
-
-  it.each([
-    ["schema-mismatch", "editor", true],
-    ["trashed", "owner", true],
-    ["trashed", "editor", false],
-  ] as const)(
-    "копия и конечный статус %s (%s): Discard changes, Reload — %s",
-    async (status, access, hasReload) => {
-      useFakeTimeouts();
-
-      const room = createRoom();
-
-      await seedCopy("previous-page", room, " world");
-
-      const connection = await renderSynced(room, access);
-
-      act(() => {
-        connection.fail(status);
-      });
-
-      expect(
-        screen.getByRole("button", { name: "Discard changes" }),
-      ).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Reload" }) !== null).toBe(
-        hasReload,
-      );
-    },
-  );
 });
 
 // Черновик /documents/new переживает перезагрузку (ADR-0014, решение 5;
@@ -1798,5 +1780,414 @@ describe("DocumentSaveProvider: копия черновика", () => {
     expect(dispatchBeforeUnload()).toBe(true);
 
     await waitUntil(() => !dispatchBeforeUnload(), "запись копии");
+  });
+});
+
+// «Save as a copy» (ADR-0014, решение 6; тикет offline-resilience/03): копия
+// собирается в отдельном Y.Doc из записей, проходит проверки POST /documents
+// и создаётся новым документом с новым draftId; успех удаляет записи и
+// открывает копию. Тесты ждут условий (waitFor), не числа задач.
+describe("DocumentSaveProvider: Save as a copy", () => {
+  const COPY_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+  const COPY_CREATED = {
+    status: "success",
+    data: {
+      id: COPY_ID,
+      version: 1,
+      createdAt: "2026-10-28T00:00:00.000Z",
+      updatedAt: "2026-10-28T00:00:00.000Z",
+    },
+    created: true,
+  } as const;
+
+  afterEach(async () => {
+    cleanup();
+    await flushTasks();
+    vi.mocked(documentCreateAction).mockReset();
+    vi.mocked(documentCreateAction).mockReturnValue(
+      new Promise(() => undefined),
+    );
+    router.push.mockReset();
+  });
+
+  const paragraph = (text: string): unknown => ({
+    type: "paragraph",
+    content: [{ type: "text", text }],
+  });
+
+  // Комната с документом «Plan» и абзацем «Before» во фрагменте редактора.
+  const createDocumentRoom = (): Y.Doc => {
+    const room = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse({
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 1 },
+            content: [{ type: "text", text: "Plan" }],
+          },
+          paragraph("Before"),
+        ],
+      }),
+      room.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    return room;
+  };
+
+  // Запись прошлой страницы: комната и набранный без сети абзац.
+  const seedTypedCopy = async (
+    room: Y.Doc,
+    typed: string,
+    schemaVersion = getDocumentSchemaVersion(),
+  ): Promise<void> => {
+    const previous = new Y.Doc();
+
+    Y.applyUpdate(previous, Y.encodeStateAsUpdate(room));
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse({
+        type: "doc",
+        content: [paragraph(typed)],
+      }),
+      previous.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DOCUMENT_KEY,
+      pageId: "previous-page",
+      base: Y.encodeStateAsUpdate(previous),
+      knownClientIds: [room.clientID, previous.clientID],
+      schemaVersion,
+    });
+  };
+
+  // Текст документа, который ушёл в documentCreateAction копии.
+  const getSentCopyText = (call = 0): string => {
+    const payload = vi.mocked(documentCreateAction).mock.calls[call]?.[0];
+    const doc = new Y.Doc();
+
+    Y.applyUpdate(doc, decodeCollaborationState(payload?.state ?? ""));
+
+    return JSON.stringify(
+      yXmlFragmentToDocumentContent(
+        doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    );
+  };
+
+  const countOf = (text: string, part: string): number => {
+    return text.split(part).length - 1;
+  };
+
+  const clickSaveAsCopy = (): void => {
+    act(() => {
+      screen.getByRole("button", { name: "Save as a copy" }).click();
+    });
+  };
+
+  const renderUnavailable = async (): Promise<void> => {
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    // Ticket 404: комната ничего не прислала.
+    act(() => {
+      getLastConnection().fail("unavailable");
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+  };
+
+  it("после перезагрузки и unavailable копия содержит набранный абзац и текст до него; успех — записи удалены, router.push в копию", async () => {
+    const room = createDocumentRoom();
+
+    await seedTypedCopy(room, "Typed offline");
+    vi.mocked(documentCreateAction).mockResolvedValueOnce(COPY_CREATED);
+    await renderUnavailable();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const text = getSentCopyText();
+    const [payload, expectedUserId] =
+      vi.mocked(documentCreateAction).mock.calls[0] ?? [];
+
+    expect(text).toContain("Copy of Plan");
+    expect(text).toContain("Before");
+    expect(text).toContain("Typed offline");
+    expect(payload?.draftId).toMatch(
+      /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/,
+    );
+    expect(expectedUserId).toBe(USER.id);
+    expect(await readCopies()).toEqual([]);
+  });
+
+  it("после reloaded-elsewhere копия содержит абзац, текст не удвоен", async () => {
+    const room = createDocumentRoom();
+
+    await seedTypedCopy(room, "Typed offline");
+    vi.mocked(documentCreateAction).mockResolvedValueOnce(COPY_CREATED);
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    // Комната пересобрана из JSON: другие client id.
+    const rebuilt = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse(
+        yXmlFragmentToDocumentContent(
+          room.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+        ),
+      ),
+      rebuilt.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+    act(() => {
+      getLastConnection().syncChecked(rebuilt);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const text = getSentCopyText();
+
+    expect(countOf(text, "Before")).toBe(1);
+    expect(countOf(text, "Typed offline")).toBe(1);
+    expect(countOf(text, "Plan")).toBe(1);
+  });
+
+  it("viewer с записью: Save as a copy без конечного статуса, копия содержит абзац; к Y.Doc страницы ничего не применено", async () => {
+    const room = createDocumentRoom();
+
+    await seedTypedCopy(room, "Typed offline");
+    vi.mocked(documentCreateAction).mockResolvedValueOnce(COPY_CREATED);
+    renderPage("viewer");
+
+    act(() => {
+      getLastConnection().sync(room);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeInTheDocument();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+    expect(getSentCopyText()).toContain("Typed offline");
+    expect(
+      JSON.stringify(
+        yXmlFragmentToDocumentContent(
+          getPage().yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+        ),
+      ),
+    ).not.toContain("Typed offline");
+    expect(getLastConnection().options.pendingChanges.made).toBe(0);
+  });
+
+  it.each(["invalid", "too-large"] as const)(
+    "ответ %s на копию — «This copy can't be saved.» и только Discard changes, записи на месте",
+    async (status) => {
+      const room = createDocumentRoom();
+
+      await seedTypedCopy(room, "Typed offline");
+      vi.mocked(documentCreateAction).mockResolvedValueOnce({ status });
+      await renderUnavailable();
+
+      clickSaveAsCopy();
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "This copy can't be saved.",
+        );
+      });
+      expect(
+        screen.getByRole("button", { name: "Discard changes" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      expect(router.push).not.toHaveBeenCalled();
+      expect(await readCopies()).toHaveLength(1);
+    },
+  );
+
+  it("копию не принимает локальная проверка — «This copy can't be saved.», запроса нет", async () => {
+    const room = createDocumentRoom();
+    const previous = new Y.Doc();
+
+    Y.applyUpdate(previous, Y.encodeStateAsUpdate(room));
+    previous
+      .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+      .insert(0, [new Y.XmlElement("image")]);
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DOCUMENT_KEY,
+      pageId: "previous-page",
+      base: Y.encodeStateAsUpdate(previous),
+      knownClientIds: [room.clientID],
+      schemaVersion: getDocumentSchemaVersion(),
+    });
+    await renderUnavailable();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This copy can't be saved.",
+      );
+    });
+    expect(documentCreateAction).not.toHaveBeenCalled();
+    expect(await readCopies()).toHaveLength(1);
+  });
+
+  it("сеть упала на создании копии — «Couldn't save the copy», повтор той же кнопкой с тем же draftId", async () => {
+    const room = createDocumentRoom();
+
+    await seedTypedCopy(room, "Typed offline");
+    vi.mocked(documentCreateAction)
+      .mockResolvedValueOnce({ status: "error", message: "" })
+      .mockResolvedValueOnce(COPY_CREATED);
+    await renderUnavailable();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Couldn't save the copy",
+      );
+    });
+    expect(await readCopies()).toHaveLength(1);
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const draftIds = vi
+      .mocked(documentCreateAction)
+      .mock.calls.map(([payload]) => payload.draftId);
+
+    expect(draftIds).toHaveLength(2);
+    expect(draftIds[1]).toBe(draftIds[0]);
+  });
+
+  it("второе нажатие, пока копия создаётся, второго запроса не шлёт", async () => {
+    const room = createDocumentRoom();
+
+    await seedTypedCopy(room, "Typed offline");
+    await renderUnavailable();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(documentCreateAction).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+    expect(screen.getByText("Saving a copy…")).toBeInTheDocument();
+  });
+
+  // Таблица ADR-0014, решение 6, и «Уточнение 2026-10-27» (Reload там, где
+  // копия ждёт: schema-mismatch, trashed у владельца).
+  it.each([
+    ["reloaded-elsewhere", "editor", true, false],
+    ["trashed", "owner", true, true],
+    ["trashed", "editor", true, false],
+    ["deleted", "editor", true, false],
+    ["unavailable", "editor", true, false],
+    ["access-revoked", "editor", true, false],
+    ["access-changed", "editor", true, false],
+    ["schema-mismatch", "editor", true, true],
+    ["invalid-change", "editor", true, false],
+    ["too-large", "editor", true, false],
+    ["rate-limited", "editor", false, true],
+    ["protocol-conflict", "editor", false, true],
+    ["cannot-open", "editor", false, true],
+    ["closed", "editor", false, true],
+    ["content-error", "editor", false, true],
+  ] as const)(
+    "копия и конечный статус %s (%s): Discard changes; Save as a copy — %s; Reload — %s",
+    async (status, access, hasSaveAsCopy, hasReload) => {
+      await seedTypedCopy(createDocumentRoom(), "Typed offline");
+      renderPage(access);
+      await waitFor(() => {
+        expect(getConnections()).toHaveLength(1);
+      });
+      act(() => {
+        getLastConnection().fail(status);
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Discard changes" }),
+        ).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByRole("button", { name: "Save as a copy" }) !== null,
+      ).toBe(hasSaveAsCopy);
+      expect(screen.queryByRole("button", { name: "Reload" }) !== null).toBe(
+        hasReload,
+      );
+    },
+  );
+
+  it("документ в корзине с копией: баннер предлагает Save as a copy, соединения нет, копия не применена", async () => {
+    await seedTypedCopy(createDocumentRoom(), "Typed offline");
+    vi.mocked(documentCreateAction).mockResolvedValueOnce(COPY_CREATED);
+    render(
+      <DocumentSaveProvider
+        document={DOCUMENT}
+        access="owner"
+        user={USER}
+        isTrashed
+      >
+        <Probe />
+        <TrashedDocumentBanner
+          documentId={DOCUMENT.id}
+          title="Plan"
+          deletionLabel="18 Nov"
+        />
+      </DocumentSaveProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+    expect(getConnections()).toHaveLength(0);
+    expect(getPage().yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME).length).toBe(0);
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+    expect(getSentCopyText()).toContain("Typed offline");
+    expect(await readCopies()).toEqual([]);
   });
 });
