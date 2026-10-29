@@ -1,4 +1,5 @@
 export {
+  announceSignedOut,
   announceTakenLocalCopies,
   listenForTakenLocalCopy,
   type TakenListener,

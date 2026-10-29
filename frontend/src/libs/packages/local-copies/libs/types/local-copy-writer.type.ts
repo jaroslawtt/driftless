@@ -62,7 +62,9 @@ type LocalCopyWriter = {
   // nothing.
   isWritten: () => boolean;
   // While attached, the writer hears that another page took its record
-  // over, and writes it again (the page's changes are still unconfirmed).
+  // over, and writes it again (the page's changes are still unconfirmed);
+  // and that its user signed out (ADR-0014, decision 7), and then deletes
+  // its record and those it holds and writes nothing more.
   attach: () => void;
   detach: () => void;
 };

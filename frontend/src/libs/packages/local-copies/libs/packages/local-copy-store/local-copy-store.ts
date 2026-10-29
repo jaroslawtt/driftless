@@ -1,11 +1,15 @@
 export {
   adoptLocalCopies,
   appendLocalUpdates,
+  countUserLocalCopies,
   createLocalCopy,
   deleteLocalCopies,
+  deleteUserLocalCopies,
   discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
+  readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  writeLastUser,
 } from "./local-copy-store.package";

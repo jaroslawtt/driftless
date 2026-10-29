@@ -2,6 +2,7 @@ import { type Doc, encodeStateAsUpdate } from "yjs";
 import { LocalCopyRule } from "./libs/constants/constants";
 import { warnLocalCopiesUnavailable } from "./libs/helpers/helpers";
 import {
+  announceSignedOut,
   announceTakenLocalCopies,
   listenForTakenLocalCopy,
   type TakenListener,
@@ -9,11 +10,15 @@ import {
 import {
   adoptLocalCopies,
   appendLocalUpdates,
+  countUserLocalCopies,
   createLocalCopy,
   deleteLocalCopies,
+  deleteUserLocalCopies,
   discardLocalCopies,
   moveLocalCopy,
+  readLastUser,
   readLocalCopiesOrNull,
+  writeLastUser,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
   type LocalCopyCollection,
@@ -214,6 +219,14 @@ const createLocalCopyWriter = ({
       if (exists) {
         startCreate();
       }
+    },
+    onSignedOut: () => {
+      // The user signed out (ADR-0014, decision 7), in this tab or another:
+      // nothing more is written, and the page's record goes, with those it
+      // read or holds. Sign out deleted them already; a write of this page
+      // that committed after it is deleted here.
+      isStopped = true;
+      void forget();
     },
   };
 
@@ -472,4 +485,26 @@ const createLocalCopyWriter = ({
   };
 };
 
-export { createLocalCopyWriter };
+// How many documents the user has local copies of: what Sign out warns
+// about. Null when the store cannot be read.
+const countLocalCopiesOfUser = (userId: string): Promise<null | number> => {
+  return countUserLocalCopies(userId);
+};
+
+// Sign out (ADR-0014, decision 7): every page of the user, in this tab and
+// the others, stops writing and deletes its record; then every record of
+// the user goes in one transaction. Records of another user stay. False
+// when the store could not be written.
+const deleteLocalCopiesOfUser = (userId: string): Promise<boolean> => {
+  announceSignedOut(userId);
+
+  return deleteUserLocalCopies(userId);
+};
+
+export {
+  countLocalCopiesOfUser,
+  createLocalCopyWriter,
+  deleteLocalCopiesOfUser,
+  readLastUser,
+  writeLastUser,
+};

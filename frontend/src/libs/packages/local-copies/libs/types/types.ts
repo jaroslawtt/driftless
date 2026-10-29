@@ -8,4 +8,5 @@ export { type LocalCopyInput } from "./local-copy-input.type";
 export { type LocalCopyKey } from "./local-copy-key.type";
 export { type LocalCopyRevision } from "./local-copy-revision.type";
 export { type LocalCopyState } from "./local-copy-state.type";
+export { type LocalCopyUser } from "./local-copy-user.type";
 export { type LocalCopyWriter } from "./local-copy-writer.type";
