@@ -707,12 +707,13 @@ const deleteUserLocalCopies = (userId: string): Promise<boolean> => {
   );
 };
 
-// The last signed-in user; null when there is none, it is off the schema or
-// the store cannot be read.
-const readLastUser = (): Promise<LocalCopyUser | null> => {
+// The last signed-in user, `user: null` when there is none or it is off the
+// schema; null when the store cannot be read (Sign out on the error page
+// then says it deleted nothing).
+const readLastUser = (): Promise<{ user: LocalCopyUser | null } | null> => {
   let stored: unknown;
 
-  return guard<LocalCopyUser | null>(null, () =>
+  return guard<{ user: LocalCopyUser | null } | null>(null, () =>
     transactStores(
       [META_STORE],
       "readonly",
@@ -726,7 +727,7 @@ const readLastUser = (): Promise<LocalCopyUser | null> => {
       () => {
         const parsed = localCopyUserValidationSchema.safeParse(stored);
 
-        return parsed.success ? parsed.data : null;
+        return { user: parsed.success ? parsed.data : null };
       },
     ),
   );

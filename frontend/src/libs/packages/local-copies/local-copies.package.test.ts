@@ -729,28 +729,26 @@ describe("local-copies: Sign out", () => {
   });
 
   it("последний вошедший пользователь (meta): запись, чтение, чужая форма — null; Sign out стирает только своего", async () => {
-    expect(await readLastUser()).toBeNull();
+    expect(await readLastUser()).toEqual({ user: null });
 
     expect(
       await writeLastUser({ userId: USER_ID, email: "ada@example.com" }),
     ).toBe(true);
     expect(await readLastUser()).toEqual({
-      userId: USER_ID,
-      email: "ada@example.com",
+      user: { userId: USER_ID, email: "ada@example.com" },
     });
 
     expect(await deleteLocalCopiesOfUser(OTHER_USER_ID)).toBe(true);
     expect(await readLastUser()).toEqual({
-      userId: USER_ID,
-      email: "ada@example.com",
+      user: { userId: USER_ID, email: "ada@example.com" },
     });
 
     expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(true);
-    expect(await readLastUser()).toBeNull();
+    expect(await readLastUser()).toEqual({ user: null });
     expect(await readRaw("meta")).toEqual([]);
   });
 
-  it("meta не по схеме — null", async () => {
+  it("meta не по схеме — пользователя нет", async () => {
     await writeLastUser({ userId: USER_ID, email: "ada@example.com" });
 
     const database = await new Promise<IDBDatabase>((resolve) => {
@@ -771,10 +769,10 @@ describe("local-copies: Sign out", () => {
     });
     database.close();
 
-    expect(await readLastUser()).toBeNull();
+    expect(await readLastUser()).toEqual({ user: null });
   });
 
-  it("IndexedDB недоступен: count и meta — null, удаление и запись — false, без исключений", async () => {
+  it("IndexedDB недоступен: count и чтение meta — null, удаление и запись — false, без исключений", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.stubGlobal("indexedDB", undefined);
 

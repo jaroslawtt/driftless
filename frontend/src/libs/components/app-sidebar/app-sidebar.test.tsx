@@ -1,18 +1,27 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppSidebar } from "./app-sidebar";
+import { readLastUser } from "~/libs/packages/local-copies/local-copies";
 
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ useRouter: vi.fn(() => router) }));
 
-const USER = { fullName: "Grace Brewster Hopper", email: "grace@example.com" };
+const USER = {
+  id: "user-grace",
+  fullName: "Grace Brewster Hopper",
+  email: "grace@example.com",
+};
 
 const renderSidebar = (
   search?: Parameters<typeof AppSidebar>[0]["search"],
 ): ReturnType<typeof render> => {
   return render(
     <AppSidebar
+      userId={USER.id}
       fullName={USER.fullName}
       email={USER.email}
       signOutAction={() => Promise.resolve()}
@@ -173,6 +182,7 @@ describe("AppSidebar: поиск (document-filters/04)", () => {
     field.focus();
     rerender(
       <AppSidebar
+        userId={USER.id}
         fullName={USER.fullName}
         email={USER.email}
         signOutAction={() => Promise.resolve()}
@@ -189,5 +199,21 @@ describe("AppSidebar: поиск (document-filters/04)", () => {
     expect(
       screen.getByRole("searchbox", { name: "Search documents" }),
     ).toHaveFocus();
+  });
+});
+
+// Страница ошибки берёт пользователя для Sign out из store meta: каждая
+// страница с боковой панелью пишет туда последнего вошедшего (тикет
+// offline-resilience/04, ADR-0014, решение 7).
+describe("AppSidebar: последний вошедший пользователь", () => {
+  it("после монтирования meta.lastUser — этот пользователь", async () => {
+    globalThis.indexedDB = new IDBFactory();
+    renderSidebar();
+
+    await vi.waitFor(async () => {
+      expect(await readLastUser()).toEqual({
+        user: { userId: USER.id, email: USER.email },
+      });
+    });
   });
 });

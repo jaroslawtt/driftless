@@ -1,6 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppErrorPage } from "./app-error";
+import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import {
+  countLocalCopiesOfUser,
+  writeLastUser,
+} from "~/libs/packages/local-copies/local-copies";
 import { userSignOutAction } from "~/packages/users/users";
 
 // Действие выхода ходит в backend и ставит cookie — здесь проверяется только,
@@ -8,6 +16,16 @@ import { userSignOutAction } from "~/packages/users/users";
 vi.mock("~/packages/users/users", () => ({
   userSignOutAction: vi.fn(() => Promise.resolve()),
 }));
+
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+});
+
+afterEach(() => {
+  vi.mocked(userSignOutAction).mockClear();
+});
 
 describe("AppErrorPage", () => {
   it("предлагает повторить: повтор заново запрашивает сегмент", () => {
@@ -42,5 +60,63 @@ describe("AppErrorPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Something went wrong" }),
     ).toBeVisible();
+  });
+});
+
+// Sign out на странице ошибки стирает копии последнего вошедшего
+// пользователя из store meta (тикет offline-resilience/04, ADR-0014,
+// решение 7). Без JavaScript форма уходит до hydration, и ничего не
+// стирается — это проверяется в браузере, не здесь.
+describe("AppErrorPage: Sign out и локальные копии", () => {
+  const seed = (userId: string, pageId: string): Promise<boolean> => {
+    return createLocalCopy({
+      userId,
+      documentKey: "document:0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d",
+      pageId,
+      base: new Uint8Array([0, 0]),
+      knownClientIds: [7],
+      schemaVersion: "v1",
+    });
+  };
+
+  it("meta с копиями — диалог называет email; «Sign out anyway» стирает копии этого userId и отправляет форму", async () => {
+    await writeLastUser({ userId: "user-a", email: "ada@example.com" });
+    await seed("user-a", "page-1");
+    await seed("user-b", "page-2");
+
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent(
+      "Unsaved changes of ada@example.com in 1 document will be deleted from this browser.",
+    );
+    expect(userSignOutAction).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser("user-a")).toBe(0);
+    expect(await countLocalCopiesOfUser("user-b")).toBe(1);
+  });
+
+  it("пустой meta — форма уходит сразу, без диалога", async () => {
+    await seed("user-a", "page-1");
+
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await countLocalCopiesOfUser("user-a")).toBe(1);
   });
 });

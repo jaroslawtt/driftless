@@ -2362,3 +2362,157 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     expect(documentCreateAction).not.toHaveBeenCalled();
   });
 });
+
+// Sign out в другой вкладке или в этой (тикет offline-resilience/04,
+// ADR-0014, решение 7): сообщение `signed-out` с userId страницы — она
+// стирает свою запись и больше ничего не пишет; страница другого
+// пользователя пишет дальше.
+describe("DocumentSaveProvider: Sign out", () => {
+  const OTHER_USER = { id: "other-user-id", name: "Grace Hopper" };
+
+  type Page = ReturnType<typeof useDocumentSave>;
+
+  const createProbe = (sink: Page[]): FC => {
+    const PageProbe: FC = () => {
+      sink.push(useDocumentSave());
+
+      return null;
+    };
+
+    return PageProbe;
+  };
+
+  const typeInto = (sink: Page[], text: string): void => {
+    act(() => {
+      const yText = sink.at(-1)?.yDocument.getText("t");
+
+      yText?.insert(yText.length, text);
+    });
+  };
+
+  const readUserCopies = (userId: string): Promise<LocalCopy[]> => {
+    return readLocalCopies({ userId, documentKey: DOCUMENT_KEY });
+  };
+
+  const getCopyTexts = async (userId: string): Promise<string[]> => {
+    return (await readUserCopies(userId)).map((copy) => getCopyText(copy));
+  };
+
+  it("две страницы этого пользователя и одна другого: signed-out из другой вкладки стирает записи этого, дальше они ничего не пишут; другой пишет дальше", async () => {
+    const room = createRoom();
+    const first: Page[] = [];
+    const second: Page[] = [];
+    const other: Page[] = [];
+    const FirstProbe = createProbe(first);
+    const SecondProbe = createProbe(second);
+    const OtherProbe = createProbe(other);
+
+    render(
+      <>
+        <DocumentSaveProvider document={DOCUMENT} access="editor" user={USER}>
+          <FirstProbe />
+        </DocumentSaveProvider>
+        <DocumentSaveProvider document={DOCUMENT} access="editor" user={USER}>
+          <SecondProbe />
+        </DocumentSaveProvider>
+        <DocumentSaveProvider
+          document={DOCUMENT}
+          access="editor"
+          user={OTHER_USER}
+        >
+          <OtherProbe />
+        </DocumentSaveProvider>
+      </>,
+    );
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(3);
+    });
+
+    for (const connection of getConnections()) {
+      act(() => {
+        connection.sync(room);
+        connection.goOffline();
+      });
+    }
+
+    typeInto(first, " one");
+    typeInto(second, " two");
+    typeInto(other, " three");
+    await waitFor(async () => {
+      expect((await getCopyTexts(USER.id)).sort()).toEqual([
+        "Hello one",
+        "Hello two",
+      ]);
+      expect(await getCopyTexts(OTHER_USER.id)).toEqual(["Hello three"]);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(async () => {
+      expect(await readUserCopies(USER.id)).toEqual([]);
+    });
+    otherTab.close();
+
+    expect(first.at(-1)?.hasLocalCopy).toBe(false);
+    expect(second.at(-1)?.hasLocalCopy).toBe(false);
+    expect(other.at(-1)?.hasLocalCopy).toBe(true);
+
+    typeInto(first, "!");
+    typeInto(second, "!");
+    typeInto(other, "!");
+    // Дописывание страницы другого пользователя, сделанное после правок
+    // этих страниц, закоммичено: их записи так и не появились.
+    await waitFor(async () => {
+      expect(await getCopyTexts(OTHER_USER.id)).toEqual(["Hello three!"]);
+    });
+
+    expect(await readUserCopies(USER.id)).toEqual([]);
+    expect(first.at(-1)?.hasLocalCopy).toBe(false);
+  });
+
+  it("signed-out с чужим userId — запись страницы на месте, правки пишутся дальше", async () => {
+    const connection = await renderSynced(createRoom());
+
+    act(() => {
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await waitFor(async () => {
+      expect((await readCopies()).map((copy) => getCopyText(copy))).toEqual([
+        "Hello world",
+      ]);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: OTHER_USER.id });
+    typeInPage("!");
+    await waitFor(async () => {
+      expect((await readCopies()).map((copy) => getCopyText(copy))).toEqual([
+        "Hello world!",
+      ]);
+    });
+    otherTab.close();
+
+    expect(getPage().hasLocalCopy).toBe(true);
+  });
+
+  it("viewer, который держит запись (keep): signed-out его пользователя — копии у страницы больше нет", async () => {
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+    renderPage("viewer");
+    await waitFor(() => {
+      expect(getPage().hasLocalCopy).toBe(true);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(() => {
+      expect(getPage().hasLocalCopy).toBe(false);
+    });
+    otherTab.close();
+  });
+});
