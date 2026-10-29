@@ -1,7 +1,7 @@
 # 04 — Sign out стирает локальные копии пользователя, с предупреждением (frontend)
 
 Type: task
-Status: open
+Status: claimed 2026-10-29T18:11Z
 Blocked by: 01 — нужен пакет `local-copies` (индекс по `userId`, store `meta`)
 Source: [ADR-0014](../../../docs/adr/0014-offline-local-copies.md), решение 7;
 решение владельца 2026-10-27
