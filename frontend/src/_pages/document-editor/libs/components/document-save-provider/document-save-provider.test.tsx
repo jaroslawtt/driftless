@@ -2108,36 +2108,49 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     await seedTypedCopy(room, "Typed offline");
     await renderUnavailable();
 
-    clickSaveAsCopy();
+    // Два вызова в одном act: второй застаёт первый, ещё не дошедший до
+    // запроса.
+    act(() => {
+      getPage().saveAsCopy();
+      getPage().saveAsCopy();
+    });
 
     await waitFor(() => {
       expect(documentCreateAction).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
     expect(screen.getByText("Saving a copy…")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    expect(documentCreateAction).toHaveBeenCalledTimes(1);
   });
 
   // Таблица ADR-0014, решение 6, и «Уточнение 2026-10-27» (Reload там, где
-  // копия ждёт: schema-mismatch, trashed у владельца).
+  // копия ждёт: schema-mismatch, trashed у владельца); session-changed —
+  // только Reload: копия другого пользователя.
   it.each([
-    ["reloaded-elsewhere", "editor", true, false],
-    ["trashed", "owner", true, true],
-    ["trashed", "editor", true, false],
-    ["deleted", "editor", true, false],
-    ["unavailable", "editor", true, false],
-    ["access-revoked", "editor", true, false],
-    ["access-changed", "editor", true, false],
-    ["schema-mismatch", "editor", true, true],
-    ["invalid-change", "editor", true, false],
-    ["too-large", "editor", true, false],
-    ["rate-limited", "editor", false, true],
-    ["protocol-conflict", "editor", false, true],
-    ["cannot-open", "editor", false, true],
-    ["closed", "editor", false, true],
-    ["content-error", "editor", false, true],
+    ["reloaded-elsewhere", "editor", true, false, true],
+    ["trashed", "owner", true, true, true],
+    ["trashed", "editor", true, false, true],
+    ["deleted", "editor", true, false, true],
+    ["unavailable", "editor", true, false, true],
+    ["access-revoked", "editor", true, false, true],
+    ["access-changed", "editor", true, false, true],
+    ["schema-mismatch", "editor", true, true, true],
+    ["invalid-change", "editor", true, false, true],
+    ["too-large", "editor", true, false, true],
+    ["rate-limited", "editor", false, true, true],
+    ["protocol-conflict", "editor", false, true, true],
+    ["cannot-open", "editor", false, true, true],
+    ["closed", "editor", false, true, true],
+    ["content-error", "editor", false, true, true],
+    ["session-changed", "editor", false, true, false],
   ] as const)(
-    "копия и конечный статус %s (%s): Discard changes; Save as a copy — %s; Reload — %s",
-    async (status, access, hasSaveAsCopy, hasReload) => {
+    "копия и конечный статус %s (%s): Save as a copy — %s; Reload — %s; Discard changes — %s",
+    async (status, access, hasSaveAsCopy, hasReload, hasDiscard) => {
       await seedTypedCopy(createDocumentRoom(), "Typed offline");
       renderPage(access);
       await waitFor(() => {
@@ -2148,10 +2161,11 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       });
 
       await waitFor(() => {
-        expect(
-          screen.getByRole("button", { name: "Discard changes" }),
-        ).toBeInTheDocument();
+        expect(getPage().hasLocalCopy).toBe(true);
       });
+      expect(
+        screen.queryByRole("button", { name: "Discard changes" }) !== null,
+      ).toBe(hasDiscard);
       expect(
         screen.queryByRole("button", { name: "Save as a copy" }) !== null,
       ).toBe(hasSaveAsCopy);
@@ -2197,5 +2211,46 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     });
     expect(getSentCopyText()).toContain("Typed offline");
     expect(await readCopies()).toEqual([]);
+  });
+
+  it("баннер корзины: пока копия сохраняется, Restore и Delete forever aria-disabled", async () => {
+    await seedTypedCopy(createDocumentRoom(), "Typed offline");
+    render(
+      <DocumentSaveProvider
+        document={DOCUMENT}
+        access="owner"
+        user={USER}
+        isTrashed
+      >
+        <Probe />
+        <TrashedDocumentBanner
+          documentId={DOCUMENT.id}
+          title="Plan"
+          deletionLabel="18 Nov"
+        />
+      </DocumentSaveProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(documentCreateAction).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete forever" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 });
