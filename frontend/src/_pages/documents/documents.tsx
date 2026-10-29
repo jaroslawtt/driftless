@@ -107,7 +107,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const view = getDocumentsView(viewParameter);
   const query = getDocumentsQuery(searchParameters, tab);
   const page = view === "table" ? getPageNumber(pageParameter) : 1;
-  const [{ fullName, email }, list, cookieStore] = await Promise.all([
+  const [{ id: userId, fullName, email }, list, cookieStore] = await Promise.all([
     getCurrentUser(),
     getDocumentList(tab, page, query),
     cookies(),
@@ -183,6 +183,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   return (
     <div className="flex h-svh overflow-hidden bg-background">
       <DocumentsSidebar
+        userId={userId}
         fullName={fullName}
         email={email}
         tab={tab}

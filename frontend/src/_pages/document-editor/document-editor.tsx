@@ -127,6 +127,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     >
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
+          userId={userId}
           fullName={fullName}
           email={email}
           signOutAction={userSignOutAction}
@@ -231,6 +232,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
       >
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar
+            userId={userId}
             fullName={fullName}
             email={email}
             signOutAction={userSignOutAction}

@@ -1,6 +1,7 @@
 "use client";
-import { type FC } from "react";
+import { type FC, useEffect } from "react";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
+import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
   Avatar,
   AvatarFallback,
@@ -12,8 +13,11 @@ import {
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { getNameParts } from "~/libs/helpers/helpers";
+import { writeLastUser } from "~/libs/packages/local-copies/local-copies";
 
 type Properties = {
+  // Whose local copies Sign out deletes (ADR-0014, decision 7).
+  userId: string;
   fullName: string;
   email: string;
   // The sign-out server action. It comes from the page, so this shared
@@ -24,9 +28,24 @@ type Properties = {
 // Sign-out lives in this menu. Selecting the item does not close the menu:
 // closing can unmount the form before the browser submits it, so the select
 // event is cancelled and the menu stays open, showing "Signing out…", until
-// the action redirects.
-const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
+// the action redirects. Before the form goes, SignOutForm warns about the
+// user's unsent local copies and deletes them; its dialog opens over the
+// open menu.
+//
+// The menu is on every page that draws the app's sidebar: it writes the
+// signed-in user to the local copies' meta store, so the error page, which
+// has no user, knows whose copies its Sign out deletes.
+const UserMenu: FC<Properties> = ({
+  userId,
+  fullName,
+  email,
+  signOutAction,
+}) => {
   const { initials, shortName } = getNameParts(fullName);
+
+  useEffect(() => {
+    void writeLastUser({ userId, email });
+  }, [userId, email]);
 
   return (
     <DropdownMenu>
@@ -46,7 +65,7 @@ const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <form action={signOutAction}>
+        <SignOutForm action={signOutAction} userId={userId}>
           <DropdownMenuItem
             asChild
             onSelect={(event) => {
@@ -55,7 +74,7 @@ const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
           >
             <SignOutButton variant="ghost" className="w-full justify-start" />
           </DropdownMenuItem>
-        </form>
+        </SignOutForm>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -72,7 +72,9 @@ const seed = (
   });
 };
 
-const renderMenu = (): ReturnType<typeof vi.fn<() => Promise<void>>> => {
+const renderMenu = async (): Promise<
+  ReturnType<typeof vi.fn<() => Promise<void>>>
+> => {
   const signOutAction = vi.fn(() => Promise.resolve());
 
   render(
@@ -84,10 +86,13 @@ const renderMenu = (): ReturnType<typeof vi.fn<() => Promise<void>>> => {
     />,
   );
 
-  // Radix открывает меню с клавиатуры по Enter на кнопке.
-  fireEvent.keyDown(screen.getByRole("button", { name: /Ada/ }), {
-    key: "Enter",
+  const trigger = screen.getByRole("button", { name: "Ada L." });
+
+  act(() => {
+    trigger.focus();
   });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  await screen.findByRole("menu");
 
   return signOutAction;
 };
@@ -97,12 +102,25 @@ const getSignOut = (): HTMLElement => {
 };
 
 beforeEach(() => {
+  // jsdom шлёт blur окну, когда фокус переходит с body на элемент (после
+  // закрытия диалога фокус на миг на body), и Radix закрывает по нему меню;
+  // браузер окну blur при этом не шлёт. Слушатель blur окна не ставится.
+  const addEventListener = window.addEventListener.bind(window);
+
+  vi.spyOn(window, "addEventListener").mockImplementation(
+    (type: string, ...rest: [EventListenerOrEventListenerObject, never?]) => {
+      if (type !== "blur") {
+        addEventListener(type, ...rest);
+      }
+    },
+  );
   globalThis.indexedDB = new IDBFactory();
   store.hangCount = false;
   store.hangDelete = false;
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.mocked(toast.error).mockClear();
@@ -110,7 +128,7 @@ afterEach(() => {
 
 describe("UserMenu: Sign out и локальные копии", () => {
   it("пишет последнего вошедшего пользователя в meta", async () => {
-    renderMenu();
+    await renderMenu();
 
     await vi.waitFor(async () => {
       expect(await readLastUser()).toEqual({
@@ -122,7 +140,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
   it("без копий — форма уходит сразу, диалога нет", async () => {
     await seed(OTHER_USER_ID, "page-1");
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
 
     fireEvent.click(getSignOut());
 
@@ -138,7 +156,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
     await seed(USER.id, "page-1");
     await seed(USER.id, "page-2", DRAFT_KEY);
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
 
     fireEvent.click(getSignOut());
 
@@ -173,7 +191,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
       heard.push(event.data);
     };
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
 
     fireEvent.click(getSignOut());
 
@@ -200,7 +218,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
   it("IndexedDB недоступен — форма уходит сразу, без диалога и без сообщения", async () => {
     vi.stubGlobal("indexedDB", undefined);
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
 
     fireEvent.click(getSignOut());
 
@@ -212,11 +230,12 @@ describe("UserMenu: Sign out и локальные копии", () => {
   });
 
   it("чтение копий не отвечает — через 1.5 s форма уходит, сообщение: ничего не стёрто", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await seed(USER.id, "page-1");
     store.hangCount = true;
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     fireEvent.click(getSignOut());
     await act(async () => {
@@ -238,6 +257,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
         description: "Any that are here were not deleted.",
       }),
     );
+    store.hangCount = false;
     expect(await countLocalCopiesOfUser(USER.id)).toBe(1);
   });
 
@@ -245,7 +265,7 @@ describe("UserMenu: Sign out и локальные копии", () => {
     await seed(USER.id, "page-1");
     store.hangDelete = true;
 
-    const signOutAction = renderMenu();
+    const signOutAction = await renderMenu();
 
     fireEvent.click(getSignOut());
     await screen.findByRole("alertdialog");

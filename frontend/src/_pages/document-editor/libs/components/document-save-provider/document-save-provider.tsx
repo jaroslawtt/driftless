@@ -997,6 +997,9 @@ const DocumentSaveProvider: FC<Properties> = ({
   // (writer.keep) for Save as a copy and Discard changes, and writes
   // nothing; the viewer's connection opens at once, unaffected. In Trash
   // the copy waits: Restore connects this provider, which then applies it.
+  // The holding writer listens too (attach): its user's Sign out in any
+  // tab deletes the records, and the page then has no copy to offer
+  // (ADR-0014, decision 7); a record taken over makes it write nothing.
   useEffect(() => {
     const isHolding = isTrashed || access === DocumentAccess.VIEWER;
 
@@ -1010,15 +1013,18 @@ const DocumentSaveProvider: FC<Properties> = ({
     }
 
     let isCancelled = false;
+    const writer = getLocalCopyWriter(documentId);
 
+    writer.attach();
     void getLocalCopiesRead(documentId).copies.then((copies) => {
       if (!isCancelled && copies !== null) {
-        getLocalCopyWriter(documentId).keep(copies);
+        writer.keep(copies);
       }
     });
 
     return (): void => {
       isCancelled = true;
+      writer.detach();
     };
   }, [
     documentId,
