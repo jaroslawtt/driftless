@@ -751,7 +751,8 @@ that reads, sets or deletes it and the only code that adds
 `Authorization: Bearer` to a backend request (`requestApiWithSession`); a 401
 there redirects to the `/session-expired` route handler, which deletes the
 cookie once the backend confirms the rejection and sends the user to
-`/sign-in`. `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
+`/sign-in` (it keeps the user's local copies of unsent changes; only Sign
+out deletes them, see "Sign out deletes the user's local copies"). `frontend/src/proxy.ts` (Next 16's name for middleware) redirects
 by the access map `APP_ROUTE_ACCESS` next to `AppRoute`: signed-in users away
 from `/sign-in` and `/sign-up` (to `/`), signed-out users away from `/`,
 `/documents/:id`, `/documents/new` and `/share/:token` to
@@ -1467,7 +1468,8 @@ database `driftless-local-copies` v1. The package is the writer
 (`libs/packages/local-copy-store/`) and the cross-tab notice
 (`libs/packages/local-copy-notice/`); its barrel exports only
 `createLocalCopyWriter`, `readLocalCopies`, `isLocalCopyStorageAvailable`,
-`LOCAL_COPY_ORIGIN` and the types. What is read back is checked with Zod
+`LOCAL_COPY_ORIGIN`, Sign out's `countLocalCopiesOfUser`,
+`deleteLocalCopiesOfUser`, `readLastUser`, `writeLastUser` and the types. What is read back is checked with Zod
 schemas (`libs/validation-schemas/`: Yjs client ids non-negative integers,
 updates bytes); a head or an entry off them is no record. Store `copies` holds a record's head
 (key `[userId, documentKey, pageId]`: the signed-in user's id,
@@ -1478,8 +1480,8 @@ Store `updates` holds the record's Yjs updates, one entry each (key
 `[userId, documentKey, pageId, sequence]`). Entry 0 is `base`, the whole
 Y.Doc. The rest are every later update, the tab's own and the room's,
 merged into `base` with `Y.mergeUpdates` past 100. An append writes small
-entries and the head, never `base`. Store `meta` is created, not yet
-written. `DocumentSaveProvider` of a stored document (owner or editor, not
+entries and the head, never `base`. Store `meta` holds the last signed-in
+user under `lastUser` (`{ userId, email }`, below). `DocumentSaveProvider` of a stored document (owner or editor, not
 in Trash) uses `createLocalCopyWriter`. It makes the record (the whole
 Y.Doc) when a change of this tab is still unacknowledged a second later
 (`CREATE_DELAY`), or at once when the status is `offline` or final, or when
@@ -1547,8 +1549,46 @@ both editor pages key their providers by the user too
 (`<id>:<access>:<userId>`; the draft's `<draft>:<userId>`), so a page drawn
 again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
-for `IDBKeyRange`). Sign out and the Documents screen's mark are tickets
-04–05 of the epic.
+for `IDBKeyRange`). The Documents screen's mark is ticket 05 of the epic.
+
+Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
+offline-resilience/04, its «Результат»), and nothing else does: an
+expired session (`/session-expired`, 4401) keeps them, and so does age.
+The user menu's and the error page's forms are `SignOutForm`
+(`frontend/src/libs/components/sign-out-form/`, a client component around
+the server action's form). Its `onSubmit` cancels the submit and counts
+the user's records by the `userId` index (`countLocalCopiesOfUser`:
+documents and drafts, not pages). With some, an `AlertDialog` "Sign out
+and delete unsaved changes?" says "Changes in N documents haven't reached
+the server yet. Signing out deletes them from this browser." ("Sign out
+anyway" / "Cancel"; it opens over the open user menu, and after Cancel
+focus goes back to "Sign out"). "Sign out anyway", and a count of 0
+without asking, call `deleteLocalCopiesOfUser`: `{ type: "signed-out",
+userId }` to the tab's own writers and over the `BroadcastChannel` to the
+other tabs, whose writers of that user stop for good and delete their own
+record (`onSignedOut`; a holding page's writer listens too, so its "Save
+as a copy" goes), then one transaction deletes every head and update of
+the user (key range `[userId]`…`[userId, []]`) and `meta.lastUser` if it
+names them. Only then does the form go (`requestSubmit`, or the action in
+a transition if the menu closed meanwhile): after the action's redirect
+the page runs nothing. Another user's records stay. A count of 0 still
+tells the other tabs, so a record waiting for its second is not written
+after Sign out. Each read and delete waits at most 1.5 s (`settleWithin`):
+an IndexedDB that fails or hangs never keeps the user signed in. Then the
+form goes, and a sonner toast (10 s, from the root layout, so it shows on
+`/sign-in`) says so: "Couldn't check this browser for unsent changes" /
+"Any that are here were not deleted." when the count failed (nothing is
+deleted or told then: the user was not warned), "Unsent changes couldn't
+be deleted from this browser" / "Sign in and sign out again to delete
+them." when the delete did. No IndexedDB at all: the form goes at once,
+silently. The error page has no user: `UserMenu` (on every page that
+draws `AppSidebar`, which now takes `userId`) writes `{ userId, email }`
+to `meta.lastUser` on mount, and the error page's form reads it; its
+dialog names the email ("Unsaved changes of <email> in N documents will be
+deleted from this browser."), since `meta` may name a user other than the
+one whose cookie is signed out. No `lastUser`: the form goes at once.
+Without JavaScript (a form submitted before hydration) Sign out deletes
+nothing.
 
 Save as a copy (ADR-0014, decision 6 and «Решено при согласовании»;
 ticket offline-resilience/03). `useSaveAsCopy` (`_pages/document-editor/
@@ -1619,7 +1659,7 @@ one change, takes the record over like a document's page (`adopt`) and is
 created at once. Before every `POST /documents` the writer's `setDraft`
 writes `hasUncertainCreate: true` with the current key (the record is made
 then if there is none; the POST waits for that write, at most
-`LOCAL_COPIES_READ_TIMEOUT`, `settleWithin` in `libs/helpers/`). The
+`LOCAL_COPIES_READ_TIMEOUT`, `settleWithin` in `frontend/src/libs/helpers/`). The
 flag is cleared when the record moves, and goes back to its earlier value
 when no POST left: the action answered `session-changed` or `not-sent`
 (`GET /auth/me` failed or answered off the schema; shown as "Couldn't

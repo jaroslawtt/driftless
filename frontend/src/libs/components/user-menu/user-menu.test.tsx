@@ -8,7 +8,6 @@ import { UserMenu } from "./user-menu";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
 import {
   countLocalCopiesOfUser,
-  deleteLocalCopiesOfUser,
   readLastUser,
 } from "~/libs/packages/local-copies/local-copies";
 
@@ -108,9 +107,13 @@ beforeEach(() => {
   const addEventListener = window.addEventListener.bind(window);
 
   vi.spyOn(window, "addEventListener").mockImplementation(
-    (type: string, ...rest: [EventListenerOrEventListenerObject, never?]) => {
+    (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: AddEventListenerOptions | boolean,
+    ) => {
       if (type !== "blur") {
-        addEventListener(type, ...rest);
+        addEventListener(type, listener, options);
       }
     },
   );

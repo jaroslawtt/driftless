@@ -221,10 +221,7 @@ const SignOutForm: FC<Properties> = ({
       >
         {children}
       </form>
-      <AlertDialog
-        open={isWarningOpen}
-        onOpenChange={setWarningOpen}
-      >
+      <AlertDialog open={isWarningOpen} onOpenChange={setWarningOpen}>
         <AlertDialogContent
           onCloseAutoFocus={(event) => {
             // The dialog has no trigger: focus goes back to Sign out.
