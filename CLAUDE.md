@@ -1558,9 +1558,20 @@ offline-resilience/04, its «Результат»), and nothing else does: an
 expired session (`/session-expired`, 4401) keeps them, and so does age.
 The user menu's and the error page's forms are `SignOutForm`
 (`frontend/src/libs/components/sign-out-form/`, a client component around
-the server action's form). Its `onSubmit` cancels the submit and counts
-the user's records by the `userId` index (`countLocalCopiesOfUser`:
-documents and drafts, not pages). With some, an `AlertDialog` "Sign out
+the server action's form). Its `onSubmit` cancels the submit and first
+asks whose session it ends: `userSessionAction` (`packages/users`, a
+server action: `GET /auth/me` with the cookie through
+`requestApiWithSessionOrUnauthorized`, answering `SessionUserResult`, `{
+userId, email }` or `unavailable` — no cookie, a 401, the backend down, an
+answer off the schema —, never the token, never a redirect; handed down
+as `sessionUserAction` by the pages through `AppSidebar` and `UserMenu`).
+A tab may show a page drawn for one user while another signed in since in
+another tab, and Sign out ends the session's user, so it is that user
+whose copies it counts and deletes, never the page's as well; the dialog
+then names their email. `unavailable`, or no answer within 1.5 s, falls
+back to the page's user (on the error page, `meta.lastUser`, read at the
+same time). It counts that user's records by the `userId` index
+(`countLocalCopiesOfUser`: documents and drafts, not pages). With some, an `AlertDialog` "Sign out
 and delete unsaved changes?" says "Changes in N documents haven't reached
 the server yet. Signing out deletes them from this browser." ("Sign out
 anyway" / "Cancel"; it opens over the open user menu, and after Cancel
@@ -1580,29 +1591,35 @@ document's page, a draft's, a viewer's (`ConnectionStatus`) and the Trash
 banner ("This document is in Trash. You signed out in another tab." +
 Reload) all show it. Then one transaction deletes every head and update of
 the user (key range `[userId]`…`[userId, []]`) and `meta.lastUser` if it
-names them. Only then does the form go (`requestSubmit`, or the action in
+names them; at the same time `deleteLastUser` deletes that entry on its
+own, so a failed records' delete still leaves no email behind. Only then
+does the form go (`requestSubmit`, or the action in
 a transition if the menu closed meanwhile): after the action's redirect
 the page runs nothing. Another user's records stay. A count of 0 still
 tells the other tabs, so a record waiting for its second is not written
-after Sign out. Each read and delete waits at most 1.5 s (`settleWithin`):
-an IndexedDB that fails or hangs never keeps the user signed in. Then the
+after Sign out. Each step waits at most 1.5 s (`settleWithin`), in three
+rounds (the session check with the meta read, the count, the two
+deletes): a backend or an IndexedDB that fails or hangs never keeps the
+user signed in, and the form goes at most 4.5 s after the click, besides
+the time the dialog stays open. Then the
 form goes, and a sonner toast (10 s, from the root layout, so it shows on
 `/sign-in`) says so: "Couldn't check this browser for unsent changes" /
 "Any that are here were not deleted." when the count failed (nothing is
 deleted or told then: the user was not warned), "Unsent changes couldn't
 be deleted from this browser" / "Sign in and sign out again to delete
-them." when the delete did. No IndexedDB at all: the form goes at once,
+them." when the delete did (with a count of 0, only when the entry's
+delete failed too). No IndexedDB at all: the form goes at once,
 silently. The error page has no user: sign-in and sign-up write `{
 userId, email }` to `meta.lastUser` from the browser after the action
-(`writeLastUser`, over any earlier user, not awaited), and `UserMenu` (on
+(`writeLastUser`, over any earlier user; the form waits for it, at most
+1.5 s, before it navigates), and `UserMenu` (on
 every page that draws `AppSidebar`, which now takes `userId`) fills it on
 mount only while it is empty or names the same user (`refreshLastUser`,
 read and write in one transaction), so a page drawn for an earlier user
 (Back, a tab left open) never replaces whoever signed in last. The error
-page's form reads it; its
-dialog names the email ("Unsaved changes of <email> in N documents will be
-deleted from this browser."), since `meta` may name a user other than the
-one whose cookie is signed out. No `lastUser`: the form goes at once.
+page's form reads it when the session check cannot tell; the dialog names
+the email whenever the user is not the page's own ("Unsaved changes of
+<email> in N documents will be deleted from this browser."). No `lastUser`: the form goes at once.
 Without JavaScript (a form submitted before hydration) Sign out deletes
 nothing.
 
