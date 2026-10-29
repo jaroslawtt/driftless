@@ -1,6 +1,6 @@
+import { type LocalCopyCollection } from "./local-copy-collection.type";
 import { type LocalCopyDocumentKey } from "./local-copy-document-key.type";
 import { type LocalCopyDraft } from "./local-copy-draft.type";
-import { type LocalCopyCollection } from "./local-copy-collection.type";
 import { type LocalCopyRevision } from "./local-copy-revision.type";
 import { type LocalCopy } from "./local-copy.type";
 

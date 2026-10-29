@@ -1932,7 +1932,10 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/,
     );
     expect(expectedUserId).toBe(USER.id);
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
   });
 
   it("после reloaded-elsewhere копия содержит абзац, текст не удвоен", async () => {
@@ -2210,7 +2213,10 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
     });
     expect(getSentCopyText()).toContain("Typed offline");
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
   });
 
   it("баннер корзины: пока копия сохраняется, Restore и Delete forever aria-disabled", async () => {

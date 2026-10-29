@@ -396,10 +396,7 @@ describe("local-copies: копия для «Save as a copy»", () => {
       (collected.status === "found" ? collected.copies : [])
         .map(({ pageId }) => pageId)
         .sort(),
-    ).toEqual([
-      "held",
-      "page-1",
-    ]);
+    ).toEqual(["held", "page-1"]);
   });
 
   it("collect ждёт дописывания в полёте: последнее обновление в собранном", async () => {

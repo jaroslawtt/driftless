@@ -139,7 +139,10 @@ describe("AbandonedLocalCopy", () => {
     expect(text).toContain("Copy of Plan");
     expect(text).toContain("Typed");
     expect(userId).toBe(USER_ID);
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
   });
 
   it("Discard changes удаляет копию и убирает выбор", async () => {
