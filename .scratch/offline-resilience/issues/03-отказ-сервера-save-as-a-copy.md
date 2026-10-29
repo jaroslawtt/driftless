@@ -1,7 +1,8 @@
 # 03 — Отказ сервера от локальных правок: «Save as a copy» (frontend)
 
 Type: task
-Status: claimed 2026-10-28T21:49Z
+Status: done 2026-10-29T02:02Z
+PR: #81
 Blocked by: 02 — правит те же `document-save-provider.tsx` и `save-status.tsx`; по данным
 хватило бы 01 (Discard changes и `hasLocalCopy` — оттуда)
 Source: [ADR-0014](../../../docs/adr/0014-offline-local-copies.md), решение 6;
@@ -112,3 +113,29 @@ Save as a copy.
 - Страница 404 документа, баннер корзины и копия с другой `schemaVersion` предлагают
   выбор, как в «Решено при согласовании».
 - `CLAUDE.md` описывает выбор после отказа.
+
+## Результат
+
+- PR #81 (влит владельцем до конца ревью) и исправления по ревью — PR #82. Подробности —
+  в описаниях PR.
+- `buildDocumentCopy`: записи → отдельный Y.Doc → JSON → `repairDocumentContent` → схема →
+  `sanitizeDocumentContent` → «Copy of » к заголовку `getDocumentTitle` (нет или пуст —
+  «Copy of Untitled») → новый Y.Doc → `checkYjsDocument` и `documentCreateValidationSchema`.
+- У writer'а: `keep` (держать без применения), `collect` (`found` / `none` / `unavailable`),
+  `discard(records)` (только собранное, при неизменном `revision`). `useSaveAsCopy`: свой
+  `draftId` копии; сбор ждёт не дольше 1.5 s; успех — `router.push` сразу и только на ещё
+  открытой странице; 413/422 и локальный отказ — «This copy can't be saved.» и только
+  Discard; сеть, `not-sent` и молчащий IndexedDB — «Couldn't save the copy» и повтор тем же
+  `draftId`.
+- Выбор по конечным статусам — `COPY_ACTIONS` по таблице решения 6. Reload, кроме того,
+  остаётся на `schema-mismatch` и на `trashed` у владельца («Уточнение 2026-10-27»). Страница
+  viewer'а и баннер корзины держат записи и предлагают Save as a copy; в баннере Restore и
+  Delete forever недоступны, пока копия сохраняется. Копия другой версии схемы — без
+  соединения, сразу выбор. 404 документа (`not-found.tsx`) — `AbandonedLocalCopy`.
+- ADR-0014: «Уточнение 2026-10-29» — три исхода сбора, сроки, уход со страницы. Брошенные
+  копии черновика вынесены в тикет 06.
+- Проверки: `pnpm lint && pnpm typecheck && pnpm test` — 0; gate `[gate] green (fast)`;
+  тесты провайдера, хука, хранилища и 404 — по 10 прогонов подряд без падений. Chromium
+  (PR #81): 404 после корзины, viewer после понижения, перезапуск backend
+  (`reloaded-elsewhere`) — копия открыта с набранным абзацем, текст не удвоен.
+- Не проверено в браузере: исправления PR #82; Safari, Firefox.

@@ -285,8 +285,10 @@ const fillBlankDraft = (document: Doc): void => {
 // structs waiting for ones it lacks, and neither may reach the page's
 // Y.Doc (the room would refuse the waiting ones with 4422). Such a record
 // is rejected, and the page deletes it. A record of another schema version
-// is left as it is: its blocks may not fit this editor (offline-resilience/03
-// offers it as a copy).
+// is left as it is: its blocks may not fit this editor. Only the draft's
+// fill reaches that check: a stored document's page holds such records
+// before it gets here (hasOutdatedCopy); a draft just skips them, and they
+// wait as abandoned copies (ticket offline-resilience/06 offers them).
 const applyLocalCopies = (
   document: Doc,
   copies: readonly LocalCopy[],
@@ -1036,8 +1038,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
     const waiters = savedChangesWaiters.current;
-    // A viewer writes no copy and reads none (ADR-0014, decision 3): its
-    // changes are never acknowledged, and it makes none of its own.
+    // A viewer's connection writes no copy (ADR-0014, decision 3): its
+    // changes are never acknowledged, and it makes none of its own. Its
+    // page reads the records and only holds them (the effect above).
     const writer =
       access === DocumentAccess.VIEWER ? null : getLocalCopyWriter(documentId);
     let isCancelled = false;

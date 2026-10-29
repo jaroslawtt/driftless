@@ -11,12 +11,12 @@ import {
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   moveLocalCopy,
-  readLocalCopies,
+  readLocalCopiesOrNull,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
-  type LocalCopy,
+  type LocalCopyCollection,
   type LocalCopyDraft,
   type LocalCopyInput,
   type LocalCopyKey,
@@ -217,17 +217,17 @@ const createLocalCopyWriter = ({
     },
   };
 
+  // The own record and the records taken go in one transaction: a read in
+  // between (Back to the original document, its 404 page) would otherwise
+  // find the taken records with the own one gone and offer them again.
   const removeAll = async (
     target: LocalCopyKey,
     taken: LocalCopyRevision[],
   ): Promise<void> => {
-    await deleteLocalCopy(target);
+    const deleted = await discardLocalCopies({ own: target, read: taken });
 
     if (taken.length > 0) {
-      announceTakenLocalCopies(
-        (await deleteLocalCopies(taken)) ?? [],
-        listener,
-      );
+      announceTakenLocalCopies(deleted ?? [], listener);
     }
   };
 
@@ -309,7 +309,7 @@ const createLocalCopyWriter = ({
       ];
       report();
     },
-    collect: async (): Promise<LocalCopy[]> => {
+    collect: async (): Promise<LocalCopyCollection> => {
       // A record waiting for its second holds changes too.
       if (createTimer !== null && !isStopped) {
         startCreate();
@@ -321,15 +321,30 @@ const createLocalCopyWriter = ({
       const revisions = new Map(
         read.map(({ pageId, revision }) => [pageId, revision]),
       );
-      const copies = await readLocalCopies({
+      const stored = await readLocalCopiesOrNull({
         userId: target.userId,
         documentKey: target.documentKey,
       });
 
-      return copies.filter(
+      if (stored === null) {
+        return { status: "unavailable" };
+      }
+
+      const copies = stored.filter(
         ({ pageId, revision }) =>
           pageId === target.pageId || revisions.get(pageId) === revision,
       );
+
+      if (copies.length === 0) {
+        // Taken over or gone: nothing to offer, nothing to delete.
+        read = [];
+        exists = false;
+        report();
+
+        return { status: "none" };
+      }
+
+      return { status: "found", copies };
     },
     save: (update): void => {
       if (isStopped) {

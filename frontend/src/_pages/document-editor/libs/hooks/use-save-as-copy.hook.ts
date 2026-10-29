@@ -1,7 +1,9 @@
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LOCAL_COPIES_READ_TIMEOUT } from "../constants/constants";
 import { buildDocumentCopy } from "../helpers/build-document-copy.helper";
 import { createDraftKey } from "../helpers/create-draft-key.helper";
+import { settleWithin } from "../helpers/settle-within.helper";
 import { type DocumentCopyStatus } from "../types/types";
 import { getDocumentPath } from "~/libs/helpers/helpers";
 import { type LocalCopyWriter } from "~/libs/packages/local-copies/local-copies";
@@ -27,7 +29,13 @@ type Properties = {
 // created with a draft id of the copy's own, kept for the page's life: a
 // repeat after a lost answer gets the same document back, not a second one.
 // Once created, the records it was built from go as Discard changes deletes
-// them (each while it is as collected), and the page moves to the copy.
+// them (each while it is as collected), and the page moves to the copy at
+// once, without waiting for the deletion. A page left meanwhile only
+// deletes: moving then would take the user away from wherever they went.
+// What the store answers decides the rest: no record left (another tab took
+// them over) — nothing to offer, the choice goes; no answer within
+// LOCAL_COPIES_READ_TIMEOUT, or a failed read — "Couldn't save the copy",
+// and the same button tries again; records that fail the checks — refused.
 // One attempt at a time; after success the button stays inert until the
 // page is left.
 const useSaveAsCopy = ({
@@ -41,6 +49,15 @@ const useSaveAsCopy = ({
   const [copyStatus, setCopyStatus] = useState<DocumentCopyStatus>("idle");
   const draftId = useRef<null | string>(null);
   const isBusy = useRef(false);
+  const isMounted = useRef(false);
+
+  useEffect(() => {
+    isMounted.current = true;
+
+    return (): void => {
+      isMounted.current = false;
+    };
+  }, []);
 
   const save = useCallback(async (): Promise<void> => {
     const writer = getWriter();
@@ -52,7 +69,26 @@ const useSaveAsCopy = ({
     isBusy.current = true;
     setCopyStatus("saving");
 
-    const copies = await writer.collect();
+    const collected = await settleWithin(
+      writer.collect(),
+      LOCAL_COPIES_READ_TIMEOUT,
+    );
+
+    if (collected === null || collected.status === "unavailable") {
+      isBusy.current = false;
+      setCopyStatus("error");
+
+      return;
+    }
+
+    if (collected.status === "none") {
+      isBusy.current = false;
+      setCopyStatus("idle");
+
+      return;
+    }
+
+    const { copies } = collected;
     const copy = buildDocumentCopy(copies);
 
     if (copy === null) {
@@ -78,8 +114,11 @@ const useSaveAsCopy = ({
 
     switch (result.status) {
       case "success": {
-        await writer.discard(copies);
-        router.push(getDocumentPath(result.data.id));
+        void writer.discard(copies);
+
+        if (isMounted.current) {
+          router.push(getDocumentPath(result.data.id));
+        }
 
         return;
       }

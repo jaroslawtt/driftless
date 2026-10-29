@@ -35,7 +35,10 @@ import {
   type LocalCopyKey,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
-import { documentCreateAction } from "~/packages/documents/documents";
+import {
+  documentCreateAction,
+  documentsRestoreAction,
+} from "~/packages/documents/documents";
 
 // Присутствие страницы (тикет collaboration/04) и локальная копия
 // неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
@@ -54,6 +57,8 @@ vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(() => new Promise(() => undefined)),
   collaborationTicketAction: vi.fn(),
   collaborationTicketAfterLeavingAction: vi.fn(),
+  documentsRestoreAction: vi.fn(),
+  documentsPurgeAction: vi.fn(),
 }));
 
 vi.mock("../../helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
@@ -1932,7 +1937,10 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/,
     );
     expect(expectedUserId).toBe(USER.id);
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
   });
 
   it("после reloaded-elsewhere копия содержит абзац, текст не удвоен", async () => {
@@ -2108,36 +2116,49 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     await seedTypedCopy(room, "Typed offline");
     await renderUnavailable();
 
-    clickSaveAsCopy();
+    // Два вызова в одном act: второй застаёт первый, ещё не дошедший до
+    // запроса.
+    act(() => {
+      getPage().saveAsCopy();
+      getPage().saveAsCopy();
+    });
 
     await waitFor(() => {
       expect(documentCreateAction).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
     expect(screen.getByText("Saving a copy…")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    expect(documentCreateAction).toHaveBeenCalledTimes(1);
   });
 
   // Таблица ADR-0014, решение 6, и «Уточнение 2026-10-27» (Reload там, где
-  // копия ждёт: schema-mismatch, trashed у владельца).
+  // копия ждёт: schema-mismatch, trashed у владельца); session-changed —
+  // только Reload: копия другого пользователя.
   it.each([
-    ["reloaded-elsewhere", "editor", true, false],
-    ["trashed", "owner", true, true],
-    ["trashed", "editor", true, false],
-    ["deleted", "editor", true, false],
-    ["unavailable", "editor", true, false],
-    ["access-revoked", "editor", true, false],
-    ["access-changed", "editor", true, false],
-    ["schema-mismatch", "editor", true, true],
-    ["invalid-change", "editor", true, false],
-    ["too-large", "editor", true, false],
-    ["rate-limited", "editor", false, true],
-    ["protocol-conflict", "editor", false, true],
-    ["cannot-open", "editor", false, true],
-    ["closed", "editor", false, true],
-    ["content-error", "editor", false, true],
+    ["reloaded-elsewhere", "editor", true, false, true],
+    ["trashed", "owner", true, true, true],
+    ["trashed", "editor", true, false, true],
+    ["deleted", "editor", true, false, true],
+    ["unavailable", "editor", true, false, true],
+    ["access-revoked", "editor", true, false, true],
+    ["access-changed", "editor", true, false, true],
+    ["schema-mismatch", "editor", true, true, true],
+    ["invalid-change", "editor", true, false, true],
+    ["too-large", "editor", true, false, true],
+    ["rate-limited", "editor", false, true, true],
+    ["protocol-conflict", "editor", false, true, true],
+    ["cannot-open", "editor", false, true, true],
+    ["closed", "editor", false, true, true],
+    ["content-error", "editor", false, true, true],
+    ["session-changed", "editor", false, true, false],
   ] as const)(
-    "копия и конечный статус %s (%s): Discard changes; Save as a copy — %s; Reload — %s",
-    async (status, access, hasSaveAsCopy, hasReload) => {
+    "копия и конечный статус %s (%s): Save as a copy — %s; Reload — %s; Discard changes — %s",
+    async (status, access, hasSaveAsCopy, hasReload, hasDiscard) => {
       await seedTypedCopy(createDocumentRoom(), "Typed offline");
       renderPage(access);
       await waitFor(() => {
@@ -2148,10 +2169,11 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       });
 
       await waitFor(() => {
-        expect(
-          screen.getByRole("button", { name: "Discard changes" }),
-        ).toBeInTheDocument();
+        expect(getPage().hasLocalCopy).toBe(true);
       });
+      expect(
+        screen.queryByRole("button", { name: "Discard changes" }) !== null,
+      ).toBe(hasDiscard);
       expect(
         screen.queryByRole("button", { name: "Save as a copy" }) !== null,
       ).toBe(hasSaveAsCopy);
@@ -2196,6 +2218,147 @@ describe("DocumentSaveProvider: Save as a copy", () => {
       expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
     });
     expect(getSentCopyText()).toContain("Typed offline");
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
+  });
+
+  const renderTrashBanner = async (): Promise<void> => {
+    await seedTypedCopy(createDocumentRoom(), "Typed offline");
+    render(
+      <DocumentSaveProvider
+        document={DOCUMENT}
+        access="owner"
+        user={USER}
+        isTrashed
+      >
+        <Probe />
+        <TrashedDocumentBanner
+          documentId={DOCUMENT.id}
+          title="Plan"
+          deletionLabel="18 Nov"
+        />
+      </DocumentSaveProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+  };
+
+  const clickButton = (name: string): void => {
+    act(() => {
+      screen.getByRole("button", { name }).click();
+    });
+  };
+
+  it("баннер корзины: пока копия сохраняется, Restore и Delete forever aria-disabled и нажатие на них ничего не делает", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    await renderTrashBanner();
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(documentCreateAction).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete forever" }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    clickButton("Restore");
+    clickButton("Delete forever");
+    await flushTasks();
+
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("баннер корзины: после ответа error Restore и Delete forever снова доступны", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "",
+    });
+    await renderTrashBanner();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(getPage().copyStatus).toBe("error");
+    });
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete forever" }),
+    ).not.toHaveAttribute("aria-disabled");
+
+    vi.mocked(documentsRestoreAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    clickButton("Restore");
+
+    expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("баннер корзины: пока Restore идёт, Save as a copy aria-disabled и нажатие на него ничего не делает", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentsRestoreAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    await renderTrashBanner();
+
+    clickButton("Restore");
+
+    expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toHaveAttribute("aria-disabled", "true");
+    });
+
+    clickSaveAsCopy();
+    await flushTasks();
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("баннер корзины: после успешного Restore Save as a copy заблокирован до размонтирования", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentsRestoreAction).mockResolvedValueOnce({
+      status: "success",
+    });
+    await renderTrashBanner();
+
+    clickButton("Restore");
+
+    // Ответ пришёл, а страница ещё не перерисована router.refresh():
+    // провайдер ещё в корзине, баннер на месте.
+    await waitFor(() => {
+      expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+    });
+    await flushTasks();
+    expect(
+      screen.getByRole("button", { name: "Save as a copy" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    clickSaveAsCopy();
+    await flushTasks();
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
   });
 });

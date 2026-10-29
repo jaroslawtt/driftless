@@ -8,7 +8,7 @@ import {
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   moveLocalCopy,
   readLocalCopies,
 } from "./local-copy-store.package";
@@ -195,10 +195,47 @@ describe("local-copies: условное удаление", () => {
     expect(left.map(({ pageId }) => pageId)).toEqual(["page-2"]);
   });
 
+  it("discardLocalCopies: своя запись без условия и прочитанные при неизменном revision — в одной транзакции", async () => {
+    await createCopy(getKey("own"), new Uint8Array([0, 0]));
+    await createCopy(getKey("page-1"), new Uint8Array([0, 0]));
+    await createCopy(getKey("page-2"), new Uint8Array([0, 0]));
+
+    const read = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+
+    // Своя запись меняется после чтения: удаляется всё равно.
+    await appendLocalUpdates({
+      key: getKey("own"),
+      updates: [],
+      knownClientIds: [8],
+    });
+    // Вторая вкладка пишет после чтения: её запись остаётся.
+    await appendLocalUpdates({
+      key: getKey("page-2"),
+      updates: [],
+      knownClientIds: [9],
+    });
+
+    expect(await discardLocalCopies({ own: getKey("own"), read })).toEqual([
+      getKey("page-1"),
+    ]);
+
+    const left = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+
+    expect(left.map(({ pageId }) => pageId)).toEqual(["page-2"]);
+  });
+
   it("свою запись страница удаляет без условия", async () => {
     await createCopy(getKey("page-1"), new Uint8Array([0, 0]));
 
-    expect(await deleteLocalCopy(getKey("page-1"))).toBe(true);
+    expect(
+      await discardLocalCopies({ own: getKey("page-1"), read: [] }),
+    ).toEqual([]);
     expect(
       await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
     ).toEqual([]);
@@ -223,8 +260,10 @@ describe("local-copies: база не открывается", () => {
     expect(
       await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
     ).toEqual([]);
-    expect(await deleteLocalCopy(getKey("page-1"))).toBe(false);
     expect(await deleteLocalCopies([])).toBeNull();
+    expect(
+      await discardLocalCopies({ own: getKey("page-1"), read: [] }),
+    ).toBeNull();
   });
 
   it("open с ошибкой: функции не бросают, чтение пустое, предупреждение в console.warn", async () => {

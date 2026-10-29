@@ -386,15 +386,15 @@ const appendLocalUpdates = ({
   );
 };
 
-// Every record of the user for the document, of every page; empty when the
+// Every record of the user for the document, of every page; null when the
 // store cannot be read. A head or an entry off the schema is left out.
-const readLocalCopies = (
+const readLocalCopiesOrNull = (
   query: Pick<LocalCopyKey, "documentKey" | "userId">,
-): Promise<LocalCopy[]> => {
+): Promise<LocalCopy[] | null> => {
   let heads: unknown[] = [];
   let entries: unknown[] = [];
 
-  return guard([], () =>
+  return guard<LocalCopy[] | null>(null, () =>
     transact(
       "readonly",
       (stores) => {
@@ -448,6 +448,14 @@ const readLocalCopies = (
   );
 };
 
+// The same, empty when the store cannot be read: a page that applies what
+// it finds treats a failed read as no copy.
+const readLocalCopies = async (
+  query: Pick<LocalCopyKey, "documentKey" | "userId">,
+): Promise<LocalCopy[]> => {
+  return (await readLocalCopiesOrNull(query)) ?? [];
+};
+
 // In one transaction: the page's own record, which holds what it applied
 // from `read`, and the deletion of each record of `read` whose revision has
 // not changed since. A record a live tab wrote meanwhile stays: its new
@@ -491,6 +499,39 @@ const deleteLocalCopies = (
       "readwrite",
       (stores, step) => {
         deleteIfUnchanged(stores, step, read, deleted);
+      },
+      () => deleted,
+    ),
+  );
+};
+
+// In one transaction: the page's own record, deleted whatever it holds
+// (only this page writes it), and each record of `read` whose revision has
+// not changed since. One transaction, so a read in another tab sees either
+// every record or none of those deleted, never the own record gone and the
+// others still there. Resolves with the keys of `read` deleted, null when
+// the write failed.
+const discardLocalCopies = ({
+  own,
+  read,
+}: {
+  own: LocalCopyKey;
+  read: readonly LocalCopyRevision[];
+}): Promise<LocalCopyKey[] | null> => {
+  const deleted: LocalCopyKey[] = [];
+
+  return guard(null, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        stores.copies.delete(toKey(own));
+        stores.updates.delete(getRecordEntries(own));
+        deleteIfUnchanged(
+          stores,
+          step,
+          read.filter(({ pageId }) => pageId !== own.pageId),
+          deleted,
+        );
       },
       () => deleted,
     ),
@@ -555,27 +596,14 @@ const moveLocalCopy = ({
   );
 };
 
-// Deletes the page's own record: only this page writes it.
-const deleteLocalCopy = (key: LocalCopyKey): Promise<boolean> => {
-  return guard(false, () =>
-    transact(
-      "readwrite",
-      (stores) => {
-        stores.copies.delete(toKey(key));
-        stores.updates.delete(getRecordEntries(key));
-      },
-      () => true,
-    ),
-  );
-};
-
 export {
   adoptLocalCopies,
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
   readLocalCopies,
+  readLocalCopiesOrNull,
 };

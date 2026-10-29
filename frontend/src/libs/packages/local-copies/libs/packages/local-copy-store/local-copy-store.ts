@@ -3,8 +3,9 @@ export {
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
   readLocalCopies,
+  readLocalCopiesOrNull,
 } from "./local-copy-store.package";

@@ -59,7 +59,8 @@ const BUTTON_CLASS =
 // also offers Save as a copy: a new document "Copy of <title>", opened at
 // once. Its message follows the copy: "Saving a copy…", "Couldn't save the
 // copy" (the same button tries again), "This copy can't be saved." with
-// Discard changes instead.
+// Discard changes instead. Restore and Delete forever are aria-disabled
+// while the copy is being saved.
 const TrashedDocumentBanner: FC<Properties> = ({
   documentId,
   title,
@@ -76,10 +77,18 @@ const TrashedDocumentBanner: FC<Properties> = ({
   const copyMessage =
     copyStatus === "idle" || !hasLocalCopy ? "" : COPY_MESSAGE[copyStatus];
   const [isPending, setIsPending] = useState(false);
+  // While the copy is being saved neither Restore (it would apply the
+  // records and send them to the room while they are being made a copy) nor
+  // Delete forever goes. The other way round, "Save as a copy" waits while
+  // Restore or Delete forever is out, and after a restore it stays blocked
+  // until `router.refresh()` replaces this banner: the restored provider
+  // applies the same records and sends them to the room, so a copy made
+  // from them would put the edits into two documents.
+  const isBlocked = isPending || copyStatus === "saving";
   const path = getDocumentPath(documentId);
 
   const onRestore = async (): Promise<void> => {
-    if (isPending) {
+    if (isBlocked) {
       return;
     }
 
@@ -87,9 +96,8 @@ const TrashedDocumentBanner: FC<Properties> = ({
 
     const result = await documentsRestoreAction([documentId], path);
 
-    setIsPending(false);
-
     if (result.status === "error") {
+      setIsPending(false);
       toast.error(result.message);
 
       return;
@@ -101,6 +109,10 @@ const TrashedDocumentBanner: FC<Properties> = ({
   };
 
   const onPurge = async (): Promise<void> => {
+    if (isBlocked) {
+      return;
+    }
+
     setIsPending(true);
 
     const result = await documentsPurgeAction([documentId], path);
@@ -130,8 +142,13 @@ const TrashedDocumentBanner: FC<Properties> = ({
           <Button
             type="button"
             variant="outline"
+            aria-disabled={isPending ? "true" : undefined}
             className={BUTTON_CLASS}
-            onClick={saveAsCopy}
+            onClick={() => {
+              if (!isPending) {
+                saveAsCopy();
+              }
+            }}
           >
             Save as a copy
           </Button>
@@ -149,7 +166,7 @@ const TrashedDocumentBanner: FC<Properties> = ({
         <Button
           type="button"
           variant="outline"
-          aria-disabled={isPending ? "true" : undefined}
+          aria-disabled={isBlocked ? "true" : undefined}
           className={BUTTON_CLASS}
           onClick={() => {
             void onRestore();
@@ -162,10 +179,10 @@ const TrashedDocumentBanner: FC<Properties> = ({
             <Button
               type="button"
               variant="destructive"
-              aria-disabled={isPending ? "true" : undefined}
+              aria-disabled={isBlocked ? "true" : undefined}
               className={BUTTON_CLASS}
               onClick={(event) => {
-                if (isPending) {
+                if (isBlocked) {
                   event.preventDefault();
                 }
               }}

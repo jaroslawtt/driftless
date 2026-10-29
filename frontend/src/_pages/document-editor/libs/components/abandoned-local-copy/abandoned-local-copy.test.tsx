@@ -73,6 +73,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.mocked(documentCreateAction).mockReset();
   router.push.mockReset();
 });
@@ -138,7 +139,10 @@ describe("AbandonedLocalCopy", () => {
     expect(text).toContain("Copy of Plan");
     expect(text).toContain("Typed");
     expect(userId).toBe(USER_ID);
-    expect(await readCopies()).toEqual([]);
+    // Копия открывается, не дожидаясь удаления записей.
+    await waitFor(async () => {
+      expect(await readCopies()).toEqual([]);
+    });
   });
 
   it("Discard changes удаляет копию и убирает выбор", async () => {
@@ -159,4 +163,55 @@ describe("AbandonedLocalCopy", () => {
     expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
     expect(documentCreateAction).not.toHaveBeenCalled();
   });
+
+  it("IndexedDB нет — ничего не показывает и не читает", async () => {
+    await seedCopy();
+    vi.stubGlobal("indexedDB", undefined);
+
+    const { container } = render(<AbandonedLocalCopy userId={USER_ID} />);
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ["invalid", "This copy can't be saved.", false, true],
+    ["too-large", "This copy can't be saved.", false, true],
+    ["error", "Couldn't save the copy", true, true],
+    ["session-changed", "You're signed in as another user now.", false, false],
+  ] as const)(
+    "ответ %s — «%s»; Save as a copy — %s; Discard changes — %s; записи на месте",
+    async (status, message, hasSave, hasDiscard) => {
+      await seedCopy();
+      vi.mocked(documentCreateAction).mockResolvedValueOnce(
+        status === "error" ? { status, message: "" } : { status },
+      );
+      render(<AbandonedLocalCopy userId={USER_ID} />);
+
+      const save = await screen.findByRole("button", {
+        name: "Save as a copy",
+      });
+
+      act(() => {
+        save.click();
+      });
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(message);
+      });
+      expect(
+        screen.queryByRole("button", { name: "Save as a copy" }) !== null,
+      ).toBe(hasSave);
+      expect(
+        screen.queryByRole("button", { name: "Discard changes" }) !== null,
+      ).toBe(hasDiscard);
+      expect(router.push).not.toHaveBeenCalled();
+      expect(await readCopies()).toHaveLength(1);
+    },
+  );
 });
