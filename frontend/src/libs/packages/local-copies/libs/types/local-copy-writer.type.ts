@@ -1,5 +1,6 @@
 import { type LocalCopyDocumentKey } from "./local-copy-document-key.type";
 import { type LocalCopyDraft } from "./local-copy-draft.type";
+import { type LocalCopyRevision } from "./local-copy-revision.type";
 import { type LocalCopy } from "./local-copy.type";
 
 type LocalCopyWriter = {
@@ -30,12 +31,24 @@ type LocalCopyWriter = {
   // The draft is a document now: its record moves under `documentKey` in
   // one transaction, and the writer writes there from now on.
   moveTo: (documentKey: LocalCopyDocumentKey) => void;
+  // Holds the records read when the page opened without applying them (a
+  // viewer's page, a document in Trash, a copy of another schema version,
+  // the 404 page; ADR-0014, decision 6): the page has a copy to offer as
+  // "Save as a copy" or to discard, and writes nothing.
+  keep: (copies: readonly LocalCopy[]) => void;
+  // The records "Save as a copy" is built from, read from the store once
+  // every write queued so far is done: the page's own record and those it
+  // read or holds, each only while it is as read (a live tab that wrote to
+  // one since keeps it).
+  collect: () => Promise<LocalCopy[]>;
   // The room has acknowledged everything: the page's record and those it
   // took over go.
   remove: () => void;
-  // The user drops the changes: the same deletions, then nothing more is
-  // written. Resolves once they are done.
-  discard: () => Promise<void>;
+  // The user drops the changes, or saved them as a copy: the page's record
+  // goes, and so does each of `records` (by default those the page read or
+  // holds) while its revision is as given; then nothing more is written.
+  // Resolves once they are done.
+  discard: (records?: readonly LocalCopyRevision[]) => Promise<void>;
   // The browser's session now belongs to another user, whose page this is
   // not (ADR-0014, «Уточнение 2026-10-27»): what the page wrote before goes
   // into the record (a record waiting for CREATE_DELAY is made, buffered

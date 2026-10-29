@@ -1,7 +1,7 @@
 # 03 — Отказ сервера от локальных правок: «Save as a copy» (frontend)
 
 Type: task
-Status: open
+Status: claimed 2026-10-28T21:49Z
 Blocked by: 02 — правит те же `document-save-provider.tsx` и `save-status.tsx`; по данным
 хватило бы 01 (Discard changes и `hasLocalCopy` — оттуда)
 Source: [ADR-0014](../../../docs/adr/0014-offline-local-copies.md), решение 6;

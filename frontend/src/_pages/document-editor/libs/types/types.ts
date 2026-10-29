@@ -34,6 +34,20 @@ type DraftSaveStatus =
   | "session-changed"
   | "too-large";
 
+// Where "Save as a copy" of a page's local copy stands (ADR-0014, decision
+// 6): idle until pressed; saving while the copy is read, checked and
+// created; error when the create could not be read (the network, a lost
+// answer): the same button tries again with the same draft id; refused
+// when the copy cannot be a document (the local check, a 413 or a 422):
+// only Discard changes is left; session-changed when the browser's session
+// is another user's now, whose document the copy must not become.
+type DocumentCopyStatus =
+  | "error"
+  | "idle"
+  | "refused"
+  | "saving"
+  | "session-changed";
+
 // A document the backend has: its id and its version, which counts the
 // writes of its room.
 type StoredDocument = {
@@ -96,6 +110,7 @@ type CollaborationConnectionState = {
 };
 
 export {
+  type DocumentCopyStatus,
   type DraftSaveStatus,
   type CollaborationConnectionState,
   type CollaborationFinalStatus,

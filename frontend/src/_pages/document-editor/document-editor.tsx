@@ -1,8 +1,10 @@
 import { DocumentAccess, documentCreateValidationSchema } from "@shared/index";
 import { type Metadata } from "next";
+import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { type FC } from "react";
 import {
+  AbandonedLocalCopy,
   CollaborativeDocumentWorkspace,
   DocumentSaveProvider,
   DraftDocumentProvider,
@@ -20,6 +22,7 @@ import {
 } from "./libs/helpers/helpers";
 import { type EditorRecentDocument } from "./libs/types/types";
 import { AppSidebar } from "~/libs/components/components";
+import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocument, getDocuments } from "~/packages/documents/api/api";
@@ -261,8 +264,38 @@ const generateDocumentEditorMetadata = async ({
   };
 };
 
+// The 404 of /documents/[id] (`app/documents/[id]/not-found.tsx`): an id
+// the backend does not know, or no longer lets the user read. A local copy
+// of the user's unsaved changes to it may still be in this browser
+// (ADR-0014, «Решено при согласовании»): AbandonedLocalCopy, a client
+// component, finds it by the id in the address and offers Save as a copy
+// and Discard changes. The status stays 404.
+const DocumentNotFoundPage: FC = async () => {
+  const { id: userId } = await getCurrentUser();
+
+  return (
+    <main className="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-6 px-4">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          This document isn&rsquo;t available
+        </h1>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          It may have been deleted, or you no longer have access to it.
+        </p>
+      </div>
+      <AbandonedLocalCopy userId={userId} />
+      <div>
+        <Button asChild>
+          <Link href={AppRoute.ROOT}>Go to your documents</Link>
+        </Button>
+      </div>
+    </main>
+  );
+};
+
 export {
   DocumentEditorPage,
+  DocumentNotFoundPage,
   generateDocumentEditorMetadata,
   NewDocumentEditorPage,
 };

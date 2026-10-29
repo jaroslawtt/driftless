@@ -25,19 +25,25 @@ import {
 } from "react";
 import { Awareness } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
-import { NEW_DOCUMENT } from "../../constants/constants";
+import {
+  LOCAL_COPIES_READ_TIMEOUT,
+  NEW_DOCUMENT,
+} from "../../constants/constants";
 import {
   type CollaborationConnection,
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
 import {
+  createDraftKey,
   isCollaborationFinal,
   reloadPage,
   settleWithin,
 } from "../../helpers/helpers";
+import { useSaveAsCopy } from "../../hooks/hooks";
 import {
   type CollaborationConnectionState,
+  type DocumentCopyStatus,
   type DraftSaveStatus,
   type StoredDocument,
 } from "../../types/types";
@@ -114,6 +120,15 @@ type DocumentSave = {
   // Deletes the records this page wrote and those it read (each only while
   // no other tab has written to it since), then reloads without asking.
   discardLocalChanges: () => void;
+  // The page read local copies of another schema version (ADR-0014,
+  // «Решено при согласовании»): it applies none and opens no connection,
+  // and offers Save as a copy and Discard changes at once, as on a refusal
+  // for good.
+  hasOutdatedCopy: boolean;
+  // Makes the page's local copy a new document of the user and opens it
+  // (useSaveAsCopy); where that stands.
+  saveAsCopy: () => void;
+  copyStatus: DocumentCopyStatus;
   // Resolves once the room has acknowledged every change of this tab, or
   // the connection stopped for good (nothing more will be saved): true.
   // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
@@ -167,11 +182,6 @@ const CONNECTING: CollaborationConnectionState = {
 // How long a page that was left keeps trying to deliver its last changes
 // (sendAfterLeaving) before it gives up.
 const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
-
-// How long a stored document's page waits for its local copies to be read
-// before it connects without them (an IndexedDB that never answers would
-// leave it on "Connecting…").
-const LOCAL_COPIES_READ_TIMEOUT = 1500;
 
 // How long waitForSavedChanges waits for the room's acknowledgement.
 const SAVED_CHANGES_TIMEOUT = 10_000;
@@ -255,35 +265,6 @@ const sendAfterLeaving = ({
 const NEW_DOCUMENT_CONTENT = documentContentValidationSchema.parse(
   NEW_DOCUMENT.content,
 );
-
-// A new draft key, a version 4 UUID. crypto.randomUUID exists only in a
-// secure context (https, localhost); on plain http elsewhere (the app
-// opened by a LAN address in development) it is missing, and the key is
-// built from crypto.getRandomValues, which every context has. A throw here
-// would leave the create unfinished and the status at "Saving…" for good.
-const createDraftKey = (): string => {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-
-    // The version (4) and variant (10xx) bits of RFC 9562.
-    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-
-    const hex = Array.from(bytes, (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join("");
-
-    return [
-      hex.slice(0, 8),
-      hex.slice(8, 12),
-      hex.slice(12, 16),
-      hex.slice(16, 20),
-      hex.slice(20),
-    ].join("-");
-  }
-};
 
 // The blank new document, built into the draft's Y.Doc in this tab, so
 // that the state its first edit sends (POST /documents) and the room later
@@ -502,10 +483,14 @@ const DocumentSaveProvider: FC<Properties> = ({
     key: string;
     copies: Promise<LocalCopy[] | null>;
     isApplied: boolean;
+    // Some record is of another schema version: all are held, none
+    // applied, and the page does not connect.
+    isOutdated: boolean;
   } | null>(null);
   const [localCopy, setLocalCopy] = useState<LocalCopyState>({
     hasCopy: false,
   });
+  const [hasOutdatedCopy, setHasOutdatedCopy] = useState(false);
   const isDiscarding = useRef(false);
   // This tab's presence, next to its Y.Doc for the same reason: every
   // connection of the page sends it (createCollaborationConnection), and
@@ -969,6 +954,80 @@ const DocumentSaveProvider: FC<Properties> = ({
     [userId, pageId, yDocument],
   );
 
+  // Save as a copy works on whichever writer the page has: the stored
+  // document's, the draft's moved under its id, or one that only holds.
+  const getCopyWriter = useCallback(
+    (): LocalCopyWriter | null => localCopyWriter.current?.writer ?? null,
+    [],
+  );
+  const { copyStatus, saveAsCopy } = useSaveAsCopy({
+    userId,
+    getWriter: getCopyWriter,
+  });
+
+  // The user's records of this document, read once per user and document
+  // for the page's life (at most LOCAL_COPIES_READ_TIMEOUT; null after it):
+  // applied before the first connection, or only held.
+  const getLocalCopiesRead = useCallback(
+    (id: string): NonNullable<typeof localCopiesRead.current> => {
+      const readKey = `${userId}:${id}`;
+
+      if (localCopiesRead.current?.key !== readKey) {
+        localCopiesRead.current = {
+          key: readKey,
+          copies: settleWithin(
+            readLocalCopies({ userId, documentKey: `document:${id}` }),
+            LOCAL_COPIES_READ_TIMEOUT,
+          ),
+          isApplied: false,
+          isOutdated: false,
+        };
+      }
+
+      return localCopiesRead.current;
+    },
+    [userId],
+  );
+
+  // A page that applies no copy still finds one (ADR-0014, decision 6 and
+  // «Решено при согласовании»): a viewer's (after the owner lowered the
+  // role), whose changes the room would refuse, and the owner's page of a
+  // document in Trash, which opens no connection. Each holds the records
+  // (writer.keep) for Save as a copy and Discard changes, and writes
+  // nothing; the viewer's connection opens at once, unaffected. In Trash
+  // the copy waits: Restore connects this provider, which then applies it.
+  useEffect(() => {
+    const isHolding = isTrashed || access === DocumentAccess.VIEWER;
+
+    if (
+      documentId === null ||
+      !isHolding ||
+      isNew ||
+      !isLocalCopyStorageAvailable()
+    ) {
+      return;
+    }
+
+    let isCancelled = false;
+
+    void getLocalCopiesRead(documentId).copies.then((copies) => {
+      if (!isCancelled && copies !== null) {
+        getLocalCopyWriter(documentId).keep(copies);
+      }
+    });
+
+    return (): void => {
+      isCancelled = true;
+    };
+  }, [
+    documentId,
+    isTrashed,
+    access,
+    isNew,
+    getLocalCopiesRead,
+    getLocalCopyWriter,
+  ]);
+
   useEffect(() => {
     if (documentId === null || isTrashed) {
       return;
@@ -1092,29 +1151,33 @@ const DocumentSaveProvider: FC<Properties> = ({
     // "Saving…" and keeps the copy until the room acknowledges them. The
     // page that created the document reads nothing: no earlier page had its
     // id. Without IndexedDB the page connects at once, as it did before.
+    // A record of another schema version may not fit this editor: then
+    // none is applied, all are held, and the page does not connect; it
+    // offers Save as a copy and Discard changes at once (hasOutdatedCopy).
     if (writer === null || isNew || !isLocalCopyStorageAvailable()) {
       open();
     } else {
-      const readKey = `${userId}:${documentId}`;
-
-      if (localCopiesRead.current?.key !== readKey) {
-        localCopiesRead.current = {
-          key: readKey,
-          copies: settleWithin(
-            readLocalCopies({
-              userId,
-              documentKey: `document:${documentId}`,
-            }),
-            LOCAL_COPIES_READ_TIMEOUT,
-          ),
-          isApplied: false,
-        };
-      }
-
-      const read = localCopiesRead.current;
+      const read = getLocalCopiesRead(documentId);
 
       void read.copies.then((copies) => {
         if (isCancelled) {
+          return;
+        }
+
+        const schemaVersion = getDocumentSchemaVersion();
+
+        if (
+          !read.isApplied &&
+          copies?.some((copy) => copy.schemaVersion !== schemaVersion) === true
+        ) {
+          read.isApplied = true;
+          read.isOutdated = true;
+          writer.keep(copies);
+        }
+
+        if (read.isOutdated) {
+          setHasOutdatedCopy(true);
+
           return;
         }
 
@@ -1196,6 +1259,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     router,
     userId,
     getLocalCopyWriter,
+    getLocalCopiesRead,
   ]);
 
   // Closing the tab asks while a change of this tab is neither on the
@@ -1267,6 +1331,9 @@ const DocumentSaveProvider: FC<Properties> = ({
       },
       reloadWithoutPrompt,
       hasLocalCopy: localCopy.hasCopy,
+      hasOutdatedCopy,
+      saveAsCopy,
+      copyStatus,
       discardLocalChanges: (): void => {
         if (isDiscarding.current) {
           return;
@@ -1339,6 +1406,9 @@ const DocumentSaveProvider: FC<Properties> = ({
       create,
       reloadWithoutPrompt,
       localCopy.hasCopy,
+      hasOutdatedCopy,
+      saveAsCopy,
+      copyStatus,
     ],
   );
 

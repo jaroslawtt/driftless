@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
+  appendLocalUpdates,
   createLocalCopy,
   readLocalCopies,
 } from "./libs/packages/local-copy-store/local-copy-store";
@@ -333,5 +334,105 @@ describe("local-copies: запись страницы", () => {
 
     expect(restored.getText("t").toString()).toBe("b");
     expect(writer.isWritten()).toBe(true);
+  });
+});
+
+// «Save as a copy» и выбор без применения копии (тикет offline-resilience/03):
+// страница viewer'а, документ в корзине, копия другой версии схемы и
+// страница 404 держат прочитанные записи, не применяя их.
+describe("local-copies: копия для «Save as a copy»", () => {
+  const seed = (pageId: string): Promise<boolean> => {
+    return createLocalCopy({
+      ...getKey(pageId),
+      base: new Uint8Array([0, 0]),
+      knownClientIds: [7],
+      schemaVersion: "v1",
+    });
+  };
+
+  it("keep: hasCopy, ничего не пишет; discard удаляет удержанные, кроме изменённой с чтения", async () => {
+    await seed("previous");
+    await seed("live");
+
+    const writer = createWriter("page-1");
+
+    writer.keep(await read());
+
+    expect(writer.hasCopy()).toBe(true);
+    expect(await readPages()).toEqual(["live", "previous"]);
+
+    await appendLocalUpdates({
+      key: getKey("live"),
+      updates: [new Uint8Array([0, 0])],
+      knownClientIds: [7],
+    });
+    await writer.discard();
+
+    expect(writer.hasCopy()).toBe(false);
+    expect(await readPages()).toEqual(["live"]);
+  });
+
+  it("collect: своя запись и удержанные с прежним revision; чужая неудержанная и изменённая — нет", async () => {
+    await seed("held");
+    await seed("changed");
+
+    const held = await read();
+
+    await seed("other");
+
+    const writer = await createWritten();
+
+    writer.keep(held);
+    await appendLocalUpdates({
+      key: getKey("changed"),
+      updates: [new Uint8Array([0, 0])],
+      knownClientIds: [7],
+    });
+
+    const collected = await writer.collect();
+
+    expect(collected.map(({ pageId }) => pageId).sort()).toEqual([
+      "held",
+      "page-1",
+    ]);
+  });
+
+  it("collect ждёт дописывания в полёте: последнее обновление в собранном", async () => {
+    const document = new Y.Doc();
+    const writer = createWriter("page-1", document);
+
+    document.getText("t").insert(0, "a");
+    writer.save(null);
+    writer.createNow();
+
+    const before = Y.encodeStateVector(document);
+
+    document.getText("t").insert(1, "b");
+    writer.save(Y.encodeStateAsUpdate(document, before));
+
+    const [own] = await writer.collect();
+    const restored = new Y.Doc();
+
+    for (const update of [own?.base, ...(own?.updates ?? [])]) {
+      if (update !== undefined) {
+        Y.applyUpdate(restored, update);
+      }
+    }
+
+    expect(restored.getText("t").toString()).toBe("ab");
+  });
+
+  it("discard(records): своя запись и переданные, каждая при неизменном revision; остальные остаются", async () => {
+    await seed("copied");
+    await seed("kept-elsewhere");
+
+    const writer = await createWritten();
+    const copied = (await read()).filter(({ pageId }) =>
+      ["copied", "page-1"].includes(pageId),
+    );
+
+    await writer.discard(copied);
+
+    expect(await readPages()).toEqual(["kept-elsewhere"]);
   });
 });

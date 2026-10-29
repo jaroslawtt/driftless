@@ -5,6 +5,7 @@ export { CODE_BLOCK_LANGUAGE_SHORTCUT } from "./code-block-language-shortcut.con
 export { DOCUMENT_INSERT_ITEMS } from "./document-insert-items.constant";
 export { DOCUMENT_TEMPLATES } from "./document-templates.constant";
 export { HIGHLIGHT_OPTIONS } from "./highlight-options.constant";
+export { LOCAL_COPIES_READ_TIMEOUT } from "./local-copies-read-timeout.constant";
 export { NEW_DOCUMENT } from "./new-document.constant";
 export { RECENT_DOCUMENTS_LIMIT } from "./recent-documents-limit.constant";
 export { SHARE_ROLE_OPTIONS } from "./share-role-options.constant";

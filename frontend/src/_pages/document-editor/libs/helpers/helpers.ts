@@ -4,6 +4,7 @@
 // the client-only collaboration code is imported from its own file.
 export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
+export { createDraftKey } from "./create-draft-key.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
