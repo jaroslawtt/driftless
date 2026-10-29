@@ -3,6 +3,7 @@ export {
   appendLocalUpdates,
   countUserLocalCopies,
   createLocalCopy,
+  deleteLastUser,
   deleteLocalCopies,
   deleteUserLocalCopies,
   discardLocalCopies,

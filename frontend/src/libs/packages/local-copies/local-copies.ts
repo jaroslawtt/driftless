@@ -15,6 +15,7 @@ export {
 export {
   countLocalCopiesOfUser,
   createLocalCopyWriter,
+  deleteLastUser,
   deleteLocalCopiesOfUser,
   readLastUser,
   refreshLastUser,

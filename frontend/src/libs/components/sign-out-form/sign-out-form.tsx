@@ -21,14 +21,22 @@ import {
 import { settleWithin } from "~/libs/helpers/helpers";
 import {
   countLocalCopiesOfUser,
+  deleteLastUser,
   deleteLocalCopiesOfUser,
   isLocalCopyStorageAvailable,
   readLastUser,
 } from "~/libs/packages/local-copies/local-copies";
+import { type SessionUserResult } from "~/libs/types/types";
 
-// How long Sign out waits for each read or delete of the local copies: an
-// IndexedDB that never answers must not keep the user signed in.
+// How long Sign out waits for each step — the session check, a read or a
+// delete of the local copies: a backend or an IndexedDB that never answers
+// must not keep the user signed in. The steps run in three rounds (the
+// session check with the meta read, the count, the two deletes), so
+// Sign out goes at most 4.5 s after the click, besides the time the
+// dialog stays open.
 const SIGN_OUT_LOCAL_COPIES_TIMEOUT = 1500;
+
+const SESSION_UNAVAILABLE = { status: "unavailable" } as const;
 
 // A toast stays across the navigation to /sign-in: the Toaster lives in the
 // root layout.
@@ -37,16 +45,20 @@ const NOTICE_DURATION = 10_000;
 type Properties = PropsWithChildren<{
   // The sign-out server action.
   action: () => Promise<void>;
-  // Whose local copies Sign out deletes: the signed-in user's id, or null on
-  // the error page, which has no user and signs out the last signed-in user
-  // the local copies' meta store names (then the dialog names their email).
+  // Who the session cookie belongs to (userSessionAction): Sign out deletes
+  // that user's local copies, the one it signs out.
+  sessionUserAction: () => Promise<SessionUserResult>;
+  // The user the page was drawn for, whose copies Sign out deletes when the
+  // session check cannot tell; null on the error page, which has no user
+  // and then takes the last signed-in user the local copies' meta store
+  // names.
   userId: null | string;
   className?: string;
 }>;
 
-// Whose copies the dialog warns about: the email only on the error page,
-// where the user comes from the meta store and may not be the one signing
-// out.
+// Whose copies the dialog warns about: the email whenever the user is not
+// the page's own — the session's user on a page drawn for another, or the
+// meta store's on the error page.
 type Warning = { userId: string; email: null | string; count: number };
 
 const getDocumentCount = (count: number): string => {
@@ -54,7 +66,13 @@ const getDocumentCount = (count: number): string => {
 };
 
 // The sign-out form with the local copies' warning (ADR-0014, decision 7).
-// Before the form goes, the user's copies are counted. With some, an
+// Before the form goes, the server says whose session this is
+// (sessionUserAction, GET /auth/me): a tab may show a page drawn for user X
+// while Y signed in since in another tab, and Sign out ends Y's session, so
+// it is Y's copies it deletes, never X's, never both. When the server
+// cannot tell (no cookie, a 401, the backend down) or does not answer
+// within SIGN_OUT_LOCAL_COPIES_TIMEOUT, the user is the page's, or on the
+// error page the meta store's. Then that user's copies are counted. With some, an
 // AlertDialog warns that their unsent changes will be deleted from this
 // browser; "Sign out anyway" tells this user's pages in every tab to stop
 // writing and delete their records, deletes every record of the user, and
@@ -72,6 +90,7 @@ const getDocumentCount = (count: number): string => {
 // the form goes as it is and deletes nothing.
 const SignOutForm: FC<Properties> = ({
   action,
+  sessionUserAction,
   userId,
   className,
   children,
@@ -100,16 +119,25 @@ const SignOutForm: FC<Properties> = ({
     form.requestSubmit();
   };
 
+  // The records and `meta.lastUser` go in two operations at once: a failed
+  // records' delete (which deletes the entry too) still leaves no email of
+  // the user behind. Without copies only the entry counts.
   const signOut = async (
     target: string,
     { isWarned }: { isWarned: boolean },
   ): Promise<void> => {
-    const isDeleted = await settleWithin(
-      deleteLocalCopiesOfUser(target),
-      SIGN_OUT_LOCAL_COPIES_TIMEOUT,
-    );
+    const [isDeleted, isLastUserDeleted] = await Promise.all([
+      settleWithin(
+        deleteLocalCopiesOfUser(target),
+        SIGN_OUT_LOCAL_COPIES_TIMEOUT,
+      ),
+      settleWithin(deleteLastUser(target), SIGN_OUT_LOCAL_COPIES_TIMEOUT),
+    ]);
+    const isFailed = isWarned
+      ? isDeleted !== true
+      : isDeleted !== true && isLastUserDeleted !== true;
 
-    if (isDeleted !== true && isWarned) {
+    if (isFailed) {
       toast.error("Unsent changes couldn't be deleted from this browser", {
         description: "Sign in and sign out again to delete them.",
         duration: NOTICE_DURATION,
@@ -134,13 +162,28 @@ const SignOutForm: FC<Properties> = ({
       return;
     }
 
+    // Both at once: neither waits for the other's cap.
+    const session = settleWithin(
+      sessionUserAction().catch(() => SESSION_UNAVAILABLE),
+      SIGN_OUT_LOCAL_COPIES_TIMEOUT,
+    );
+    // Read only on the error page, which has no user of its own.
+    const lastUserRead =
+      userId === null
+        ? settleWithin(readLastUser(), SIGN_OUT_LOCAL_COPIES_TIMEOUT)
+        : Promise.resolve(null);
+    const sessionUser = await session;
     let user: Pick<Warning, "email" | "userId">;
 
-    if (userId === null) {
-      const lastUser = await settleWithin(
-        readLastUser(),
-        SIGN_OUT_LOCAL_COPIES_TIMEOUT,
-      );
+    if (sessionUser !== null && sessionUser.status === "success") {
+      user = {
+        userId: sessionUser.userId,
+        email: sessionUser.userId === userId ? null : sessionUser.email,
+      };
+    } else if (userId !== null) {
+      user = { userId, email: null };
+    } else {
+      const lastUser = await lastUserRead;
 
       if (lastUser === null) {
         notChecked();
@@ -156,8 +199,6 @@ const SignOutForm: FC<Properties> = ({
       }
 
       user = lastUser.user;
-    } else {
-      user = { userId, email: null };
     }
 
     const count = await settleWithin(

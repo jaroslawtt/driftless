@@ -12,6 +12,7 @@ import {
   appendLocalUpdates,
   countUserLocalCopies,
   createLocalCopy,
+  deleteLastUser,
   deleteLocalCopies,
   deleteUserLocalCopies,
   discardLocalCopies,
@@ -517,6 +518,7 @@ const deleteLocalCopiesOfUser = (userId: string): Promise<boolean> => {
 export {
   countLocalCopiesOfUser,
   createLocalCopyWriter,
+  deleteLastUser,
   deleteLocalCopiesOfUser,
   readLastUser,
   refreshLastUser,

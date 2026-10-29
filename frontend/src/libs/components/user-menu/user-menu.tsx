@@ -1,5 +1,5 @@
 "use client";
-import { type FC, useEffect } from "react";
+import { type ComponentProps, type FC, useEffect } from "react";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
 import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
@@ -20,9 +20,11 @@ type Properties = {
   userId: string;
   fullName: string;
   email: string;
-  // The sign-out server action. It comes from the page, so this shared
+  // The sign-out server action and the one that says whose session the
+  // cookie holds (SignOutForm). They come from the page, so this shared
   // component does not import the users domain package.
   signOutAction: () => Promise<void>;
+  sessionUserAction: ComponentProps<typeof SignOutForm>["sessionUserAction"];
 };
 
 // Sign-out lives in this menu. Selecting the item does not close the menu:
@@ -44,6 +46,7 @@ const UserMenu: FC<Properties> = ({
   fullName,
   email,
   signOutAction,
+  sessionUserAction,
 }) => {
   const { initials, shortName } = getNameParts(fullName);
 
@@ -69,7 +72,11 @@ const UserMenu: FC<Properties> = ({
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <SignOutForm action={signOutAction} userId={userId}>
+        <SignOutForm
+          action={signOutAction}
+          sessionUserAction={sessionUserAction}
+          userId={userId}
+        >
           <DropdownMenuItem
             asChild
             onSelect={(event) => {

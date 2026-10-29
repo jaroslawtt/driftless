@@ -642,6 +642,25 @@ const getUserRecords = (userId: string): IDBKeyRange => {
   return IDBKeyRange.bound([userId], [userId, []]);
 };
 
+// Deletes `meta.lastUser` within the transaction when it names this user
+// (whatever else it holds: an entry off the schema still names its user).
+const deleteLastUserIn = (meta: IDBObjectStore, userId: string): void => {
+  const lastUser = meta.get(LAST_USER_KEY);
+
+  lastUser.onsuccess = (): void => {
+    const stored: unknown = lastUser.result;
+
+    if (
+      typeof stored === "object" &&
+      stored !== null &&
+      "userId" in stored &&
+      stored.userId === userId
+    ) {
+      meta.delete(LAST_USER_KEY);
+    }
+  };
+};
+
 // How many documents (and drafts) the user has records of, whatever page
 // wrote them; null when the store cannot be read. A head off the schema
 // is no record.
@@ -684,23 +703,27 @@ const deleteUserLocalCopies = (userId: string): Promise<boolean> => {
       [COPIES_STORE, UPDATES_STORE, META_STORE],
       "readwrite",
       (transaction) => {
-        const meta = transaction.objectStore(META_STORE);
-        const lastUser = meta.get(LAST_USER_KEY);
-
         transaction.objectStore(COPIES_STORE).delete(getUserRecords(userId));
         transaction.objectStore(UPDATES_STORE).delete(getUserRecords(userId));
-        lastUser.onsuccess = (): void => {
-          const stored: unknown = lastUser.result;
+        deleteLastUserIn(transaction.objectStore(META_STORE), userId);
+      },
+      () => true,
+    ),
+  );
+};
 
-          if (
-            typeof stored === "object" &&
-            stored !== null &&
-            "userId" in stored &&
-            stored.userId === userId
-          ) {
-            meta.delete(LAST_USER_KEY);
-          }
-        };
+// Sign out's own deletion of `meta.lastUser`, apart from the records' (which
+// also deletes it): a failed records' delete still leaves no email of the
+// user who signed out behind. Only an entry naming this user goes; true
+// when none is left (deleted, or another user's or no entry), false when
+// the store could not be written.
+const deleteLastUser = (userId: string): Promise<boolean> => {
+  return guard(false, () =>
+    transactStores(
+      [META_STORE],
+      "readwrite",
+      (transaction) => {
+        deleteLastUserIn(transaction.objectStore(META_STORE), userId);
       },
       () => true,
     ),
@@ -794,6 +817,7 @@ export {
   appendLocalUpdates,
   countUserLocalCopies,
   createLocalCopy,
+  deleteLastUser,
   deleteLocalCopies,
   deleteUserLocalCopies,
   discardLocalCopies,

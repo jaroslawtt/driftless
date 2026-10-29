@@ -15,7 +15,7 @@ import {
 } from "../../types/types";
 import { AppSidebar, DisabledLink, Icon } from "~/libs/components/components";
 import { cn } from "~/libs/helpers/helpers";
-import { userSignOutAction } from "~/packages/users/users";
+import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   userId: string;
@@ -56,6 +56,7 @@ const DocumentsSidebar: FC<Properties> = ({
       fullName={fullName}
       email={email}
       signOutAction={userSignOutAction}
+      sessionUserAction={userSessionAction}
       search={{
         parameters: getDocumentsSearchParameters({ tab, view, query }),
         placeholder: DOCUMENTS_SEARCH_PLACEHOLDERS[tab],

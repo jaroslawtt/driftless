@@ -95,6 +95,9 @@ vi.mock("next/navigation", () => ({
 // что меню пользователя его предлагает и форма его отправляет.
 vi.mock("~/packages/users/users", () => ({
   userSignOutAction: vi.fn(() => Promise.resolve()),
+  userSessionAction: vi.fn(() =>
+    Promise.resolve({ status: "unavailable" as const }),
+  ),
 }));
 
 // Действие создания проверяется в своём тесте (document-actions.test.ts);

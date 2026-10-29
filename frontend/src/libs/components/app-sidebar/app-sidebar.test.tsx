@@ -25,6 +25,7 @@ const renderSidebar = (
       fullName={USER.fullName}
       email={USER.email}
       signOutAction={() => Promise.resolve()}
+      sessionUserAction={() => Promise.resolve({ status: "unavailable" })}
       {...(search === undefined ? {} : { search })}
     />,
   );
@@ -186,6 +187,7 @@ describe("AppSidebar: поиск (document-filters/04)", () => {
         fullName={USER.fullName}
         email={USER.email}
         signOutAction={() => Promise.resolve()}
+        sessionUserAction={() => Promise.resolve({ status: "unavailable" })}
         search={{
           parameters: [{ name: "q", value: "" }],
           placeholder: "Search",

@@ -92,6 +92,9 @@ vi.mock("~/packages/documents/documents", () => ({
 // что меню пользователя его предлагает и форма его отправляет.
 vi.mock("~/packages/users/users", () => ({
   userSignOutAction: vi.fn(() => Promise.resolve()),
+  userSessionAction: vi.fn(() =>
+    Promise.resolve({ status: "unavailable" as const }),
+  ),
 }));
 
 const TOKEN = "raw-session-token";

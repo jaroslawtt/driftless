@@ -13,6 +13,7 @@ type Properties = PropsWithChildren<{
   fullName: string;
   email: string;
   signOutAction: ComponentProps<typeof UserMenu>["signOutAction"];
+  sessionUserAction: ComponentProps<typeof UserMenu>["sessionUserAction"];
   // What the search keeps of the screen's URL and how its field reads
   // (SidebarSearch); without it the search starts on the user's own
   // documents.
@@ -30,6 +31,7 @@ const AppSidebar: FC<Properties> = ({
   fullName,
   email,
   signOutAction,
+  sessionUserAction,
   search,
   children,
 }) => {
@@ -68,6 +70,7 @@ const AppSidebar: FC<Properties> = ({
           fullName={fullName}
           email={email}
           signOutAction={signOutAction}
+          sessionUserAction={sessionUserAction}
         />
       </div>
     </aside>
