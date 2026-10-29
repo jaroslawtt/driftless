@@ -3725,3 +3725,67 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     );
   });
 });
+
+// Ревью PR #84: Sign out этого пользователя в другой вкладке стёр его
+// локальные копии и остановил писателя страницы. Страница говорит об этом
+// и становится только для чтения. Хранилище есть только в этих тестах:
+// IndexedDB fake-indexeddb, снимается в afterEach (unstubAllGlobals).
+describe("Sign out в другой вкладке (offline-resilience/04)", () => {
+  const stubLocalCopyStorage = async (): Promise<void> => {
+    const { IDBFactory, IDBKeyRange } = await import("fake-indexeddb");
+
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  };
+
+  const postSignedOut = (): void => {
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    otherTab.close();
+  };
+
+  it("документ: «You signed out in another tab.», Reload, редактор только для чтения", async () => {
+    await stubLocalCopyStorage();
+
+    const { editor, textbox } = await renderWithAccess("editor");
+
+    expect(textbox).toHaveAttribute("contenteditable", "true");
+
+    postSignedOut();
+    await waitFor(() => {
+      expect(getSaveAlert()).toHaveTextContent(
+        "You signed out in another tab.",
+      );
+    });
+
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(editor.isEditable).toBe(false);
+    expect(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Reload",
+      }),
+    ).toBeVisible();
+  });
+
+  it("черновик: «You signed out in another tab.», Reload, редактор только для чтения, ничего не создаётся", async () => {
+    await stubLocalCopyStorage();
+
+    const { textbox } = await renderNewDocument();
+
+    postSignedOut();
+    await waitFor(() => {
+      expect(getSaveAlert()).toHaveTextContent(
+        "You signed out in another tab.",
+      );
+    });
+
+    expect(textbox).toHaveAttribute("contenteditable", "false");
+    expect(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Reload",
+      }),
+    ).toBeVisible();
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+});
