@@ -87,3 +87,43 @@ Sign out: диалог с email, копий нет. Вход другой учё
 - После Sign out (меню или страница ошибки, с JavaScript) в IndexedDB нет записей этого
   пользователя.
 - `CLAUDE.md` описывает стирание при Sign out.
+
+## Результат
+
+- PR #84. `SignOutForm` (`frontend/src/libs/components/sign-out-form/`) — форма Sign out меню
+  пользователя и страницы ошибки. `onSubmit` отменяет отправку и считает документы
+  пользователя с копиями (`countLocalCopiesOfUser`, индекс `userId`). Есть — `AlertDialog`
+  с текстом из «Вопросов» (принят как предложен); у страницы ошибки — «Unsaved changes of
+  <email> in N documents will be deleted from this browser.». «Sign out anyway» —
+  `deleteLocalCopiesOfUser`: `{ type: "signed-out", userId }` своим writer'ам и по
+  `BroadcastChannel`, затем одна транзакция удаляет все головы и обновления пользователя
+  (диапазон ключей `[userId]`…`[userId, []]`) и `meta.lastUser`, если он называет этого
+  пользователя; потом `requestSubmit()` формы (меню закрылось — действие в transition).
+- Writer по `signed-out` своего пользователя останавливается навсегда и удаляет свою запись
+  и удержанные. Страницы, которые только держат записи (viewer, корзина), теперь тоже
+  слушают канал: после Sign out их «Save as a copy» пропадает.
+- `UserMenu` (на каждой странице с `AppSidebar`, у которого теперь проп `userId`) пишет
+  `{ userId, email }` в `meta.lastUser`; страница ошибки читает его. Пустой `meta` — форма
+  уходит сразу.
+- Сбои: нет IndexedDB — форма уходит сразу и молча. Подсчёт или чтение `meta` упали или не
+  ответили за 1.5 s (`settleWithin`, перенесён в `frontend/src/libs/helpers/`) — форма уходит,
+  ничего не стёрто и не разослано (пользователь не был предупреждён), toast «Couldn't check
+  this browser for unsent changes» / «Any that are here were not deleted.». Удаление упало или
+  не ответило — форма уходит, toast «Unsent changes couldn't be deleted from this browser» /
+  «Sign in and sign out again to delete them.». Toast на 10 s из корневого layout, поэтому
+  виден на `/sign-in`. Довод: выход важнее копий, но пользователь общего компьютера должен
+  знать, что они остались.
+- Без копий (счёт 0) диалога нет, но `signed-out` всё равно рассылается и удаление идёт (до
+  1.5 s): запись другой вкладки, ждущая своей секунды, иначе появилась бы после Sign out.
+- Без JavaScript ничего не стирается (комментарий в `app-error.tsx`, как в ADR).
+- Проверки: `pnpm typecheck && pnpm lint && pnpm test` — 0 (vitest 1770, bun 390); gate
+  `[gate] green (fast)`. Изменённые тестовые файлы — по 10 прогонов подряд, 10/10 каждый.
+- Chromium на 127.0.0.1:3100, свой backend и база (удалены): диалог в меню с числом;
+  Cancel — меню открыто, фокус на «Sign out», копия на месте; «Sign out anyway» — `/sign-in`,
+  записей Alice нет, запись другого пользователя на месте, `meta` очищен; вторая вкладка
+  с правкой без соединения после Sign out больше ничего не пишет. Страница ошибки при
+  убитом backend: диалог с email, записи стёрты, `/sign-in`. Вход Bob — копий Alice нет.
+- Не проверено: вторая вкладка редактора после Sign out не уходит на `/sign-in` — показывает
+  «Offline» (проверено и без копий): ticket action без cookie перенаправляется `proxy.ts` на
+  `/sign-in` (HTML 200) по кругу. Этот код правка не трогает; на main не воспроизводилось.
+  Safari, Firefox.
