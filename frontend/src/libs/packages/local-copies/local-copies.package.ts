@@ -18,6 +18,7 @@ import {
   moveLocalCopy,
   readLastUser,
   readLocalCopiesOrNull,
+  refreshLastUser,
   writeLastUser,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
@@ -518,5 +519,6 @@ export {
   createLocalCopyWriter,
   deleteLocalCopiesOfUser,
   readLastUser,
+  refreshLastUser,
   writeLastUser,
 };

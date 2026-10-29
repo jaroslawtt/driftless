@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { getNameParts } from "~/libs/helpers/helpers";
-import { writeLastUser } from "~/libs/packages/local-copies/local-copies";
+import { refreshLastUser } from "~/libs/packages/local-copies/local-copies";
 
 type Properties = {
   // Whose local copies Sign out deletes (ADR-0014, decision 7).
@@ -32,9 +32,13 @@ type Properties = {
 // user's unsent local copies and deletes them; its dialog opens over the
 // open menu.
 //
-// The menu is on every page that draws the app's sidebar: it writes the
-// signed-in user to the local copies' meta store, so the error page, which
-// has no user, knows whose copies its Sign out deletes.
+// The menu is on every page that draws the app's sidebar. Sign-in and
+// sign-up write the signed-in user to the local copies' meta store, so the
+// error page, which has no user, knows whose copies its Sign out deletes;
+// the menu fills that entry when it is empty (a session from before the
+// entry existed) and refreshes it for the same user, but never replaces
+// another user's: a page drawn for an earlier user (Back, a tab left open)
+// would name the wrong one.
 const UserMenu: FC<Properties> = ({
   userId,
   fullName,
@@ -44,7 +48,7 @@ const UserMenu: FC<Properties> = ({
   const { initials, shortName } = getNameParts(fullName);
 
   useEffect(() => {
-    void writeLastUser({ userId, email });
+    void refreshLastUser({ userId, email });
   }, [userId, email]);
 
   return (

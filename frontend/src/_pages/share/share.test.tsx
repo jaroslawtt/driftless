@@ -220,7 +220,11 @@ describe("SharePage", () => {
 
     vi.mocked(userSignInAction).mockResolvedValue({
       status: "success",
-      data: { message: "Signed in successfully", email: "ada@example.com" },
+      data: {
+        message: "Signed in successfully",
+        userId: "user-id",
+        email: "ada@example.com",
+      },
     });
     render(
       await SignInPage({

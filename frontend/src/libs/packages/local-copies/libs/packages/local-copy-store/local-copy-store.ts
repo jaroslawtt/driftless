@@ -11,5 +11,6 @@ export {
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  refreshLastUser,
   writeLastUser,
 } from "./local-copy-store.package";

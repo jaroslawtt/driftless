@@ -733,6 +733,7 @@ const readLastUser = (): Promise<{ user: LocalCopyUser | null } | null> => {
   );
 };
 
+// Sign-in and sign-up write the user who signed in, over any earlier one.
 const writeLastUser = (user: LocalCopyUser): Promise<boolean> => {
   return guard(false, () =>
     transactStores(
@@ -751,6 +752,43 @@ const writeLastUser = (user: LocalCopyUser): Promise<boolean> => {
   );
 };
 
+// A page drawn for a signed-in user refreshes the entry only while it is
+// empty (or off the schema) or names the same user, in one transaction: a
+// page drawn for an earlier user (Back, a tab left open while someone else
+// signed in) never replaces whoever signed in last. False when it wrote
+// nothing or the store could not be written.
+const refreshLastUser = (user: LocalCopyUser): Promise<boolean> => {
+  let isWritten = false;
+
+  return guard(false, () =>
+    transactStores(
+      [META_STORE],
+      "readwrite",
+      (transaction) => {
+        const meta = transaction.objectStore(META_STORE);
+        const request = meta.get(LAST_USER_KEY);
+
+        request.onsuccess = (): void => {
+          const stored = localCopyUserValidationSchema.safeParse(
+            request.result,
+          );
+
+          if (stored.success && stored.data.userId !== user.userId) {
+            return;
+          }
+
+          meta.put(
+            { userId: user.userId, email: user.email } satisfies LocalCopyUser,
+            LAST_USER_KEY,
+          );
+          isWritten = true;
+        };
+      },
+      () => isWritten,
+    ),
+  );
+};
+
 export {
   adoptLocalCopies,
   appendLocalUpdates,
@@ -764,5 +802,6 @@ export {
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  refreshLastUser,
   writeLastUser,
 };

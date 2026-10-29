@@ -17,5 +17,6 @@ export {
   createLocalCopyWriter,
   deleteLocalCopiesOfUser,
   readLastUser,
+  refreshLastUser,
   writeLastUser,
 } from "./local-copies.package";
