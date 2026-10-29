@@ -1525,7 +1525,9 @@ failure. On a final status with a copy the status offers what
 `COPY_ACTIONS` (`save-status.tsx`, the table of ADR-0014, decision 6) says.
 "Discard changes" everywhere but `session-changed` (`hasLocalCopy`,
 `discardLocalChanges`: the page's own record and those it read or holds,
-each only with an unchanged `revision`, are deleted, then
+each only with an unchanged `revision`, are deleted in one IndexedDB
+transaction (`discardLocalCopies`), so another tab reads all of them or
+none, then
 `reloadWithoutPrompt`). "Save as a copy" on `reloaded-elsewhere`,
 `trashed`, `deleted`, `unavailable`, `access-revoked`, `access-changed`,
 `schema-mismatch`, `invalid-change` and `too-large`. Reload on
@@ -1579,7 +1581,9 @@ deleted as Discard deletes them (`discard(records)`, each while its
 (`router.push`, not waiting for the deletion), only while it is still
 mounted: a page left while the copy was created only deletes. While a copy
 is saved, the Trash banner's Restore and Delete forever are
-`aria-disabled`. A local refusal, 413 or 422: "This copy can't be saved." and only
+`aria-disabled`, and while Restore or Delete forever is out "Save as a
+copy" is, and stays so after a restore until `router.refresh()` replaces
+the banner (the restored page sends the same records to the room). A local refusal, 413 or 422: "This copy can't be saved." and only
 "Discard changes"; the copy stays until the user chooses. An error or
 `not-sent`: "Couldn't save the copy", and the same button tries again with
 the same draft id. `session-changed`: Reload only. While it runs, "Saving a

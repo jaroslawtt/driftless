@@ -1,6 +1,6 @@
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
-import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
@@ -437,6 +437,23 @@ describe("local-copies: копия для «Save as a copy»", () => {
     await writer.discard(copied);
 
     expect(await readPages()).toEqual(["kept-elsewhere"]);
+  });
+
+  it("discard(records): своя запись и переданные удаляются одной транзакцией — чтение между ними невозможно", async () => {
+    await seed("copied");
+
+    const writer = await createWritten();
+    const copied = await read();
+    const transaction = vi.spyOn(IDBDatabase.prototype, "transaction");
+
+    await writer.discard(copied);
+
+    const writes = transaction.mock.calls.filter(
+      ([, mode]) => mode === "readwrite",
+    );
+
+    expect(writes).toHaveLength(1);
+    expect(await readPages()).toEqual([]);
   });
 
   it("collect: хранилище не ответило (чтение упало) — unavailable, удержанные записи на месте", async () => {

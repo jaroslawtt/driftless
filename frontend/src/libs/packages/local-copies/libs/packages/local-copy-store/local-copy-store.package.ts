@@ -505,6 +505,39 @@ const deleteLocalCopies = (
   );
 };
 
+// In one transaction: the page's own record, deleted whatever it holds
+// (only this page writes it), and each record of `read` whose revision has
+// not changed since. One transaction, so a read in another tab sees either
+// every record or none of those deleted, never the own record gone and the
+// others still there. Resolves with the keys of `read` deleted, null when
+// the write failed.
+const discardLocalCopies = ({
+  own,
+  read,
+}: {
+  own: LocalCopyKey;
+  read: readonly LocalCopyRevision[];
+}): Promise<LocalCopyKey[] | null> => {
+  const deleted: LocalCopyKey[] = [];
+
+  return guard(null, () =>
+    transact(
+      "readwrite",
+      (stores, step) => {
+        stores.copies.delete(toKey(own));
+        stores.updates.delete(getRecordEntries(own));
+        deleteIfUnchanged(
+          stores,
+          step,
+          read.filter(({ pageId }) => pageId !== own.pageId),
+          deleted,
+        );
+      },
+      () => deleted,
+    ),
+  );
+};
+
 // The page's record moved under another document key, in one transaction:
 // a new document's draft once POST /documents created it (ADR-0014,
 // decision 5), its head without the draft's fields and its updates as they
@@ -563,26 +596,12 @@ const moveLocalCopy = ({
   );
 };
 
-// Deletes the page's own record: only this page writes it.
-const deleteLocalCopy = (key: LocalCopyKey): Promise<boolean> => {
-  return guard(false, () =>
-    transact(
-      "readwrite",
-      (stores) => {
-        stores.copies.delete(toKey(key));
-        stores.updates.delete(getRecordEntries(key));
-      },
-      () => true,
-    ),
-  );
-};
-
 export {
   adoptLocalCopies,
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
   readLocalCopies,

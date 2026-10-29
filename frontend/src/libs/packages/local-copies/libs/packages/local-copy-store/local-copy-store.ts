@@ -3,7 +3,7 @@ export {
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
   readLocalCopies,

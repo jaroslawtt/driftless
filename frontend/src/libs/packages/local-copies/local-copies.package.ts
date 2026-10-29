@@ -11,7 +11,7 @@ import {
   appendLocalUpdates,
   createLocalCopy,
   deleteLocalCopies,
-  deleteLocalCopy,
+  discardLocalCopies,
   moveLocalCopy,
   readLocalCopiesOrNull,
 } from "./libs/packages/local-copy-store/local-copy-store";
@@ -217,17 +217,17 @@ const createLocalCopyWriter = ({
     },
   };
 
+  // The own record and the records taken go in one transaction: a read in
+  // between (Back to the original document, its 404 page) would otherwise
+  // find the taken records with the own one gone and offer them again.
   const removeAll = async (
     target: LocalCopyKey,
     taken: LocalCopyRevision[],
   ): Promise<void> => {
-    await deleteLocalCopy(target);
+    const deleted = await discardLocalCopies({ own: target, read: taken });
 
     if (taken.length > 0) {
-      announceTakenLocalCopies(
-        (await deleteLocalCopies(taken)) ?? [],
-        listener,
-      );
+      announceTakenLocalCopies(deleted ?? [], listener);
     }
   };
 
