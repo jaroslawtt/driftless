@@ -22,6 +22,7 @@ const isCollaborationFinal = (status: CollaborationStatus): boolean => {
     case "reloaded-elsewhere":
     case "schema-mismatch":
     case "session-changed":
+    case "signed-out":
     case "too-large":
     case "trashed":
     case "unavailable": {

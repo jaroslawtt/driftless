@@ -522,6 +522,23 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Set right before reloadWithoutPrompt reloads: the beforeunload that
   // reload fires lets the page go.
   const isReloadRequested = useRef(false);
+  // The page's user signed out in this browser (ADR-0014, decision 7):
+  // Sign out deleted the user's local copies and stopped the page's writer,
+  // which tells the page (onSignedOut). The page stops for good with
+  // "You signed out in another tab." and Reload only, the editor read-only,
+  // as for another user's session: its connection stops (its next ticket
+  // would have no session), nothing is created, nothing is written, and the
+  // writer does not start again — a reload makes a new provider. Each page
+  // of the user that holds a writer stops: a stored document's, a draft's,
+  // a viewer's and a document's in Trash.
+  const [isSignedOut, setIsSignedOut] = useState(false);
+  const signedOut = useRef(false);
+  const onSignedOut = useCallback((): void => {
+    signedOut.current = true;
+    lastStatus.current = "signed-out";
+    connection.current?.fail("signed-out");
+    setIsSignedOut(true);
+  }, []);
 
   // The draft's writer, made the first time it is asked for in the browser
   // with a store. Its record is the user's: a page drawn for another user
@@ -537,6 +554,7 @@ const DocumentSaveProvider: FC<Properties> = ({
               knownClientIds: knownClientIdsRef.current,
               schemaVersion: getDocumentSchemaVersion(),
               onStateChange: setLocalCopy,
+              onSignedOut,
             });
 
       if (draftWriter.current !== null) {
@@ -548,7 +566,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     }
 
     return draftWriter.current;
-  }, [draftDocumentKey, userId, pageId, yDocument]);
+  }, [draftDocumentKey, userId, pageId, yDocument, onSignedOut]);
 
   useEffect(() => {
     // A draft page shown at a document's address: the browser went back to
@@ -573,7 +591,8 @@ const DocumentSaveProvider: FC<Properties> = ({
     if (
       isCreating.current ||
       createdId.current !== null ||
-      isSessionChanged.current
+      isSessionChanged.current ||
+      signedOut.current
     ) {
       return;
     }
@@ -946,13 +965,14 @@ const DocumentSaveProvider: FC<Properties> = ({
             knownClientIds: knownClientIdsRef.current,
             schemaVersion: getDocumentSchemaVersion(),
             onStateChange: setLocalCopy,
+            onSignedOut,
           }),
         };
       }
 
       return localCopyWriter.current.writer;
     },
-    [userId, pageId, yDocument],
+    [userId, pageId, yDocument, onSignedOut],
   );
 
   // Save as a copy works on whichever writer the page has: the stored
@@ -1081,6 +1101,11 @@ const DocumentSaveProvider: FC<Properties> = ({
     };
 
     const open = (): void => {
+      // Signed out while the copies were read: no connection is made.
+      if (signedOut.current) {
+        return;
+      }
+
       const opened = createCollaborationConnection({
         documentId,
         document: yDocument,
@@ -1278,7 +1303,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   // update written it goes quietly: the next opening sends them. Read when
   // the event comes, so a keystroke renders nothing here.
   const isDraftGuarded = draftStatus !== "idle";
-  const isGuarded = isDraftGuarded || connectionState.hasUnconfirmedChanges;
+  // After Sign out it never asks: the user chose to delete those changes,
+  // and the page writes nothing more.
+  const isGuarded =
+    !isSignedOut && (isDraftGuarded || connectionState.hasUnconfirmedChanges);
 
   useEffect(() => {
     if (!isGuarded) {
@@ -1317,7 +1345,7 @@ const DocumentSaveProvider: FC<Properties> = ({
 
   const value = useMemo(
     (): DocumentSave => ({
-      draftStatus,
+      draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
       draftId: firstDraftId,
@@ -1326,7 +1354,14 @@ const DocumentSaveProvider: FC<Properties> = ({
       yDocument,
       presence: awareness === null ? null : { awareness, user },
       user,
-      collaboration: document === null ? null : connectionState,
+      // A page with no connection (in Trash, or one not made yet) shows the
+      // Sign out too.
+      collaboration:
+        document === null
+          ? null
+          : isSignedOut
+            ? { ...connectionState, status: "signed-out" }
+            : connectionState,
       reportContentError: (): void => {
         connection.current?.fail("content-error");
       },
@@ -1400,6 +1435,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     }),
     [
       draftStatus,
+      isSignedOut,
       document,
       isNew,
       firstDraftId,

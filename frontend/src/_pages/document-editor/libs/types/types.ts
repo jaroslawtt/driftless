@@ -25,13 +25,17 @@ type DocumentInsertItem = (typeof DOCUMENT_INSERT_ITEMS)[number];
 // document as it is, so the same request fails again until the text
 // changes.
 // session-changed: the session cookie is another user's than the page's,
-// and the draft is not created (ticket offline-resilience/02).
+// and the draft is not created (ticket offline-resilience/02). signed-out:
+// the page's user signed out in this browser, which deleted the draft's
+// local copy; nothing more is created or written (ticket
+// offline-resilience/04).
 type DraftSaveStatus =
   | "error"
   | "idle"
   | "invalid"
   | "saving"
   | "session-changed"
+  | "signed-out"
   | "too-large";
 
 // Where "Save as a copy" of a page's local copy stands (ADR-0014, decision
@@ -64,7 +68,11 @@ type StoredDocument = {
 // trashed: the owner moved the document to Trash (4410, ADR-0011,
 // decision 6). session-changed: the ticket was issued to another user than
 // the page's — someone signed in as another user in this browser since the
-// page was drawn (ADR-0014, «Уточнение 2026-10-27»). Each has its message,
+// page was drawn (ADR-0014, «Уточнение 2026-10-27»). signed-out: the
+// page's user signed out in another tab (or this one), which deleted this
+// user's local copies and stopped the page's writer (ADR-0014, decision 7;
+// ticket offline-resilience/04): the connection stops too, since its next
+// ticket has no session. Each has its message,
 // and Reload — but trashed only for the owner, whose reload shows the
 // document in Trash; a member's would be a 404. None reconnects by itself.
 type CollaborationFinalStatus =
@@ -80,6 +88,7 @@ type CollaborationFinalStatus =
   | "reloaded-elsewhere"
   | "schema-mismatch"
   | "session-changed"
+  | "signed-out"
   | "too-large"
   | "trashed"
   | "unavailable";
