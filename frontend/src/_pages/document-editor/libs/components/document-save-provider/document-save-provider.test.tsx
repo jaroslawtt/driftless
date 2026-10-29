@@ -35,7 +35,10 @@ import {
   type LocalCopyKey,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
-import { documentCreateAction } from "~/packages/documents/documents";
+import {
+  documentCreateAction,
+  documentsRestoreAction,
+} from "~/packages/documents/documents";
 
 // Присутствие страницы (тикет collaboration/04) и локальная копия
 // неподтверждённых правок (ADR-0014, тикет offline-resilience/01).
@@ -54,6 +57,8 @@ vi.mock("~/packages/documents/documents", () => ({
   documentCreateAction: vi.fn(() => new Promise(() => undefined)),
   collaborationTicketAction: vi.fn(),
   collaborationTicketAfterLeavingAction: vi.fn(),
+  documentsRestoreAction: vi.fn(),
+  documentsPurgeAction: vi.fn(),
 }));
 
 vi.mock("../../helpers/reload-page.helper", () => ({ reloadPage: vi.fn() }));
@@ -2219,7 +2224,7 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     });
   });
 
-  it("баннер корзины: пока копия сохраняется, Restore и Delete forever aria-disabled", async () => {
+  const renderTrashBanner = async (): Promise<void> => {
     await seedTypedCopy(createDocumentRoom(), "Typed offline");
     render(
       <DocumentSaveProvider
@@ -2242,6 +2247,17 @@ describe("DocumentSaveProvider: Save as a copy", () => {
         screen.getByRole("button", { name: "Save as a copy" }),
       ).toBeInTheDocument();
     });
+  };
+
+  const clickButton = (name: string): void => {
+    act(() => {
+      screen.getByRole("button", { name }).click();
+    });
+  };
+
+  it("баннер корзины: пока копия сохраняется, Restore и Delete forever aria-disabled и нажатие на них ничего не делает", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    await renderTrashBanner();
     expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
       "aria-disabled",
     );
@@ -2258,5 +2274,88 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     expect(
       screen.getByRole("button", { name: "Delete forever" }),
     ).toHaveAttribute("aria-disabled", "true");
+
+    clickButton("Restore");
+    clickButton("Delete forever");
+    await flushTasks();
+
+    expect(documentsRestoreAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("баннер корзины: после ответа error Restore и Delete forever снова доступны", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({ status: "error" });
+    await renderTrashBanner();
+
+    clickSaveAsCopy();
+
+    await waitFor(() => {
+      expect(getPage().copyStatus).toBe("error");
+    });
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+    expect(
+      screen.getByRole("button", { name: "Delete forever" }),
+    ).not.toHaveAttribute("aria-disabled");
+
+    vi.mocked(documentsRestoreAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    clickButton("Restore");
+
+    expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("баннер корзины: пока Restore идёт, Save as a copy aria-disabled и нажатие на него ничего не делает", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentsRestoreAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    await renderTrashBanner();
+
+    clickButton("Restore");
+
+    expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toHaveAttribute("aria-disabled", "true");
+    });
+
+    clickSaveAsCopy();
+    await flushTasks();
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("баннер корзины: после успешного Restore Save as a copy заблокирован до размонтирования", async () => {
+    vi.mocked(documentsRestoreAction).mockReset();
+    vi.mocked(documentsRestoreAction).mockResolvedValueOnce({
+      status: "success",
+    });
+    await renderTrashBanner();
+
+    clickButton("Restore");
+
+    // Ответ пришёл, а страница ещё не перерисована router.refresh():
+    // провайдер ещё в корзине, баннер на месте.
+    await waitFor(() => {
+      expect(documentsRestoreAction).toHaveBeenCalledTimes(1);
+    });
+    await flushTasks();
+    expect(
+      screen.getByRole("button", { name: "Save as a copy" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+
+    clickSaveAsCopy();
+    await flushTasks();
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
   });
 });

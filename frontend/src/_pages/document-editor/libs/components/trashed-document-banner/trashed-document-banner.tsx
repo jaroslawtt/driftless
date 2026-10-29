@@ -79,7 +79,11 @@ const TrashedDocumentBanner: FC<Properties> = ({
   const [isPending, setIsPending] = useState(false);
   // While the copy is being saved neither Restore (it would apply the
   // records and send them to the room while they are being made a copy) nor
-  // Delete forever goes.
+  // Delete forever goes. The other way round, "Save as a copy" waits while
+  // Restore or Delete forever is out, and after a restore it stays blocked
+  // until `router.refresh()` replaces this banner: the restored provider
+  // applies the same records and sends them to the room, so a copy made
+  // from them would put the edits into two documents.
   const isBlocked = isPending || copyStatus === "saving";
   const path = getDocumentPath(documentId);
 
@@ -92,9 +96,8 @@ const TrashedDocumentBanner: FC<Properties> = ({
 
     const result = await documentsRestoreAction([documentId], path);
 
-    setIsPending(false);
-
     if (result.status === "error") {
+      setIsPending(false);
       toast.error(result.message);
 
       return;
@@ -139,8 +142,13 @@ const TrashedDocumentBanner: FC<Properties> = ({
           <Button
             type="button"
             variant="outline"
+            aria-disabled={isPending ? "true" : undefined}
             className={BUTTON_CLASS}
-            onClick={saveAsCopy}
+            onClick={() => {
+              if (!isPending) {
+                saveAsCopy();
+              }
+            }}
           >
             Save as a copy
           </Button>
