@@ -728,6 +728,42 @@ describe("local-copies: Sign out", () => {
     otherTab.close();
   });
 
+  it("signed-out говорит странице (onSignedOut) один раз, и в этой вкладке, и из другой; страница другого userId не слышит", async () => {
+    const signedOut: string[] = [];
+    const make = (userId: string, pageId: string): LocalCopyWriter => {
+      const made = createLocalCopyWriter({
+        key: { userId, documentKey: DOCUMENT_KEY, pageId },
+        document: new Y.Doc(),
+        knownClientIds: new Set([7]),
+        schemaVersion: "v1",
+        onStateChange: () => undefined,
+        onSignedOut: () => {
+          signedOut.push(`${userId}:${pageId}`);
+        },
+      });
+
+      made.attach();
+      writers.push(made);
+
+      return made;
+    };
+
+    make(USER_ID, "here");
+    make(OTHER_USER_ID, "other");
+
+    expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(true);
+    expect(signedOut).toEqual([`${USER_ID}:here`]);
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: OTHER_USER_ID });
+    otherTab.postMessage({ type: "signed-out", userId: USER_ID });
+    await vi.waitFor(() => {
+      expect(signedOut).toEqual([`${USER_ID}:here`, `${OTHER_USER_ID}:other`]);
+    });
+    otherTab.close();
+  });
+
   it("последний вошедший пользователь (meta): запись, чтение, чужая форма — null; Sign out стирает только своего", async () => {
     expect(await readLastUser()).toEqual({ user: null });
 
