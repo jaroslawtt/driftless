@@ -1,0 +1,1456 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Documents — варианты галереи и таблицы</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --background: oklch(1 0 0);
+        --foreground: oklch(0.145 0 0);
+        --muted: oklch(0.97 0 0);
+        --muted-foreground: oklch(0.556 0 0);
+        --foreground-700: oklch(0.371 0 0);
+        --foreground-600: oklch(0.439 0 0);
+        --foreground-400: oklch(0.708 0 0);
+        --foreground-300: oklch(0.87 0 0);
+        --avatar-medium: oklch(0.439 0 0);
+        --avatar-light: oklch(0.922 0 0);
+        --border: oklch(0.922 0 0);
+        --ring: oklch(0.708 0 0);
+        --row-selected: oklch(0.985 0 0);
+        --highlight-yellow: oklch(0.945 0.129 101.54);
+        --radius: 0.5rem;
+        --blue: #1d4ed8;
+        --green: #15803d;
+        --purple: #7e22ce;
+        --orange: #c2410c;
+        --teal: #0f766e;
+        --pink: #be185d;
+        --blue-t: #dbeafe;
+        --green-t: #dcfce7;
+        --purple-t: #f3e8ff;
+        --orange-t: #ffedd5;
+        --teal-t: #ccfbf1;
+        --pink-t: #fce7f3;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: "Instrument Sans", system-ui, sans-serif;
+        color: var(--foreground);
+        background: #f4f4f5;
+        font-size: 13px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+
+      /* control bar */
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: #fff;
+        border-bottom: 1px solid var(--border);
+        padding: 10px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .bar-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--muted);
+        border-radius: 8px;
+        padding: 2px;
+      }
+      .seg button {
+        border: 0;
+        background: transparent;
+        padding: 5px 12px;
+        border-radius: 6px;
+        font-weight: 500;
+        color: var(--foreground-600);
+      }
+      .seg button[aria-pressed="true"] {
+        background: #fff;
+        color: var(--foreground);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+      }
+      .label {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted-foreground);
+        font-weight: 600;
+      }
+      .note {
+        font-size: 12.5px;
+        color: var(--foreground-600);
+        line-height: 1.45;
+      }
+      .note b {
+        color: var(--foreground);
+        font-weight: 600;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 11px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-weight: 500;
+        margin-left: 6px;
+      }
+      .tag.fe {
+        background: var(--green-t);
+        color: var(--green);
+      }
+      .tag.be {
+        background: var(--orange-t);
+        color: var(--orange);
+      }
+      .send {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .send input {
+        width: 280px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 5px 8px;
+        font: inherit;
+      }
+      .btn-primary {
+        background: var(--foreground);
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-weight: 500;
+      }
+      .saved {
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+
+      /* app frame */
+      .frame {
+        margin: 16px;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        min-height: 720px;
+        overflow: hidden;
+      }
+      .side {
+        background: #fafafa;
+        border-right: 1px solid var(--border);
+        padding: 14px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .side .ws {
+        font-weight: 600;
+        padding: 4px 8px 12px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .side .logo {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: var(--foreground);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+      }
+      .side .search {
+        margin: 0 4px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 5px 8px;
+        color: var(--muted-foreground);
+        background: #fff;
+      }
+      .side a {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px 8px;
+        border-radius: 6px;
+        color: var(--foreground-700);
+        text-decoration: none;
+      }
+      .side a.cur {
+        background: var(--avatar-light);
+        color: var(--foreground);
+        font-weight: 500;
+      }
+      .side a span {
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .main {
+        padding: 22px 28px 40px;
+        min-width: 0;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 18px;
+      }
+      .head h1 {
+        font-size: 20px;
+        margin: 0;
+        font-weight: 600;
+      }
+      .head .count {
+        color: var(--muted-foreground);
+        margin-right: auto;
+        padding-left: 8px;
+      }
+      .ghost {
+        border: 1px solid var(--border);
+        background: #fff;
+        border-radius: 6px;
+        padding: 5px 10px;
+        color: var(--foreground-700);
+      }
+      .section-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted-foreground);
+        margin: 0 0 10px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .section {
+        margin-bottom: 26px;
+      }
+
+      /* avatar, badges */
+      .av {
+        width: 20px;
+        height: 20px;
+        border-radius: 999px;
+        display: inline-grid;
+        place-items: center;
+        font-size: 10px;
+        font-weight: 600;
+        color: #fff;
+        flex-shrink: 0;
+      }
+      .shared {
+        font-size: 11px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0 6px;
+        color: var(--foreground-600);
+      }
+      .role {
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+      .dots {
+        position: absolute;
+        z-index: 3;
+        opacity: 0;
+        border: 0;
+        background: rgb(255 255 255 / 0.9);
+        border-radius: 6px;
+        width: 26px;
+        height: 24px;
+        color: var(--foreground-600);
+        box-shadow: 0 0 0 1px var(--border);
+      }
+      .hov:hover .dots {
+        opacity: 1;
+      }
+      .doc-ic {
+        width: 16px;
+        height: 16px;
+        color: var(--foreground-400);
+        flex-shrink: 0;
+      }
+
+      /* current rows */
+      .rows {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+      }
+      .r {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 58px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--muted);
+      }
+      .r:last-child {
+        border-bottom: 0;
+      }
+      .r:hover {
+        background: rgb(247 247 247 / 0.5);
+      }
+      .r .t {
+        width: 210px;
+        font-weight: 500;
+        font-size: 13.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .r .e {
+        flex: 1;
+        min-width: 0;
+        color: var(--muted-foreground);
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .r .m {
+        width: 96px;
+        text-align: right;
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+
+      /* gallery common */
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        position: relative;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: #fff;
+        overflow: hidden;
+        transition:
+          box-shadow 0.15s,
+          border-color 0.15s,
+          transform 0.15s;
+        cursor: pointer;
+      }
+      .card:hover {
+        border-color: var(--foreground-300);
+        box-shadow: 0 4px 14px rgb(0 0 0 / 0.07);
+        transform: translateY(-1px);
+      }
+      .card .dots {
+        top: 8px;
+        right: 8px;
+      }
+      .card .foot {
+        padding: 10px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .card .title {
+        font-weight: 600;
+        font-size: 13.5px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        min-width: 0;
+      }
+      .card .title span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .card .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--muted-foreground);
+        font-size: 12px;
+      }
+      .card .meta .sp {
+        margin-left: auto;
+      }
+
+      /* G1 page preview */
+      .pv {
+        height: 132px;
+        background: var(--muted);
+        padding: 14px 18px 0;
+        overflow: hidden;
+        position: relative;
+      }
+      .pv .page {
+        background: #fff;
+        border-radius: 6px 6px 0 0;
+        height: 140px;
+        padding: 12px 14px;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+        font-size: 6.6px;
+        line-height: 1.5;
+        color: var(--foreground-700);
+        overflow: hidden;
+      }
+      .pv .page h4 {
+        font-family: "Source Serif 4", serif;
+        font-size: 10.5px;
+        margin: 0 0 5px;
+        color: var(--foreground);
+      }
+      .pv .page p {
+        margin: 0 0 4px;
+      }
+      .pv .page ul {
+        margin: 0 0 4px;
+        padding-left: 9px;
+      }
+      .pv .page .todo {
+        display: flex;
+        gap: 4px;
+        align-items: center;
+        margin-bottom: 2px;
+      }
+      .pv .page .todo i {
+        width: 6px;
+        height: 6px;
+        border: 1px solid var(--foreground-400);
+        border-radius: 1.5px;
+        display: inline-block;
+      }
+      .pv .page .todo.done i {
+        background: var(--foreground-600);
+        border-color: var(--foreground-600);
+      }
+      .pv .page .todo.done span {
+        text-decoration: line-through;
+        color: var(--muted-foreground);
+      }
+      .pv .page pre {
+        background: var(--muted);
+        border-radius: 3px;
+        padding: 4px 5px;
+        margin: 0 0 4px;
+        font-size: 6px;
+        font-family: ui-monospace, monospace;
+      }
+      .pv .page .callout {
+        background: var(--blue-t);
+        border-left: 2px solid var(--blue);
+        padding: 3px 5px;
+        border-radius: 2px;
+        margin-bottom: 4px;
+      }
+      .pv .page table {
+        border-collapse: collapse;
+        width: 100%;
+        margin-bottom: 4px;
+      }
+      .pv .page td,
+      .pv .page th {
+        border: 0.5px solid var(--foreground-300);
+        padding: 1.5px 3px;
+        text-align: left;
+      }
+      .pv .page th {
+        background: var(--muted);
+      }
+      .pv .page .ph {
+        color: var(--foreground-400);
+        font-style: italic;
+      }
+      .pv .page mark {
+        background: var(--highlight-yellow);
+      }
+
+      /* G2 tiles */
+      .tile {
+        padding: 14px 14px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 172px;
+      }
+      .tile .mono {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .tile .title {
+        font-size: 14px;
+      }
+      .tile .ex {
+        color: var(--foreground-600);
+        font-size: 12.5px;
+        line-height: 1.5;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        flex: 1;
+      }
+      .tile .ex.empty {
+        color: var(--foreground-400);
+        font-style: italic;
+      }
+
+      /* G3 recent strip + list */
+      .strip {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 168px;
+        gap: 12px;
+        overflow-x: auto;
+        padding-bottom: 6px;
+      }
+      .mini {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+        position: relative;
+        cursor: pointer;
+        transition: box-shadow 0.15s;
+      }
+      .mini:hover {
+        box-shadow: 0 4px 14px rgb(0 0 0 / 0.07);
+      }
+      .mini .band {
+        height: 52px;
+        position: relative;
+      }
+      .mini .band .mono {
+        position: absolute;
+        left: 12px;
+        bottom: -14px;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #fff;
+        display: grid;
+        place-items: center;
+        font-weight: 600;
+        box-shadow: 0 0 0 1px var(--border);
+      }
+      .mini .b {
+        padding: 20px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .mini .b .title {
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mini .b .meta {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        color: var(--muted-foreground);
+        font-size: 11.5px;
+      }
+
+      /* tables */
+      table.db {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      .db th {
+        text-align: left;
+        font-weight: 500;
+        color: var(--muted-foreground);
+        font-size: 12px;
+        padding: 0 10px;
+        height: 34px;
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+      }
+      .db th .pi {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+      }
+      .db th svg {
+        width: 13px;
+        height: 13px;
+        color: var(--foreground-400);
+      }
+      .db td {
+        padding: 0 10px;
+        height: 38px;
+        border-bottom: 1px solid var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--foreground-700);
+      }
+      .db tr.row {
+        position: relative;
+      }
+      .db tr.row:hover td {
+        background: #fafafa;
+      }
+      .db tr.row.sel td {
+        background: var(--row-selected);
+      }
+      .db .name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 500;
+        color: var(--foreground);
+        min-width: 0;
+      }
+      .db .name span.n {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .db .open {
+        margin-left: auto;
+        opacity: 0;
+        font-size: 11px;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 6px;
+        color: var(--foreground-600);
+        background: #fff;
+      }
+      .db tr.row:hover .open {
+        opacity: 1;
+      }
+      .db .ck {
+        width: 34px;
+        padding: 0 0 0 10px;
+      }
+      .db .ck input {
+        opacity: 0;
+      }
+      .db tr.row:hover .ck input,
+      .db tr.row.sel .ck input,
+      .db th.ck input {
+        opacity: 1;
+      }
+      .db .menu {
+        width: 40px;
+        text-align: right;
+      }
+      .db .menu button {
+        opacity: 0;
+        border: 0;
+        background: transparent;
+        color: var(--foreground-600);
+        border-radius: 5px;
+        width: 24px;
+        height: 22px;
+      }
+      .db tr.row:hover .menu button {
+        opacity: 1;
+      }
+      .db .menu button:hover {
+        background: var(--muted);
+      }
+      .person {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .pill {
+        display: inline-block;
+        font-size: 11.5px;
+        padding: 1px 8px;
+        border-radius: 4px;
+        font-weight: 500;
+      }
+      .pill.owner {
+        background: var(--muted);
+        color: var(--foreground-700);
+      }
+      .pill.edit {
+        background: var(--blue-t);
+        color: var(--blue);
+      }
+      .pill.view {
+        background: var(--purple-t);
+        color: var(--purple);
+      }
+      .role-txt {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--foreground-600);
+        font-size: 12.5px;
+      }
+      .role-txt svg {
+        width: 13px;
+        height: 13px;
+        color: var(--foreground-400);
+      }
+      .role-txt.owner {
+        color: var(--muted-foreground);
+      }
+      .pill.quiet {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--foreground-600);
+        font-weight: 400;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .pill.quiet svg {
+        width: 12px;
+        height: 12px;
+        color: var(--foreground-400);
+      }
+      .pill.soft {
+        background: var(--muted);
+        color: var(--foreground-700);
+        font-weight: 400;
+      }
+      .newrow td {
+        color: var(--muted-foreground);
+        border-bottom: 0;
+      }
+      .db.t2 td {
+        height: 54px;
+      }
+      .db.t2 .two {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .db.t2 .two .ex {
+        font-size: 12px;
+        color: var(--muted-foreground);
+        font-weight: 400;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .db.t2 .mono {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        font-weight: 600;
+        font-size: 12px;
+        flex-shrink: 0;
+      }
+      .db.t2 td {
+        border-bottom: 1px solid var(--muted);
+      }
+      .group td {
+        height: 30px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--muted-foreground);
+        background: #fff;
+        border-bottom: 1px solid var(--border);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .selbar {
+        display: none;
+        align-items: center;
+        gap: 10px;
+        background: var(--foreground);
+        color: #fff;
+        border-radius: 8px;
+        padding: 6px 10px 6px 14px;
+        margin-bottom: 10px;
+        width: max-content;
+      }
+      .selbar.on {
+        display: flex;
+      }
+      .selbar button {
+        background: rgb(255 255 255 / 0.12);
+        border: 0;
+        color: #fff;
+        border-radius: 5px;
+        padding: 3px 9px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <div class="bar-row">
+        <span class="label">Вид</span>
+        <div class="seg" id="mode"></div>
+        <span class="label" style="margin-left: 10px">Вариант</span>
+        <div class="seg" id="variant"></div>
+        <div class="send">
+          <input
+            id="comment"
+            placeholder="Комментарий к выбору (необязательно)"
+          />
+          <button class="btn-primary" id="sendBtn">
+            Отправить выбор в сессию
+          </button>
+        </div>
+      </div>
+      <div class="bar-row">
+        <div class="note" id="note"></div>
+        <span class="saved" id="saved"></span>
+      </div>
+    </div>
+
+    <div class="frame">
+      <aside class="side">
+        <div class="ws"><span class="logo">S</span>Syncpad</div>
+        <div class="search">Search</div>
+        <a class="cur" href="#">All documents <span>10</span></a>
+        <a href="#">Archive</a>
+        <a href="#">Trash</a>
+      </aside>
+      <main class="main">
+        <div class="head">
+          <h1>All documents</h1>
+          <span class="count">10 documents</span>
+          <button class="ghost">Filter</button
+          ><button class="ghost">Last edited</button>
+          <button class="ghost" id="newBtn">+ New document</button>
+        </div>
+        <div id="view"></div>
+      </main>
+    </div>
+
+    <script>
+      const DOC =
+        '<svg class="doc-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+      const IC = {
+        name: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg>',
+        person:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+        clock:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+        key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3"/></svg>',
+        hash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18"/></svg>',
+        pencil:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+        eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+        crown:
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 8 4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
+      };
+      const BADGES = [
+        ["icon", "Текст с иконкой"],
+        ["outline", "Серая обводка"],
+        ["soft", "Серая заливка"],
+        ["color", "Цветные (как было)"],
+      ];
+      function roleBadge(d) {
+        const ic =
+          d.access === "owner"
+            ? IC.crown
+            : d.access === "editor"
+              ? IC.pencil
+              : IC.eye;
+        const label = roleLabel[d.access];
+        switch (state.badge) {
+          case "icon":
+            return `<span class="role-txt ${d.access === "owner" ? "owner" : ""}">${ic}${label}</span>`;
+          case "outline":
+            return `<span class="pill quiet">${ic}${label}</span>`;
+          case "soft":
+            return `<span class="pill soft">${label}</span>`;
+          default:
+            return `<span class="pill ${d.access === "owner" ? "owner" : d.access === "editor" ? "edit" : "view"}">${label}</span>`;
+        }
+      }
+      const P = ["blue", "green", "purple", "orange", "teal", "pink"];
+      const me = { email: "you@syncpad.app", name: "You", color: "blue" };
+      const people = {
+        maria: { email: "maria@acme.io", name: "Maria Chen", color: "purple" },
+        alex: { email: "alex.k@acme.io", name: "Alex Kim", color: "orange" },
+        sam: { email: "sam@studio.dev", name: "Sam Ortiz", color: "teal" },
+      };
+      const docs = [
+        {
+          t: "Weekly plan",
+          owner: me,
+          access: "owner",
+          edited: "12 min ago",
+          group: "Today",
+          created: "12 Oct",
+          v: 41,
+          e: "Review sharing dialog. Sync with design on the Documents screen. Ship filters before Friday…",
+          b: [
+            ["todo", 1, "Review sharing dialog"],
+            ["todo", 0, "Sync with design on Documents"],
+            ["todo", 0, "Ship filters before Friday"],
+            ["p", "Notes: keep the release <mark>small</mark>."],
+          ],
+        },
+        {
+          t: "Q4 roadmap",
+          owner: people.maria,
+          access: "editor",
+          edited: "1 hour ago",
+          group: "Today",
+          created: "2 Sep",
+          v: 88,
+          e: "Three themes for the quarter: collaboration, sharing, and a calmer Documents screen…",
+          b: [
+            ["p", "Three themes for the quarter:"],
+            [
+              "ul",
+              [
+                "Real-time collaboration",
+                "Sharing and roles",
+                "A calmer Documents screen",
+              ],
+            ],
+            ["callout", "Owner sign-off by 15 Nov"],
+          ],
+        },
+        {
+          t: "API rate limits",
+          owner: me,
+          access: "owner",
+          edited: "3 hours ago",
+          group: "Today",
+          created: "20 Oct",
+          v: 9,
+          e: "Per connection: 1000 messages at once, 300 a second. Sync messages past 300 close with 4429…",
+          b: [
+            ["p", "Per connection limits:"],
+            [
+              "pre",
+              "MESSAGES_BURST = 1000\nMESSAGES_PER_SECOND = 300\nBYTES_PER_SECOND = 1 MiB",
+            ],
+            ["p", "Past the limit the room closes with 4429."],
+          ],
+        },
+        {
+          t: "Pricing comparison",
+          owner: people.alex,
+          access: "viewer",
+          edited: "yesterday",
+          group: "This week",
+          created: "18 Oct",
+          v: 23,
+          e: "Plan Free Team Business Seats 1 10 unlimited Price 0 8 15…",
+          b: [
+            [
+              "table",
+              [
+                ["Plan", "Free", "Team", "Business"],
+                ["Seats", "1", "10", "∞"],
+                ["Price", "$0", "$8", "$15"],
+              ],
+            ],
+            ["p", "Team is the default for new workspaces."],
+          ],
+        },
+        {
+          t: "Interview notes — Alex",
+          owner: me,
+          access: "owner",
+          edited: "2 days ago",
+          group: "This week",
+          created: "24 Oct",
+          v: 5,
+          e: "Strong on systems design, asked good questions about CRDTs. Follow up on the take-home…",
+          b: [
+            [
+              "p",
+              "Strong on systems design, asked good questions about CRDTs.",
+            ],
+            ["ul", ["Follow up on the take-home", "Ask about on-call"]],
+          ],
+        },
+        {
+          t: "Design review: editor toolbar",
+          owner: people.sam,
+          access: "editor",
+          edited: "3 days ago",
+          group: "This week",
+          created: "1 Oct",
+          v: 17,
+          e: "The toolbar scrolls sideways under 850px. Highlight menu needs a clearer current colour…",
+          b: [
+            ["callout", "Decision: keep Radix Toolbar"],
+            ["p", "The toolbar scrolls sideways under 850px."],
+            ["todo", 1, "Highlight: show current colour"],
+          ],
+        },
+        {
+          t: "Release notes 0.9",
+          owner: me,
+          access: "owner",
+          edited: "5 days ago",
+          group: "This week",
+          created: "21 Oct",
+          v: 12,
+          e: "Archive and Trash, filters, sorting, search in the sidebar and hidden columns…",
+          b: [
+            [
+              "ul",
+              [
+                "Archive and Trash",
+                "Filters, sorting, search",
+                "Hidden table columns",
+              ],
+            ],
+            ["p", "Deploy the backend first."],
+          ],
+        },
+        {
+          t: "Retro 21 Oct",
+          owner: people.maria,
+          access: "viewer",
+          edited: "6 Oct",
+          group: "Earlier",
+          created: "21 Sep",
+          v: 30,
+          e: "What went well: the wave runner. What did not: parallel implementers hit the usage limit…",
+          b: [
+            ["p", "<b>Went well:</b> the wave runner."],
+            ["p", "<b>Did not:</b> parallel implementers hit the limit."],
+            ["todo", 0, "Queue implementers"],
+          ],
+        },
+        {
+          t: "Onboarding checklist",
+          owner: me,
+          access: "owner",
+          edited: "2 Oct",
+          group: "Earlier",
+          created: "28 Sep",
+          v: 7,
+          e: "Clone the repo, run docker compose up -d, copy backend/.env.example…",
+          b: [
+            ["todo", 1, "Clone the repo"],
+            ["todo", 1, "docker compose up -d"],
+            ["todo", 0, "Copy backend/.env.example"],
+            ["todo", 0, "pnpm test"],
+          ],
+        },
+        {
+          t: "Untitled",
+          owner: me,
+          access: "owner",
+          edited: "28 Sep",
+          group: "Earlier",
+          created: "28 Sep",
+          v: 1,
+          e: "",
+          b: [],
+        },
+      ];
+      docs.forEach((d, i) => {
+        d.id = i;
+        d.c = P[[...d.t].reduce((a, ch) => a + ch.charCodeAt(0), 0) % P.length];
+      });
+
+      const VARIANTS = {
+        now: [
+          {
+            id: "now",
+            label: "Сейчас",
+            note: "<b>Как сейчас.</b> «Карточки» — строки по 58px: название, отрывок, время. От таблицы почти не отличаются.",
+          },
+        ],
+        gallery: [
+          {
+            id: "g1",
+            label: "Превью страницы",
+            note: "<b>Миниатюра страницы,</b> как в галерее Notion: верх плитки — уменьшенный документ, низ — название, владелец, время. Переключатель «Превью» показывает, что даёт каждый источник данных.",
+          },
+          {
+            id: "g2",
+            label: "Плитки с текстом",
+            note: "<b>Плитка с цветным знаком и тремя строками отрывка.</b> Цвет и буква — из названия, новых полей не нужно.<span class='tag fe'>только frontend</span>",
+          },
+          {
+            id: "g3",
+            label: "Недавние + по датам",
+            note: "<b>Полоса «Недавние»</b> (как «Recently visited» в Notion) и под ней плитки, сгруппированные по датам правки: Today, This week, Earlier.<span class='tag fe'>только frontend</span>",
+          },
+        ],
+        table: [
+          {
+            id: "t1",
+            label: "База данных",
+            note: "<b>Таблица в духе базы Notion:</b> без вертикальных линий, иконки свойств в заголовках, владелец — аватар и имя, роль — цветная метка, «Open» при наведении, строка «+ New» внизу.<span class='tag fe'>только frontend</span>",
+          },
+          {
+            id: "t2",
+            label: "С отрывком и группами",
+            note: "<b>Строка в две линии</b> (название и отрывок) с цветным знаком, строки сгруппированы по датам правки. Плотнее, чем галерея, но узнаётся на глаз.<span class='tag fe'>только frontend</span>",
+          },
+        ],
+      };
+      let state = {
+        mode: "table",
+        variant: { gallery: "g3", table: "t1" },
+        preview: "blocks",
+        badge: "icon",
+        selected: [],
+      };
+
+      const esc = (s) =>
+        s.replace(
+          /[&<>"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+        );
+      const initials = (p) =>
+        p.name === "You"
+          ? "Y"
+          : p.name
+              .split(" ")
+              .map((w) => w[0])
+              .join("");
+      const av = (p, size = 20) =>
+        `<span class="av" style="background:var(--${p.color});width:${size}px;height:${size}px">${initials(p)}</span>`;
+      const mono = (d, cls = "mono") =>
+        `<span class="${cls}" style="background:var(--${d.c}-t);color:var(--${d.c})">${esc(d.t[0])}</span>`;
+      const sharedMeta = (d) =>
+        d.access === "owner" ? "" : `<span class="shared">Shared</span>`;
+      const roleLabel = {
+        owner: "Owner",
+        editor: "Can edit",
+        viewer: "Can view",
+      };
+      const dotsBtn = (d) =>
+        d.access === "owner"
+          ? `<button class="dots" aria-label="More options for ${esc(d.t)}">⋯</button>`
+          : "";
+
+      function blocksHtml(d) {
+        if (state.preview === "excerpt") {
+          return (
+            `<h4>${esc(d.t)}</h4>` +
+            (d.e ? `<p>${esc(d.e)}</p>` : `<p class="ph">Empty document</p>`)
+          );
+        }
+        if (!d.b.length)
+          return `<h4>${esc(d.t)}</h4><p class="ph">Start writing</p>`;
+        return (
+          `<h4>${esc(d.t)}</h4>` +
+          d.b
+            .map(([k, ...a]) => {
+              switch (k) {
+                case "p":
+                  return `<p>${a[0]}</p>`;
+                case "ul":
+                  return `<ul>${a[0].map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+                case "todo":
+                  return `<div class="todo ${a[0] ? "done" : ""}"><i></i><span>${esc(a[1])}</span></div>`;
+                case "pre":
+                  return `<pre>${esc(a[0])}</pre>`;
+                case "callout":
+                  return `<div class="callout">${esc(a[0])}</div>`;
+                case "table":
+                  return `<table>${a[0].map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("")}</table>`;
+                default:
+                  return "";
+              }
+            })
+            .join("")
+        );
+      }
+
+      function renderNow() {
+        return (
+          `<div class="section-title">Recently edited</div><div class="rows">` +
+          docs
+            .slice(0, 8)
+            .map(
+              (d) => `
+    <div class="r hov">${DOC}<span class="t">${esc(d.t)}</span><span class="e">${esc(d.e || "")}</span>
+    ${d.access !== "owner" ? `<span class="shared">Shared</span>` : ""}<span class="m">${d.edited}</span></div>`,
+            )
+            .join("") +
+          `</div>`
+        );
+      }
+
+      function cardFoot(d) {
+        return `<div class="foot"><div class="title">${DOC}<span>${esc(d.t)}</span></div>
+    <div class="meta">${av(d.owner, 18)}${d.access === "owner" ? "" : `<span>${esc(d.owner.name)}</span>`}${sharedMeta(d)}<span class="sp">${d.edited}</span></div></div>`;
+      }
+      function renderG1() {
+        const sw = `<div class="seg" style="margin-bottom:14px" id="pvSeg">
+    <button data-pv="blocks" aria-pressed="${state.preview === "blocks"}">Превью: первые блоки</button>
+    <button data-pv="excerpt" aria-pressed="${state.preview === "excerpt"}">Превью: только excerpt</button></div>
+    <div class="note" style="margin:-6px 0 14px">${
+      state.preview === "blocks"
+        ? "Первые блоки документа (списки, чек-листы, код, таблица).<span class='tag be'>нужен backend: хранить превью первых блоков</span>"
+        : "Только то, что список отдаёт сейчас: заголовок и 160 символов текста одной строкой.<span class='tag fe'>только frontend</span>"
+    }</div>`;
+        return (
+          sw +
+          `<div class="section-title">Recently edited</div><div class="grid">` +
+          docs
+            .slice(0, 8)
+            .map(
+              (d) => `
+    <div class="card hov">${dotsBtn(d)}<div class="pv"><div class="page">${blocksHtml(d)}</div></div>${cardFoot(d)}</div>`,
+            )
+            .join("") +
+          `</div>`
+        );
+      }
+      function renderG2() {
+        return (
+          `<div class="section-title">Recently edited</div><div class="grid">` +
+          docs
+            .slice(0, 8)
+            .map(
+              (d) => `
+    <div class="card hov tile">${dotsBtn(d)}${mono(d)}
+      <div class="title"><span>${esc(d.t)}</span></div>
+      <div class="ex ${d.e ? "" : "empty"}">${d.e ? esc(d.e) : "Empty document"}</div>
+      <div class="meta">${av(d.owner, 18)}${d.access === "owner" ? "" : `<span>${esc(d.owner.name)}</span>`}${sharedMeta(d)}<span class="sp">${d.edited}</span></div>
+    </div>`,
+            )
+            .join("") +
+          `</div>`
+        );
+      }
+      function renderG3() {
+        const strip =
+          `<div class="section"><div class="section-title">${IC.clock.replace("<svg", '<svg width="13" height="13"')} Recent</div><div class="strip">` +
+          docs
+            .slice(0, 6)
+            .map(
+              (
+                d,
+              ) => `<div class="mini hov">${dotsBtn(d).replace('class="dots"', 'class="dots" style="top:6px;right:6px"')}
+      <div class="band" style="background:linear-gradient(135deg,var(--${d.c}-t),#fff)">${mono(d, "mono")}</div>
+      <div class="b"><div class="title">${esc(d.t)}</div><div class="meta">${av(d.owner, 16)}<span>${d.edited}</span></div></div></div>`,
+            )
+            .join("") +
+          `</div></div>`;
+        const groups = ["Today", "This week", "Earlier"]
+          .map((g) => {
+            const items = docs.filter((d) => d.group === g);
+            return (
+              `<div class="section"><div class="section-title">${g} · ${items.length}</div><div class="grid">` +
+              items
+                .map(
+                  (d) => `
+      <div class="card hov tile" style="min-height:140px">${dotsBtn(d)}
+        <div class="title">${DOC}<span>${esc(d.t)}</span></div>
+        <div class="ex ${d.e ? "" : "empty"}" style="-webkit-line-clamp:2">${d.e ? esc(d.e) : "Empty document"}</div>
+        <div class="meta">${av(d.owner, 18)}${sharedMeta(d)}<span class="sp">${d.edited}</span></div></div>`,
+                )
+                .join("") +
+              `</div></div>`
+            );
+          })
+          .join("");
+        return strip + groups;
+      }
+
+      function selBar() {
+        const n = state.selected.length;
+        return `<div class="selbar ${n ? "on" : ""}" id="selbar"><span>${n} selected</span><button>Archive</button><button>Move to Trash</button><button data-clear>✕</button></div>`;
+      }
+      function ck(d) {
+        return d.access === "owner"
+          ? `<td class="ck"><input type="checkbox" data-sel="${d.id}" ${state.selected.includes(d.id) ? "checked" : ""} aria-label="Select ${esc(d.t)}"></td>`
+          : `<td class="ck"></td>`;
+      }
+      function menu(d) {
+        return `<td class="menu">${d.access === "owner" ? `<button aria-label="More options for ${esc(d.t)}">⋯</button>` : ""}</td>`;
+      }
+      function renderT1() {
+        const th = (ic, l, w) =>
+          `<th${w ? ` style="width:${w}px"` : ""}><span class="pi">${IC[ic]}${l}</span></th>`;
+        const sw = `<div class="seg" style="margin-bottom:14px">${BADGES.map(
+          ([id, l]) =>
+            `<button data-badge="${id}" aria-pressed="${state.badge === id}">Роль: ${l}</button>`,
+        ).join("")}</div>`;
+        return (
+          sw +
+          selBar() +
+          `<table class="db"><thead><tr><th class="ck" style="width:34px"><input type="checkbox" aria-label="Select all"></th>
+    ${th("name", "Name")}${th("person", "Owner", 190)}${th("key", "Access", 110)}${th("hash", "Versions", 90)}${th("clock", "Last edited ↓", 130)}<th class="menu" style="width:40px"></th></tr></thead><tbody>` +
+          docs
+            .map(
+              (
+                d,
+              ) => `<tr class="row ${state.selected.includes(d.id) ? "sel" : ""}">${ck(d)}
+      <td><div class="name">${DOC}<span class="n">${esc(d.t)}</span><span class="open">Open</span></div></td>
+      <td><span class="person">${av(d.owner)}${esc(d.access === "owner" ? "You" : d.owner.name)}</span></td>
+      <td>${roleBadge(d)}</td>
+      <td>${d.v}</td><td>${d.edited}</td>${menu(d)}</tr>`,
+            )
+            .join("") +
+          `<tr class="newrow"><td></td><td colspan="6">+ New document</td></tr></tbody></table>`
+        );
+      }
+      function renderT2() {
+        return (
+          selBar() +
+          `<table class="db t2"><thead><tr><th class="ck" style="width:34px"><input type="checkbox" aria-label="Select all"></th>
+    <th>Name</th><th style="width:200px">Owner</th><th style="width:120px">Last edited ↓</th><th class="menu" style="width:40px"></th></tr></thead><tbody>` +
+          ["Today", "This week", "Earlier"]
+            .map(
+              (g) =>
+                `<tr class="group"><td></td><td colspan="4">${g}</td></tr>` +
+                docs
+                  .filter((d) => d.group === g)
+                  .map(
+                    (
+                      d,
+                    ) => `<tr class="row ${state.selected.includes(d.id) ? "sel" : ""}">${ck(d)}
+        <td><div class="name">${mono(d)}<div class="two"><span class="n">${esc(d.t)}</span><span class="ex">${d.e ? esc(d.e) : "Empty document"}</span></div></div></td>
+        <td><span class="person">${av(d.owner)}${esc(d.access === "owner" ? "You" : d.owner.name)}${d.access === "owner" ? "" : ` <span class="role">· ${roleLabel[d.access]}</span>`}</span></td>
+        <td>${d.edited}</td>${menu(d)}</tr>`,
+                  )
+                  .join(""),
+            )
+            .join("") +
+          `</tbody></table>`
+        );
+      }
+      const RENDER = {
+        now: renderNow,
+        g1: renderG1,
+        g2: renderG2,
+        g3: renderG3,
+        t1: renderT1,
+        t2: renderT2,
+      };
+
+      function currentVariant() {
+        return state.mode === "now" ? "now" : state.variant[state.mode];
+      }
+      function render() {
+        const modes = [
+          ["now", "Сейчас"],
+          ["gallery", "Галерея"],
+          ["table", "Таблица"],
+        ];
+        document.getElementById("mode").innerHTML = modes
+          .map(
+            ([id, l]) =>
+              `<button data-mode="${id}" aria-pressed="${state.mode === id}">${l}</button>`,
+          )
+          .join("");
+        const vs = VARIANTS[state.mode];
+        const cur = currentVariant();
+        document.getElementById("variant").innerHTML = vs
+          .map(
+            (v) =>
+              `<button data-variant="${v.id}" aria-pressed="${cur === v.id}">${v.label}</button>`,
+          )
+          .join("");
+        document.getElementById("note").innerHTML = vs.find(
+          (v) => v.id === cur,
+        ).note;
+        document.getElementById("view").innerHTML = RENDER[cur]();
+      }
+
+      document.addEventListener("click", (e) => {
+        const t = e.target.closest(
+          "[data-mode],[data-variant],[data-pv],[data-badge],[data-clear]",
+        );
+        if (!t) return;
+        if (t.dataset.mode) state.mode = t.dataset.mode;
+        if (t.dataset.variant && state.mode !== "now")
+          state.variant[state.mode] = t.dataset.variant;
+        if (t.dataset.pv) state.preview = t.dataset.pv;
+        if (t.dataset.badge) state.badge = t.dataset.badge;
+        if (t.hasAttribute("data-clear")) state.selected = [];
+        persist();
+        render();
+      });
+      document.addEventListener("change", (e) => {
+        const id = e.target.dataset.sel;
+        if (id === undefined) return;
+        const n = Number(id);
+        state.selected = e.target.checked
+          ? [...state.selected, n]
+          : state.selected.filter((x) => x !== n);
+        render();
+      });
+
+      function persist() {
+        if (!window.worfy) return;
+        worfy.data
+          .set({
+            mode: state.mode,
+            variant: state.variant,
+            preview: state.preview,
+            badge: state.badge,
+          })
+          .catch(() => {});
+      }
+      document.getElementById("sendBtn").addEventListener("click", async () => {
+        const g = VARIANTS.gallery.find(
+          (v) => v.id === state.variant.gallery,
+        ).label;
+        const t = VARIANTS.table.find(
+          (v) => v.id === state.variant.table,
+        ).label;
+        const pv =
+          state.preview === "blocks"
+            ? "первые блоки (нужен backend)"
+            : "только excerpt";
+        const c = document.getElementById("comment").value.trim();
+        const text =
+          `Выбор дизайна экрана Documents:\n- Галерея: «${g}»${state.variant.gallery === "g1" ? `, превью: ${pv}` : ""}\n- Таблица: «${t}»${state.variant.table === "t1" ? `, роль: ${BADGES.find(([id]) => id === state.badge)[1]}` : ""}` +
+          (c ? `\nКомментарий: ${c}` : "");
+        const saved = document.getElementById("saved");
+        if (!window.worfy) {
+          saved.textContent = "worfy API недоступен";
+          return;
+        }
+        const r = await worfy.ask(text);
+        saved.textContent = r.sent ? "Отправлено" : "Не отправлено";
+      });
+
+      (async () => {
+        if (window.worfy) {
+          try {
+            const d = await worfy.data.get();
+            if (d && typeof d === "object")
+              state = {
+                ...state,
+                ...d,
+                variant: { gallery: "g3", table: "t1" },
+                mode: "table",
+                badge: d.badge ?? "icon",
+                selected: [],
+              };
+          } catch {}
+        }
+        render();
+      })();
+    </script>
+  </body>
+</html>
