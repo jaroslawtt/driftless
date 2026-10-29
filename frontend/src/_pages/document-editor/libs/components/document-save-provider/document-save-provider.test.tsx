@@ -2285,7 +2285,10 @@ describe("DocumentSaveProvider: Save as a copy", () => {
 
   it("баннер корзины: после ответа error Restore и Delete forever снова доступны", async () => {
     vi.mocked(documentsRestoreAction).mockReset();
-    vi.mocked(documentCreateAction).mockResolvedValueOnce({ status: "error" });
+    vi.mocked(documentCreateAction).mockResolvedValueOnce({
+      status: "error",
+      message: "",
+    });
     await renderTrashBanner();
 
     clickSaveAsCopy();
