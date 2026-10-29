@@ -1,5 +1,6 @@
 import { type LocalCopyDocumentKey } from "./local-copy-document-key.type";
 import { type LocalCopyDraft } from "./local-copy-draft.type";
+import { type LocalCopyCollection } from "./local-copy-collection.type";
 import { type LocalCopyRevision } from "./local-copy-revision.type";
 import { type LocalCopy } from "./local-copy.type";
 
@@ -39,8 +40,10 @@ type LocalCopyWriter = {
   // The records "Save as a copy" is built from, read from the store once
   // every write queued so far is done: the page's own record and those it
   // read or holds, each only while it is as read (a live tab that wrote to
-  // one since keeps it).
-  collect: () => Promise<LocalCopy[]>;
+  // one since keeps it). None left: the page no longer has a copy (another
+  // tab took the records over), and says so (onStateChange). The store did
+  // not answer: unavailable, and the page keeps what it holds.
+  collect: () => Promise<LocalCopyCollection>;
   // The room has acknowledged everything: the page's record and those it
   // took over go.
   remove: () => void;

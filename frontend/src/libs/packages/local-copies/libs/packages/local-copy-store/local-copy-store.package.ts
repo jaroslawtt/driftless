@@ -386,15 +386,15 @@ const appendLocalUpdates = ({
   );
 };
 
-// Every record of the user for the document, of every page; empty when the
+// Every record of the user for the document, of every page; null when the
 // store cannot be read. A head or an entry off the schema is left out.
-const readLocalCopies = (
+const readLocalCopiesOrNull = (
   query: Pick<LocalCopyKey, "documentKey" | "userId">,
-): Promise<LocalCopy[]> => {
+): Promise<LocalCopy[] | null> => {
   let heads: unknown[] = [];
   let entries: unknown[] = [];
 
-  return guard([], () =>
+  return guard<LocalCopy[] | null>(null, () =>
     transact(
       "readonly",
       (stores) => {
@@ -446,6 +446,14 @@ const readLocalCopies = (
       },
     ),
   );
+};
+
+// The same, empty when the store cannot be read: a page that applies what
+// it finds treats a failed read as no copy.
+const readLocalCopies = async (
+  query: Pick<LocalCopyKey, "documentKey" | "userId">,
+): Promise<LocalCopy[]> => {
+  return (await readLocalCopiesOrNull(query)) ?? [];
 };
 
 // In one transaction: the page's own record, which holds what it applied
@@ -578,4 +586,5 @@ export {
   isLocalCopyStorageAvailable,
   moveLocalCopy,
   readLocalCopies,
+  readLocalCopiesOrNull,
 };

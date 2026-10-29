@@ -1,4 +1,5 @@
 export { type LocalCopy } from "./local-copy.type";
+export { type LocalCopyCollection } from "./local-copy-collection.type";
 export { type LocalCopyDocumentKey } from "./local-copy-document-key.type";
 export { type LocalCopyDraft } from "./local-copy-draft.type";
 export { type LocalCopyEntry } from "./local-copy-entry.type";

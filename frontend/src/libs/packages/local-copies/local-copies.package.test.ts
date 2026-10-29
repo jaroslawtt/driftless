@@ -1,6 +1,6 @@
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import {
@@ -391,7 +391,12 @@ describe("local-copies: копия для «Save as a copy»", () => {
 
     const collected = await writer.collect();
 
-    expect(collected.map(({ pageId }) => pageId).sort()).toEqual([
+    expect(collected.status).toBe("found");
+    expect(
+      (collected.status === "found" ? collected.copies : [])
+        .map(({ pageId }) => pageId)
+        .sort(),
+    ).toEqual([
       "held",
       "page-1",
     ]);
@@ -410,7 +415,8 @@ describe("local-copies: копия для «Save as a copy»", () => {
     document.getText("t").insert(1, "b");
     writer.save(Y.encodeStateAsUpdate(document, before));
 
-    const [own] = await writer.collect();
+    const collected = await writer.collect();
+    const [own] = collected.status === "found" ? collected.copies : [];
     const restored = new Y.Doc();
 
     for (const update of [own?.base, ...(own?.updates ?? [])]) {
@@ -434,5 +440,55 @@ describe("local-copies: копия для «Save as a copy»", () => {
     await writer.discard(copied);
 
     expect(await readPages()).toEqual(["kept-elsewhere"]);
+  });
+
+  it("collect: хранилище не ответило (чтение упало) — unavailable, удержанные записи на месте", async () => {
+    await seed("held");
+
+    const writer = createWriter("page-1");
+
+    writer.keep(await read());
+
+    const getAll = vi
+      .spyOn(IDBObjectStore.prototype, "getAll")
+      .mockImplementation(() => {
+        throw new DOMException("broken", "UnknownError");
+      });
+
+    expect(await writer.collect()).toEqual({ status: "unavailable" });
+    expect(writer.hasCopy()).toBe(true);
+
+    getAll.mockRestore();
+
+    expect(await readPages()).toEqual(["held"]);
+  });
+
+  it("collect: удержанные записи забрала другая вкладка — none, копии у страницы больше нет", async () => {
+    await seed("held");
+
+    const states: boolean[] = [];
+    const writer = createLocalCopyWriter({
+      key: getKey("page-1"),
+      document: new Y.Doc(),
+      knownClientIds: new Set([7]),
+      schemaVersion: "v1",
+      onStateChange: ({ hasCopy }) => {
+        states.push(hasCopy);
+      },
+    });
+
+    writer.keep(await read());
+
+    // Другая вкладка перехватила запись: удалила её и записала свою.
+    const taker = createWriter("page-2");
+
+    taker.adopt({ applied: await read(), rejected: [] });
+    await vi.waitFor(async () => {
+      expect(await readPages()).toEqual(["page-2"]);
+    });
+
+    expect(await writer.collect()).toEqual({ status: "none" });
+    expect(writer.hasCopy()).toBe(false);
+    expect(states).toEqual([true, false]);
   });
 });

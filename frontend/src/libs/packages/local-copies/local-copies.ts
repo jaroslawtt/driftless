@@ -5,6 +5,7 @@ export {
 } from "./libs/packages/local-copy-store/local-copy-store";
 export {
   type LocalCopy,
+  type LocalCopyCollection,
   type LocalCopyDocumentKey,
   type LocalCopyKey,
   type LocalCopyState,
