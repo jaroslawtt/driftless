@@ -1567,10 +1567,19 @@ Y.Doc fits POST /documents' 1.5 MiB) and checks it as POST /documents does
 (`checkYjsDocument`, `documentCreateValidationSchema`); `null` when any
 step refuses. Then `documentCreateAction({ state, draftId }, userId)` with
 a draft id of the copy's own (`createDraftKey`, kept for the page's life,
-so a repeat after a lost answer gets the same document). Success: the
-collected records are deleted as Discard deletes them (`discard(records)`,
-each while its `revision` is as collected), then `router.push` to the
-copy. A local refusal, 413 or 422: "This copy can't be saved." and only
+so a repeat after a lost answer gets the same document). `collect()`
+answers `found`, `none` (another tab took the records over or they are
+gone: the page no longer has a copy and the choice goes) or `unavailable`
+(the read failed), and the hook waits for it at most
+`LOCAL_COPIES_READ_TIMEOUT`: no answer or `unavailable` is "Couldn't save
+the copy" with the same button, never a refusal that would leave only
+Discard for records still intact. Success: the collected records are
+deleted as Discard deletes them (`discard(records)`, each while its
+`revision` is as collected) and the page moves to the copy at once
+(`router.push`, not waiting for the deletion), only while it is still
+mounted: a page left while the copy was created only deletes. While a copy
+is saved, the Trash banner's Restore and Delete forever are
+`aria-disabled`. A local refusal, 413 or 422: "This copy can't be saved." and only
 "Discard changes"; the copy stays until the user chooses. An error or
 `not-sent`: "Couldn't save the copy", and the same button tries again with
 the same draft id. `session-changed`: Reload only. While it runs, "Saving a
