@@ -7,14 +7,19 @@ import { AppErrorPage } from "./app-error";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
 import {
   countLocalCopiesOfUser,
+  readLastUser,
   writeLastUser,
 } from "~/libs/packages/local-copies/local-copies";
-import { userSignOutAction } from "~/packages/users/users";
+import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
 // Действие выхода ходит в backend и ставит cookie — здесь проверяется только,
-// что страница ошибки его предлагает.
+// что страница ошибки его предлагает. Проверка сессии по умолчанию
+// unavailable: страница ошибки обычно там, где backend лежит.
 vi.mock("~/packages/users/users", () => ({
   userSignOutAction: vi.fn(() => Promise.resolve()),
+  userSessionAction: vi.fn(() =>
+    Promise.resolve({ status: "unavailable" as const }),
+  ),
 }));
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
@@ -104,6 +109,42 @@ describe("AppErrorPage: Sign out и локальные копии", () => {
     });
     expect(await countLocalCopiesOfUser("user-a")).toBe(0);
     expect(await countLocalCopiesOfUser("user-b")).toBe(1);
+  });
+
+  // Ревью безопасности PR #84: сессия жива (backend отвечает) и принадлежит
+  // не тому, кого называет meta, — стираются копии пользователя сессии.
+  it("сессия известна и это не пользователь meta — стёрты копии пользователя сессии, диалог называет его email", async () => {
+    await writeLastUser({ userId: "user-a", email: "ada@example.com" });
+    await seed("user-a", "page-1");
+    await seed("user-b", "page-2");
+    vi.mocked(userSessionAction).mockResolvedValueOnce({
+      status: "success",
+      userId: "user-b",
+      email: "grace@example.com",
+    });
+
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent(
+      "Unsaved changes of grace@example.com in 1 document will be deleted from this browser.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser("user-b")).toBe(0);
+    expect(await countLocalCopiesOfUser("user-a")).toBe(1);
+    expect(await readLastUser()).toEqual({
+      user: { userId: "user-a", email: "ada@example.com" },
+    });
   });
 
   it("пустой meta — форма уходит сразу, без диалога", async () => {

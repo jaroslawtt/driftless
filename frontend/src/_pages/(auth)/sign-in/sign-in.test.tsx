@@ -22,6 +22,44 @@ vi.mock("next/navigation", () => ({
 // Действие ходит в backend и ставит cookie — здесь проверяется только форма.
 vi.mock("~/packages/users/users", () => ({ userSignInAction: vi.fn() }));
 
+// Запись meta.lastUser, которую тест держит: "hold" — до release(),
+// "hang" — не отвечает никогда.
+const lastUserWrite = vi.hoisted(() => ({
+  mode: "real" as "hang" | "hold" | "real",
+  calls: 0,
+  release: (): void => undefined,
+}));
+
+vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/libs/packages/local-copies/local-copies")
+    >();
+
+  return {
+    ...actual,
+    writeLastUser: (
+      user: Parameters<typeof actual.writeLastUser>[0],
+    ): ReturnType<typeof actual.writeLastUser> => {
+      lastUserWrite.calls += 1;
+
+      if (lastUserWrite.mode === "hang") {
+        return new Promise(() => undefined);
+      }
+
+      if (lastUserWrite.mode === "hold") {
+        return new Promise((resolve) => {
+          lastUserWrite.release = (): void => {
+            void actual.writeLastUser(user).then(resolve);
+          };
+        });
+      }
+
+      return actual.writeLastUser(user);
+    },
+  };
+});
+
 // Страница — async server component: её результат рендерится как обычный
 // элемент. searchParams — то, что Next отдаёт уже раскодированным.
 const renderSignInPage = async (
@@ -53,6 +91,8 @@ const signInSucceeds = (): void => {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+  lastUserWrite.mode = "real";
+  lastUserWrite.calls = 0;
 });
 
 afterEach(() => {
@@ -119,6 +159,49 @@ describe("SignInPage", () => {
         user: { userId: "user-a", email: "ada@example.com" },
       });
     });
+  });
+
+  // Ревью безопасности PR #84: переход ждёт записи meta, иначе страница
+  // после входа могла бы прочитать прежнего пользователя.
+  it("переход после входа ждёт записи meta.lastUser", async () => {
+    lastUserWrite.mode = "hold";
+    signInSucceeds();
+    await renderSignInPage();
+
+    submitSignIn();
+
+    await waitFor(() => {
+      expect(lastUserWrite.calls).toBe(1);
+    });
+    expect(replace).not.toHaveBeenCalled();
+
+    lastUserWrite.release();
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
+    });
+    expect(await readLastUser()).toEqual({
+      user: { userId: "user-a", email: "ada@example.com" },
+    });
+  });
+
+  it("запись meta.lastUser не отвечает — переход через 1.5 s всё равно", async () => {
+    lastUserWrite.mode = "hang";
+    signInSucceeds();
+    await renderSignInPage();
+
+    submitSignIn();
+
+    await waitFor(() => {
+      expect(lastUserWrite.calls).toBe(1);
+    });
+    expect(replace).not.toHaveBeenCalled();
+    await waitFor(
+      () => {
+        expect(replace).toHaveBeenCalledWith("/");
+      },
+      { timeout: 3000 },
+    );
   });
 
   it("при ошибке входа meta.lastUser не меняется", async () => {

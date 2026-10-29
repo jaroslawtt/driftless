@@ -22,6 +22,39 @@ vi.mock("next/navigation", () => ({
 // Действие ходит в backend и ставит cookie — здесь проверяется только форма.
 vi.mock("~/packages/users/users", () => ({ userSignUpAction: vi.fn() }));
 
+// Запись meta.lastUser, которую тест держит до release().
+const lastUserWrite = vi.hoisted(() => ({
+  isHeld: false,
+  calls: 0,
+  release: (): void => undefined,
+}));
+
+vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/libs/packages/local-copies/local-copies")
+    >();
+
+  return {
+    ...actual,
+    writeLastUser: (
+      user: Parameters<typeof actual.writeLastUser>[0],
+    ): ReturnType<typeof actual.writeLastUser> => {
+      lastUserWrite.calls += 1;
+
+      if (!lastUserWrite.isHeld) {
+        return actual.writeLastUser(user);
+      }
+
+      return new Promise((resolve) => {
+        lastUserWrite.release = (): void => {
+          void actual.writeLastUser(user).then(resolve);
+        };
+      });
+    },
+  };
+});
+
 // Страница — async server component: её результат рендерится как обычный
 // элемент. searchParams — то, что Next отдаёт уже раскодированным.
 const renderSignUpPage = async (
@@ -57,6 +90,8 @@ const signUpSucceeds = (): void => {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+  lastUserWrite.isHeld = false;
+  lastUserWrite.calls = 0;
 });
 
 afterEach(() => {
@@ -119,6 +154,25 @@ describe("SignUpPage", () => {
       expect(await readLastUser()).toEqual({
         user: { userId: "user-a", email: "ada@example.com" },
       });
+    });
+  });
+
+  it("переход после регистрации ждёт записи meta.lastUser", async () => {
+    lastUserWrite.isHeld = true;
+    signUpSucceeds();
+    await renderSignUpPage();
+
+    submitSignUp();
+
+    await waitFor(() => {
+      expect(lastUserWrite.calls).toBe(1);
+    });
+    expect(replace).not.toHaveBeenCalled();
+
+    lastUserWrite.release();
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
     });
   });
 

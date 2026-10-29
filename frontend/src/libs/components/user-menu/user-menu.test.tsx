@@ -22,10 +22,18 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 // Чтение и удаление, которые не отвечают: подменяются на тест.
 // refreshes — обещания записи meta при монтировании, чтобы дождаться её
 // исхода, а не тиков.
+// session — что ответит проверка сессии (GET /auth/me на сервере):
+// её пользователь, unavailable или "hang" (не отвечает).
 const store = vi.hoisted(() => ({
   hangCount: false,
   hangDelete: false,
+  failDelete: false,
+  failLastUserDelete: false,
   refreshes: [] as Promise<boolean>[],
+  session: "hang" as
+    | "hang"
+    | { status: "success"; userId: string; email: string }
+    | { status: "unavailable" },
 }));
 
 vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
@@ -47,7 +55,15 @@ vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
     ): ReturnType<typeof actual.deleteLocalCopiesOfUser> =>
       store.hangDelete
         ? new Promise(() => undefined)
-        : actual.deleteLocalCopiesOfUser(userId),
+        : store.failDelete
+          ? Promise.resolve(false)
+          : actual.deleteLocalCopiesOfUser(userId),
+    deleteLastUser: (
+      userId: string,
+    ): ReturnType<typeof actual.deleteLastUser> =>
+      store.failLastUserDelete
+        ? Promise.resolve(false)
+        : actual.deleteLastUser(userId),
     refreshLastUser: (
       user: Parameters<typeof actual.refreshLastUser>[0],
     ): ReturnType<typeof actual.refreshLastUser> => {
@@ -95,6 +111,7 @@ const renderMenu = async (): Promise<
       fullName={USER.fullName}
       email={USER.email}
       signOutAction={signOutAction}
+      sessionUserAction={sessionUserAction}
     />,
   );
 
@@ -108,6 +125,19 @@ const renderMenu = async (): Promise<
 
   return signOutAction;
 };
+
+const sessionUserAction = vi.fn(
+  (): Promise<
+    | { status: "success"; userId: string; email: string }
+    | { status: "unavailable" }
+  > => {
+    const { session } = store;
+
+    return session === "hang"
+      ? new Promise(() => undefined)
+      : Promise.resolve(session);
+  },
+);
 
 const getSignOut = (): HTMLElement => {
   return screen.getByRole("menuitem", { name: "Sign out" });
@@ -134,6 +164,9 @@ beforeEach(() => {
   store.hangCount = false;
   store.hangDelete = false;
   store.refreshes = [];
+  store.failDelete = false;
+  store.failLastUserDelete = false;
+  store.session = { status: "success", userId: USER.id, email: USER.email };
 });
 
 afterEach(() => {
@@ -246,6 +279,129 @@ describe("UserMenu: Sign out и локальные копии", () => {
     });
     otherTab.close();
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // Ревью безопасности PR #84: вкладка рисует страницу X, а в браузере уже
+  // вошёл Y (в другой вкладке). Sign out завершает сессию Y — и стирает
+  // копии Y, а не X; диалог называет email Y.
+  it("сессия другого пользователя, чем страница: стёрты копии пользователя сессии, копии пользователя страницы на месте; диалог называет его email", async () => {
+    await seed(USER.id, "page-1");
+    await seed(OTHER_USER_ID, "page-2");
+    await seed(OTHER_USER_ID, "page-3", DRAFT_KEY);
+    await writeLastUser({ userId: OTHER_USER_ID, email: "grace@example.com" });
+    store.session = {
+      status: "success",
+      userId: OTHER_USER_ID,
+      email: "grace@example.com",
+    };
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent(
+      "Unsaved changes of grace@example.com in 2 documents will be deleted from this browser.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser(OTHER_USER_ID)).toBe(0);
+    expect(await countLocalCopiesOfUser(USER.id)).toBe(1);
+    expect(await readLastUser()).toEqual({ user: null });
+  });
+
+  it("проверка сессии unavailable — копии пользователя страницы, диалог без email", async () => {
+    await seed(USER.id, "page-1");
+    await seed(OTHER_USER_ID, "page-2");
+    store.session = { status: "unavailable" };
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent("Changes in 1 document haven't reached the server");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser(USER.id)).toBe(0);
+    expect(await countLocalCopiesOfUser(OTHER_USER_ID)).toBe(1);
+  });
+
+  it("проверка сессии не отвечает — через 1.5 s запасной путь: пользователь страницы", async () => {
+    await seed(USER.id, "page-1");
+    store.session = "hang";
+
+    const signOutAction = await renderMenu();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    fireEvent.click(getSignOut());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    vi.useRealTimers();
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent("Changes in 1 document haven't reached the server");
+    expect(signOutAction).not.toHaveBeenCalled();
+  });
+
+  it("копий нет, удаление записей не удалось — meta всё равно очищена, сообщения нет", async () => {
+    await writeLastUser({ userId: USER.id, email: USER.email });
+    store.failDelete = true;
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await readLastUser()).toEqual({ user: null });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("копий нет, не удалось ни удаление записей, ни meta — сообщение, как с копиями", async () => {
+    await writeLastUser({ userId: USER.id, email: USER.email });
+    store.failDelete = true;
+    store.failLastUserDelete = true;
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(toast.error).toHaveBeenCalledWith(
+      "Unsent changes couldn't be deleted from this browser",
+      expect.objectContaining({
+        description: "Sign in and sign out again to delete them.",
+      }),
+    );
   });
 
   it("IndexedDB недоступен — форма уходит сразу, без диалога и без сообщения", async () => {

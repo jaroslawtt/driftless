@@ -12,6 +12,7 @@ import { type LocalCopyKey, type LocalCopyWriter } from "./libs/types/types";
 import {
   countLocalCopiesOfUser,
   createLocalCopyWriter,
+  deleteLastUser,
   deleteLocalCopiesOfUser,
   readLastUser,
   refreshLastUser,
@@ -811,6 +812,38 @@ describe("local-copies: Sign out", () => {
     expect(await readLastUser()).toEqual({ user: grace });
   });
 
+  // Ревью безопасности PR #84: meta этого пользователя уходит отдельной
+  // операцией, даже когда удаление записей не удалось.
+  it("deleteLastUser: удаляет meta только этого пользователя; удаление записей упало — meta всё равно очищена", async () => {
+    const ada = { userId: USER_ID, email: "ada@example.com" };
+
+    await writeLastUser(ada);
+    expect(await deleteLastUser(OTHER_USER_ID)).toBe(true);
+    expect(await readLastUser()).toEqual({ user: ada });
+
+    await seedFor(USER_ID, "page-1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const deleteRecords = IDBObjectStore.prototype.delete;
+
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (
+      this: IDBObjectStore,
+      query: IDBKeyRange | IDBValidKey,
+    ) {
+      if (this.name === "copies") {
+        throw new DOMException("quota", "QuotaExceededError");
+      }
+
+      return deleteRecords.call(this, query);
+    });
+
+    expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(false);
+    expect(await readLastUser()).toEqual({ user: ada });
+    expect(await deleteLastUser(USER_ID)).toBe(true);
+    expect(await readLastUser()).toEqual({ user: null });
+    expect(getUserIds(await readRaw("copies"))).toEqual([USER_ID]);
+  });
+
   it("meta не по схеме — пользователя нет", async () => {
     await writeLastUser({ userId: USER_ID, email: "ada@example.com" });
 
@@ -848,5 +881,6 @@ describe("local-copies: Sign out", () => {
     expect(
       await refreshLastUser({ userId: USER_ID, email: "ada@example.com" }),
     ).toBe(false);
+    expect(await deleteLastUser(USER_ID)).toBe(false);
   });
 });
