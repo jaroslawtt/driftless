@@ -337,8 +337,9 @@ user delete). A session token is 32 random bytes from
 raw token leaves the backend once, in the sign-up or sign-in response
 (`AuthSessionResponseDto`). Each frontend server action checks that response
 against `authSessionResponseValidationSchema` (a mismatch becomes the generic
-error result) and maps it to the client DTO `{ message, email }`, so the token
-never reaches the browser.
+error result) and maps it to the client DTO `{ message, userId, email }`
+(the user's id is no secret: the form writes it as the local copies' last
+signed-in user), so the token never reaches the browser.
 
 The third table is `documents` (`backend/src/packages/documents/`: model,
 entity, repository, service, controller; ADR-0007): `owner_id` (cascades on
@@ -1469,7 +1470,8 @@ database `driftless-local-copies` v1. The package is the writer
 (`libs/packages/local-copy-notice/`); its barrel exports only
 `createLocalCopyWriter`, `readLocalCopies`, `isLocalCopyStorageAvailable`,
 `LOCAL_COPY_ORIGIN`, Sign out's `countLocalCopiesOfUser`,
-`deleteLocalCopiesOfUser`, `readLastUser`, `writeLastUser` and the types. What is read back is checked with Zod
+`deleteLocalCopiesOfUser`, `readLastUser`, `writeLastUser`,
+`refreshLastUser` and the types. What is read back is checked with Zod
 schemas (`libs/validation-schemas/`: Yjs client ids non-negative integers,
 updates bytes); a head or an entry off them is no record. Store `copies` holds a record's head
 (key `[userId, documentKey, pageId]`: the signed-in user's id,
@@ -1566,8 +1568,17 @@ focus goes back to "Sign out"). "Sign out anyway", and a count of 0
 without asking, call `deleteLocalCopiesOfUser`: `{ type: "signed-out",
 userId }` to the tab's own writers and over the `BroadcastChannel` to the
 other tabs, whose writers of that user stop for good and delete their own
-record (`onSignedOut`; a holding page's writer listens too, so its "Save
-as a copy" goes), then one transaction deletes every head and update of
+record (a holding page's writer listens too, so its "Save as a copy"
+goes) and tell their page once (`createLocalCopyWriter`'s `onSignedOut`):
+the page stops for good with the final status `signed-out`, "You signed
+out in another tab." and Reload only, as for `session-changed` — the
+editor read-only, its connection failed with that status (its next ticket
+would have no session; before this it went "Offline" for good), no
+create, no write, no connection opened later, no "Leave site?" on close;
+the writer never starts again, a reload makes a new provider. A stored
+document's page, a draft's, a viewer's (`ConnectionStatus`) and the Trash
+banner ("This document is in Trash. You signed out in another tab." +
+Reload) all show it. Then one transaction deletes every head and update of
 the user (key range `[userId]`…`[userId, []]`) and `meta.lastUser` if it
 names them. Only then does the form go (`requestSubmit`, or the action in
 a transition if the menu closed meanwhile): after the action's redirect
@@ -1581,9 +1592,14 @@ form goes, and a sonner toast (10 s, from the root layout, so it shows on
 deleted or told then: the user was not warned), "Unsent changes couldn't
 be deleted from this browser" / "Sign in and sign out again to delete
 them." when the delete did. No IndexedDB at all: the form goes at once,
-silently. The error page has no user: `UserMenu` (on every page that
-draws `AppSidebar`, which now takes `userId`) writes `{ userId, email }`
-to `meta.lastUser` on mount, and the error page's form reads it; its
+silently. The error page has no user: sign-in and sign-up write `{
+userId, email }` to `meta.lastUser` from the browser after the action
+(`writeLastUser`, over any earlier user, not awaited), and `UserMenu` (on
+every page that draws `AppSidebar`, which now takes `userId`) fills it on
+mount only while it is empty or names the same user (`refreshLastUser`,
+read and write in one transaction), so a page drawn for an earlier user
+(Back, a tab left open) never replaces whoever signed in last. The error
+page's form reads it; its
 dialog names the email ("Unsaved changes of <email> in N documents will be
 deleted from this browser."), since `meta` may name a user other than the
 one whose cookie is signed out. No `lastUser`: the form goes at once.
