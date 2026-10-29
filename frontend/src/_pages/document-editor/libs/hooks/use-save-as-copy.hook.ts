@@ -3,9 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LOCAL_COPIES_READ_TIMEOUT } from "../constants/constants";
 import { buildDocumentCopy } from "../helpers/build-document-copy.helper";
 import { createDraftKey } from "../helpers/create-draft-key.helper";
-import { settleWithin } from "../helpers/settle-within.helper";
 import { type DocumentCopyStatus } from "../types/types";
-import { getDocumentPath } from "~/libs/helpers/helpers";
+import { getDocumentPath, settleWithin } from "~/libs/helpers/helpers";
 import { type LocalCopyWriter } from "~/libs/packages/local-copies/local-copies";
 import {
   type DocumentCreateActionResult,

@@ -38,7 +38,6 @@ import {
   createDraftKey,
   isCollaborationFinal,
   reloadPage,
-  settleWithin,
 } from "../../helpers/helpers";
 import { useSaveAsCopy } from "../../hooks/hooks";
 import {
@@ -48,7 +47,7 @@ import {
   type StoredDocument,
 } from "../../types/types";
 import { AppRoute } from "~/libs/enums/enums";
-import { getDocumentPath } from "~/libs/helpers/helpers";
+import { getDocumentPath, settleWithin } from "~/libs/helpers/helpers";
 import {
   createLocalCopyWriter,
   isLocalCopyStorageAvailable,
