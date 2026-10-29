@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignUpForm } from "../libs/components/components";
 import { SignUpPage } from "./sign-up";
+import {
+  readLastUser,
+  writeLastUser,
+} from "~/libs/packages/local-copies/local-copies";
 import { userSignUpAction } from "~/packages/users/users";
 
 // Форма после успешного входа уводит на главную через useRouter, а вне App
@@ -40,9 +47,17 @@ const submitSignUp = (): void => {
 const signUpSucceeds = (): void => {
   vi.mocked(userSignUpAction).mockResolvedValue({
     status: "success",
-    data: { message: "Account created successfully", email: "ada@example.com" },
+    data: {
+      message: "Account created successfully",
+      userId: "user-a",
+      email: "ada@example.com",
+    },
   });
 };
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+});
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -89,6 +104,21 @@ describe("SignUpPage", () => {
 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/");
+    });
+  });
+
+  // Последний вошедший пользователь (ADR-0014, решение 7; ревью PR #84).
+  it("после регистрации meta.lastUser — новый пользователь, поверх прежнего", async () => {
+    await writeLastUser({ userId: "user-b", email: "grace@example.com" });
+    signUpSucceeds();
+    await renderSignUpPage();
+
+    submitSignUp();
+
+    await waitFor(async () => {
+      expect(await readLastUser()).toEqual({
+        user: { userId: "user-a", email: "ada@example.com" },
+      });
     });
   });
 

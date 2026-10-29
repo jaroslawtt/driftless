@@ -14,6 +14,7 @@ import {
   createLocalCopyWriter,
   deleteLocalCopiesOfUser,
   readLastUser,
+  refreshLastUser,
   writeLastUser,
 } from "./local-copies.package";
 
@@ -784,6 +785,32 @@ describe("local-copies: Sign out", () => {
     expect(await readRaw("meta")).toEqual([]);
   });
 
+  // Ревью PR #84: страница, нарисованная для прежнего пользователя (Back,
+  // открытая вкладка), не затирает того, кто вошёл позже.
+  it("refreshLastUser: пишет в пустую meta и обновляет того же userId; другого пользователя не трогает", async () => {
+    const ada = { userId: USER_ID, email: "ada@example.com" };
+    const grace = { userId: OTHER_USER_ID, email: "grace@example.com" };
+
+    expect(await refreshLastUser(ada)).toBe(true);
+    expect(await readLastUser()).toEqual({ user: ada });
+
+    expect(
+      await refreshLastUser({ userId: USER_ID, email: "ada@new.example" }),
+    ).toBe(true);
+    expect(await readLastUser()).toEqual({
+      user: { userId: USER_ID, email: "ada@new.example" },
+    });
+
+    expect(await refreshLastUser(grace)).toBe(false);
+    expect(await readLastUser()).toEqual({
+      user: { userId: USER_ID, email: "ada@new.example" },
+    });
+
+    // Вход пишет поверх кого угодно.
+    expect(await writeLastUser(grace)).toBe(true);
+    expect(await readLastUser()).toEqual({ user: grace });
+  });
+
   it("meta не по схеме — пользователя нет", async () => {
     await writeLastUser({ userId: USER_ID, email: "ada@example.com" });
 
@@ -817,6 +844,9 @@ describe("local-copies: Sign out", () => {
     expect(await readLastUser()).toBeNull();
     expect(
       await writeLastUser({ userId: USER_ID, email: "ada@example.com" }),
+    ).toBe(false);
+    expect(
+      await refreshLastUser({ userId: USER_ID, email: "ada@example.com" }),
     ).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/loca
 import {
   countLocalCopiesOfUser,
   readLastUser,
+  writeLastUser,
 } from "~/libs/packages/local-copies/local-copies";
 
 // Sign out в меню пользователя (тикет offline-resilience/04, ADR-0014,
@@ -19,9 +20,12 @@ import {
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 // Чтение и удаление, которые не отвечают: подменяются на тест.
+// refreshes — обещания записи meta при монтировании, чтобы дождаться её
+// исхода, а не тиков.
 const store = vi.hoisted(() => ({
   hangCount: false,
   hangDelete: false,
+  refreshes: [] as Promise<boolean>[],
 }));
 
 vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
@@ -44,6 +48,15 @@ vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
       store.hangDelete
         ? new Promise(() => undefined)
         : actual.deleteLocalCopiesOfUser(userId),
+    refreshLastUser: (
+      user: Parameters<typeof actual.refreshLastUser>[0],
+    ): ReturnType<typeof actual.refreshLastUser> => {
+      const refresh = actual.refreshLastUser(user);
+
+      store.refreshes.push(refresh);
+
+      return refresh;
+    },
   };
 });
 
@@ -120,6 +133,7 @@ beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
   store.hangCount = false;
   store.hangDelete = false;
+  store.refreshes = [];
 });
 
 afterEach(() => {
@@ -130,7 +144,7 @@ afterEach(() => {
 });
 
 describe("UserMenu: Sign out и локальные копии", () => {
-  it("пишет последнего вошедшего пользователя в meta", async () => {
+  it("пустая meta — пишет этого пользователя", async () => {
     await renderMenu();
 
     await vi.waitFor(async () => {
@@ -138,6 +152,22 @@ describe("UserMenu: Sign out и локальные копии", () => {
         user: { userId: USER.id, email: USER.email },
       });
     });
+  });
+
+  // Ревью PR #84: страница, нарисованная для прежнего пользователя (Back,
+  // вкладка, открытая до входа другого), не затирает того, кто вошёл позже;
+  // последнего пишет вход.
+  it("meta называет другого пользователя — монтирование её не трогает", async () => {
+    const other = { userId: OTHER_USER_ID, email: "grace@example.com" };
+
+    await writeLastUser(other);
+    await renderMenu();
+    await vi.waitFor(() => {
+      expect(store.refreshes).toHaveLength(1);
+    });
+
+    expect(await store.refreshes[0]).toBe(false);
+    expect(await readLastUser()).toEqual({ user: other });
   });
 
   it("без копий — форма уходит сразу, диалога нет", async () => {
