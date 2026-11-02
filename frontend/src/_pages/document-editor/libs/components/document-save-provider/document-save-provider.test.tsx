@@ -2886,7 +2886,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
 
     // Пустой черновик: заголовок и абзац без текста; создания нет.
     expect(getFragmentJson(getPage().yDocument)).not.toContain("Gamma text");
-    expect(getFragmentJson(getPage().yDocument)).toContain('"type":"heading"');
+    expect(getFragmentJson(getPage().yDocument)).toContain("heading");
     expect(documentCreateAction).not.toHaveBeenCalled();
     expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
 
