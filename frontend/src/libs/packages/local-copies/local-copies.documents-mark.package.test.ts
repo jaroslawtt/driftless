@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { announceLocalCopiesChanged } from "./libs/packages/local-copy-notice/local-copy-notice";
 import { createLocalCopy } from "./libs/packages/local-copy-store/local-copy-store";
 import { type LocalCopyKey } from "./libs/types/types";
 import {
@@ -11,7 +12,6 @@ import {
 import {
   CREATE_DELAY,
   createWriter,
-  createWritten,
   DOCUMENT_KEY,
   flush,
   read,
@@ -47,6 +47,16 @@ describe("local-copies: пометка на экране Documents", () => {
     });
   };
 
+  // Слушатели и каналы «другой вкладки» снимаются после теста, даже если
+  // он упал.
+  const teardowns: (() => void)[] = [];
+
+  afterEach(() => {
+    for (const teardown of teardowns.splice(0)) {
+      teardown();
+    }
+  });
+
   // Слушатели этой вкладки и сообщения, которые слышит другая вкладка.
   const listen = (
     userId = USER_ID,
@@ -75,14 +85,18 @@ describe("local-copies: пометка на экране Documents", () => {
       },
     });
 
+    const stop = (): void => {
+      stopListening();
+      channel.close();
+    };
+
+    teardowns.push(stop);
+
     return {
       changes: (): number => changes,
       signOuts: (): number => signOuts,
       otherTab,
-      stop: (): void => {
-        stopListening();
-        channel.close();
-      },
+      stop,
     };
   };
 
@@ -137,7 +151,6 @@ describe("local-copies: пометка на экране Documents", () => {
     await vi.waitFor(() => {
       expect(heard.otherTab).toEqual([CHANGED, CHANGED]);
     });
-    heard.stop();
   });
 
   it("changed: запись, снятая до своей секунды, ничего не сообщает", async () => {
@@ -151,11 +164,13 @@ describe("local-copies: пометка на экране Documents", () => {
 
     expect(heard.changes()).toBe(0);
     expect(await readPages()).toEqual([]);
-    heard.stop();
   });
 
-  it("changed: страница перехватила запись (adopt) — сообщает", async () => {
-    await createWritten();
+  it("changed: страница перехватила запись (adopt) — сообщает ровно один раз", async () => {
+    // Запись другой страницы лежит в store без писателя: перехватчику
+    // некому переписать её через onTaken, так что единственное `changed` —
+    // от самого adopt.
+    await seedFor(USER_ID, "page-1", DOCUMENT_KEY);
 
     const [taken] = await read();
     const heard = listen();
@@ -163,12 +178,28 @@ describe("local-copies: пометка на экране Documents", () => {
 
     second.adopt({ applied: taken === undefined ? [] : [taken], rejected: [] });
     await flush();
-
-    expect(heard.changes()).toBeGreaterThanOrEqual(1);
+    // Дождаться сообщения по каналу и убедиться, что за ним ничего нет:
+    // маркер идёт тем же каналом позже любого лишнего `changed`.
+    announceLocalCopiesChanged(OTHER_USER_ID);
     await vi.waitFor(() => {
-      expect(heard.otherTab).toContainEqual(CHANGED);
+      expect(heard.otherTab).toContainEqual({
+        type: "changed",
+        userId: OTHER_USER_ID,
+      });
     });
-    heard.stop();
+
+    expect(heard.changes()).toBe(1);
+    // Среди сообщений канала есть и `taken` от adopt; считаем `changed`.
+    expect(
+      heard.otherTab.filter(
+        (message) =>
+          typeof message === "object" &&
+          message !== null &&
+          "type" in message &&
+          message.type === "changed",
+      ),
+    ).toEqual([CHANGED, { type: "changed", userId: OTHER_USER_ID }]);
+    expect(await readPages()).toEqual(["page-2"]);
   });
 
   it("changed: черновик не сообщает; перенос записи под document:<id> — сообщает", async () => {
@@ -200,13 +231,15 @@ describe("local-copies: пометка на экране Documents", () => {
     await vi.waitFor(() => {
       expect(heard.otherTab).toEqual([CHANGED]);
     });
-    heard.stop();
   });
 
   it("сообщения другой вкладки: changed и signed-out своего пользователя слышны, другого — нет; после stop — ничего", async () => {
     const heard = listen();
     const otherTab = new BroadcastChannel("driftless-local-copies");
 
+    teardowns.push(() => {
+      otherTab.close();
+    });
     otherTab.postMessage({ type: "changed", userId: OTHER_USER_ID });
     otherTab.postMessage({ type: "signed-out", userId: OTHER_USER_ID });
     otherTab.postMessage({ type: "changed", userId: USER_ID });
@@ -227,7 +260,6 @@ describe("local-copies: пометка на экране Documents", () => {
 
     expect(heard.changes()).toBe(1);
     expect(heard.signOuts()).toBe(1);
-    otherTab.close();
   });
 
   it("Sign out в этой вкладке: слушатель этого пользователя слышит signed-out", async () => {
@@ -237,7 +269,5 @@ describe("local-copies: пометка на экране Documents", () => {
     expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(true);
     expect(heard.signOuts()).toBe(1);
     expect(other.signOuts()).toBe(0);
-    heard.stop();
-    other.stop();
   });
 });

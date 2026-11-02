@@ -1,6 +1,7 @@
 import { IDBDatabase, IDBObjectStore } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { announceLocalCopiesChanged } from "./libs/packages/local-copy-notice/local-copy-notice";
 import { createLocalCopy } from "./libs/packages/local-copy-store/local-copy-store";
 import { type LocalCopyKey, type LocalCopyWriter } from "./libs/types/types";
 import {
@@ -24,6 +25,23 @@ import {
 } from "./local-copies.test-helpers";
 
 useWriterTestEnvironment();
+
+// Каналы «другой вкладки» закрываются после теста, даже если он упал.
+const openTabs: BroadcastChannel[] = [];
+
+const openOtherTab = (): BroadcastChannel => {
+  const tab = new BroadcastChannel("driftless-local-copies");
+
+  openTabs.push(tab);
+
+  return tab;
+};
+
+afterEach(() => {
+  for (const tab of openTabs.splice(0)) {
+    tab.close();
+  }
+});
 
 // Sign out (тикет offline-resilience/04, ADR-0014, решение 7): все записи
 // пользователя — головы и обновления — стираются одной транзакцией, страницы
@@ -123,7 +141,7 @@ describe("local-copies: Sign out", () => {
   });
 
   it("deleteLocalCopiesOfUser: страница этого пользователя в этой вкладке больше ничего не пишет; страница другого пишет дальше; другие вкладки слышат signed-out", async () => {
-    const otherTab = new BroadcastChannel("driftless-local-copies");
+    const otherTab = openOtherTab();
     const heard: unknown[] = [];
 
     otherTab.onmessage = (event: MessageEvent<unknown>): void => {
@@ -154,9 +172,25 @@ describe("local-copies: Sign out", () => {
         { type: "signed-out", userId: USER_ID },
       ]);
     });
-    otherTab.close();
 
     expect(writer.hasCopy()).toBe(false);
+
+    // Удаление записи страницей после signed-out ничего не сообщает
+    // (экран Documents уже снял пометки сам). collect() ждёт очередь
+    // писателя, то есть это удаление; сообщение-маркер идёт по тому же
+    // каналу позже любого лишнего `changed`, так что список до него
+    // полон.
+    await writer.collect();
+    announceLocalCopiesChanged(OTHER_USER_ID);
+    await vi.waitFor(() => {
+      expect(heard).toContainEqual({ type: "changed", userId: OTHER_USER_ID });
+    });
+
+    expect(heard).toEqual([
+      { type: "changed", userId: USER_ID },
+      { type: "signed-out", userId: USER_ID },
+      { type: "changed", userId: OTHER_USER_ID },
+    ]);
 
     // Правка после signed-out: запись страницы не появляется. collect()
     // ждёт всю очередь писателя, так что проверка ниже идёт после любой
