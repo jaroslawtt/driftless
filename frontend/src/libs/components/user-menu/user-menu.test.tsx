@@ -6,9 +6,12 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserMenu } from "./user-menu";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import * as Y from "yjs";
 import {
   countLocalCopiesOfUser,
+  createLocalCopyWriter,
   readLastUser,
+  readLocalCopies,
   writeLastUser,
 } from "~/libs/packages/local-copies/local-copies";
 
@@ -23,15 +26,21 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 // refreshes — обещания записи meta при монтировании, чтобы дождаться её
 // исхода, а не тиков.
 // session — что ответит проверка сессии (GET /auth/me на сервере):
-// её пользователь, unavailable или "hang" (не отвечает).
+// её пользователь, unavailable, "hang" (не отвечает), "reject" (вызов
+// server action отклонён: сеть, устаревший id действия после deploy) или
+// "hold" (ответ ждёт releaseSession). deletes — чьи записи удалялись.
 const store = vi.hoisted(() => ({
   hangCount: false,
   hangDelete: false,
   failDelete: false,
   failLastUserDelete: false,
   refreshes: [] as Promise<boolean>[],
+  deletes: [] as string[],
+  releaseSession: (): void => undefined,
   session: "hang" as
     | "hang"
+    | "hold"
+    | "reject"
     | { status: "success"; userId: string; email: string }
     | { status: "unavailable" },
 }));
@@ -52,12 +61,15 @@ vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
         : actual.countLocalCopiesOfUser(userId),
     deleteLocalCopiesOfUser: (
       userId: string,
-    ): ReturnType<typeof actual.deleteLocalCopiesOfUser> =>
-      store.hangDelete
+    ): ReturnType<typeof actual.deleteLocalCopiesOfUser> => {
+      store.deletes.push(userId);
+
+      return store.hangDelete
         ? new Promise(() => undefined)
         : store.failDelete
           ? Promise.resolve(false)
-          : actual.deleteLocalCopiesOfUser(userId),
+          : actual.deleteLocalCopiesOfUser(userId);
+    },
     deleteLastUser: (
       userId: string,
     ): ReturnType<typeof actual.deleteLastUser> =>
@@ -133,9 +145,23 @@ const sessionUserAction = vi.fn(
   > => {
     const { session } = store;
 
-    return session === "hang"
-      ? new Promise(() => undefined)
-      : Promise.resolve(session);
+    if (session === "hang") {
+      return new Promise(() => undefined);
+    }
+
+    if (session === "reject") {
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+
+    if (session === "hold") {
+      return new Promise((resolve) => {
+        store.releaseSession = (): void => {
+          resolve({ status: "success", userId: USER.id, email: USER.email });
+        };
+      });
+    }
+
+    return Promise.resolve(session);
   },
 );
 
@@ -166,7 +192,9 @@ beforeEach(() => {
   store.refreshes = [];
   store.failDelete = false;
   store.failLastUserDelete = false;
+  store.deletes = [];
   store.session = { status: "success", userId: USER.id, email: USER.email };
+  sessionUserAction.mockClear();
 });
 
 afterEach(() => {
@@ -203,8 +231,32 @@ describe("UserMenu: Sign out и локальные копии", () => {
     expect(await readLastUser()).toEqual({ user: other });
   });
 
-  it("без копий — форма уходит сразу, диалога нет", async () => {
+  it("без копий — форма уходит сразу, диалога нет; signed-out всё равно разослан, удаление записей всё равно идёт", async () => {
     await seed(OTHER_USER_ID, "page-1");
+
+    // Страница этого пользователя с правкой, чья запись ещё ждёт своей
+    // секунды (CREATE_DELAY): копий пока нет, счёт — 0.
+    const document = new Y.Doc();
+
+    document.getText("t").insert(0, "typed");
+
+    const writer = createLocalCopyWriter({
+      key: { userId: USER.id, documentKey: DOCUMENT_KEY, pageId: "waiting" },
+      document,
+      knownClientIds: new Set([document.clientID]),
+      schemaVersion: "v1",
+      onStateChange: () => undefined,
+    });
+
+    writer.attach();
+    writer.save(null);
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+    const heard: unknown[] = [];
+
+    otherTab.onmessage = (event: MessageEvent<unknown>): void => {
+      heard.push(event.data);
+    };
 
     const signOutAction = await renderMenu();
 
@@ -214,8 +266,69 @@ describe("UserMenu: Sign out и локальные копии", () => {
       expect(signOutAction).toHaveBeenCalledOnce();
     });
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(store.deletes).toEqual([USER.id]);
+    await vi.waitFor(() => {
+      expect(heard).toEqual([{ type: "signed-out", userId: USER.id }]);
+    });
+    otherTab.close();
+
+    // Ожидавшая запись не появляется и после того, как её секунда прошла
+    // бы: createNow её бы сделал, collect() ждёт всю очередь писателя.
+    writer.createNow();
+    await writer.collect();
+    writer.detach();
+
+    expect(
+      await readLocalCopies({ userId: USER.id, documentKey: DOCUMENT_KEY }),
+    ).toEqual([]);
     expect(await countLocalCopiesOfUser(OTHER_USER_ID)).toBe(1);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  // Ревью PR #84: вызов server action может быть отклонён (сеть, id
+  // действия, устаревший после deploy). Sign out не застревает: запасной
+  // путь — пользователь страницы, форма уходит.
+  it("проверка сессии отклонена — запасной путь: пользователь страницы, форма уходит", async () => {
+    await seed(USER.id, "page-1");
+    await seed(OTHER_USER_ID, "page-2");
+    store.session = "reject";
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent("Changes in 1 document haven't reached the server");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser(USER.id)).toBe(0);
+    expect(await countLocalCopiesOfUser(OTHER_USER_ID)).toBe(1);
+  });
+
+  it("второе нажатие Sign out, пока идёт проверка, ничего не добавляет: форма уходит один раз", async () => {
+    store.session = "hold";
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+    fireEvent.click(getSignOut());
+
+    expect(sessionUserAction).toHaveBeenCalledOnce();
+
+    store.releaseSession();
+
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+    expect(store.deletes).toEqual([USER.id]);
+    expect(sessionUserAction).toHaveBeenCalledOnce();
   });
 
   it("с копиями — диалог; Cancel: копии на месте, форма не отправлена, фокус на Sign out", async () => {
