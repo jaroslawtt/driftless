@@ -1774,7 +1774,15 @@ signed out, or the session is another user's: draft or connection status
 shows the choice beside the draft's status, and after the document exists
 too (a draft brought back from its copy is created at once, and the choice
 must stay): "Unsaved changes from another tab or an earlier version of
-this draft." with "Save as a copy" and "Discard changes"; then the
+this draft." with "Save as a copy" and "Discard changes" in a
+`role="group"` named "Changes from another tab". Their accessible names
+are "Save as a copy of changes from another tab" and "Discard changes from
+another tab" (the visible text begins the name), because the page's own
+copy can show its "Save as a copy" and "Discard changes" beside them on a
+final status; that pair is a group named "Changes of this page"
+(`StatusView`, whenever it has either button). The hint and "Saving a
+copy…" sit in a persistent `role="status"` span, the error texts in a
+persistent `role="alert"` span of the same group; then the
 statuses of Save as a copy as for a document's copy ("Saving a copy…",
 "Couldn't save the copy" with the same button, "This copy can't be saved."
 with Discard changes only, "You're signed in as another user now." with

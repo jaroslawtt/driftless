@@ -114,6 +114,15 @@ const COPY_LABEL = {
 const ABANDONED_DRAFT_LABEL =
   "Unsaved changes from another tab or an earlier version of this draft.";
 
+// Two choices can stand side by side on the draft page, over different
+// records: the page's own copy (a refusal for good) and the abandoned
+// ones. Their groups and buttons are named apart; the visible text stays
+// short and begins the accessible name (label in name).
+const OWN_COPY_GROUP_LABEL = "Changes of this page";
+const ABANDONED_COPY_GROUP_LABEL = "Changes from another tab";
+const ABANDONED_SAVE_LABEL = "Save as a copy of changes from another tab";
+const ABANDONED_DISCARD_LABEL = "Discard changes from another tab";
+
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
 const isFinalStatus = (
@@ -192,8 +201,17 @@ const StatusView: FC<StatusViewProperties> = ({
   onSaveCopy = null,
   onDiscard = null,
 }) => {
+  // The page's own copy's choice is a group of its own: the abandoned
+  // draft records' choice (AbandonedDraftCopy) can stand beside it.
+  const hasCopyChoice = onSaveCopy !== null || onDiscard !== null;
+
   return (
-    <div className="flex items-center gap-2">
+    <div
+      className="flex items-center gap-2"
+      {...(hasCopyChoice
+        ? { role: "group", "aria-label": OWN_COPY_GROUP_LABEL }
+        : {})}
+    >
       {/* One of the two is empty; the alert stays in the page either way. */}
       <span className="text-[12.5px] text-muted-foreground">
         {progress}
@@ -464,19 +482,27 @@ const AbandonedDraftCopy: FC = () => {
     : COPY_LABEL[abandonedCopyStatus];
 
   return (
-    <div className="flex items-center gap-2">
+    <div
+      role="group"
+      aria-label={ABANDONED_COPY_GROUP_LABEL}
+      className="flex items-center gap-2"
+    >
+      {/* Both live regions stay in the page through the statuses, so each
+          change is announced where it appears. */}
       <span className="max-w-[18rem] text-[12.5px] leading-tight text-muted-foreground">
-        {isIdle || abandonedCopyStatus === "saving" ? (
-          label
-        ) : (
-          <span role="alert">{label}</span>
-        )}
+        <span role="status">
+          {isIdle || abandonedCopyStatus === "saving" ? label : ""}
+        </span>
+        <span role="alert">
+          {isIdle || abandonedCopyStatus === "saving" ? "" : label}
+        </span>
       </span>
       {canSaveCopy && (
         <Button
           type="button"
           variant="outline"
           className={ACTION_CLASS}
+          aria-label={ABANDONED_SAVE_LABEL}
           onClick={saveAbandonedCopy}
         >
           Save as a copy
@@ -497,6 +523,7 @@ const AbandonedDraftCopy: FC = () => {
           type="button"
           variant="outline"
           className={ACTION_CLASS}
+          aria-label={ABANDONED_DISCARD_LABEL}
           onClick={discardAbandonedCopy}
         >
           Discard changes
