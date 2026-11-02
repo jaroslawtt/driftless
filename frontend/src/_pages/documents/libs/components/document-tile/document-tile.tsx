@@ -22,7 +22,11 @@ type Properties = {
 // while a screen reader hears one link; the tile shows the link's keyboard
 // focus as its own ring, and in forced colours, which draws no box-shadow,
 // as an outline. On hover the tile's border darkens, it gets a shadow and,
-// unless the user asks for less motion, rises by 1px.
+// unless the user asks for less motion, rises by 1px. Tailwind 4 writes
+// -translate-y-px as the `translate` property, so that is what the
+// transition lists, not `transform`. The tile has moved up by then, and a
+// pointer on its last pixel would be outside it and drop it again, over
+// and over: a 1px strip under the tile (`before:top-full`) keeps the hover.
 //
 // The footer of the user's own document has the user's avatar. A document
 // shared with the user has its owner's avatar and the design's "Shared"
@@ -34,13 +38,19 @@ type Properties = {
 // was deleted, in two lines: the order of that list. It is the user's own,
 // so the avatar would add nothing.
 //
-// The "Unsent changes" badge (ADR-0014, decision 9) follows the title,
-// outside the link, whose name stays the title. The title row is one line
-// of fixed height, so the badge, which shows once the browser has read the
-// store, only cuts the title shorter: nothing below it moves.
+// The "Unsent changes" badge (ADR-0014, decision 9; owner's decision of
+// 2026-11-03) is a row of its own between the excerpt and the footer, after
+// the title in the document order and outside the link, whose name stays
+// the title. The row exists only while the badge shows, so the title stays
+// whole; the badge shows once the browser has read the store, after mount,
+// and a marked tile is 30px taller than it was (the badge's 20px and one
+// gap). The grid's rows are as tall as their tallest tile, so the tiles
+// beside it grow with it, their footers staying at the bottom
+// (`mt-auto`); the rows below move down by the same 30px once.
 //
 // The excerpt keeps two lines of room whether the document has text or not.
-// An empty one says nothing, not "Empty document": the excerpt is also
+// A word with no spaces, a long URL, wraps (`break-words`) rather than
+// being cut at the tile's edge. An empty one says nothing, not "Empty document": the excerpt is also
 // empty for a document whose only text is code, and for one saved before
 // it was filled. It is not a flex-1 box taller than its clamp (Chrome would
 // then show the start of a third line under the ellipsis): the footer's
@@ -94,7 +104,7 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
   return (
     <li
       data-slot="document-tile"
-      className="group/tile relative flex min-h-[140px] flex-col gap-2.5 rounded-[10px] border bg-background px-3.5 pt-3.5 pb-3 hover:border-foreground-300 hover:shadow-[0_4px_14px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow,transform] motion-safe:duration-150 motion-safe:hover:-translate-y-px forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
+      className="group/tile relative flex min-h-[140px] flex-col gap-2.5 rounded-[10px] border bg-background px-3.5 pt-3.5 pb-3 before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_4px_14px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow,translate] motion-safe:duration-150 motion-safe:hover:-translate-y-px forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
     >
       <div
         className={cn("flex h-5 items-center gap-1.5", isOwn && "pr-[18px]")}
@@ -110,14 +120,14 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
         >
           {document.title}
         </Link>
-        <UnsentChangesBadge documentId={document.id} />
       </div>
       <p
         data-slot="document-tile-excerpt"
-        className="line-clamp-2 min-h-[37.5px] text-[12.5px] leading-normal text-foreground-600"
+        className="line-clamp-2 min-h-[37.5px] break-words text-[12.5px] leading-normal text-foreground-600"
       >
         {document.excerpt}
       </p>
+      <UnsentChangesBadge documentId={document.id} className="self-start" />
       {renderFooter()}
       {isOwn && (
         <DocumentRowMenu
