@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -22,9 +28,11 @@ vi.mock("next/navigation", () => ({
 // Действие ходит в backend и ставит cookie — здесь проверяется только форма.
 vi.mock("~/packages/users/users", () => ({ userSignUpAction: vi.fn() }));
 
-// Запись meta.lastUser, которую тест держит до release().
+// Запись meta.lastUser, которую тест держит до release(); isHanging — не
+// отвечает никогда.
 const lastUserWrite = vi.hoisted(() => ({
   isHeld: false,
+  isHanging: false,
   calls: 0,
   release: (): void => undefined,
 }));
@@ -41,6 +49,10 @@ vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
       user: Parameters<typeof actual.writeLastUser>[0],
     ): ReturnType<typeof actual.writeLastUser> => {
       lastUserWrite.calls += 1;
+
+      if (lastUserWrite.isHanging) {
+        return new Promise(() => undefined);
+      }
 
       if (!lastUserWrite.isHeld) {
         return actual.writeLastUser(user);
@@ -91,10 +103,24 @@ const signUpSucceeds = (): void => {
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
   lastUserWrite.isHeld = false;
+  lastUserWrite.isHanging = false;
   lastUserWrite.calls = 0;
 });
 
+// Микрозадачи (ответ действия, проверка формы), пока условие не выполнится,
+// не двигая поддельное время.
+const flushUntil = async (check: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 100 && !check(); attempt += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  expect(check()).toBe(true);
+};
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -172,6 +198,32 @@ describe("SignUpPage", () => {
     lastUserWrite.release();
 
     await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
+    });
+  });
+
+  it("запись meta.lastUser не отвечает — переход через 1.5 s всё равно", async () => {
+    lastUserWrite.isHanging = true;
+    signUpSucceeds();
+    await renderSignUpPage();
+
+    // Только setTimeout и clearTimeout. Ни waitFor из testing-library (не
+    // заканчивается под поддельным setTimeout), ни vi.waitFor (двигает
+    // поддельное время) здесь не годятся: запись ждётся по микрозадачам.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    submitSignUp();
+
+    await flushUntil(() => lastUserWrite.calls === 1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+
+    expect(replace).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await vi.waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/");
     });
   });

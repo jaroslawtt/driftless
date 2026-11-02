@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -95,7 +101,20 @@ beforeEach(() => {
   lastUserWrite.calls = 0;
 });
 
+// Микрозадачи (ответ действия, проверка формы), пока условие не выполнится,
+// не двигая поддельное время.
+const flushUntil = async (check: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 100 && !check(); attempt += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  expect(check()).toBe(true);
+};
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -190,18 +209,25 @@ describe("SignInPage", () => {
     signInSucceeds();
     await renderSignInPage();
 
+    // Только setTimeout и clearTimeout. Ни waitFor из testing-library (не
+    // заканчивается под поддельным setTimeout), ни vi.waitFor (двигает
+    // поддельное время) здесь не годятся: запись ждётся по микрозадачам.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     submitSignIn();
 
-    await waitFor(() => {
-      expect(lastUserWrite.calls).toBe(1);
+    await flushUntil(() => lastUserWrite.calls === 1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
     });
+
     expect(replace).not.toHaveBeenCalled();
-    await waitFor(
-      () => {
-        expect(replace).toHaveBeenCalledWith("/");
-      },
-      { timeout: 3000 },
-    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await vi.waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
+    });
   });
 
   it("при ошибке входа meta.lastUser не меняется", async () => {
