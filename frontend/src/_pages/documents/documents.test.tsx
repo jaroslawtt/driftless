@@ -4456,7 +4456,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
       expect(link.compareDocumentPosition(badge)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
-      if (searchParameters.view === "table") {
+      if ("view" in searchParameters) {
         expect(link.nextElementSibling).toBe(badge);
       } else {
         // Плитка: название целое, без бейджа в своей строке; пометка —
