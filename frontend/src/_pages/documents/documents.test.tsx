@@ -4137,6 +4137,18 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     return row;
   };
 
+  // Каналы «другой вкладки» и шпионы закрываются и снимаются после теста,
+  // даже если он упал.
+  const openTabs: BroadcastChannel[] = [];
+
+  const openOtherTab = (): BroadcastChannel => {
+    const tab = new BroadcastChannel("driftless-local-copies");
+
+    openTabs.push(tab);
+
+    return tab;
+  };
+
   beforeEach(() => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     vi.stubGlobal("IDBKeyRange", IDBKeyRange);
@@ -4144,6 +4156,12 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
 
   afterEach(() => {
     cleanup();
+    for (const tab of openTabs.splice(0)) {
+      tab.close();
+    }
+
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it.each([
@@ -4266,13 +4284,12 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
 
     expect(await deleteLocalCopies(copies)).toHaveLength(1);
 
-    const otherTab = new BroadcastChannel("driftless-local-copies");
+    const otherTab = openOtherTab();
 
     otherTab.postMessage({ type: "changed", userId: USER.id });
     await waitFor(() => {
       expect(screen.queryByText("Unsent changes")).toBeNull();
     });
-    otherTab.close();
   });
 
   it("запись, заведённая страницей этой вкладки, — пометка появляется без перезагрузки", async () => {
@@ -4308,47 +4325,56 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
   });
 
   it("signed-out этого пользователя — пометки сняты; changed и signed-out другого — нет", async () => {
-    if (!MARKED) {
+    if (!MARKED || !OTHER) {
       throw new Error("no documents");
     }
 
     await seedFor(USER.id, `document:${MARKED.id}`);
     await renderSignedIn({}, documents);
-    await within(getCardRow(MARKED.title)).findByText("Unsent changes");
 
-    const otherTab = new BroadcastChannel("driftless-local-copies");
+    const marked = await within(getCardRow(MARKED.title)).findByText(
+      "Unsent changes",
+    );
+    const otherTab = openOtherTab();
 
+    // Чужие сообщения идут по тому же каналу раньше маркера: `changed` этого
+    // пользователя после новой записи. Когда вторая пометка появилась,
+    // чужие сообщения уже разобраны, а первая пометка — тот же элемент, не
+    // снятый и поставленный заново.
+    await seedFor(USER.id, `document:${OTHER.id}`);
     otherTab.postMessage({ type: "signed-out", userId: OTHER_USER_ID });
     otherTab.postMessage({ type: "changed", userId: OTHER_USER_ID });
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
+    otherTab.postMessage({ type: "changed", userId: USER.id });
+    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
 
-    expect(screen.getByText("Unsent changes")).toBeVisible();
+    expect(marked).toBeInTheDocument();
+    expect(within(getCardRow(MARKED.title)).getByText("Unsent changes")).toBe(
+      marked,
+    );
 
     otherTab.postMessage({ type: "signed-out", userId: USER.id });
     await waitFor(() => {
       expect(screen.queryByText("Unsent changes")).toBeNull();
     });
-    otherTab.close();
   });
 
   it("вкладка снова видна — записи перечитаны", async () => {
-    if (!MARKED) {
+    if (!MARKED || !OTHER) {
       throw new Error("no documents");
     }
 
+    // Первое чтение закончилось: у «OTHER» пометка есть, и больше ничего в
+    // пути нет.
+    await seedFor(USER.id, `document:${OTHER.id}`);
     await renderSignedIn({}, documents);
-    // Первое чтение закончилось ничем; запись появилась, пока вкладка
-    // была скрыта, а сообщения не было.
-    await seedFor(USER.id, `document:${MARKED.id}`);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 50);
-    });
+    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
 
-    expect(screen.queryByText("Unsent changes")).toBeNull();
+    // Запись появилась, пока вкладка была скрыта, а сообщения не было.
+    await seedFor(USER.id, `document:${MARKED.id}`);
+
+    expect(
+      within(getCardRow(MARKED.title)).queryByText("Unsent changes"),
+    ).toBeNull();
 
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     fireEvent(document, new Event("visibilitychange"));
@@ -4365,17 +4391,12 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     await renderSignedIn({}, documents);
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
-      });
-    });
 
+    // Провайдер не читает ничего: ждать нечего, и store не трогался.
     expect(screen.getAllByRole("listitem")).not.toHaveLength(0);
     expect(screen.queryByText("Unsent changes")).toBeNull();
     expect(error).not.toHaveBeenCalled();
-    error.mockRestore();
-    warn.mockRestore();
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("IndexedDB не отвечает — пометок нет, список на месте; через 1.5 s следующее чтение не ждёт зависшего", async () => {
@@ -4411,12 +4432,11 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     // из работающей базы.
     vi.stubGlobal("indexedDB", working);
 
-    const otherTab = new BroadcastChannel("driftless-local-copies");
+    const otherTab = openOtherTab();
 
     otherTab.postMessage({ type: "changed", userId: USER.id });
     expect(
       await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
     ).toBeVisible();
-    otherTab.close();
   });
 });

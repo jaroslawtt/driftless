@@ -121,3 +121,11 @@ VoiceOver читает название, затем «Unsent changes». Откр
   `signed-out` и `changed` от записи, заведённой до выхода.
 - Проверка в браузере не делалась: состояние и hydration покрыты тестами в jsdom, VoiceOver
   не проверен.
+- Раунд тестового ревью PR #85: тесты пакета разнесены на `local-copies.package.test.ts`,
+  `local-copies.sign-out.package.test.ts`, `local-copies.documents-mark.package.test.ts` и
+  общий `local-copies.test-helpers.ts`; `adopt` проверен как единственный источник `changed`
+  (страница без писателя), удаление после `signed-out` — как молчащее (маркер по тому же
+  каналу); добавлен тест `LocalChangesProvider` с управляемым чтением (повторное чтение после
+  пачки `changed`, отброшенное чтение до `signed-out`, упавшее и опоздавшее чтение); таймаут
+  чтения и префикс ключа `document:` стали одной константой пакета (`LocalCopyRule.READ_TIMEOUT`,
+  `LOCAL_COPY_DOCUMENT_KEY_PREFIX`).

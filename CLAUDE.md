@@ -1647,7 +1647,9 @@ filter) is not counted anywhere. `LocalChangesProvider`
 read-only transaction of the heads, document ids only) after mount, when
 the tab becomes visible again and on `{ type: "changed", userId }`; one
 read at a time (changes heard meanwhile make one more read after it),
-each capped at `LOCAL_CHANGES_READ_TIMEOUT` = 1.5 s by `settleWithin`;
+each capped at `LOCAL_CHANGES_READ_TIMEOUT` by `settleWithin` (1.5 s,
+the editor's `LOCAL_COPIES_READ_TIMEOUT` too: both are
+`LocalCopyRule.READ_TIMEOUT` of the local-copies package);
 a failed or late read keeps the last answer, so without IndexedDB or
 while it hangs no row is marked and the list is as before. A row reads
 its own answer through `useSyncExternalStore` (`useHasLocalChanges`),
