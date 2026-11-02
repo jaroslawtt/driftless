@@ -1753,6 +1753,54 @@ another user now." with Reload only, the editor is read-only, the writer
 is closed (the copy stays the first user's) and nothing is created again,
 the unmount's retry included.
 
+Abandoned draft copies (ADR-0014, decision 5 and «Уточнение 2026-10-28»,
+«Уточнение 2026-10-29»; ticket offline-resilience/06). The draft restores
+only the newest record of `draft:<draftId>` that applies. The other
+records it read and did not apply are abandoned: other tabs' records of the
+same `?draft=`, records of another schema version (`applyLocalCopies` skips
+them) and records without the draft's fields. Every record read is
+probed first (`isLocalCopyReadable`: a Y.Doc of its own, as the restore
+makes), the older ones the restore loop never reaches too, whatever their
+schema version: a record Yjs cannot read whole is rejected and deleted by
+`adopt`, with no choice, and is never offered as a copy that could only be
+refused. Only readable records that were not applied are abandoned. The
+record the page restored is not abandoned: its text is in the editor and
+goes into this draft's document, a copy of it would double the text in two
+documents. The abandoned records are held by a writer of their own in the
+draft effect (`keep`; key `draft:<draftId>`, a `pageId` of its own, never
+attached, never writes), not by the draft's writer: that writer's
+`collect` and `discard` would reach the draft's own record. None of them
+is applied to the draft's Y.Doc or sent in its `POST /documents`.
+`DocumentSave` carries `hasAbandonedDraftCopy` (false while the page is
+signed out, or the session is another user's: draft or connection status
+`session-changed`), `abandonedCopyStatus`, `saveAbandonedCopy` (a second
+`useSaveAsCopy`, on that writer) and `discardAbandonedCopy`. `SaveStatus`
+shows the choice beside the draft's status, and after the document exists
+too (a draft brought back from its copy is created at once, and the choice
+must stay): "Unsaved changes from another tab or an earlier version of
+this draft." with "Save as a copy" and "Discard changes" in a
+`role="group"` named "Changes from another tab". Their accessible names
+are "Save as a copy of changes from another tab" and "Discard changes from
+another tab" (the visible text begins the name), because the page's own
+copy can show its "Save as a copy" and "Discard changes" beside them on a
+final status; that pair is a group named "Changes of this page"
+(`StatusView`, whenever it has either button). The hint and "Saving a
+copy…" sit in a persistent `role="status"` span, the error texts in a
+persistent `role="alert"` span of the same group; then the
+statuses of Save as a copy as for a document's copy ("Saving a copy…",
+"Couldn't save the copy" with the same button, "This copy can't be saved."
+with Discard changes only, "You're signed in as another user now." with
+Reload only). Save as a copy makes "Copy of <title>" ("Copy of Untitled"
+without a heading) with a draft id of the copy's own and opens it
+(`router.push`; an in-app navigation fires no `beforeunload`); the
+records it was built from are deleted, each while its `revision` is as
+read, and a record another tab wrote to since is neither in the copy nor
+deleted (`collect` answers `none` if none is left, and the choice goes).
+Discard changes deletes the same records under the same condition and
+does not reload: the draft is the page's own and goes on; focus goes to
+the editor if it was lost with the buttons. Left while the copy is
+created, the page only deletes the records.
+
 Creating a document (ADR-0010, decision 6; ticket collaboration/03, its
 «Решения»). There is no autosave, no `PATCH` and no 409 any more. On
 `/documents/new` `DocumentSaveProvider` builds the page's Y.Doc from

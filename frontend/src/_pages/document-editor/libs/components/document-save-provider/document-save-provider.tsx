@@ -128,6 +128,21 @@ type DocumentSave = {
   // (useSaveAsCopy); where that stands.
   saveAsCopy: () => void;
   copyStatus: DocumentCopyStatus;
+  // The draft page found records of its `?draft=` it does not use (ADR-0014,
+  // decision 5, «Уточнение 2026-10-28», ticket offline-resilience/06): other
+  // tabs' records and records of another schema version. The page restores
+  // only the newest record that applies; these wait as abandoned copies,
+  // held by a writer of their own, never the draft's: its collect and
+  // discard would reach the draft's record. The status offers the same
+  // choice as for a document's copy, apart from the draft's own state.
+  hasAbandonedDraftCopy: boolean;
+  // Where "Save as a copy" of the abandoned records stands.
+  abandonedCopyStatus: DocumentCopyStatus;
+  // Makes the abandoned records one new document of the user and opens it.
+  saveAbandonedCopy: () => void;
+  // Deletes the abandoned records, each while it is as read; the draft
+  // goes on, no reload.
+  discardAbandonedCopy: () => void;
   // Resolves once the room has acknowledged every change of this tab, or
   // the connection stopped for good (nothing more will be saved): true.
   // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
@@ -288,6 +303,28 @@ const fillBlankDraft = (document: Doc): void => {
 // fill reaches that check: a stored document's page holds such records
 // before it gets here (hasOutdatedCopy); a draft just skips them, and they
 // wait as abandoned copies (ticket offline-resilience/06 offers them).
+// Whether Yjs reads the record whole, in a Y.Doc of its own (the same trial
+// applyLocalCopies makes). A draft page asks it of every record it read,
+// the schema version of the record aside: a record Yjs cannot read is
+// deleted whatever its age, and never offered as a copy.
+const isLocalCopyReadable = (copy: LocalCopy): boolean => {
+  const trial = new Doc();
+
+  try {
+    for (const update of [copy.base, ...copy.updates]) {
+      applyUpdate(trial, update);
+    }
+
+    return (
+      trial.store.pendingStructs === null && trial.store.pendingDs === null
+    );
+  } catch {
+    return false;
+  } finally {
+    trial.destroy();
+  }
+};
+
 const applyLocalCopies = (
   document: Doc,
   copies: readonly LocalCopy[],
@@ -448,6 +485,13 @@ const DocumentSaveProvider: FC<Properties> = ({
   // The draft's local copy writer, one for the page's life; once the
   // document exists it is the document's writer too (getLocalCopyWriter).
   const draftWriter = useRef<LocalCopyWriter | null | undefined>(undefined);
+  // The abandoned records of this draft (hasAbandonedDraftCopy): held by a
+  // writer of its own, with a page id of its own, that is never attached
+  // and never writes.
+  const abandonedWriter = useRef<LocalCopyWriter | null>(null);
+  const [abandonedCopy, setAbandonedCopy] = useState<LocalCopyState>({
+    hasCopy: false,
+  });
   // POST /documents answered that the session is another user's now: the
   // draft is not created, and its copy stays the page user's.
   const isSessionChanged = useRef(false);
@@ -846,12 +890,30 @@ const DocumentSaveProvider: FC<Properties> = ({
     // document. A copy is applied to the empty Y.Doc, not over the blank:
     // that would add a second title and paragraph. Its key, its uncertain
     // create and its blank's client id carry on; the copies of other pages
-    // of this draft that are not applied stay where they are. True when a
-    // copy was applied.
-    const fill = (copies: LocalCopy[] | null): boolean => {
-      const rejected: LocalCopy[] = [];
+    // of this draft that are not applied stay where they are, and are
+    // returned as abandoned: other tabs' records, records of another schema
+    // version (the page does not know their blocks), records without the
+    // draft's fields. Rejected records (Yjs cannot read them) go, and give
+    // no choice. `isRestored`: a copy was applied.
+    const fill = (
+      copies: LocalCopy[] | null,
+    ): { isRestored: boolean; abandoned: LocalCopy[] } => {
+      // Every record is probed first, the older ones the loop below never
+      // reaches too: an unreadable record is deleted, not offered as a
+      // copy that could only be refused.
+      const rejected: LocalCopy[] = (copies ?? []).filter(
+        (copy) => !isLocalCopyReadable(copy),
+      );
+
+      rejected.forEach(() => {
+        console.warn(
+          "A local copy could not be applied and is deleted:",
+          "unreadable",
+        );
+      });
+
       const candidates = (copies ?? [])
-        .filter((copy) => copy.draft !== undefined)
+        .filter((copy) => copy.draft !== undefined && !rejected.includes(copy))
         .sort((left, right) => right.updatedAt - left.updatedAt);
 
       for (const copy of candidates) {
@@ -875,7 +937,12 @@ const DocumentSaveProvider: FC<Properties> = ({
             draft: copy.draft,
           });
 
-          return true;
+          return {
+            isRestored: true,
+            abandoned: (copies ?? []).filter(
+              (other) => other !== copy && !rejected.includes(other),
+            ),
+          };
         }
       }
 
@@ -883,7 +950,35 @@ const DocumentSaveProvider: FC<Properties> = ({
       fillBlankDraft(yDocument);
       draftClientId.current = yDocument.clientID;
 
-      return false;
+      return {
+        isRestored: false,
+        abandoned: (copies ?? []).filter((other) => !rejected.includes(other)),
+      };
+    };
+
+    // Holds the abandoned records for the choice; one writer for the page's
+    // life, since the read happens once.
+    const holdAbandoned = (abandoned: readonly LocalCopy[]): void => {
+      if (
+        abandoned.length === 0 ||
+        abandonedWriter.current !== null ||
+        draftDocumentKey === null
+      ) {
+        return;
+      }
+
+      abandonedWriter.current = createLocalCopyWriter({
+        key: {
+          userId,
+          documentKey: draftDocumentKey,
+          pageId: createDraftKey(),
+        },
+        document: yDocument,
+        knownClientIds: new Set<number>(),
+        schemaVersion: getDocumentSchemaVersion(),
+        onStateChange: setAbandonedCopy,
+      });
+      abandonedWriter.current.keep(abandoned);
     };
 
     const listen = (): void => {
@@ -893,8 +988,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     // The first fill makes the draft editable; a draft brought back with
     // its changes is created at once.
     const begin = (copies: LocalCopy[] | null): void => {
-      const isRestored = fill(copies);
+      const { isRestored, abandoned } = fill(copies);
 
+      holdAbandoned(abandoned);
       draftFill.current = { isRestored };
       listen();
       setIsDraftReady(true);
@@ -985,6 +1081,12 @@ const DocumentSaveProvider: FC<Properties> = ({
     userId,
     getWriter: getCopyWriter,
   });
+  const getAbandonedWriter = useCallback(
+    (): LocalCopyWriter | null => abandonedWriter.current,
+    [],
+  );
+  const { copyStatus: abandonedCopyStatus, saveAsCopy: saveAbandonedCopy } =
+    useSaveAsCopy({ userId, getWriter: getAbandonedWriter });
 
   // The user's records of this document, read once per user and document
   // for the page's life (at most LOCAL_COPIES_READ_TIMEOUT; null after it):
@@ -1383,6 +1485,32 @@ const DocumentSaveProvider: FC<Properties> = ({
       hasOutdatedCopy,
       saveAsCopy,
       copyStatus,
+      // The draft's own end states leave the abandoned copy alone: the
+      // session is another user's (the copy would become their document),
+      // or the user signed out (the records are deleted).
+      hasAbandonedDraftCopy:
+        abandonedCopy.hasCopy &&
+        !isSignedOut &&
+        draftStatus !== "session-changed" &&
+        connectionState.status !== "session-changed",
+      abandonedCopyStatus,
+      saveAbandonedCopy,
+      discardAbandonedCopy: (): void => {
+        const holder = abandonedWriter.current;
+
+        if (holder === null) {
+          return;
+        }
+
+        // The buttons are gone with the records, and focus with them.
+        void holder.discard().then(() => {
+          const active = globalThis.document.activeElement;
+
+          if (active === null || active === globalThis.document.body) {
+            editor.current?.commands.focus();
+          }
+        });
+      },
       discardLocalChanges: (): void => {
         if (isDiscarding.current) {
           return;
@@ -1459,6 +1587,9 @@ const DocumentSaveProvider: FC<Properties> = ({
       hasOutdatedCopy,
       saveAsCopy,
       copyStatus,
+      abandonedCopy.hasCopy,
+      abandonedCopyStatus,
+      saveAbandonedCopy,
     ],
   );
 
