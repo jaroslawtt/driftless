@@ -21,10 +21,10 @@ import {
   read,
   USER_ID,
   writers,
-  useWriterTestEnvironment,
+  setUpWriterTestEnvironment,
 } from "./local-copies.test-helpers";
 
-useWriterTestEnvironment();
+setUpWriterTestEnvironment();
 
 // Каналы «другой вкладки» закрываются после теста, даже если он упал.
 const openTabs: BroadcastChannel[] = [];

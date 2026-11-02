@@ -18,10 +18,10 @@ import {
   readPages,
   USER_ID,
   writers,
-  useWriterTestEnvironment,
+  setUpWriterTestEnvironment,
 } from "./local-copies.test-helpers";
 
-useWriterTestEnvironment();
+setUpWriterTestEnvironment();
 
 // Экран Documents (ADR-0014, решение 9; тикет offline-resilience/05):
 // документы пользователя с записями и сообщение `changed`, по которому он

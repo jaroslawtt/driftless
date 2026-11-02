@@ -76,7 +76,7 @@ export const createWritten = async (): Promise<LocalCopyWriter> => {
 
 // Своя IDBFactory и поддельные таймеры на тест; писатели, созданные
 // createWriter, отключаются после него.
-export const useWriterTestEnvironment = (): void => {
+export const setUpWriterTestEnvironment = (): void => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

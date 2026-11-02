@@ -14,14 +14,14 @@ import {
   getKey,
   read,
   readPages,
-  useWriterTestEnvironment,
+  setUpWriterTestEnvironment,
 } from "./local-copies.test-helpers";
 
 // Запись страницы (ADR-0014 и его «Уточнение 2026-10-27»): запись заводится
 // через createDelay, дописывается по порядку, снимается по ack, пишется
 // заново, когда её перехватила другая страница.
 
-useWriterTestEnvironment();
+setUpWriterTestEnvironment();
 
 describe("local-copies: запись страницы", () => {
   it("запись появляется не раньше createDelay: правка, подтверждённая за это время, ничего не пишет", async () => {
