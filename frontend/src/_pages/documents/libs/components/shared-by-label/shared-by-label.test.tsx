@@ -76,4 +76,35 @@ describe("SharedByLabel", () => {
       );
     },
   );
+
+  it("isOnSelectedRow есть только у variant full: у avatar тип его не принимает", () => {
+    render(
+      // @ts-expect-error the avatar variant has no isOnSelectedRow
+      <SharedByLabel
+        variant="avatar"
+        isOnSelectedRow
+        sharing={{
+          ownerEmail: "ada@example.com",
+          ownerFullName: "Ada Lovelace",
+          role: "editor",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("AL")).toBeVisible();
+
+    cleanup();
+    render(
+      <SharedByLabel
+        isOnSelectedRow
+        sharing={{
+          ownerEmail: "ada@example.com",
+          ownerFullName: "Ada Lovelace",
+          role: "editor",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("AL")).toBeVisible();
+  });
 });

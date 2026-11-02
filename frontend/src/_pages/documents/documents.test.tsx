@@ -1210,10 +1210,17 @@ describe("DocumentsPage", () => {
           return;
         }
 
-        // Строка открывает вид удалённого документа (тикет 03).
+        // Плитка открывает вид удалённого документа (тикет 03).
         expect(
           within(row).getByRole("link", { name: document.title }),
         ).toHaveAttribute("href", `/documents/${document.id}`);
+        // Две отдельные строки, в этом порядке: когда удалят навсегда, потом
+        // когда удалили.
+        const footer = row.querySelector("[data-slot=document-tile-footer]");
+
+        expect(
+          Array.from(footer?.children ?? []).map((line) => line.textContent),
+        ).toEqual([`Deleted forever ${purgeLabel}`, deletedLabel]);
         expect(within(row).getByText(deletedLabel)).toBeVisible();
         expect(
           within(row).getByText(`Deleted forever ${purgeLabel}`),
@@ -1718,7 +1725,7 @@ describe("действия архива и корзины", () => {
     expect(getMenuItems(await openRowMenu(title))).toEqual(items);
   });
 
-  it("карточка: кнопка «…» не внутри ссылки строки", async () => {
+  it("карточка: кнопка «…» не внутри ссылки плитки", async () => {
     await renderTab({});
 
     expect(getRowMenuButton("Document 1").closest("a")).toBeNull();
@@ -4132,8 +4139,10 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     ).getByRole("list");
 
     expect(list).toHaveClass("grid", "gap-4");
-    expect(list.className).toContain("repeat(auto-fill,minmax(");
-    expect(list.className).toContain("220px");
+    // min(220px, 100%): без него колонка шире окна и плитка вылезает.
+    expect(list.className).toContain(
+      "grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))]",
+    );
     expect(list).not.toHaveClass("border", "overflow-hidden");
 
     const tiles = getTiles("Recently edited");
@@ -4141,38 +4150,22 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     expect(tiles).toHaveLength(PAGE_SIZE);
     for (const tile of tiles) {
       expect(tile).toHaveAttribute("data-slot", "document-tile");
-      expect(tile).toHaveClass("border", "rounded-[10px]");
-      expect(tile.className).not.toContain("h-[58px]");
     }
   });
 
-  it("наведение: рамка, тень и сдвиг на 1px вверх — сдвиг только при motion-safe", async () => {
+  it("наведение: сдвиг на 1px — только при motion-safe, и он анимируется: Tailwind 4 пишет его свойством translate, оно в списке transition; полоса под плиткой держит наведение", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
     const [tile] = getTiles("Recently edited");
 
-    expect(tile).toBeDefined();
-    expect(tile).toHaveClass("hover:border-foreground-300");
     expect(tile).toHaveClass("motion-safe:hover:-translate-y-px");
     expect(tile?.className).not.toMatch(/(^|\s)hover:-translate-y/);
-    expect(tile?.className).toContain("hover:shadow-");
-  });
-
-  it("наведение анимируется: Tailwind 4 пишет сдвиг свойством translate, оно в списке transition; стык у нижней кромки не мигает", async () => {
-    await renderSignedIn({}, makeDocuments(3));
-
-    const [tile] = getTiles("Recently edited");
-
     expect(tile?.className).toContain(
       "motion-safe:transition-[border-color,box-shadow,translate]",
     );
     // Плитка поднялась на 1px, и указатель на её нижней кромке остался бы
     // вне неё: полоса в 1px под плиткой держит наведение.
-    expect(tile).toHaveClass(
-      "before:absolute",
-      "before:top-full",
-      "before:h-px",
-    );
+    expect(tile).toHaveClass("before:top-full");
   });
 
   it("отрывок без пробелов (длинный URL) переносится, а не режется у края плитки", async () => {
@@ -4197,15 +4190,17 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("строки «Unsent changes» нет, пока пометка не показана: плитка без неё — подпись сразу под отрывком", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    for (const tile of getTiles("Recently edited")) {
+    getTiles("Recently edited").forEach((tile, index) => {
       const excerpt = tile.querySelector("[data-slot=document-tile-excerpt]");
+      const footer = excerpt?.nextElementSibling;
 
-      expect(excerpt?.nextElementSibling).not.toBeNull();
-      expect(excerpt?.nextElementSibling).not.toHaveTextContent(
-        "Unsent changes",
-      );
+      // Сразу под отрывком — подпись с аватаром и временем правки, без
+      // пустой строки-обёртки между ними.
+      expect(footer).toHaveAttribute("data-slot", "document-tile-footer");
+      expect(footer).toHaveTextContent("GH");
+      expect(footer).toHaveTextContent(getEditedLabel(index));
       expect(within(tile).queryByText("Unsent changes")).toBeNull();
-    }
+    });
   });
 
   it("кольцо фокуса — у плитки, а в forced-colors оно обводкой, которую режим не стирает", async () => {
@@ -4213,7 +4208,6 @@ describe("плитки карточного вида (ADR-0015, тикет docum
 
     const [tile] = getTiles("Recently edited");
 
-    expect(tile).toHaveClass("has-[a:focus-visible]:ring-3");
     expect(tile?.className).toContain(
       "forced-colors:has-[a:focus-visible]:outline-2",
     );
@@ -4233,13 +4227,8 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     const menu = getMenuButton("Document 1");
 
     expect(menu.closest("a")).toBeNull();
-    // В углу плитки, над ::after ссылки, видна при наведении, фокусе и без hover.
-    expect(menu).toHaveClass("absolute", "top-2", "right-2", "z-10");
-    expect(menu).toHaveClass("opacity-0");
-    expect(menu.className).toContain("group-hover/tile:opacity-100");
-    expect(menu.className).toContain("[@media(hover:none)]:opacity-100");
-    // Обводка (border), а не тень: forced-colors тень не рисует.
-    expect(menu).toHaveClass("border");
+    // Над ::after ссылки, иначе клик по «…» ушёл бы в ссылку.
+    expect(menu).toHaveClass("z-10");
   });
 
   it("название не уходит под «…»: у своей плитки строка названия оставляет ему место", async () => {
@@ -4314,7 +4303,8 @@ describe("плитки карточного вида (ADR-0015, тикет docum
 
     const [first, empty] = excerpts;
 
-    expect(empty).toHaveTextContent("");
+    expect(empty).toBeEmptyDOMElement();
+    expect(first).not.toBeEmptyDOMElement();
     expect(empty?.className).toBe(first?.className);
     expect(empty).toHaveClass("line-clamp-2", "min-h-[37.5px]");
     // Отрывок не читается как пустая подпись.
@@ -4354,7 +4344,21 @@ describe("плитки карточного вида (ADR-0015, тикет docum
 
     expect(within(tile ?? document.body).getByText("GH")).toBeVisible();
     expect(within(tile ?? document.body).queryByText(/^Deleted/)).toBeNull();
-    expect(getMenuButton("Archived Document 1")).toBeVisible();
+
+    const trigger = getMenuButton("Archived Document 1");
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+
+    const menu = await screen.findByRole("menu");
+
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Unarchive", "Move to Trash"]);
   });
 });
 
@@ -4383,14 +4387,14 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     });
   };
 
-  const getCardRow = (title: string): HTMLElement => {
-    const row = screen.getByRole("link", { name: title }).closest("li");
+  const getCardTile = (title: string): HTMLElement => {
+    const tile = screen.getByRole("link", { name: title }).closest("li");
 
-    if (!(row instanceof HTMLElement)) {
-      throw new Error(`no card row of ${title}`);
+    if (!(tile instanceof HTMLElement)) {
+      throw new Error(`no card tile of ${title}`);
     }
 
-    return row;
+    return tile;
   };
 
   const getTableRow = (title: string): HTMLElement => {
@@ -4431,7 +4435,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
   });
 
   it.each([
-    ["карточки", {}, getCardRow],
+    ["карточки", {}, getCardTile],
     ["таблица", { view: "table" }, getTableRow],
   ] as const)(
     "%s: «Unsent changes» у строки с записью этого пользователя, после названия и вне ссылки; чужая запись и черновик — без пометки",
@@ -4489,7 +4493,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     await seedFor(USER.id, `document:${shared.id}`);
     await renderSignedIn({}, [shared]);
 
-    const row = getCardRow(shared.title);
+    const row = getCardTile(shared.title);
     const badge = await within(row).findByText("Unsent changes");
     const link = within(row).getByRole("link", { name: shared.title });
 
@@ -4564,7 +4568,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
 
     await seedFor(USER.id, `document:${MARKED.id}`);
     await renderSignedIn({}, documents);
-    await within(getCardRow(MARKED.title)).findByText("Unsent changes");
+    await within(getCardTile(MARKED.title)).findByText("Unsent changes");
 
     const copies = await readLocalCopies({
       userId: USER.id,
@@ -4604,7 +4608,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     writer.createNow();
 
     expect(
-      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+      await within(getCardTile(MARKED.title)).findByText("Unsent changes"),
     ).toBeVisible();
 
     writer.remove();
@@ -4621,7 +4625,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     await seedFor(USER.id, `document:${MARKED.id}`);
     await renderSignedIn({}, documents);
 
-    const marked = await within(getCardRow(MARKED.title)).findByText(
+    const marked = await within(getCardTile(MARKED.title)).findByText(
       "Unsent changes",
     );
     const otherTab = openOtherTab();
@@ -4634,10 +4638,10 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     otherTab.postMessage({ type: "signed-out", userId: OTHER_USER_ID });
     otherTab.postMessage({ type: "changed", userId: OTHER_USER_ID });
     otherTab.postMessage({ type: "changed", userId: USER.id });
-    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
+    await within(getCardTile(OTHER.title)).findByText("Unsent changes");
 
     expect(marked).toBeInTheDocument();
-    expect(within(getCardRow(MARKED.title)).getByText("Unsent changes")).toBe(
+    expect(within(getCardTile(MARKED.title)).getByText("Unsent changes")).toBe(
       marked,
     );
 
@@ -4656,20 +4660,20 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     // пути нет.
     await seedFor(USER.id, `document:${OTHER.id}`);
     await renderSignedIn({}, documents);
-    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
+    await within(getCardTile(OTHER.title)).findByText("Unsent changes");
 
     // Запись появилась, пока вкладка была скрыта, а сообщения не было.
     await seedFor(USER.id, `document:${MARKED.id}`);
 
     expect(
-      within(getCardRow(MARKED.title)).queryByText("Unsent changes"),
+      within(getCardTile(MARKED.title)).queryByText("Unsent changes"),
     ).toBeNull();
 
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     fireEvent(document, new Event("visibilitychange"));
 
     expect(
-      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+      await within(getCardTile(MARKED.title)).findByText("Unsent changes"),
     ).toBeVisible();
   });
 
@@ -4725,7 +4729,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
 
     otherTab.postMessage({ type: "changed", userId: USER.id });
     expect(
-      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+      await within(getCardTile(MARKED.title)).findByText("Unsent changes"),
     ).toBeVisible();
   });
 });

@@ -78,7 +78,10 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
   const renderFooter = (): ReactNode => {
     if (document.trash !== null) {
       return (
-        <div className="mt-auto flex flex-col text-xs text-muted-foreground">
+        <div
+          data-slot="document-tile-footer"
+          className="mt-auto flex flex-col text-xs text-muted-foreground"
+        >
           <span>{document.trash.purgeLabel}</span>
           <span>{document.trash.deletedLabel}</span>
         </div>
@@ -86,7 +89,10 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
     }
 
     return (
-      <div className="mt-auto flex min-w-0 items-center gap-1.5">
+      <div
+        data-slot="document-tile-footer"
+        className="mt-auto flex min-w-0 items-center gap-1.5"
+      >
         {document.sharing === null ? (
           <CollaboratorAvatars collaborators={[owner]} />
         ) : (
