@@ -303,6 +303,28 @@ const fillBlankDraft = (document: Doc): void => {
 // fill reaches that check: a stored document's page holds such records
 // before it gets here (hasOutdatedCopy); a draft just skips them, and they
 // wait as abandoned copies (ticket offline-resilience/06 offers them).
+// Whether Yjs reads the record whole, in a Y.Doc of its own (the same trial
+// applyLocalCopies makes). A draft page asks it of every record it read,
+// the schema version of the record aside: a record Yjs cannot read is
+// deleted whatever its age, and never offered as a copy.
+const isLocalCopyReadable = (copy: LocalCopy): boolean => {
+  const trial = new Doc();
+
+  try {
+    for (const update of [copy.base, ...copy.updates]) {
+      applyUpdate(trial, update);
+    }
+
+    return (
+      trial.store.pendingStructs === null && trial.store.pendingDs === null
+    );
+  } catch {
+    return false;
+  } finally {
+    trial.destroy();
+  }
+};
+
 const applyLocalCopies = (
   document: Doc,
   copies: readonly LocalCopy[],
@@ -876,9 +898,22 @@ const DocumentSaveProvider: FC<Properties> = ({
     const fill = (
       copies: LocalCopy[] | null,
     ): { isRestored: boolean; abandoned: LocalCopy[] } => {
-      const rejected: LocalCopy[] = [];
+      // Every record is probed first, the older ones the loop below never
+      // reaches too: an unreadable record is deleted, not offered as a
+      // copy that could only be refused.
+      const rejected: LocalCopy[] = (copies ?? []).filter(
+        (copy) => !isLocalCopyReadable(copy),
+      );
+
+      rejected.forEach(() => {
+        console.warn(
+          "A local copy could not be applied and is deleted:",
+          "unreadable",
+        );
+      });
+
       const candidates = (copies ?? [])
-        .filter((copy) => copy.draft !== undefined)
+        .filter((copy) => copy.draft !== undefined && !rejected.includes(copy))
         .sort((left, right) => right.updatedAt - left.updatedAt);
 
       for (const copy of candidates) {

@@ -1758,8 +1758,12 @@ Abandoned draft copies (ADR-0014, decision 5 and «Уточнение 2026-10-28
 only the newest record of `draft:<draftId>` that applies. The other
 records it read and did not apply are abandoned: other tabs' records of the
 same `?draft=`, records of another schema version (`applyLocalCopies` skips
-them) and records without the draft's fields. A record Yjs cannot read
-whole is still rejected and deleted by `adopt`, with no choice. The
+them) and records without the draft's fields. Every record read is
+probed first (`isLocalCopyReadable`: a Y.Doc of its own, as the restore
+makes), the older ones the restore loop never reaches too, whatever their
+schema version: a record Yjs cannot read whole is rejected and deleted by
+`adopt`, with no choice, and is never offered as a copy that could only be
+refused. Only readable records that were not applied are abandoned. The
 record the page restored is not abandoned: its text is in the editor and
 goes into this draft's document, a copy of it would double the text in two
 documents. The abandoned records are held by a writer of their own in the
