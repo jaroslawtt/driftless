@@ -787,8 +787,17 @@ describe("DocumentsPage", () => {
           const initials = `O${document.owner.fullName.slice(-1)}`;
 
           expect(within(row).getByText(initials)).toBeVisible();
-          expect(within(row).getByText(document.owner.email)).toBeVisible();
-          expect(within(row).getByText(getRoleLabel(index))).toBeVisible();
+          // Плитка не пишет email и роль видимым текстом (ADR-0015, тикет
+          // documents-redesign/01): их слышит только screen reader, а мышь
+          // видит в подсказке аватара.
+          expect(within(row).queryByText(document.owner.email)).toBeNull();
+          expect(within(row).queryByText(getRoleLabel(index))).toBeNull();
+          expect(
+            within(row).getByText(initials).closest("[title]"),
+          ).toHaveAttribute(
+            "title",
+            `${document.owner.fullName} · ${document.owner.email} · ${getRoleLabel(index)}`,
+          );
           // Screen reader слышит подпись одним текстом, через запятую, с
           // именем владельца: аватар от него скрыт.
           expect(
@@ -798,12 +807,19 @@ describe("DocumentsPage", () => {
           ).toHaveClass("sr-only");
           expect(within(row).queryByText("GH")).toBeNull();
 
-          // Бейдж «Shared» — после ссылки-названия, вне её.
+          // Бейдж «Shared» — в подписи внизу плитки, рядом с аватаром
+          // владельца, не после названия и вне ссылки.
           const badge = within(row).getByText("Shared");
 
           expect(badge).toBeVisible();
           expect(link).not.toContainElement(badge);
-          expect(link.nextElementSibling).toBe(badge);
+          expect(link.nextElementSibling).not.toBe(badge);
+          expect(badge.previousElementSibling).toContainElement(
+            within(row).getByText(initials),
+          );
+          expect(badge.nextElementSibling).toHaveTextContent(
+            getEditedLabel(index),
+          );
         }
       });
     });
@@ -1723,7 +1739,7 @@ describe("действия архива и корзины", () => {
       );
     })();
 
-    it("карточки: у чужой строки нет «…», у своей есть; место под кнопку остаётся", async () => {
+    it("карточки: у чужой плитки нет «…» и заглушки, у своей есть", async () => {
       await renderTab({}, MIXED);
 
       expect(
@@ -1736,9 +1752,11 @@ describe("действия архива и корзины", () => {
 
         expect(row).not.toBeNull();
         expect(within(row ?? document.body).queryByRole("button")).toBeNull();
+        // Время правки больше не стоит в колонке: заглушка места под
+        // кнопку не нужна (ADR-0015, тикет documents-redesign/01).
         expect(
           row?.querySelector("[data-slot=document-row-menu-placeholder]"),
-        ).toHaveAttribute("aria-hidden", "true");
+        ).toBeNull();
       }
     });
 
@@ -4092,6 +4110,204 @@ describe("Columns: показать и скрыть колонки таблиц�
   });
 });
 
+// Плитки карточного вида (ADR-0015, тикет documents-redesign/01): сетка
+// вместо строк по 58px. jsdom не считает раскладку, поэтому тест держит
+// разметку, от которой она зависит, и то, что плитка не потеряла от строки.
+describe("плитки карточного вида (ADR-0015, тикет documents-redesign/01)", () => {
+  const getTiles = (name: string): HTMLElement[] => {
+    return within(screen.getByRole("region", { name })).getAllByRole(
+      "listitem",
+    );
+  };
+
+  const getMenuButton = (title: string): HTMLElement => {
+    return screen.getByRole("button", { name: `More options for ${title}` });
+  };
+
+  it("список — сетка auto-fill от 220px с зазором 16px без общей рамки; плитка — своя рамка, не строка в 58px", async () => {
+    await renderSignedIn({}, makeDocuments(12));
+
+    const list = within(
+      screen.getByRole("region", { name: "Recently edited" }),
+    ).getByRole("list");
+
+    expect(list).toHaveClass("grid", "gap-4");
+    expect(list.className).toContain("repeat(auto-fill,minmax(");
+    expect(list.className).toContain("220px");
+    expect(list).not.toHaveClass("border", "overflow-hidden");
+
+    const tiles = getTiles("Recently edited");
+
+    expect(tiles).toHaveLength(PAGE_SIZE);
+    for (const tile of tiles) {
+      expect(tile).toHaveAttribute("data-slot", "document-tile");
+      expect(tile).toHaveClass("border", "rounded-[10px]");
+      expect(tile.className).not.toContain("h-[58px]");
+    }
+  });
+
+  it("наведение: рамка, тень и сдвиг на 1px вверх — сдвиг только при motion-safe", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+
+    expect(tile).toBeDefined();
+    expect(tile).toHaveClass("hover:border-foreground-300");
+    expect(tile).toHaveClass("motion-safe:hover:-translate-y-px");
+    expect(tile?.className).not.toMatch(/(^|\s)hover:-translate-y/);
+    expect(tile?.className).toContain("hover:shadow-");
+  });
+
+  it("кольцо фокуса — у плитки, а в forced-colors оно обводкой, которую режим не стирает", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+
+    expect(tile).toHaveClass("has-[a:focus-visible]:ring-3");
+    expect(tile?.className).toContain(
+      "forced-colors:has-[a:focus-visible]:outline-2",
+    );
+  });
+
+  it("вся плитка — одна цель клика: ::after ссылки на всю плитку, «…» над ним", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+    const link = within(tile ?? document.body).getByRole("link", {
+      name: "Document 1",
+    });
+
+    expect(tile).toHaveClass("relative");
+    expect(link).toHaveClass("after:absolute", "after:inset-0");
+
+    const menu = getMenuButton("Document 1");
+
+    expect(menu.closest("a")).toBeNull();
+    // В углу плитки, над ::after ссылки, видна при наведении, фокусе и без hover.
+    expect(menu).toHaveClass("absolute", "top-2", "right-2", "z-10");
+    expect(menu).toHaveClass("opacity-0");
+    expect(menu.className).toContain("group-hover/tile:opacity-100");
+    expect(menu.className).toContain("[@media(hover:none)]:opacity-100");
+    // Обводка (border), а не тень: forced-colors тень не рисует.
+    expect(menu).toHaveClass("border");
+  });
+
+  it("название не уходит под «…»: у своей плитки строка названия оставляет ему место", async () => {
+    const [own] = makeDocuments(1);
+    const [shared] = makeSharedDocuments(1);
+
+    if (!own || !shared) {
+      throw new Error("no documents");
+    }
+
+    await renderSignedIn({}, [own, shared]);
+
+    const ownTitle = screen.getByRole("link", { name: own.title });
+    const sharedTitle = screen.getByRole("link", { name: shared.title });
+
+    expect(ownTitle.parentElement).toHaveClass("pr-[18px]");
+    expect(sharedTitle.parentElement).not.toHaveClass("pr-[18px]");
+  });
+
+  it("свой документ: аватар пользователя в подписи, время справа, без Shared", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+    const edited = within(tile ?? document.body).getByText(getEditedLabel(0));
+
+    expect(within(tile ?? document.body).getByText("GH")).toBeVisible();
+    expect(edited).toHaveClass("ml-auto");
+    expect(within(tile ?? document.body).queryByText("Shared")).toBeNull();
+  });
+
+  it("чужой документ: аватар владельца размером sm, Shared между ним и временем; скрытый текст остаётся", async () => {
+    const [shared] = makeSharedDocuments(1);
+
+    if (!shared) {
+      throw new Error("no shared document");
+    }
+
+    await renderSignedIn({}, [shared]);
+
+    const [tile] = getTiles("Recently edited");
+    const scope = within(tile ?? document.body);
+
+    expect(scope.queryByText(shared.owner.email)).toBeNull();
+    expect(scope.getByText("Shared")).toBeVisible();
+    expect(
+      scope.getByText(
+        `Shared by ${shared.owner.fullName}, ${shared.owner.email}, Can edit`,
+      ),
+    ).toHaveClass("sr-only");
+    expect(scope.getByText(/^O\d$/).closest("[data-slot=avatar]")).toHaveClass(
+      "size-[22px]",
+    );
+  });
+
+  it("пустой excerpt: место отрывка той же высоты, без текста и без «Empty document»", async () => {
+    const documents = makeDocuments(3).map((document, index) => {
+      return index === 1 ? { ...document, excerpt: "" } : document;
+    });
+
+    await renderSignedIn({}, documents);
+
+    const tiles = getTiles("Recently edited");
+    const excerpts = tiles.map((tile) => {
+      return tile.querySelector("[data-slot=document-tile-excerpt]");
+    });
+
+    expect(screen.queryByText(/Empty document/i)).toBeNull();
+    expect(excerpts).toHaveLength(3);
+    for (const excerpt of excerpts) {
+      expect(excerpt).not.toBeNull();
+    }
+
+    const [first, empty] = excerpts;
+
+    expect(empty).toHaveTextContent("");
+    expect(empty?.className).toBe(first?.className);
+    expect(empty).toHaveClass("line-clamp-2", "min-h-[37.5px]");
+    // Отрывок не читается как пустая подпись.
+    expect(tiles[1]).not.toHaveTextContent(/Empty|No text/i);
+  });
+
+  it("отрывок — две строки, text-foreground-600, не светлее muted-foreground; foreground-400 у текста нет", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+    const excerpt = tile?.querySelector("[data-slot=document-tile-excerpt]");
+
+    expect(excerpt).toHaveClass(
+      "line-clamp-2",
+      "text-[12.5px]",
+      "text-foreground-600",
+    );
+    for (const element of Array.from(tile?.querySelectorAll("*") ?? [])) {
+      // foreground-400 — цвет иконок (2.6:1 на белом), не текста.
+      if (element.classList.contains("text-foreground-400")) {
+        expect(element.tagName.toLowerCase()).toBe("svg");
+      }
+    }
+  });
+
+  it("Archive: плитка как у своего документа — аватар пользователя, «…» с Unarchive", async () => {
+    const archived = makeDocuments(3).map((document) => ({
+      ...document,
+      title: `Archived ${document.title}`,
+      archivedAt: new Date(Date.now() - 2 * 24 * HOUR).toISOString(),
+    }));
+
+    stubBackend([], [], { archived });
+    render(await DocumentsPage(pageProperties({ tab: "archived" })));
+
+    const [tile] = getTiles("Recently edited");
+
+    expect(within(tile ?? document.body).getByText("GH")).toBeVisible();
+    expect(within(tile ?? document.body).queryByText(/^Deleted/)).toBeNull();
+    expect(getMenuButton("Archived Document 1")).toBeVisible();
+  });
+});
+
 // Пометка «Unsent changes» (ADR-0014, решение 9; тикет
 // offline-resilience/05): строка документа, у которого в IndexedDB этого
 // браузера есть запись вошедшего пользователя. IndexedDB — своя
@@ -4197,7 +4413,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     },
   );
 
-  it("общий документ: «Unsent changes» после бейджа Shared", async () => {
+  it("общий документ: «Unsent changes» после названия, «Shared» в подписи внизу плитки", async () => {
     const shared = makeSharedDocuments(1)[0];
 
     if (!shared) {
@@ -4209,8 +4425,15 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
 
     const row = getCardRow(shared.title);
     const badge = await within(row).findByText("Unsent changes");
+    const link = within(row).getByRole("link", { name: shared.title });
 
-    expect(within(row).getByText("Shared").nextElementSibling).toBe(badge);
+    // Пометка остаётся в строке названия (там её место занимает усечённое
+    // название, и ничто ниже не двигается), «Shared» ушёл в подпись.
+    expect(link.nextElementSibling).toBe(badge);
+    expect(within(row).getByText("Shared")).toBeVisible();
+    expect(badge.parentElement).not.toContainElement(
+      within(row).getByText("Shared"),
+    );
   });
 
   it("выбранная строка таблицы: пометка на месте", async () => {
