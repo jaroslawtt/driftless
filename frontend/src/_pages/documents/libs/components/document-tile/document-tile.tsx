@@ -39,10 +39,13 @@ type Properties = {
 // of fixed height, so the badge, which shows once the browser has read the
 // store, only cuts the title shorter: nothing below it moves.
 //
-// The excerpt keeps two lines of room whether the document has text or not
-// (an empty one is not "Empty document": the excerpt is also empty for a
-// document whose only text is code, and for one saved before it was
-// filled), so the tiles of a row stay one height.
+// The excerpt keeps two lines of room whether the document has text or not.
+// An empty one says nothing, not "Empty document": the excerpt is also
+// empty for a document whose only text is code, and for one saved before
+// it was filled. It is not a flex-1 box taller than its clamp (Chrome would
+// then show the start of a third line under the ellipsis): the footer's
+// `mt-auto` takes the tile's spare height instead, so the tiles of a row
+// stay one height.
 //
 // The tile of the user's own document has its "…" menu, the tab's archive
 // and Trash actions, in its top right corner. The button is the link's
@@ -64,7 +67,7 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
   const renderFooter = (): ReactNode => {
     if (document.trash !== null) {
       return (
-        <div className="flex flex-col text-xs text-muted-foreground">
+        <div className="mt-auto flex flex-col text-xs text-muted-foreground">
           <span>{document.trash.purgeLabel}</span>
           <span>{document.trash.deletedLabel}</span>
         </div>
@@ -72,7 +75,7 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
     }
 
     return (
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="mt-auto flex min-w-0 items-center gap-1.5">
         {document.sharing === null ? (
           <CollaboratorAvatars collaborators={[owner]} />
         ) : (
@@ -111,7 +114,7 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
       </div>
       <p
         data-slot="document-tile-excerpt"
-        className="min-h-[37.5px] flex-1 line-clamp-2 text-[12.5px] leading-normal text-foreground-600"
+        className="line-clamp-2 min-h-[37.5px] text-[12.5px] leading-normal text-foreground-600"
       >
         {document.excerpt}
       </p>

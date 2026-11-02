@@ -48,22 +48,25 @@ decision 4; ticket unified-documents-list/03, its «Решено при
 `ownerFullName` by `getNameParts`, `AvatarTone.MEDIUM`; the user's own
 rows have the user's `DARK` one) and "<email> · Can view" / "Can edit",
 which a screen reader hears as one hidden text, "Shared by Ada Lovelace,
-ada@example.com, Can edit" (the avatar is `aria-hidden`). A card shows
-it where an own card has the user's avatar (250px, so the edit time
-stays put); the table has it in the "Owner" column, where an own row has
-the user's avatar and "You" (`documents.tsx` hands the table the user's
-avatar as it does the cards), and its "Last edited" has no "· You". The
-title of a shared row, card and table alike, is followed by the
-design's "Shared" badge (`SharedBadge`, drawn as the editor's
-`ArchivedBadge`): outside the link, whose name stays the title, `shrink-0`
-while the title is cut, read as plain text, there with "Owner" hidden
-too. A row whose document has a local copy of the signed-in user in this
-browser shows "Unsent changes" after the title, after "Shared" when both
-show, drawn and placed as "Shared" is (ADR-0014, decision 9; see "Unsent
-changes on the Documents screen"). A shared row has no "…" menu and no selection checkbox (ticket
+ada@example.com, Can edit" (the avatar is `aria-hidden`). A shared card
+(a tile, below) shows only the avatar (`variant="avatar"`), with
+"<name> · <email> · <role>" in its `title`, a hint for the mouse, and the
+same hidden text; the table has the full label in the "Owner" column,
+where an own row has the user's avatar and "You" (`documents.tsx` hands
+the table the user's avatar as it does the cards), and its "Last edited"
+has no "· You". A shared row carries the design's "Shared" badge
+(`SharedBadge`, drawn as the editor's `ArchivedBadge`): after the title in
+the table, outside the link, whose name stays the title, `shrink-0` while
+the title is cut, read as plain text, there with "Owner" hidden too; in a
+card it is in the footer, between the owner's avatar and the edit time
+(ADR-0015, ticket documents-redesign/01). A row whose document has a local
+copy of the signed-in user in this browser shows "Unsent changes" after
+the title, after "Shared" when both show in the table, drawn as "Shared"
+is (ADR-0014, decision 9; see "Unsent changes on the Documents
+screen"). A shared row has no "…" menu and no selection checkbox (ticket
 unified-documents-list/04, below) —
-"Recently edited" rows (the
-first eight) by default, a table with row selection at `/?view=table`, paged
+the card view (a grid of tiles, below), the user's first eight documents
+by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
 state with "New document" when there are none ("Documents you create or
@@ -86,7 +89,9 @@ banner names, through `Intl.RelativeTimeFormat` (`numeric: "auto"`), so
 "in 30 days" right after the move, then "tomorrow" and "today" on that
 date — also once the moment has passed and the hourly purge has not yet
 run (never "1 day ago"). In the card view these take the avatar's and
-the edit time's places under the heading "Recently deleted", in the
+the edit time's places, as two lines ("Deleted forever in N days", then
+"Deleted 2 days ago"; the 220px tile holds no more than one on a line),
+under the heading "Recently deleted", in the
 table the dated column is "Deleted" (both labels) instead of "Last
 edited", and the header's sort button says "Deleted". The days
 come from `getTrashPurgeDays`, the editor's Trash banner's too, so the
@@ -226,11 +231,37 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
-Every row of the user's own documents, in both views, ends with a "…"
-button, "More options for
+The card view is a grid of tiles (`DocumentTile`,
+`_pages/documents/libs/components/document-tile/`; ADR-0015, ticket
+documents-redesign/01, the design's "Recent + by date" tile), a `ul` of
+`repeat(auto-fill, minmax(min(220px, 100%), 1fr))` columns with a 16px
+gap and no frame of its own: one column below about 460px, two from a
+window of about 768px, three from 1004px, four from 1240px. A tile is an
+`li` of at least 140px with its own `rounded-[10px] border`: the file
+icon and the title (the link, with `after:absolute after:inset-0`, so the
+whole tile is one click target and a screen reader hears one link; the
+tile carries the ring of the link's keyboard focus, and in forced colours
+an outline as well, since a box-shadow is not drawn there), two lines of
+the excerpt (`line-clamp-2`, `foreground-600`, 7.8:1 on white; an empty
+`excerpt` keeps the two lines' room and says nothing, no "Empty
+document": it is empty for a document with only code and for one saved
+before the backfill), and a footer: the user's own avatar, or the owner's
+avatar and "Shared" for a shared document, and the edit time on the right
+(a Trash tile has the two lines above instead). On hover the border
+darkens (`foreground-300`), a shadow appears and, only under
+`motion-safe`, the tile rises 1px. The title row is one line of fixed
+height with the "Unsent changes" badge after the link, so the badge,
+which shows after mount, only cuts the title shorter and nothing below
+it moves; the rows of the user's own documents leave 18px at its end for
+the "…", so the button never covers the title. Avatars are the `sm` 22px
+ones (the design draws 18px).
+Every tile of the user's own documents, in the card view, and every row
+of the table end with a "…" button, "More options for
 
 <title>" (`DocumentRowMenu`, a shadcn `DropdownMenu`; in a card row the
-link's sibling above its `::after`, never inside the `<a>`), and the
+link's sibling above its `::after`, never inside the `<a>`; in a tile it is
+`absolute top-2 right-2` with a border, visible on hover, keyboard focus,
+while its menu is open and always where the device cannot hover), and the
 table's selection bar offers the same actions for every selected row
 (ADR-0011, decision 9; ticket archive-and-trash/05, its «Решения»): the
 tab's actions from `DOCUMENTS_TAB_ACTIONS` (`as const satisfies
@@ -239,8 +270,8 @@ Archive: Unarchive, Move to Trash; Trash: Restore, Delete forever. A
 member neither archives nor trashes, so the actions take only the user's
 own rows (ADR-0013, decision 5; ticket unified-documents-list/04, its
 «Решено при согласовании»): a shared row of All documents has no "…"
-(a card keeps an empty `aria-hidden` box of the button's size, so the
-edit times stay in one column) and, in the table, no checkbox; its
+(a shared tile has no placeholder for it any more: the edit time is not
+in a column) and, in the table, no checkbox; its
 selection and actions cells stay, empty. "Select all documents" selects
 only the page's own rows and its checked / mixed state counts only them;
 on a page with no own row it is `disabled` (same name, so the header
@@ -1632,10 +1663,11 @@ offline-resilience/05, its «Результат»). A card or table row of a
 document the signed-in user has a record of in this browser's IndexedDB
 (`document:<id>`, any page, any schema version, on every tab of the
 screen) shows `UnsentChangesBadge` after the title: "Unsent changes",
-drawn as `SharedBadge` (`foreground-600`, no icon), after it when both
-show, outside the link, whose name stays the title, `shrink-0` while the
-title is cut, `relative z-10` so the card link's `::after` does not cover
-it; `title` "Changes made in this browser haven't reached the server
+drawn as `SharedBadge` (`foreground-600`, no icon), after the title
+(in the table after "Shared" when both show; in a card tile "Shared" is in
+the footer), outside the link, whose name stays the title, `shrink-0`
+while the title is cut, `relative z-10` so the card link's `::after` does
+not cover it; `title` "Changes made in this browser haven't reached the server
 yet." (a mouse hint only: not focusable, no hidden text, no
 `aria-live`; it says nothing about how they are sent, since a copy in
 Trash waits for Restore and a viewer's page only holds it). A draft (`draft:<id>`) has
