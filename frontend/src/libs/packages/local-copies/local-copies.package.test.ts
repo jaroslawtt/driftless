@@ -643,15 +643,19 @@ describe("local-copies: Sign out", () => {
 
     expect(writer.hasCopy()).toBe(false);
 
+    // Правка после signed-out: запись страницы не появляется. collect()
+    // ждёт всю очередь писателя, так что проверка ниже идёт после любой
+    // записи, которую он мог бы поставить (ревью PR #84: без этого проверка
+    // проходила и без isStopped).
     writer.save(new Uint8Array([0, 0]));
     writer.createNow();
     await vi.advanceTimersByTimeAsync(CREATE_DELAY);
+    await writer.collect();
     otherWriter.save(null);
     otherWriter.createNow();
+    await otherWriter.collect();
 
-    await vi.waitFor(async () => {
-      expect(getUserIds(await readRaw("copies"))).toEqual([OTHER_USER_ID]);
-    });
+    expect(getUserIds(await readRaw("copies"))).toEqual([OTHER_USER_ID]);
     expect(states).toEqual([true]);
   });
 
