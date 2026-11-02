@@ -14,7 +14,7 @@ import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/loca
 const USER_ID = "user-id";
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const TITLE =
-  "Changes made in this browser haven't reached the server yet. Open the document to send them.";
+  "Changes made in this browser haven't reached the server yet.";
 
 const seedCopy = (documentId = DOCUMENT_ID): Promise<boolean> => {
   return createLocalCopy({

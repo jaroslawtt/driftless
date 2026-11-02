@@ -26,8 +26,8 @@ const UnsentChangesBadge: FC<Properties> = ({ documentId }) => {
 
   return (
     <span
-      title="Changes made in this browser haven't reached the server yet. Open the document to send them."
-      className="inline-flex h-5 shrink-0 items-center rounded-md border px-[7px] text-[11px] whitespace-nowrap text-foreground-600"
+      title="Changes made in this browser haven't reached the server yet."
+      className="relative z-10 inline-flex h-5 shrink-0 items-center rounded-md border px-[7px] text-[11px] whitespace-nowrap text-foreground-600"
     >
       Unsent changes
     </span>

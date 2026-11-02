@@ -1634,9 +1634,11 @@ document the signed-in user has a record of in this browser's IndexedDB
 screen) shows `UnsentChangesBadge` after the title: "Unsent changes",
 drawn as `SharedBadge` (`foreground-600`, no icon), after it when both
 show, outside the link, whose name stays the title, `shrink-0` while the
-title is cut; `title` "Changes made in this browser haven't reached the
-server yet. Open the document to send them." (a mouse hint only: not
-focusable, no hidden text, no `aria-live`). A draft (`draft:<id>`) has
+title is cut, `relative z-10` so the card link's `::after` does not cover
+it; `title` "Changes made in this browser haven't reached the server
+yet." (a mouse hint only: not focusable, no hidden text, no
+`aria-live`; it says nothing about how they are sent, since a copy in
+Trash waits for Restore and a viewer's page only holds it). A draft (`draft:<id>`) has
 no row and no mark; a document not on the page shown (another page, a
 filter) is not counted anywhere. `LocalChangesProvider`
 (`_pages/documents/libs/components/`, around the header and the list in
