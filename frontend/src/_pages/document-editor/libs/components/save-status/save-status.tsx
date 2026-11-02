@@ -108,6 +108,12 @@ const COPY_LABEL = {
   "session-changed": "You're signed in as another user now.",
 } as const satisfies Record<Exclude<DocumentCopyStatus, "idle">, string>;
 
+// What the draft page says of the records of its `?draft=` it does not use
+// (ADR-0014, decision 5; ticket offline-resilience/06): other tabs' records
+// and records of another schema version.
+const ABANDONED_DRAFT_LABEL =
+  "Unsaved changes from another tab or an earlier version of this draft.";
+
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
 const isFinalStatus = (
@@ -367,7 +373,7 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 //
 // A viewer's page saves nothing (ADR-0008): ViewOnlyBadge stands here
 // instead, and only a refusal for good shows.
-const SaveStatus: FC = () => {
+const DocumentStatus: FC = () => {
   const {
     draftStatus,
     isNew,
@@ -431,6 +437,83 @@ const SaveStatus: FC = () => {
           : null
       }
     />
+  );
+};
+
+// The choice for abandoned draft records (hasAbandonedDraftCopy), beside
+// the draft's own status and after the document exists too: a draft
+// brought back from its copy is created at once, and the choice must not
+// vanish with that. Save as a copy and Discard changes, as for a document's
+// copy; once Save as a copy is pressed its own message stands instead:
+// "Saving a copy…" with no buttons, "Couldn't save the copy" with the same
+// choice (the button tries again), "This copy can't be saved." with
+// Discard changes only, and the session's change with Reload only. Discard
+// changes does not reload: the draft is the page's own and goes on.
+const AbandonedDraftCopy: FC = () => {
+  const {
+    abandonedCopyStatus,
+    saveAbandonedCopy,
+    discardAbandonedCopy,
+    reloadWithoutPrompt,
+  } = useDocumentSave();
+  const isIdle = abandonedCopyStatus === "idle";
+  const canSaveCopy = isIdle || abandonedCopyStatus === "error";
+  const canDiscard = canSaveCopy || abandonedCopyStatus === "refused";
+  const label = isIdle
+    ? ABANDONED_DRAFT_LABEL
+    : COPY_LABEL[abandonedCopyStatus];
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="max-w-[18rem] text-[12.5px] leading-tight text-muted-foreground">
+        {isIdle || abandonedCopyStatus === "saving" ? (
+          label
+        ) : (
+          <span role="alert">{label}</span>
+        )}
+      </span>
+      {canSaveCopy && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={saveAbandonedCopy}
+        >
+          Save as a copy
+        </Button>
+      )}
+      {abandonedCopyStatus === "session-changed" && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={reloadWithoutPrompt}
+        >
+          Reload
+        </Button>
+      )}
+      {canDiscard && (
+        <Button
+          type="button"
+          variant="outline"
+          className={ACTION_CLASS}
+          onClick={discardAbandonedCopy}
+        >
+          Discard changes
+        </Button>
+      )}
+    </div>
+  );
+};
+
+const SaveStatus: FC = () => {
+  const { hasAbandonedDraftCopy } = useDocumentSave();
+
+  return (
+    <>
+      <DocumentStatus />
+      {hasAbandonedDraftCopy && <AbandonedDraftCopy />}
+    </>
   );
 };
 

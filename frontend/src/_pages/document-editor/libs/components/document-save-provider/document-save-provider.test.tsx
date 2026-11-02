@@ -2820,7 +2820,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
   };
 
   const getButtonNames = (): (null | string)[] => {
-    return screen.getAllByRole("button").map((button) => button.textContent);
+    return screen.queryAllByRole("button").map((button) => button.textContent);
   };
 
   it("две записи одного draft:<id>: восстановлена самая новая, вторая не применена; Save as a copy делает копию из второй, без текста первой, затем router.push; запись страницы остаётся", async () => {
@@ -2890,6 +2890,8 @@ describe("DocumentSaveProvider: брошенные копии черновика
     expect(documentCreateAction).not.toHaveBeenCalled();
     expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
 
+    // A reload of an earlier test's page may land late; count from here.
+    vi.mocked(reloadPage).mockClear();
     click("Discard changes");
 
     await waitFor(() => {
