@@ -9,7 +9,6 @@ export {
   type LocalCopyDocumentKey,
   type LocalCopyKey,
   type LocalCopyState,
-  type LocalCopyUser,
   type LocalCopyWriter,
 } from "./libs/types/types";
 export {
