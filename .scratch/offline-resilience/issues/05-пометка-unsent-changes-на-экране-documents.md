@@ -88,9 +88,9 @@ VoiceOver читает название, затем «Unsent changes». Откр
 
 ## Результат
 
-- PR #85. `LocalChangesProvider` (`frontend/src/_pages/documents/libs/components/
-  local-changes-provider/`) стоит в `documents.tsx` внутри `DocumentsColumnsProvider`, вокруг
-  заголовка и списка, с `userId` из `getCurrentUser()`. После монтирования он читает
+- PR #85. `LocalChangesProvider`
+  (`frontend/src/_pages/documents/libs/components/local-changes-provider/`) стоит в
+  `documents.tsx` внутри `DocumentsColumnsProvider`, вокруг заголовка и списка, с `userId` из `getCurrentUser()`. После монтирования он читает
   `readDocumentIdsWithLocalCopies(userId)`: одна read-only транзакция голов по индексу
   `userId`, только ключи `document:`, по одному id на документ. Читает снова при
   `visibilitychange` на `visible` и по сообщению `{ type: "changed", userId }`. Чтение одно
@@ -121,4 +121,3 @@ VoiceOver читает название, затем «Unsent changes». Откр
   `signed-out` и `changed` от записи, заведённой до выхода.
 - Проверка в браузере не делалась: состояние и hydration покрыты тестами в jsdom, VoiceOver
   не проверен.
-
