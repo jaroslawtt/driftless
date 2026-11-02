@@ -4158,6 +4158,56 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     expect(tile?.className).toContain("hover:shadow-");
   });
 
+  it("наведение анимируется: Tailwind 4 пишет сдвиг свойством translate, оно в списке transition; стык у нижней кромки не мигает", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    const [tile] = getTiles("Recently edited");
+
+    expect(tile?.className).toContain(
+      "motion-safe:transition-[border-color,box-shadow,translate]",
+    );
+    // Плитка поднялась на 1px, и указатель на её нижней кромке остался бы
+    // вне неё: полоса в 1px под плиткой держит наведение.
+    expect(tile).toHaveClass(
+      "before:absolute",
+      "before:top-full",
+      "before:h-px",
+    );
+  });
+
+  it("отрывок без пробелов (длинный URL) переносится, а не режется у края плитки", async () => {
+    const [first, ...rest] = makeDocuments(3);
+
+    if (!first) {
+      throw new Error("no documents");
+    }
+
+    await renderSignedIn({}, [
+      { ...first, excerpt: `https://example.com/${"a".repeat(120)}` },
+      ...rest,
+    ]);
+
+    const [tile] = getTiles("Recently edited");
+
+    expect(
+      tile?.querySelector("[data-slot=document-tile-excerpt]"),
+    ).toHaveClass("break-words");
+  });
+
+  it("строки «Unsent changes» нет, пока пометка не показана: плитка без неё — подпись сразу под отрывком", async () => {
+    await renderSignedIn({}, makeDocuments(3));
+
+    for (const tile of getTiles("Recently edited")) {
+      const excerpt = tile.querySelector("[data-slot=document-tile-excerpt]");
+
+      expect(excerpt?.nextElementSibling).not.toBeNull();
+      expect(excerpt?.nextElementSibling).not.toHaveTextContent(
+        "Unsent changes",
+      );
+      expect(within(tile).queryByText("Unsent changes")).toBeNull();
+    }
+  });
+
   it("кольцо фокуса — у плитки, а в forced-colors оно обводкой, которую режим не стирает", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
@@ -4403,7 +4453,23 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
       // Имя ссылки — по-прежнему название; бейдж — текст после неё.
       expect(link).toHaveAccessibleName(MARKED.title);
       expect(link).not.toContainElement(badge);
-      expect(link.nextElementSibling).toBe(badge);
+      expect(link.compareDocumentPosition(badge)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      if (searchParameters.view === "table") {
+        expect(link.nextElementSibling).toBe(badge);
+      } else {
+        // Плитка: название целое, без бейджа в своей строке; пометка —
+        // отдельная строка между отрывком и подписью (решение владельца
+        // 2026-11-03).
+        const excerpt = row.querySelector("[data-slot=document-tile-excerpt]");
+
+        expect(link.nextElementSibling).toBeNull();
+        expect(excerpt?.nextElementSibling).toBe(badge);
+        expect(badge.nextElementSibling).toContainElement(
+          within(row).getByText("GH"),
+        );
+      }
       expect(badge).toBeVisible();
       // Одна пометка на документ, хотя записей две.
       expect(screen.getAllByText("Unsent changes")).toHaveLength(1);
@@ -4413,7 +4479,7 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     },
   );
 
-  it("общий документ: «Unsent changes» после названия, «Shared» в подписи внизу плитки", async () => {
+  it("общий документ: «Unsent changes» отдельной строкой над подписью, «Shared» в подписи", async () => {
     const shared = makeSharedDocuments(1)[0];
 
     if (!shared) {
@@ -4427,13 +4493,13 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     const badge = await within(row).findByText("Unsent changes");
     const link = within(row).getByRole("link", { name: shared.title });
 
-    // Пометка остаётся в строке названия (там её место занимает усечённое
-    // название, и ничто ниже не двигается), «Shared» ушёл в подпись.
-    expect(link.nextElementSibling).toBe(badge);
-    expect(within(row).getByText("Shared")).toBeVisible();
-    expect(badge.parentElement).not.toContainElement(
+    // Пометка — своя строка между отрывком и подписью, «Shared» — в подписи.
+    expect(link.nextElementSibling).toBeNull();
+    expect(badge.nextElementSibling).toContainElement(
       within(row).getByText("Shared"),
     );
+    expect(badge.parentElement).toBe(row);
+    expect(within(row).getByText("Shared")).toBeVisible();
   });
 
   it("выбранная строка таблицы: пометка на месте", async () => {
