@@ -1,5 +1,8 @@
 import { type Doc, encodeStateAsUpdate } from "yjs";
-import { LocalCopyRule } from "./libs/constants/constants";
+import {
+  LOCAL_COPY_DOCUMENT_KEY_PREFIX,
+  LocalCopyRule,
+} from "./libs/constants/constants";
 import { warnLocalCopiesUnavailable } from "./libs/helpers/helpers";
 import {
   announceLocalCopiesChanged,
@@ -39,7 +42,7 @@ import {
 // A record of a stored document, which the Documents screen marks; a
 // draft's has no row there.
 const isDocumentKey = ({ documentKey }: LocalCopyKey): boolean => {
-  return documentKey.startsWith("document:");
+  return documentKey.startsWith(LOCAL_COPY_DOCUMENT_KEY_PREFIX);
 };
 
 const toRevision = ({

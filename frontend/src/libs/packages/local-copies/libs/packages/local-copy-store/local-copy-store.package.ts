@@ -1,5 +1,9 @@
 import { mergeUpdates } from "yjs";
-import { LocalCopyDatabase, LocalCopyRule } from "../../constants/constants";
+import {
+  LOCAL_COPY_DOCUMENT_KEY_PREFIX,
+  LocalCopyDatabase,
+  LocalCopyRule,
+} from "../../constants/constants";
 import {
   clearLocalCopiesWarning,
   warnLocalCopiesUnavailable,
@@ -693,8 +697,6 @@ const countUserLocalCopies = (userId: string): Promise<null | number> => {
   );
 };
 
-const DOCUMENT_KEY_PREFIX = "document:";
-
 // The ids of the documents the user has records of, whatever page wrote
 // them: the Documents screen's "Unsent changes" mark (ADR-0014, decision
 // 9). A draft (`draft:<id>`) has no row there and is left out; a head off
@@ -724,8 +726,8 @@ const readDocumentIdsWithLocalCopies = (
             const head = readHead(value);
 
             return head?.userId === userId &&
-              head.documentKey.startsWith(DOCUMENT_KEY_PREFIX)
-              ? [head.documentKey.slice(DOCUMENT_KEY_PREFIX.length)]
+              head.documentKey.startsWith(LOCAL_COPY_DOCUMENT_KEY_PREFIX)
+              ? [head.documentKey.slice(LOCAL_COPY_DOCUMENT_KEY_PREFIX.length)]
               : [];
           }),
         ),
