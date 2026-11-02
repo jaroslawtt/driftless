@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 describe("userSignUpAction", () => {
-  it("возвращает клиенту { message, email } без токена сессии", async () => {
+  it("возвращает клиенту { message, userId, email } без токена сессии", async () => {
     stubFetch(200, BACKEND_RESPONSE);
 
     const result = await userSignUpAction(PAYLOAD);
@@ -53,6 +53,7 @@ describe("userSignUpAction", () => {
       status: "success",
       data: {
         message: "Account created successfully",
+        userId: "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b",
         email: "ada@example.com",
       },
     });

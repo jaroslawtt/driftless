@@ -5,8 +5,14 @@ import { type LocalCopyKey } from "../../types/types";
 // Tells the writers whose record another page took over or deleted
 // (ADR-0014, «Уточнение 2026-10-27»): the writers of this tab directly, and
 // those of the app's other tabs through a BroadcastChannel. A writer whose
-// page still has unconfirmed changes writes its record again.
-type TakenListener = { key: LocalCopyKey; onTaken: () => void };
+// page still has unconfirmed changes writes its record again. And that the
+// user signed out (ADR-0014, decision 7): every writer of that user stops
+// and deletes its record.
+type TakenListener = {
+  key: LocalCopyKey;
+  onTaken: () => void;
+  onSignedOut: () => void;
+};
 
 const listeners = new Set<TakenListener>();
 let channel: BroadcastChannel | null | undefined;
@@ -39,6 +45,18 @@ const notifyTaken = (keys: unknown, sender: TakenListener | null): void => {
   }
 };
 
+const notifySignedOut = (userId: unknown): void => {
+  if (typeof userId !== "string") {
+    return;
+  }
+
+  for (const listener of listeners) {
+    if (listener.key.userId === userId) {
+      listener.onSignedOut();
+    }
+  }
+};
+
 const getChannel = (): BroadcastChannel | null => {
   if (channel === undefined) {
     channel =
@@ -50,14 +68,14 @@ const getChannel = (): BroadcastChannel | null => {
       channel.onmessage = (event: MessageEvent<unknown>): void => {
         const { data } = event;
 
-        if (
-          typeof data === "object" &&
-          data !== null &&
-          "type" in data &&
-          data.type === "taken" &&
-          "keys" in data
-        ) {
+        if (typeof data !== "object" || data === null || !("type" in data)) {
+          return;
+        }
+
+        if (data.type === "taken" && "keys" in data) {
           notifyTaken(data.keys, null);
+        } else if (data.type === "signed-out" && "userId" in data) {
+          notifySignedOut(data.userId);
         }
       };
       // Node (the tests) would otherwise keep running for the channel.
@@ -99,7 +117,20 @@ const announceTakenLocalCopies = (
   }
 };
 
+// The user signs out in this tab: the writers of their records stop and
+// delete them, here and in the other tabs.
+const announceSignedOut = (userId: string): void => {
+  notifySignedOut(userId);
+
+  try {
+    getChannel()?.postMessage({ type: "signed-out", userId });
+  } catch (error) {
+    warnLocalCopiesUnavailable(error);
+  }
+};
+
 export {
+  announceSignedOut,
   announceTakenLocalCopies,
   listenForTakenLocalCopy,
   type TakenListener,

@@ -2362,3 +2362,284 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     expect(documentCreateAction).not.toHaveBeenCalled();
   });
 });
+
+// Sign out в другой вкладке или в этой (тикет offline-resilience/04,
+// ADR-0014, решение 7): сообщение `signed-out` с userId страницы — она
+// стирает свою запись и больше ничего не пишет; страница другого
+// пользователя пишет дальше.
+describe("DocumentSaveProvider: Sign out", () => {
+  const OTHER_USER = { id: "other-user-id", name: "Grace Hopper" };
+
+  const SIGNED_OUT_MESSAGE = "You signed out in another tab.";
+
+  const postSignedOut = (userId: string): void => {
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId });
+    otherTab.close();
+  };
+
+  type Page = ReturnType<typeof useDocumentSave>;
+
+  const createProbe = (sink: Page[]): FC => {
+    const PageProbe: FC = () => {
+      sink.push(useDocumentSave());
+
+      return null;
+    };
+
+    return PageProbe;
+  };
+
+  const typeInto = (sink: Page[], text: string): void => {
+    act(() => {
+      const yText = sink.at(-1)?.yDocument.getText("t");
+
+      yText?.insert(yText.length, text);
+    });
+  };
+
+  const readUserCopies = (userId: string): Promise<LocalCopy[]> => {
+    return readLocalCopies({ userId, documentKey: DOCUMENT_KEY });
+  };
+
+  const getCopyTexts = async (userId: string): Promise<string[]> => {
+    return (await readUserCopies(userId)).map((copy) => getCopyText(copy));
+  };
+
+  it("две страницы этого пользователя и одна другого: signed-out из другой вкладки стирает записи этого, дальше они ничего не пишут; другой пишет дальше", async () => {
+    const room = createRoom();
+    const first: Page[] = [];
+    const second: Page[] = [];
+    const other: Page[] = [];
+    const FirstProbe = createProbe(first);
+    const SecondProbe = createProbe(second);
+    const OtherProbe = createProbe(other);
+
+    render(
+      <>
+        <DocumentSaveProvider document={DOCUMENT} access="editor" user={USER}>
+          <FirstProbe />
+        </DocumentSaveProvider>
+        <DocumentSaveProvider document={DOCUMENT} access="editor" user={USER}>
+          <SecondProbe />
+        </DocumentSaveProvider>
+        <DocumentSaveProvider
+          document={DOCUMENT}
+          access="editor"
+          user={OTHER_USER}
+        >
+          <OtherProbe />
+        </DocumentSaveProvider>
+      </>,
+    );
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(3);
+    });
+
+    for (const connection of getConnections()) {
+      act(() => {
+        connection.sync(room);
+        connection.goOffline();
+      });
+    }
+
+    typeInto(first, " one");
+    typeInto(second, " two");
+    typeInto(other, " three");
+    await waitFor(async () => {
+      expect((await getCopyTexts(USER.id)).sort()).toEqual([
+        "Hello one",
+        "Hello two",
+      ]);
+      expect(await getCopyTexts(OTHER_USER.id)).toEqual(["Hello three"]);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(async () => {
+      expect(await readUserCopies(USER.id)).toEqual([]);
+    });
+    otherTab.close();
+
+    expect(first.at(-1)?.hasLocalCopy).toBe(false);
+    expect(second.at(-1)?.hasLocalCopy).toBe(false);
+    expect(other.at(-1)?.hasLocalCopy).toBe(true);
+
+    typeInto(first, "!");
+    typeInto(second, "!");
+    typeInto(other, "!");
+    // Дописывание страницы другого пользователя, сделанное после правок
+    // этих страниц, закоммичено: их записи так и не появились.
+    await waitFor(async () => {
+      expect(await getCopyTexts(OTHER_USER.id)).toEqual(["Hello three!"]);
+    });
+
+    expect(await readUserCopies(USER.id)).toEqual([]);
+    expect(first.at(-1)?.hasLocalCopy).toBe(false);
+  });
+
+  it("signed-out с чужим userId — запись страницы на месте, правки пишутся дальше", async () => {
+    const connection = await renderSynced(createRoom());
+
+    act(() => {
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await waitFor(async () => {
+      expect((await readCopies()).map((copy) => getCopyText(copy))).toEqual([
+        "Hello world",
+      ]);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: OTHER_USER.id });
+    typeInPage("!");
+    await waitFor(async () => {
+      expect((await readCopies()).map((copy) => getCopyText(copy))).toEqual([
+        "Hello world!",
+      ]);
+    });
+    otherTab.close();
+
+    expect(getPage().hasLocalCopy).toBe(true);
+  });
+
+  it("viewer, который держит запись (keep): signed-out его пользователя — копии у страницы больше нет", async () => {
+    const room = createRoom();
+
+    await seedCopy("previous-page", room, " world");
+    renderPage("viewer");
+    await waitFor(() => {
+      expect(getPage().hasLocalCopy).toBe(true);
+    });
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(() => {
+      expect(getPage().hasLocalCopy).toBe(false);
+    });
+    otherTab.close();
+
+    // Ревью PR #84: страница не крутится в Offline, а останавливается.
+    expect(getPage().collaboration?.status).toBe("signed-out");
+    expect(screen.getByRole("alert")).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  // Ревью PR #84: писатель, остановленный Sign out, больше не пишет, и
+  // страница говорит почему, вместо бесконечного Offline.
+  it("документ: signed-out — окончательный статус, «You signed out in another tab.» и только Reload; соединение остановлено, правки не пишутся, закрытие вкладки не спрашивает", async () => {
+    const connection = await renderSynced(createRoom());
+
+    act(() => {
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await waitFor(async () => {
+      expect((await readCopies()).map((copy) => getCopyText(copy))).toEqual([
+        "Hello world",
+      ]);
+    });
+
+    postSignedOut(USER.id);
+    await waitFor(() => {
+      expect(getPage().collaboration?.status).toBe("signed-out");
+    });
+
+    expect(connection.fail).toHaveBeenCalledWith("signed-out");
+    expect(screen.getByRole("alert")).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    expect(
+      screen.queryByRole("button", { name: "Save as a copy" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Discard changes" }),
+    ).not.toBeInTheDocument();
+    expect(dispatchBeforeUnload()).toBe(false);
+
+    typeInPage("!");
+    await settle();
+
+    expect(await readCopies()).toEqual([]);
+    expect(getConnections()).toHaveLength(1);
+
+    act(() => {
+      screen.getByRole("button", { name: "Reload" }).click();
+    });
+
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("черновик: signed-out — «You signed out in another tab.» и Reload; правка ничего не создаёт и не пишет", async () => {
+    const draftId = "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d";
+
+    vi.mocked(documentCreateAction).mockReset();
+    render(
+      <DocumentSaveProvider
+        document={null}
+        access="owner"
+        user={USER}
+        draftId={draftId}
+      >
+        <Probe />
+        <SaveStatus />
+      </DocumentSaveProvider>,
+    );
+    await waitFor(() => {
+      expect(getPage().isDraftReady).toBe(true);
+    });
+
+    postSignedOut(USER.id);
+    await waitFor(() => {
+      expect(getPage().draftStatus).toBe("signed-out");
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+
+    typeInPage("Hello");
+    await settle();
+
+    expect(documentCreateAction).not.toHaveBeenCalled();
+    expect(
+      await readLocalCopies({
+        userId: USER.id,
+        documentKey: `draft:${draftId}`,
+      }),
+    ).toEqual([]);
+    expect(getConnections()).toHaveLength(0);
+  });
+
+  it("документ в корзине: signed-out — баннер говорит «You signed out in another tab.» и предлагает только Reload", async () => {
+    render(
+      <DocumentSaveProvider
+        document={DOCUMENT}
+        access="owner"
+        user={USER}
+        isTrashed
+      >
+        <Probe />
+        <TrashedDocumentBanner
+          documentId={DOCUMENT.id}
+          title="Plan"
+          deletionLabel="18 Nov"
+        />
+      </DocumentSaveProvider>,
+    );
+    await settle();
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+
+    postSignedOut(USER.id);
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(SIGNED_OUT_MESSAGE);
+    });
+
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Reload"]);
+    expect(getConnections()).toHaveLength(0);
+  });
+});

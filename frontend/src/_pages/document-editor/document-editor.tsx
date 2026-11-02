@@ -27,7 +27,7 @@ import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocument, getDocuments } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
-import { userSignOutAction } from "~/packages/users/users";
+import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
   params: Promise<{ id: string }>;
@@ -127,9 +127,11 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     >
       <div className="flex h-svh overflow-hidden bg-background">
         <AppSidebar
+          userId={userId}
           fullName={fullName}
           email={email}
           signOutAction={userSignOutAction}
+          sessionUserAction={userSessionAction}
         >
           <RecentDocumentsNav
             current={{
@@ -231,9 +233,11 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
       >
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar
+            userId={userId}
             fullName={fullName}
             email={email}
             signOutAction={userSignOutAction}
+            sessionUserAction={userSessionAction}
           >
             <RecentDocumentsNav
               current={{ kind: "draft", href: draftPath }}

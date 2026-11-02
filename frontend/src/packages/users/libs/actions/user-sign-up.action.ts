@@ -43,6 +43,7 @@ const userSignUpAction = async (
     status: "success",
     data: {
       message: SIGN_UP_SUCCESS_MESSAGE,
+      userId: response.data.user.id,
       email: response.data.user.email,
     },
   };

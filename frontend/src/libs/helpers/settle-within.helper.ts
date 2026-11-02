@@ -1,7 +1,7 @@
 // Settles with `promise`, or with null after `timeout` ms, whichever comes
 // first; the timer is cleared either way. A rejection of `promise` passes
-// through. The page bounds its reads and writes of local copies with it:
-// a store that never answers does not hold the editor or a create.
+// through. Reads and writes of local copies are bounded with it: a store
+// that never answers does not hold the editor, a create or Sign out.
 const settleWithin = <Value>(
   promise: Promise<Value>,
   timeout: number,

@@ -2,6 +2,7 @@ import { type Doc, encodeStateAsUpdate } from "yjs";
 import { LocalCopyRule } from "./libs/constants/constants";
 import { warnLocalCopiesUnavailable } from "./libs/helpers/helpers";
 import {
+  announceSignedOut,
   announceTakenLocalCopies,
   listenForTakenLocalCopy,
   type TakenListener,
@@ -9,11 +10,17 @@ import {
 import {
   adoptLocalCopies,
   appendLocalUpdates,
+  countUserLocalCopies,
   createLocalCopy,
+  deleteLastUser,
   deleteLocalCopies,
+  deleteUserLocalCopies,
   discardLocalCopies,
   moveLocalCopy,
+  readLastUser,
   readLocalCopiesOrNull,
+  refreshLastUser,
+  writeLastUser,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
   type LocalCopyCollection,
@@ -52,6 +59,7 @@ const createLocalCopyWriter = ({
   knownClientIds,
   schemaVersion,
   onStateChange,
+  onSignedOut,
   createDelay = LocalCopyRule.CREATE_DELAY,
 }: {
   key: LocalCopyKey;
@@ -59,6 +67,9 @@ const createLocalCopyWriter = ({
   knownClientIds: Set<number>;
   schemaVersion: string;
   onStateChange: (state: LocalCopyState) => void;
+  // The writer's user signed out, in this tab or another (heard while
+  // attached): the writer has stopped for good, and the page says so.
+  onSignedOut?: () => void;
   createDelay?: number;
 }): LocalCopyWriter => {
   let queue = Promise.resolve();
@@ -69,6 +80,7 @@ const createLocalCopyWriter = ({
   // Discarded by the user, or closed for another user's session: nothing
   // more is written.
   let isStopped = false;
+  let isSignedOut = false;
   let stopListening: (() => void) | null = null;
   // Counts remove, discard and close: a write queued before one of them
   // does not make the record again.
@@ -214,6 +226,21 @@ const createLocalCopyWriter = ({
       if (exists) {
         startCreate();
       }
+    },
+    onSignedOut: () => {
+      // The user signed out (ADR-0014, decision 7), in this tab or another:
+      // nothing more is written, and the page's record goes, with those it
+      // read or holds. Sign out deleted them already; a write of this page
+      // that committed after it is deleted here. The page is told once:
+      // the writer does not start again, a reload makes a new one.
+      if (isSignedOut) {
+        return;
+      }
+
+      isSignedOut = true;
+      isStopped = true;
+      void forget();
+      onSignedOut?.();
     },
   };
 
@@ -472,4 +499,28 @@ const createLocalCopyWriter = ({
   };
 };
 
-export { createLocalCopyWriter };
+// How many documents the user has local copies of: what Sign out warns
+// about. Null when the store cannot be read.
+const countLocalCopiesOfUser = (userId: string): Promise<null | number> => {
+  return countUserLocalCopies(userId);
+};
+
+// Sign out (ADR-0014, decision 7): every page of the user, in this tab and
+// the others, stops writing and deletes its record; then every record of
+// the user goes in one transaction. Records of another user stay. False
+// when the store could not be written.
+const deleteLocalCopiesOfUser = (userId: string): Promise<boolean> => {
+  announceSignedOut(userId);
+
+  return deleteUserLocalCopies(userId);
+};
+
+export {
+  countLocalCopiesOfUser,
+  createLocalCopyWriter,
+  deleteLastUser,
+  deleteLocalCopiesOfUser,
+  readLastUser,
+  refreshLastUser,
+  writeLastUser,
+};

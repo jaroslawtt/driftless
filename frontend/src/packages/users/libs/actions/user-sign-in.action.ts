@@ -45,6 +45,7 @@ const userSignInAction = async (
     status: "success",
     data: {
       message: SIGN_IN_SUCCESS_MESSAGE,
+      userId: response.data.user.id,
       email: response.data.user.email,
     },
   };

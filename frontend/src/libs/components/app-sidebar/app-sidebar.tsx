@@ -7,9 +7,13 @@ import { UserMenu } from "../user-menu/user-menu";
 import { getNewDocumentPath } from "~/libs/helpers/helpers";
 
 type Properties = PropsWithChildren<{
+  // The signed-in user's id: Sign out deletes their local copies, and the
+  // user menu records them as the last signed-in user (ADR-0014, decision 7).
+  userId: string;
   fullName: string;
   email: string;
   signOutAction: ComponentProps<typeof UserMenu>["signOutAction"];
+  sessionUserAction: ComponentProps<typeof UserMenu>["sessionUserAction"];
   // What the search keeps of the screen's URL and how its field reads
   // (SidebarSearch); without it the search starts on the user's own
   // documents.
@@ -23,9 +27,11 @@ type Properties = PropsWithChildren<{
 // it), so each navigation draws the link with a new draft id. Search
 // leads to the Documents screen with `q` (ADR-0012, decision 6).
 const AppSidebar: FC<Properties> = ({
+  userId,
   fullName,
   email,
   signOutAction,
+  sessionUserAction,
   search,
   children,
 }) => {
@@ -60,9 +66,11 @@ const AppSidebar: FC<Properties> = ({
 
       <div className="mt-auto border-t border-sidebar-border pt-2.5">
         <UserMenu
+          userId={userId}
           fullName={fullName}
           email={email}
           signOutAction={signOutAction}
+          sessionUserAction={sessionUserAction}
         />
       </div>
     </aside>

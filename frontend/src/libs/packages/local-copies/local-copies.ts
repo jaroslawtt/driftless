@@ -11,4 +11,12 @@ export {
   type LocalCopyState,
   type LocalCopyWriter,
 } from "./libs/types/types";
-export { createLocalCopyWriter } from "./local-copies.package";
+export {
+  countLocalCopiesOfUser,
+  createLocalCopyWriter,
+  deleteLastUser,
+  deleteLocalCopiesOfUser,
+  readLastUser,
+  refreshLastUser,
+  writeLastUser,
+} from "./local-copies.package";

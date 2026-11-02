@@ -107,11 +107,12 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const view = getDocumentsView(viewParameter);
   const query = getDocumentsQuery(searchParameters, tab);
   const page = view === "table" ? getPageNumber(pageParameter) : 1;
-  const [{ fullName, email }, list, cookieStore] = await Promise.all([
-    getCurrentUser(),
-    getDocumentList(tab, page, query),
-    cookies(),
-  ]);
+  const [{ id: userId, fullName, email }, list, cookieStore] =
+    await Promise.all([
+      getCurrentUser(),
+      getDocumentList(tab, page, query),
+      cookies(),
+    ]);
   const hiddenColumns = getHiddenDocumentColumns(
     cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
   );
@@ -183,6 +184,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   return (
     <div className="flex h-svh overflow-hidden bg-background">
       <DocumentsSidebar
+        userId={userId}
         fullName={fullName}
         email={email}
         tab={tab}

@@ -15,9 +15,10 @@ import {
 } from "../../types/types";
 import { AppSidebar, DisabledLink, Icon } from "~/libs/components/components";
 import { cn } from "~/libs/helpers/helpers";
-import { userSignOutAction } from "~/packages/users/users";
+import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
 type Properties = {
+  userId: string;
   fullName: string;
   email: string;
   // The tab on screen: its item is the current one.
@@ -41,6 +42,7 @@ const NAV_ITEM_CLASS =
 // decision 5). The search looks in the tab on screen, in its view, with
 // its filters and order, and shows the search on screen (decision 6).
 const DocumentsSidebar: FC<Properties> = ({
+  userId,
   fullName,
   email,
   tab,
@@ -50,9 +52,11 @@ const DocumentsSidebar: FC<Properties> = ({
 }) => {
   return (
     <AppSidebar
+      userId={userId}
       fullName={fullName}
       email={email}
       signOutAction={userSignOutAction}
+      sessionUserAction={userSessionAction}
       search={{
         parameters: getDocumentsSearchParameters({ tab, view, query }),
         placeholder: DOCUMENTS_SEARCH_PLACEHOLDERS[tab],

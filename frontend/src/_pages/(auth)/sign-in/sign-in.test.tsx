@@ -1,7 +1,20 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignInForm } from "../libs/components/components";
 import { SignInPage } from "./sign-in";
+import {
+  readLastUser,
+  writeLastUser,
+} from "~/libs/packages/local-copies/local-copies";
 import { userSignInAction } from "~/packages/users/users";
 
 // Форма после успешного входа уводит на главную через useRouter, а вне App
@@ -14,6 +27,44 @@ vi.mock("next/navigation", () => ({
 
 // Действие ходит в backend и ставит cookie — здесь проверяется только форма.
 vi.mock("~/packages/users/users", () => ({ userSignInAction: vi.fn() }));
+
+// Запись meta.lastUser, которую тест держит: "hold" — до release(),
+// "hang" — не отвечает никогда.
+const lastUserWrite = vi.hoisted(() => ({
+  mode: "real" as "hang" | "hold" | "real",
+  calls: 0,
+  release: (): void => undefined,
+}));
+
+vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/libs/packages/local-copies/local-copies")
+    >();
+
+  return {
+    ...actual,
+    writeLastUser: (
+      user: Parameters<typeof actual.writeLastUser>[0],
+    ): ReturnType<typeof actual.writeLastUser> => {
+      lastUserWrite.calls += 1;
+
+      if (lastUserWrite.mode === "hang") {
+        return new Promise(() => undefined);
+      }
+
+      if (lastUserWrite.mode === "hold") {
+        return new Promise((resolve) => {
+          lastUserWrite.release = (): void => {
+            void actual.writeLastUser(user).then(resolve);
+          };
+        });
+      }
+
+      return actual.writeLastUser(user);
+    },
+  };
+});
 
 // Страница — async server component: её результат рендерится как обычный
 // элемент. searchParams — то, что Next отдаёт уже раскодированным.
@@ -36,11 +87,34 @@ const submitSignIn = (): void => {
 const signInSucceeds = (): void => {
   vi.mocked(userSignInAction).mockResolvedValue({
     status: "success",
-    data: { message: "Signed in successfully", email: "ada@example.com" },
+    data: {
+      message: "Signed in successfully",
+      userId: "user-a",
+      email: "ada@example.com",
+    },
   });
 };
 
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  lastUserWrite.mode = "real";
+  lastUserWrite.calls = 0;
+});
+
+// Микрозадачи (ответ действия, проверка формы), пока условие не выполнится,
+// не двигая поддельное время.
+const flushUntil = async (check: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 100 && !check(); attempt += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  expect(check()).toBe(true);
+};
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -86,6 +160,91 @@ describe("SignInPage", () => {
 
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/");
+    });
+  });
+
+  // Последний вошедший пользователь (ADR-0014, решение 7; ревью PR #84):
+  // его пишет вход, поверх прежнего, — страница ошибки называет того, кто
+  // вошёл последним, а не того, чья страница смонтировалась позже.
+  it("после входа meta.lastUser — вошедший, поверх прежнего пользователя", async () => {
+    await writeLastUser({ userId: "user-b", email: "grace@example.com" });
+    signInSucceeds();
+    await renderSignInPage();
+
+    submitSignIn();
+
+    await waitFor(async () => {
+      expect(await readLastUser()).toEqual({
+        user: { userId: "user-a", email: "ada@example.com" },
+      });
+    });
+  });
+
+  // Ревью безопасности PR #84: переход ждёт записи meta, иначе страница
+  // после входа могла бы прочитать прежнего пользователя.
+  it("переход после входа ждёт записи meta.lastUser", async () => {
+    lastUserWrite.mode = "hold";
+    signInSucceeds();
+    await renderSignInPage();
+
+    submitSignIn();
+
+    await waitFor(() => {
+      expect(lastUserWrite.calls).toBe(1);
+    });
+    expect(replace).not.toHaveBeenCalled();
+
+    lastUserWrite.release();
+
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
+    });
+    expect(await readLastUser()).toEqual({
+      user: { userId: "user-a", email: "ada@example.com" },
+    });
+  });
+
+  it("запись meta.lastUser не отвечает — переход через 1.5 s всё равно", async () => {
+    lastUserWrite.mode = "hang";
+    signInSucceeds();
+    await renderSignInPage();
+
+    // Только setTimeout и clearTimeout. Ни waitFor из testing-library (не
+    // заканчивается под поддельным setTimeout), ни vi.waitFor (двигает
+    // поддельное время) здесь не годятся: запись ждётся по микрозадачам.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    submitSignIn();
+
+    await flushUntil(() => lastUserWrite.calls === 1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+
+    expect(replace).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await vi.waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/");
+    });
+  });
+
+  it("при ошибке входа meta.lastUser не меняется", async () => {
+    await writeLastUser({ userId: "user-b", email: "grace@example.com" });
+    vi.mocked(userSignInAction).mockResolvedValue({
+      status: "error",
+      message: "Invalid email or password",
+    });
+    await renderSignInPage();
+
+    submitSignIn();
+
+    await waitFor(() => {
+      expect(userSignInAction).toHaveBeenCalledOnce();
+    });
+    expect(await readLastUser()).toEqual({
+      user: { userId: "user-b", email: "grace@example.com" },
     });
   });
 

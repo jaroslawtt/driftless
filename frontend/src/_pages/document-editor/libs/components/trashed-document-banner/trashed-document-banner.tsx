@@ -61,6 +61,11 @@ const BUTTON_CLASS =
 // copy" (the same button tries again), "This copy can't be saved." with
 // Discard changes instead. Restore and Delete forever are aria-disabled
 // while the copy is being saved.
+//
+// The owner's Sign out in this browser (ADR-0014, decision 7) deleted the
+// copy and stopped the page (signed-out): the banner says "You signed out
+// in another tab." and offers Reload only; Restore and Delete forever would
+// go to the sign-in page.
 const TrashedDocumentBanner: FC<Properties> = ({
   documentId,
   title,
@@ -73,7 +78,10 @@ const TrashedDocumentBanner: FC<Properties> = ({
     copyStatus,
     saveAsCopy,
     discardLocalChanges,
+    collaboration,
+    reloadWithoutPrompt,
   } = useDocumentSave();
+  const isSignedOut = collaboration?.status === "signed-out";
   const copyMessage =
     copyStatus === "idle" || !hasLocalCopy ? "" : COPY_MESSAGE[copyStatus];
   const [isPending, setIsPending] = useState(false);
@@ -127,6 +135,30 @@ const TrashedDocumentBanner: FC<Properties> = ({
     toast.success("Document deleted forever");
     router.push(TRASH_PATH);
   };
+
+  if (isSignedOut) {
+    return (
+      <section
+        aria-label="Document in Trash"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-muted px-5 py-2.5"
+      >
+        <p className="text-[13px] text-foreground-700">
+          This document is in Trash.{" "}
+          <span role="alert">You signed out in another tab.</span>
+        </p>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className={BUTTON_CLASS}
+            onClick={reloadWithoutPrompt}
+          >
+            Reload
+          </Button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

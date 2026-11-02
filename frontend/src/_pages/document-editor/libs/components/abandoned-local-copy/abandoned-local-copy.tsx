@@ -4,10 +4,11 @@ import { useParams } from "next/navigation";
 import { type FC, useCallback, useEffect, useRef, useState } from "react";
 import { Doc } from "yjs";
 import { LOCAL_COPIES_READ_TIMEOUT } from "../../constants/constants";
-import { createDraftKey, settleWithin } from "../../helpers/helpers";
+import { createDraftKey } from "../../helpers/helpers";
 import { useSaveAsCopy } from "../../hooks/hooks";
 import { type DocumentCopyStatus } from "../../types/types";
 import { Button } from "~/libs/components/ui/ui";
+import { settleWithin } from "~/libs/helpers/helpers";
 import {
   createLocalCopyWriter,
   isLocalCopyStorageAvailable,

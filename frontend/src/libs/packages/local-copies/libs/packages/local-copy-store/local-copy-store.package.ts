@@ -12,10 +12,12 @@ import {
   type LocalCopyInput,
   type LocalCopyKey,
   type LocalCopyRevision,
+  type LocalCopyUser,
 } from "../../types/types";
 import {
   localCopyEntryValidationSchema,
   localCopyHeadValidationSchema,
+  localCopyUserValidationSchema,
 } from "../../validation-schemas/validation-schemas";
 
 // The IndexedDB layer of the local copies (ADR-0014 and its «Уточнение
@@ -33,7 +35,14 @@ import {
 // What is read back is checked against the schemas: a head or an entry off
 // their shape is no record.
 
-const { COPIES_STORE, DOCUMENT_INDEX, UPDATES_STORE } = LocalCopyDatabase;
+const {
+  COPIES_STORE,
+  DOCUMENT_INDEX,
+  LAST_USER_KEY,
+  META_STORE,
+  UPDATES_STORE,
+  USER_INDEX,
+} = LocalCopyDatabase;
 
 let lastRevision = 0;
 
@@ -92,12 +101,12 @@ const openDatabase = (): Promise<IDBDatabase> => {
         keyPath: ["userId", "documentKey", "pageId"],
       });
 
-      copies.createIndex(LocalCopyDatabase.USER_INDEX, "userId");
+      copies.createIndex(USER_INDEX, "userId");
       copies.createIndex(DOCUMENT_INDEX, ["userId", "documentKey"]);
       upgraded.createObjectStore(UPDATES_STORE, {
         keyPath: ["userId", "documentKey", "pageId", "sequence"],
       });
-      upgraded.createObjectStore(LocalCopyDatabase.META_STORE);
+      upgraded.createObjectStore(META_STORE);
     };
     request.onsuccess = (): void => {
       const result = request.result;
@@ -596,14 +605,227 @@ const moveLocalCopy = ({
   );
 };
 
+// A transaction of the stores named, for what the copies' own transact
+// does not cover: the meta store. Resolves with what `getResult` reads once
+// it has committed.
+const transactStores = async <Result>(
+  storeNames: readonly string[],
+  mode: IDBTransactionMode,
+  run: (transaction: IDBTransaction) => void,
+  getResult: () => Result,
+): Promise<Result> => {
+  const database = await openDatabase();
+
+  return new Promise<Result>((resolve, reject) => {
+    const transaction = database.transaction([...storeNames], mode);
+
+    transaction.oncomplete = (): void => {
+      clearLocalCopiesWarning();
+      resolve(getResult());
+    };
+    transaction.onabort = (): void => {
+      reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
+    };
+
+    try {
+      run(transaction);
+    } catch (error) {
+      reject(error);
+      transaction.abort();
+    }
+  });
+};
+
+// Every key of one user in the copies and the updates store: both keys
+// start with the user id, and a key array is greater than any string.
+const getUserRecords = (userId: string): IDBKeyRange => {
+  return IDBKeyRange.bound([userId], [userId, []]);
+};
+
+// Deletes `meta.lastUser` within the transaction when it names this user
+// (whatever else it holds: an entry off the schema still names its user).
+const deleteLastUserIn = (meta: IDBObjectStore, userId: string): void => {
+  const lastUser = meta.get(LAST_USER_KEY);
+
+  lastUser.onsuccess = (): void => {
+    const stored: unknown = lastUser.result;
+
+    if (
+      typeof stored === "object" &&
+      stored !== null &&
+      "userId" in stored &&
+      stored.userId === userId
+    ) {
+      meta.delete(LAST_USER_KEY);
+    }
+  };
+};
+
+// How many documents (and drafts) the user has records of, whatever page
+// wrote them; null when the store cannot be read. A head off the schema
+// is no record.
+const countUserLocalCopies = (userId: string): Promise<null | number> => {
+  let heads: unknown[] = [];
+
+  return guard<null | number>(null, () =>
+    transactStores(
+      [COPIES_STORE],
+      "readonly",
+      (transaction) => {
+        const request = transaction
+          .objectStore(COPIES_STORE)
+          .index(USER_INDEX)
+          .getAll(userId);
+
+        request.onsuccess = (): void => {
+          heads = request.result;
+        };
+      },
+      () =>
+        new Set(
+          heads.flatMap((value) => {
+            const head = readHead(value);
+
+            return head === null ? [] : [head.documentKey];
+          }),
+        ).size,
+    ),
+  );
+};
+
+// Sign out (ADR-0014, decision 7), in one transaction: every head and
+// update of the user, whatever page wrote them, and the last signed-in user
+// while it names this one. Another user's records stay. False when the
+// write failed.
+const deleteUserLocalCopies = (userId: string): Promise<boolean> => {
+  return guard(false, () =>
+    transactStores(
+      [COPIES_STORE, UPDATES_STORE, META_STORE],
+      "readwrite",
+      (transaction) => {
+        transaction.objectStore(COPIES_STORE).delete(getUserRecords(userId));
+        transaction.objectStore(UPDATES_STORE).delete(getUserRecords(userId));
+        deleteLastUserIn(transaction.objectStore(META_STORE), userId);
+      },
+      () => true,
+    ),
+  );
+};
+
+// Sign out's own deletion of `meta.lastUser`, apart from the records' (which
+// also deletes it): a failed records' delete still leaves no email of the
+// user who signed out behind. Only an entry naming this user goes; true
+// when none is left (deleted, or another user's or no entry), false when
+// the store could not be written.
+const deleteLastUser = (userId: string): Promise<boolean> => {
+  return guard(false, () =>
+    transactStores(
+      [META_STORE],
+      "readwrite",
+      (transaction) => {
+        deleteLastUserIn(transaction.objectStore(META_STORE), userId);
+      },
+      () => true,
+    ),
+  );
+};
+
+// The last signed-in user, `user: null` when there is none or it is off the
+// schema; null when the store cannot be read (Sign out on the error page
+// then says it deleted nothing).
+const readLastUser = (): Promise<{ user: LocalCopyUser | null } | null> => {
+  let stored: unknown;
+
+  return guard<{ user: LocalCopyUser | null } | null>(null, () =>
+    transactStores(
+      [META_STORE],
+      "readonly",
+      (transaction) => {
+        const request = transaction.objectStore(META_STORE).get(LAST_USER_KEY);
+
+        request.onsuccess = (): void => {
+          stored = request.result;
+        };
+      },
+      () => {
+        const parsed = localCopyUserValidationSchema.safeParse(stored);
+
+        return { user: parsed.success ? parsed.data : null };
+      },
+    ),
+  );
+};
+
+// Sign-in and sign-up write the user who signed in, over any earlier one.
+const writeLastUser = (user: LocalCopyUser): Promise<boolean> => {
+  return guard(false, () =>
+    transactStores(
+      [META_STORE],
+      "readwrite",
+      (transaction) => {
+        transaction
+          .objectStore(META_STORE)
+          .put(
+            { userId: user.userId, email: user.email } satisfies LocalCopyUser,
+            LAST_USER_KEY,
+          );
+      },
+      () => true,
+    ),
+  );
+};
+
+// A page drawn for a signed-in user refreshes the entry only while it is
+// empty (or off the schema) or names the same user, in one transaction: a
+// page drawn for an earlier user (Back, a tab left open while someone else
+// signed in) never replaces whoever signed in last. False when it wrote
+// nothing or the store could not be written.
+const refreshLastUser = (user: LocalCopyUser): Promise<boolean> => {
+  let isWritten = false;
+
+  return guard(false, () =>
+    transactStores(
+      [META_STORE],
+      "readwrite",
+      (transaction) => {
+        const meta = transaction.objectStore(META_STORE);
+        const request = meta.get(LAST_USER_KEY);
+
+        request.onsuccess = (): void => {
+          const stored = localCopyUserValidationSchema.safeParse(
+            request.result,
+          );
+
+          if (stored.success && stored.data.userId !== user.userId) {
+            return;
+          }
+
+          meta.put(
+            { userId: user.userId, email: user.email } satisfies LocalCopyUser,
+            LAST_USER_KEY,
+          );
+          isWritten = true;
+        };
+      },
+      () => isWritten,
+    ),
+  );
+};
+
 export {
   adoptLocalCopies,
   appendLocalUpdates,
+  countUserLocalCopies,
   createLocalCopy,
+  deleteLastUser,
   deleteLocalCopies,
+  deleteUserLocalCopies,
   discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
+  readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  refreshLastUser,
+  writeLastUser,
 };

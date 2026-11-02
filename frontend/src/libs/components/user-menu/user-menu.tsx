@@ -1,6 +1,7 @@
 "use client";
-import { type FC } from "react";
+import { type ComponentProps, type FC, useEffect } from "react";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
+import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
   Avatar,
   AvatarFallback,
@@ -12,21 +13,46 @@ import {
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { getNameParts } from "~/libs/helpers/helpers";
+import { refreshLastUser } from "~/libs/packages/local-copies/local-copies";
 
 type Properties = {
+  // Whose local copies Sign out deletes (ADR-0014, decision 7).
+  userId: string;
   fullName: string;
   email: string;
-  // The sign-out server action. It comes from the page, so this shared
+  // The sign-out server action and the one that says whose session the
+  // cookie holds (SignOutForm). They come from the page, so this shared
   // component does not import the users domain package.
   signOutAction: () => Promise<void>;
+  sessionUserAction: ComponentProps<typeof SignOutForm>["sessionUserAction"];
 };
 
 // Sign-out lives in this menu. Selecting the item does not close the menu:
 // closing can unmount the form before the browser submits it, so the select
 // event is cancelled and the menu stays open, showing "Signing out…", until
-// the action redirects.
-const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
+// the action redirects. Before the form goes, SignOutForm warns about the
+// user's unsent local copies and deletes them; its dialog opens over the
+// open menu.
+//
+// The menu is on every page that draws the app's sidebar. Sign-in and
+// sign-up write the signed-in user to the local copies' meta store, so the
+// error page, which has no user, knows whose copies its Sign out deletes;
+// the menu fills that entry when it is empty (a session from before the
+// entry existed) and refreshes it for the same user, but never replaces
+// another user's: a page drawn for an earlier user (Back, a tab left open)
+// would name the wrong one.
+const UserMenu: FC<Properties> = ({
+  userId,
+  fullName,
+  email,
+  signOutAction,
+  sessionUserAction,
+}) => {
   const { initials, shortName } = getNameParts(fullName);
+
+  useEffect(() => {
+    void refreshLastUser({ userId, email });
+  }, [userId, email]);
 
   return (
     <DropdownMenu>
@@ -46,7 +72,11 @@ const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <form action={signOutAction}>
+        <SignOutForm
+          action={signOutAction}
+          sessionUserAction={sessionUserAction}
+          userId={userId}
+        >
           <DropdownMenuItem
             asChild
             onSelect={(event) => {
@@ -55,7 +85,7 @@ const UserMenu: FC<Properties> = ({ fullName, email, signOutAction }) => {
           >
             <SignOutButton variant="ghost" className="w-full justify-start" />
           </DropdownMenuItem>
-        </form>
+        </SignOutForm>
       </DropdownMenuContent>
     </DropdownMenu>
   );

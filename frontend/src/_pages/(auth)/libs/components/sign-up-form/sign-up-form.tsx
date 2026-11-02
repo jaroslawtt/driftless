@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { type FC, useTransition } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { LAST_USER_WRITE_TIMEOUT } from "../../constants/constants";
 import { PasswordStrength } from "../password-strength/password-strength";
 import { PasswordInput } from "~/libs/components/components";
 import {
@@ -24,7 +25,12 @@ import {
   Spinner,
 } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
-import { getSafeNextPath, isActionError } from "~/libs/helpers/helpers";
+import {
+  getSafeNextPath,
+  isActionError,
+  settleWithin,
+} from "~/libs/helpers/helpers";
+import { writeLastUser } from "~/libs/packages/local-copies/local-copies";
 import { userSignUpAction } from "~/packages/users/users";
 
 const DEFAULT_VALUES: UserSignUpRequestDto = {
@@ -69,6 +75,19 @@ const SignUpForm: FC<Properties> = ({ next }) => {
     }
 
     toast.success(result.data.message, { description: result.data.email });
+    // The last signed-in user of this browser's local copies (ADR-0014,
+    // decision 7), whose copies the error page's Sign out names. Written
+    // over any earlier user, before the navigation, so the next page never
+    // reads the earlier one; at most LAST_USER_WRITE_TIMEOUT, so a store
+    // that never answers does not hold it. A failed write is the store's
+    // console.warn, nothing more.
+    await settleWithin(
+      writeLastUser({
+        userId: result.data.userId,
+        email: result.data.email,
+      }),
+      LAST_USER_WRITE_TIMEOUT,
+    );
     // The action has set the session cookie. Back to the page that sent the
     // user to sign in, or to the root, the signed-in home. The path is
     // checked again here, where it is used: a prop is only as safe as its

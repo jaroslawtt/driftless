@@ -20,6 +20,7 @@ const DRAFT_LABEL = {
   "too-large": "This document is too large to save",
   invalid: "This document can't be saved",
   "session-changed": "You're signed in as another user now.",
+  "signed-out": "You signed out in another tab.",
 } as const satisfies Record<DraftSaveStatus, string>;
 
 // A stored document's connection (ADR-0010, decisions 9 and 11).
@@ -39,6 +40,7 @@ const COLLABORATION_LABEL = {
   "invalid-change": "This change couldn't be saved.",
   "schema-mismatch": "A new version is available.",
   "session-changed": "You're signed in as another user now.",
+  "signed-out": "You signed out in another tab.",
   "rate-limited":
     "Too many changes at once. Your latest edits may not be saved.",
   "content-error": "This document has content this page can't show.",
@@ -50,7 +52,8 @@ const COLLABORATION_LABEL = {
 // decision 6, its table, and «Уточнение 2026-10-27»). Discard changes
 // everywhere but session-changed, where the copy is another user's (the
 // browser's session changed hands) and Discard would delete it for them:
-// Reload alone. Save as a copy where the server refused the copy itself or
+// Reload alone. signed-out has no copy left to offer (Sign out deleted
+// it): Reload alone, too. Save as a copy where the server refused the copy itself or
 // can no longer take it: the document is gone, in Trash, no longer this
 // user's to edit, rebuilt elsewhere, of another schema version, or the
 // change was refused (4422, 4413), which the copy's clean-up may get past.
@@ -73,6 +76,7 @@ const COPY_ACTIONS = {
   "reloaded-elsewhere": { saveCopy: true, reload: false, discard: true },
   "schema-mismatch": { saveCopy: true, reload: true, discard: true },
   "session-changed": { saveCopy: false, reload: true, discard: false },
+  "signed-out": { saveCopy: false, reload: true, discard: false },
   "too-large": { saveCopy: true, reload: false, discard: true },
   trashed: { saveCopy: true, reload: true, discard: true },
   unavailable: { saveCopy: true, reload: false, discard: true },
@@ -341,6 +345,8 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // fail again. A session that is another user's now stops the draft with
 // Reload only, as it stops a document's connection: the draft's local copy
 // is the page user's, and the reloaded page belongs to whoever is signed in.
+// So does the user's Sign out in another tab (signed-out), which deleted
+// that copy.
 //
 // Progress is shown, not announced: a screen reader would hear "Saving…"
 // and "Saved" after every pause in typing. Problems go to an alert region,
@@ -419,7 +425,11 @@ const SaveStatus: FC = () => {
       problem={hasProblem ? DRAFT_LABEL[draftStatus] : ""}
       announcement={announcement}
       onRetry={draftStatus === "error" ? retry : null}
-      onReload={draftStatus === "session-changed" ? reloadWithoutPrompt : null}
+      onReload={
+        draftStatus === "session-changed" || draftStatus === "signed-out"
+          ? reloadWithoutPrompt
+          : null
+      }
     />
   );
 };

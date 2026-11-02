@@ -52,6 +52,7 @@ const NewDocumentWorkspace: FC = () => {
   } = useDocumentSave();
   const isEditable =
     draftStatus !== "session-changed" &&
+    draftStatus !== "signed-out" &&
     (collaboration === null || !isCollaborationFinal(collaboration.status));
   const createdLabel =
     document === null ? NEW_DOCUMENT.unsavedLabel : NEW_DOCUMENT.createdLabel;
