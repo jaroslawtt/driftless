@@ -1322,6 +1322,12 @@ const DocumentSaveProvider: FC<Properties> = ({
         return;
       }
 
+      // Signed out: read from the ref, which onSignedOut sets at once, not
+      // from the render that removes this listener a moment later.
+      if (signedOut.current) {
+        return;
+      }
+
       // A draft's copy counts too (ADR-0014, decision 3): its next page
       // brings it back and creates it.
       if (localCopyWriter.current?.writer.isWritten() === true) {

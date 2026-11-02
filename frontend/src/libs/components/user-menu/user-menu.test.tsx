@@ -4,9 +4,9 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
 import { UserMenu } from "./user-menu";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
-import * as Y from "yjs";
 import {
   countLocalCopiesOfUser,
   createLocalCopyWriter,
