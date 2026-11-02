@@ -6,4 +6,5 @@ export { DocumentsNoResults } from "./documents-no-results/documents-no-results"
 export { DocumentsSidebar } from "./documents-sidebar/documents-sidebar";
 export { DocumentsTable } from "./documents-table/documents-table";
 export { DocumentsTablePagination } from "./documents-table-pagination/documents-table-pagination";
+export { LocalChangesProvider } from "./local-changes-provider/local-changes-provider";
 export { RecentDocuments } from "./recent-documents/recent-documents";

@@ -4,6 +4,7 @@ import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
+import { UnsentChangesBadge } from "../unsent-changes-badge/unsent-changes-badge";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { type Collaborator } from "~/libs/types/types";
 
@@ -23,6 +24,8 @@ type Properties = {
 // design's "Shared" badge after its title (ADR-0013, decision 4): outside
 // the link, which stays the title, sharing the title's 210px, where the
 // title is cut and the badge never is, so the excerpt does not move.
+// The "Unsent changes" badge (ADR-0014, decision 9), after "Shared" when
+// both show, shares that width the same way.
 // A document in Trash shows, in the avatar's place, when it will be deleted
 // forever and, in place of the edit time, when it was deleted: the order
 // of that list. It is the user's own, so the avatar would add nothing.
@@ -82,6 +85,7 @@ const RecentDocumentRow: FC<Properties> = ({ tab, document, owner }) => {
           {document.title}
         </Link>
         {document.sharing !== null && <SharedBadge />}
+        <UnsentChangesBadge documentId={document.id} />
       </span>
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">
         {document.excerpt}

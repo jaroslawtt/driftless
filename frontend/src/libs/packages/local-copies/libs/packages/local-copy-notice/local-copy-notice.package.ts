@@ -8,13 +8,26 @@ import { type LocalCopyKey } from "../../types/types";
 // page still has unconfirmed changes writes its record again. And that the
 // user signed out (ADR-0014, decision 7): every writer of that user stops
 // and deletes its record.
+//
+// And, for the Documents screen's "Unsent changes" mark (ADR-0014,
+// decision 9; ticket offline-resilience/05), that a user's set of document
+// records changed: a record was made, deleted, taken over or moved under a
+// document's id. Not every appended update: the set of documents with a
+// record stays as it was, and the screen would read the store for nothing.
 type TakenListener = {
   key: LocalCopyKey;
   onTaken: () => void;
   onSignedOut: () => void;
 };
 
+type ChangeListener = {
+  userId: string;
+  onChanged: () => void;
+  onSignedOut: () => void;
+};
+
 const listeners = new Set<TakenListener>();
+const changeListeners = new Set<ChangeListener>();
 let channel: BroadcastChannel | null | undefined;
 
 const isSameKey = (left: LocalCopyKey, right: unknown): boolean => {
@@ -55,6 +68,24 @@ const notifySignedOut = (userId: unknown): void => {
       listener.onSignedOut();
     }
   }
+
+  for (const listener of changeListeners) {
+    if (listener.userId === userId) {
+      listener.onSignedOut();
+    }
+  }
+};
+
+const notifyChanged = (userId: unknown): void => {
+  if (typeof userId !== "string") {
+    return;
+  }
+
+  for (const listener of changeListeners) {
+    if (listener.userId === userId) {
+      listener.onChanged();
+    }
+  }
 };
 
 const getChannel = (): BroadcastChannel | null => {
@@ -76,6 +107,8 @@ const getChannel = (): BroadcastChannel | null => {
           notifyTaken(data.keys, null);
         } else if (data.type === "signed-out" && "userId" in data) {
           notifySignedOut(data.userId);
+        } else if (data.type === "changed" && "userId" in data) {
+          notifyChanged(data.userId);
         }
       };
       // Node (the tests) would otherwise keep running for the channel.
@@ -129,9 +162,37 @@ const announceSignedOut = (userId: string): void => {
   }
 };
 
+// Hears, until the returned function is called, that the user's records
+// changed or that the user signed out, in this tab or another.
+const listenForLocalCopyChanges = (listener: ChangeListener): (() => void) => {
+  const entry = { ...listener };
+
+  changeListeners.add(entry);
+  getChannel();
+
+  return (): void => {
+    changeListeners.delete(entry);
+  };
+};
+
+// The user's records changed (made, deleted, taken over, moved): every
+// listener of the user, here and in the other tabs, hears it.
+const announceLocalCopiesChanged = (userId: string): void => {
+  notifyChanged(userId);
+
+  try {
+    getChannel()?.postMessage({ type: "changed", userId });
+  } catch (error) {
+    warnLocalCopiesUnavailable(error);
+  }
+};
+
 export {
+  announceLocalCopiesChanged,
   announceSignedOut,
   announceTakenLocalCopies,
+  type ChangeListener,
+  listenForLocalCopyChanges,
   listenForTakenLocalCopy,
   type TakenListener,
 };

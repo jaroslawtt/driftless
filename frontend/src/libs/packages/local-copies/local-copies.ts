@@ -16,6 +16,8 @@ export {
   createLocalCopyWriter,
   deleteLastUser,
   deleteLocalCopiesOfUser,
+  listenForLocalCopyChanges,
+  readDocumentIdsWithLocalCopies,
   readLastUser,
   refreshLastUser,
   writeLastUser,

@@ -9,6 +9,7 @@ export {
   discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
+  readDocumentIdsWithLocalCopies,
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,

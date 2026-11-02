@@ -638,8 +638,13 @@ describe("local-copies: Sign out", () => {
     writers.push(otherWriter);
 
     expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(true);
+    // `changed` — от записи, заведённой createWritten до выхода
+    // (тикет offline-resilience/05); удаление после signed-out его не шлёт.
     await vi.waitFor(() => {
-      expect(heard).toEqual([{ type: "signed-out", userId: USER_ID }]);
+      expect(heard).toEqual([
+        { type: "changed", userId: USER_ID },
+        { type: "signed-out", userId: USER_ID },
+      ]);
     });
     otherTab.close();
 
@@ -944,10 +949,10 @@ describe("local-copies: пометка на экране Documents", () => {
     });
 
     return {
-      changes: () => changes,
-      signOuts: () => signOuts,
+      changes: (): number => changes,
+      signOuts: (): number => signOuts,
       otherTab,
-      stop: () => {
+      stop: (): void => {
         stopListening();
         channel.close();
       },
