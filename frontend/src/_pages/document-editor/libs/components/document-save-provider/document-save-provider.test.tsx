@@ -6,7 +6,14 @@ import {
   getDocumentSchemaVersion,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -402,6 +409,10 @@ const dispatchBeforeUnload = (): boolean => {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+  // A test that created a document left the address at /documents/<id>
+  // (history.replaceState); the next draft page would take itself for a
+  // draft shown at a document's address and reload.
+  window.history.replaceState(null, "", "/documents/new");
   // Страница прошлого теста, размонтированная после её afterEach, могла
   // открыть соединение sendAfterLeaving.
   fake.connections.length = 0;
@@ -2658,6 +2669,10 @@ describe("DocumentSaveProvider: брошенные копии черновика
     },
     created: true,
   } as const;
+  // The abandoned pair is named apart from the page's own copy's buttons,
+  // which say "Save as a copy" and "Discard changes" (ConnectionStatus).
+  const SAVE_NAME = "Save as a copy of changes from another tab";
+  const DISCARD_NAME = "Discard changes from another tab";
   const NOTICE =
     "Unsaved changes from another tab or an earlier version of this draft.";
   const UUID_PATTERN =
@@ -2808,7 +2823,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
   const waitForChoice = async (): Promise<void> => {
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Save as a copy" }),
+        screen.getByRole("button", { name: SAVE_NAME }),
       ).toBeInTheDocument();
     });
   };
@@ -2845,7 +2860,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     expect(getSentJson(getCreateCalls()[0])).toContain("Beta text");
     expect(getSentJson(getCreateCalls()[0])).not.toContain("Alpha text");
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
@@ -2890,14 +2905,10 @@ describe("DocumentSaveProvider: брошенные копии черновика
     expect(documentCreateAction).not.toHaveBeenCalled();
     expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
 
-    // A reload of an earlier test's page may land late; count from here.
-    vi.mocked(reloadPage).mockClear();
-    click("Discard changes");
+    click(DISCARD_NAME);
 
     await waitFor(() => {
-      expect(
-        screen.queryByRole("button", { name: "Discard changes" }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: DISCARD_NAME })).toBeNull();
     });
     expect(await getPageIds()).toEqual([]);
     expect(screen.queryByText(NOTICE)).toBeNull();
@@ -2919,7 +2930,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
       expect(await getPageIds()).not.toContain("tab-new");
     });
 
-    click("Discard changes");
+    click(DISCARD_NAME);
 
     await waitFor(async () => {
       expect(await getPageIds()).toHaveLength(1);
@@ -2945,10 +2956,8 @@ describe("DocumentSaveProvider: брошенные копии черновика
 
     expect(getPage().hasAbandonedDraftCopy).toBe(false);
     expect(screen.queryByText(NOTICE)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Discard changes" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: SAVE_NAME })).toBeNull();
+    expect(screen.queryByRole("button", { name: DISCARD_NAME })).toBeNull();
   });
 
   it("записей других вкладок нет: выбора нет, а у восстановленной записи он не появляется", async () => {
@@ -2962,7 +2971,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     });
 
     expect(getPage().hasAbandonedDraftCopy).toBe(false);
-    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: SAVE_NAME })).toBeNull();
   });
 
   it("invalid на копию: «This copy can't be saved.» и только Discard changes, записи на месте", async () => {
@@ -2972,7 +2981,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     renderDraft();
     await waitForChoice();
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(screen.getByText("This copy can't be saved.")).toBeVisible();
@@ -2981,7 +2990,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     expect(router.push).not.toHaveBeenCalled();
     expect(await getPageIds()).toContain("tab-old");
 
-    click("Discard changes");
+    click(DISCARD_NAME);
 
     await waitFor(async () => {
       expect(await getPageIds()).not.toContain("tab-old");
@@ -3003,7 +3012,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     renderDraft();
     await waitForChoice();
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(screen.getByText("Couldn't save the copy")).toBeVisible();
@@ -3011,7 +3020,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
     expect(await getPageIds()).toContain("tab-old");
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
@@ -3032,7 +3041,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     renderDraft();
     await waitForChoice();
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(
@@ -3060,7 +3069,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     const { unmount } = renderDraft();
 
     await waitForChoice();
-    click("Save as a copy");
+    click(SAVE_NAME);
     await waitFor(() => {
       expect(screen.getByText("Saving a copy…")).toBeVisible();
     });
@@ -3097,12 +3106,10 @@ describe("DocumentSaveProvider: брошенные копии черновика
     renderDraft();
     await waitForChoice();
 
-    click("Discard changes");
+    click(DISCARD_NAME);
 
     await waitFor(() => {
-      expect(
-        screen.queryByRole("button", { name: "Discard changes" }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: DISCARD_NAME })).toBeNull();
     });
     expect(await getPageIds()).toContain("tab-live");
   });
@@ -3124,7 +3131,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     renderDraft();
     await waitForChoice();
 
-    click("Save as a copy");
+    click(SAVE_NAME);
 
     await waitFor(() => {
       expect(screen.queryByText(NOTICE)).toBeNull();
@@ -3171,5 +3178,100 @@ describe("DocumentSaveProvider: брошенные копии черновика
     });
     expect(getButtonNames()).toEqual(["Reload"]);
     expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it("кнопки брошенной копии и кнопки копии самой страницы названы по-разному и стоят в группах с именами", async () => {
+    vi.mocked(documentCreateAction).mockImplementation((payload) =>
+      Promise.resolve(
+        payload.draftId === DRAFT_ID
+          ? { ...COPY_CREATED, data: { ...COPY_CREATED.data, id: DOCUMENT.id } }
+          : COPY_CREATED,
+      ),
+    );
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 1000 });
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    renderDraft();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    // Комната пересобрана: у страницы свой конечный статус с её копией.
+    act(() => {
+      getLastConnection().fail("reloaded-elsewhere");
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Save as a copy" }),
+      ).toBeInTheDocument();
+    });
+
+    const names = screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+    expect(names).toEqual([
+      "Save as a copy",
+      "Discard changes",
+      SAVE_NAME,
+      DISCARD_NAME,
+    ]);
+    expect(new Set(names).size).toBe(names.length);
+
+    const own = screen.getByRole("group", { name: "Changes of this page" });
+    const other = screen.getByRole("group", {
+      name: "Changes from another tab",
+    });
+
+    expect(own).toContainElement(
+      screen.getByRole("button", { name: "Save as a copy" }),
+    );
+    expect(other).toContainElement(
+      screen.getByRole("button", { name: SAVE_NAME }),
+    );
+    expect(own).not.toContainElement(
+      screen.getByRole("button", { name: DISCARD_NAME }),
+    );
+  });
+
+  it("подсказка и «Saving a copy…» стоят в постоянной области status, ошибки — в области alert, которая уже есть в странице", async () => {
+    let finish: (() => void) | null = null;
+
+    answerCopyWith(
+      () =>
+        new Promise((resolve) => {
+          finish = (): void => {
+            resolve({ status: "invalid" });
+          };
+        }),
+    );
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 1000 });
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    renderDraft();
+    await waitForChoice();
+
+    const group = screen.getByRole("group", {
+      name: "Changes from another tab",
+    });
+    const status = within(group).getByRole("status");
+    const alert = within(group).getByRole("alert");
+
+    expect(status).toHaveTextContent(NOTICE);
+    expect(alert).toBeEmptyDOMElement();
+
+    click(SAVE_NAME);
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Saving a copy…");
+    });
+
+    await waitFor(() => {
+      expect(finish).not.toBeNull();
+    });
+    (finish as unknown as () => void)();
+
+    // Те же узлы: текст появился внутри уже существующей области.
+    await waitFor(() => {
+      expect(alert).toHaveTextContent("This copy can't be saved.");
+    });
+    expect(status).toBeEmptyDOMElement();
+    expect(within(group).getByRole("alert")).toBe(alert);
   });
 });
