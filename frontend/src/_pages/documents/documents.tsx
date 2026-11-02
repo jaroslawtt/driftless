@@ -16,6 +16,7 @@ import {
   RecentDocuments,
 } from "./libs/components/components";
 import {
+  DOCUMENTS_CARD_LIMIT,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
   DOCUMENTS_PAGE_SIZE,
   DOCUMENTS_TAB_TITLES,
@@ -35,6 +36,7 @@ import {
   type DocumentListItem,
   type DocumentsQuery,
   type DocumentsTab,
+  type DocumentsView,
 } from "./libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts } from "~/libs/helpers/helpers";
@@ -59,11 +61,17 @@ type DocumentList = {
 // for the tab on screen.
 const getDocumentList = async (
   tab: DocumentsTab,
+  view: DocumentsView,
   page: number,
   query: DocumentsQuery,
 ): Promise<DocumentList> => {
   const { items, total, unfilteredTotal } = await getDocuments(
-    { page, pageSize: DOCUMENTS_PAGE_SIZE, ...query },
+    {
+      page,
+      // The cards show the first 24 documents, the table a page of 8.
+      pageSize: view === "table" ? DOCUMENTS_PAGE_SIZE : DOCUMENTS_CARD_LIMIT,
+      ...query,
+    },
     tab,
   );
 
@@ -111,15 +119,16 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const [{ id: userId, fullName, email }, list, cookieStore] =
     await Promise.all([
       getCurrentUser(),
-      getDocumentList(tab, page, query),
+      getDocumentList(tab, view, page, query),
       cookies(),
     ]);
   const hiddenColumns = getHiddenDocumentColumns(
     cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
   );
+  // The table's pages; the card view has one, the first 24.
   const pageCount = Math.max(1, Math.ceil(list.total / DOCUMENTS_PAGE_SIZE));
 
-  if (list.items.length === 0 && page > pageCount) {
+  if (view === "table" && list.items.length === 0 && page > pageCount) {
     redirect(getDocumentsPath({ tab, view, query, page: pageCount }));
   }
 

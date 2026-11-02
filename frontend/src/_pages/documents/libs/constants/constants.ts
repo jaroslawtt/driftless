@@ -1,5 +1,6 @@
 export { DOCUMENT_ACTION_LABELS } from "./document-action-labels.constant";
 export { DOCUMENT_ROLE_LABELS } from "./document-role-labels.constant";
+export { DOCUMENTS_CARD_LIMIT } from "./documents-card-limit.constant";
 export {
   DOCUMENTS_COLUMNS,
   DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
@@ -10,6 +11,11 @@ export {
   DOCUMENTS_EDITED_ANY_TIME,
   DOCUMENTS_EDITED_OPTIONS,
 } from "./documents-edited-options.constant";
+export {
+  DOCUMENT_EDITED_GROUP_LABELS,
+  DOCUMENT_EDITED_GROUPS,
+  type DocumentEditedGroup,
+} from "./documents-edited-groups.constant";
 export { DOCUMENTS_FILTER_DELAY } from "./documents-filter-delay.constant";
 export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
 export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";

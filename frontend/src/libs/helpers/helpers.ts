@@ -6,6 +6,7 @@ export { getNewDocumentPath } from "./get-new-document-path.helper";
 export { getPathWithNext } from "./get-path-with-next.helper";
 export {
   capitalize,
+  getCalendarDayDifference,
   getDateLabel,
   getRelativeTimeLabel,
 } from "./get-relative-time-label.helper";

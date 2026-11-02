@@ -6,6 +6,7 @@ import {
 } from "@shared/index";
 import {
   type DOCUMENT_ACTION_LABELS,
+  type DocumentEditedGroup,
   type DOCUMENTS_COLUMNS,
   type DOCUMENTS_TABS,
   type DOCUMENTS_VIEWS,
@@ -75,6 +76,9 @@ type DocumentListItem = Pick<
 > & {
   href: string;
   editedLabel: string;
+  // The card view's group of the edit date, from the same moment as the
+  // label (ADR-0015, decision 1).
+  editedGroup: DocumentEditedGroup;
   createdLabel: string;
   sharing: DocumentListItemSharing;
   trash: DocumentListItemTrash;

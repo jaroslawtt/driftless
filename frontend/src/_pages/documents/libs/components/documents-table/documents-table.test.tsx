@@ -50,6 +50,7 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     version: index,
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
+    editedGroup: "today",
     createdLabel: `${String(index)} Sep`,
     sharing:
       tab === "all" && index === 2
