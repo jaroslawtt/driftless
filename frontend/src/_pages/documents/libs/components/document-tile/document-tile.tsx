@@ -43,10 +43,11 @@ type Properties = {
 // the title in the document order and outside the link, whose name stays
 // the title. The row exists only while the badge shows, so the title stays
 // whole; the badge shows once the browser has read the store, after mount,
-// and a marked tile is 30px taller than it was (the badge's 20px and one
-// gap). The grid's rows are as tall as their tallest tile, so the tiles
-// beside it grow with it, their footers staying at the bottom
-// (`mt-auto`); the rows below move down by the same 30px once.
+// and a marked tile is 158px instead of 140px (the 140px minimum had 18px
+// to spare; measured in Chrome). The grid's rows are as tall as their
+// tallest tile, so the tiles beside it grow with it, their footers
+// staying at the bottom (`mt-auto`), and the rows below move down by the
+// same 18px once.
 //
 // The excerpt keeps two lines of room whether the document has text or not.
 // A word with no spaces, a long URL, wraps (`break-words`) rather than

@@ -61,8 +61,8 @@ the title is cut, read as plain text, there with "Owner" hidden too; in a
 card it is in the footer, between the owner's avatar and the edit time
 (ADR-0015, ticket documents-redesign/01). A row whose document has a local
 copy of the signed-in user in this browser shows "Unsent changes" after
-the title, after "Shared" when both show in the table, drawn as "Shared"
-is (ADR-0014, decision 9; see "Unsent changes on the Documents
+the title in the table (after "Shared" when both show), and in a card in
+a row of its own below the excerpt, drawn as "Shared" is (ADR-0014, decision 9; see "Unsent changes on the Documents
 screen"). A shared row has no "…" menu and no selection checkbox (ticket
 unified-documents-list/04, below) —
 the card view (a grid of tiles, below), the user's first eight documents
@@ -249,12 +249,23 @@ before the backfill), and a footer: the user's own avatar, or the owner's
 avatar and "Shared" for a shared document, and the edit time on the right
 (a Trash tile has the two lines above instead). On hover the border
 darkens (`foreground-300`), a shadow appears and, only under
-`motion-safe`, the tile rises 1px. The title row is one line of fixed
-height with the "Unsent changes" badge after the link, so the badge,
-which shows after mount, only cuts the title shorter and nothing below
-it moves; the rows of the user's own documents leave 18px at its end for
-the "…", so the button never covers the title. Avatars are the `sm` 22px
-ones (the design draws 18px).
+`motion-safe`, the tile rises 1px (Tailwind 4 writes `-translate-y-px`
+as the `translate` property, so the transition lists `translate`, not
+`transform`; a 1px `::before` strip under the tile keeps the hover where
+the tile has moved away from a pointer on its last pixel, which would
+otherwise drop and raise it again). A word with no spaces in the excerpt
+(a long URL) wraps (`break-words`). The title row is one line, the file
+icon and the whole title: the "Unsent changes" badge (owner's decision of
+2026-11-03) is not in it but a row of its own between the excerpt and the
+footer, `self-start`, which exists only while the badge shows (after
+mount, once the browser has read the store). A marked tile is then 158px
+instead of 140px, the grid's row grows to it for its other tiles too
+(their footers stay at the bottom, `mt-auto`) and the rows below move down
+once by those 18px; the server's HTML and hydration have no row. The rows
+of the user's own documents leave 18px at the title row's end for the
+"…", so the button never covers the title. Avatars are the `sm` 22px ones
+(the design draws 18px); the owner's avatar of a shared tile has its
+`title` and is not a click target of its own (the tile's link is).
 Every tile of the user's own documents, in the card view, and every row
 of the table end with a "…" button, "More options for
 
@@ -1662,10 +1673,11 @@ Unsent changes on the Documents screen (ADR-0014, decision 9; ticket
 offline-resilience/05, its «Результат»). A card or table row of a
 document the signed-in user has a record of in this browser's IndexedDB
 (`document:<id>`, any page, any schema version, on every tab of the
-screen) shows `UnsentChangesBadge` after the title: "Unsent changes",
-drawn as `SharedBadge` (`foreground-600`, no icon), after the title
-(in the table after "Shared" when both show; in a card tile "Shared" is in
-the footer), outside the link, whose name stays the title, `shrink-0`
+screen) shows `UnsentChangesBadge`: "Unsent changes", drawn as
+`SharedBadge` (`foreground-600`, no icon), after the title in the table
+(after "Shared" when both show) and in a card tile in a row of its own
+between the excerpt and the footer ("Shared" is in the footer), after the
+title in the document order, outside the link, whose name stays the title, `shrink-0`
 while the title is cut, `relative z-10` so the card link's `::after` does
 not cover it; `title` "Changes made in this browser haven't reached the server
 yet." (a mouse hint only: not focusable, no hidden text, no
