@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBDatabase, IDBFactory } from "fake-indexeddb";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppErrorPage } from "./app-error";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
@@ -30,6 +31,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.mocked(userSignOutAction).mockClear();
+  vi.mocked(toast.error).mockClear();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("AppErrorPage", () => {
@@ -145,6 +149,93 @@ describe("AppErrorPage: Sign out и локальные копии", () => {
     expect(await readLastUser()).toEqual({
       user: { userId: "user-a", email: "ada@example.com" },
     });
+  });
+
+  it("проверка сессии отклонена — запасной путь: meta, диалог с его email, форма уходит", async () => {
+    await writeLastUser({ userId: "user-a", email: "ada@example.com" });
+    await seed("user-a", "page-1");
+    vi.mocked(userSessionAction).mockRejectedValueOnce(
+      new TypeError("Failed to fetch"),
+    );
+
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Sign out and delete unsaved changes?",
+      }),
+    ).toHaveTextContent(
+      "Unsaved changes of ada@example.com in 1 document will be deleted from this browser.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out anyway" }));
+
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(await countLocalCopiesOfUser("user-a")).toBe(0);
+  });
+
+  const NOT_CHECKED = [
+    "Couldn't check this browser for unsent changes",
+    expect.objectContaining({
+      description: "Any that are here were not deleted.",
+    }),
+  ] as const;
+
+  it("чтение meta упало — сообщение «Couldn't check…», форма уходит, копии на месте", async () => {
+    await writeLastUser({ userId: "user-a", email: "ada@example.com" });
+    await seed("user-a", "page-1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    // База уже открыта (и запомнена) записью выше: падает транзакция.
+    const transaction = vi
+      .spyOn(IDBDatabase.prototype, "transaction")
+      .mockImplementation(() => {
+        throw new DOMException("broken", "UnknownError");
+      });
+
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith(...NOT_CHECKED);
+
+    transaction.mockRestore();
+    expect(await countLocalCopiesOfUser("user-a")).toBe(1);
+  });
+
+  it("чтение meta не отвечает — через 1.5 s сообщение «Couldn't check…», форма уходит", async () => {
+    // Новая база, открытие которой никогда не ответит.
+    const factory = new IDBFactory();
+
+    globalThis.indexedDB = factory;
+    vi.spyOn(factory, "open").mockImplementation(
+      () => ({}) as IDBOpenDBRequest,
+    );
+    render(<AppErrorPage error={new Error("boom")} unstable_retry={vi.fn()} />);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1499);
+    });
+
+    expect(userSignOutAction).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await vi.waitFor(() => {
+      expect(userSignOutAction).toHaveBeenCalledOnce();
+    });
+    expect(toast.error).toHaveBeenCalledWith(...NOT_CHECKED);
   });
 
   it("пустой meta — форма уходит сразу, без диалога", async () => {
