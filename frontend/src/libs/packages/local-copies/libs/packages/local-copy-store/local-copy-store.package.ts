@@ -1,5 +1,9 @@
 import { mergeUpdates } from "yjs";
-import { LocalCopyDatabase, LocalCopyRule } from "../../constants/constants";
+import {
+  LOCAL_COPY_DOCUMENT_KEY_PREFIX,
+  LocalCopyDatabase,
+  LocalCopyRule,
+} from "../../constants/constants";
 import {
   clearLocalCopiesWarning,
   warnLocalCopiesUnavailable,
@@ -693,6 +697,44 @@ const countUserLocalCopies = (userId: string): Promise<null | number> => {
   );
 };
 
+// The ids of the documents the user has records of, whatever page wrote
+// them: the Documents screen's "Unsent changes" mark (ADR-0014, decision
+// 9). A draft (`draft:<id>`) has no row there and is left out; a head off
+// the schema is no record. Null when the store cannot be read.
+const readDocumentIdsWithLocalCopies = (
+  userId: string,
+): Promise<null | Set<string>> => {
+  let heads: unknown[] = [];
+
+  return guard<null | Set<string>>(null, () =>
+    transactStores(
+      [COPIES_STORE],
+      "readonly",
+      (transaction) => {
+        const request = transaction
+          .objectStore(COPIES_STORE)
+          .index(USER_INDEX)
+          .getAll(userId);
+
+        request.onsuccess = (): void => {
+          heads = request.result;
+        };
+      },
+      () =>
+        new Set(
+          heads.flatMap((value) => {
+            const head = readHead(value);
+
+            return head?.userId === userId &&
+              head.documentKey.startsWith(LOCAL_COPY_DOCUMENT_KEY_PREFIX)
+              ? [head.documentKey.slice(LOCAL_COPY_DOCUMENT_KEY_PREFIX.length)]
+              : [];
+          }),
+        ),
+    ),
+  );
+};
+
 // Sign out (ADR-0014, decision 7), in one transaction: every head and
 // update of the user, whatever page wrote them, and the last signed-in user
 // while it names this one. Another user's records stay. False when the
@@ -823,6 +865,7 @@ export {
   discardLocalCopies,
   isLocalCopyStorageAvailable,
   moveLocalCopy,
+  readDocumentIdsWithLocalCopies,
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,

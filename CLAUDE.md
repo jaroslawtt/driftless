@@ -57,7 +57,10 @@ title of a shared row, card and table alike, is followed by the
 design's "Shared" badge (`SharedBadge`, drawn as the editor's
 `ArchivedBadge`): outside the link, whose name stays the title, `shrink-0`
 while the title is cut, read as plain text, there with "Owner" hidden
-too. A shared row has no "…" menu and no selection checkbox (ticket
+too. A row whose document has a local copy of the signed-in user in this
+browser shows "Unsent changes" after the title, after "Shared" when both
+show, drawn and placed as "Shared" is (ADR-0014, decision 9; see "Unsent
+changes on the Documents screen"). A shared row has no "…" menu and no selection checkbox (ticket
 unified-documents-list/04, below) —
 "Recently edited" rows (the
 first eight) by default, a table with row selection at `/?view=table`, paged
@@ -1471,7 +1474,8 @@ database `driftless-local-copies` v1. The package is the writer
 `createLocalCopyWriter`, `readLocalCopies`, `isLocalCopyStorageAvailable`,
 `LOCAL_COPY_ORIGIN`, Sign out's `countLocalCopiesOfUser`,
 `deleteLocalCopiesOfUser`, `readLastUser`, `writeLastUser`,
-`refreshLastUser` and the types. What is read back is checked with Zod
+`refreshLastUser`, the Documents screen's `readDocumentIdsWithLocalCopies`
+and `listenForLocalCopyChanges`, and the types. What is read back is checked with Zod
 schemas (`libs/validation-schemas/`: Yjs client ids non-negative integers,
 updates bytes); a head or an entry off them is no record. Store `copies` holds a record's head
 (key `[userId, documentKey, pageId]`: the signed-in user's id,
@@ -1622,6 +1626,40 @@ the email whenever the user is not the page's own ("Unsaved changes of
 <email> in N documents will be deleted from this browser."). No `lastUser`: the form goes at once.
 Without JavaScript (a form submitted before hydration) Sign out deletes
 nothing.
+
+Unsent changes on the Documents screen (ADR-0014, decision 9; ticket
+offline-resilience/05, its «Результат»). A card or table row of a
+document the signed-in user has a record of in this browser's IndexedDB
+(`document:<id>`, any page, any schema version, on every tab of the
+screen) shows `UnsentChangesBadge` after the title: "Unsent changes",
+drawn as `SharedBadge` (`foreground-600`, no icon), after it when both
+show, outside the link, whose name stays the title, `shrink-0` while the
+title is cut, `relative z-10` so the card link's `::after` does not cover
+it; `title` "Changes made in this browser haven't reached the server
+yet." (a mouse hint only: not focusable, no hidden text, no
+`aria-live`; it says nothing about how they are sent, since a copy in
+Trash waits for Restore and a viewer's page only holds it). A draft (`draft:<id>`) has
+no row and no mark; a document not on the page shown (another page, a
+filter) is not counted anywhere. `LocalChangesProvider`
+(`_pages/documents/libs/components/`, around the header and the list in
+`documents.tsx`, `userId` from `getCurrentUser()`) reads
+`readDocumentIdsWithLocalCopies(userId)` (the `userId` index: one
+read-only transaction of the heads, document ids only) after mount, when
+the tab becomes visible again and on `{ type: "changed", userId }`; one
+read at a time (changes heard meanwhile make one more read after it),
+each capped at `LOCAL_CHANGES_READ_TIMEOUT` by `settleWithin` (1.5 s,
+the editor's `LOCAL_COPIES_READ_TIMEOUT` too: both are
+`LocalCopyRule.READ_TIMEOUT` of the local-copies package);
+a failed or late read keeps the last answer, so without IndexedDB or
+while it hangs no row is marked and the list is as before. A row reads
+its own answer through `useSyncExternalStore` (`useHasLocalChanges`),
+`false` on the server and at hydration: the HTML has no mark and nothing
+shifts. `signed-out` of the user drops every mark at once and ignores a
+read already out. The writer announces `changed` (to the tab's own
+listeners and over the `BroadcastChannel`) once a document record is
+made, deleted, taken over (`adopt`) or moved from a draft
+(`moveTo`), not for an appended update, a draft's record alone or the
+deletion that follows `signed-out`.
 
 Save as a copy (ADR-0014, decision 6 and «Решено при согласовании»;
 ticket offline-resilience/03). `useSaveAsCopy` (`_pages/document-editor/

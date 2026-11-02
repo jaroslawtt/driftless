@@ -8,11 +8,20 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { cookies } from "next/headers";
+import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Doc } from "yjs";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
+import {
+  createLocalCopy,
+  deleteLocalCopies,
+  readLocalCopies,
+} from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
+import { createLocalCopyWriter } from "~/libs/packages/local-copies/local-copies";
 import { closeRejectedSession } from "~/libs/packages/session/session";
 import {
   type DocumentLifecycleActionResult,
@@ -4080,5 +4089,354 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getAllByText(/· You$|ago$/).length).toBeGreaterThan(0);
+  });
+});
+
+// Пометка «Unsent changes» (ADR-0014, решение 9; тикет
+// offline-resilience/05): строка документа, у которого в IndexedDB этого
+// браузера есть запись вошедшего пользователя. IndexedDB — своя
+// IDBFactory на тест, только в этом describe.
+describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
+  const OTHER_USER_ID = "7b2d4f6a-8c0e-4a1b-9d3f-5e7a9c1b3d5f";
+  const documents = makeDocuments(12);
+  const MARKED = documents[1];
+  const OTHER = documents[2];
+
+  const seedFor = (
+    userId: string,
+    documentKey: `document:${string}` | `draft:${string}`,
+    pageId = "page-1",
+  ): Promise<boolean> => {
+    return createLocalCopy({
+      userId,
+      documentKey,
+      pageId,
+      base: new Uint8Array([0, 0]),
+      knownClientIds: [7],
+      schemaVersion: "v1",
+    });
+  };
+
+  const getCardRow = (title: string): HTMLElement => {
+    const row = screen.getByRole("link", { name: title }).closest("li");
+
+    if (!(row instanceof HTMLElement)) {
+      throw new Error(`no card row of ${title}`);
+    }
+
+    return row;
+  };
+
+  const getTableRow = (title: string): HTMLElement => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    if (!(row instanceof HTMLElement)) {
+      throw new Error(`no table row of ${title}`);
+    }
+
+    return row;
+  };
+
+  // Каналы «другой вкладки» и шпионы закрываются и снимаются после теста,
+  // даже если он упал.
+  const openTabs: BroadcastChannel[] = [];
+
+  const openOtherTab = (): BroadcastChannel => {
+    const tab = new BroadcastChannel("driftless-local-copies");
+
+    openTabs.push(tab);
+
+    return tab;
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  });
+
+  afterEach(() => {
+    cleanup();
+    for (const tab of openTabs.splice(0)) {
+      tab.close();
+    }
+
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["карточки", {}, getCardRow],
+    ["таблица", { view: "table" }, getTableRow],
+  ] as const)(
+    "%s: «Unsent changes» у строки с записью этого пользователя, после названия и вне ссылки; чужая запись и черновик — без пометки",
+    async (_, searchParameters, getRow) => {
+      if (!MARKED || !OTHER) {
+        throw new Error("no documents");
+      }
+
+      await seedFor(USER.id, `document:${MARKED.id}`);
+      await seedFor(USER.id, `document:${MARKED.id}`, "page-2");
+      await seedFor(OTHER_USER_ID, `document:${OTHER.id}`);
+      await seedFor(USER.id, "draft:5c3a7b9e-1d2f-4a6b-8c0d-2e4f6a8b0c1d");
+      await renderSignedIn(searchParameters, documents);
+
+      const row = getRow(MARKED.title);
+      const badge = await within(row).findByText("Unsent changes");
+      const link = within(row).getByRole("link", { name: MARKED.title });
+
+      // Имя ссылки — по-прежнему название; бейдж — текст после неё.
+      expect(link).toHaveAccessibleName(MARKED.title);
+      expect(link).not.toContainElement(badge);
+      expect(link.nextElementSibling).toBe(badge);
+      expect(badge).toBeVisible();
+      // Одна пометка на документ, хотя записей две.
+      expect(screen.getAllByText("Unsent changes")).toHaveLength(1);
+      expect(
+        within(getRow(OTHER.title)).queryByText("Unsent changes"),
+      ).toBeNull();
+    },
+  );
+
+  it("общий документ: «Unsent changes» после бейджа Shared", async () => {
+    const shared = makeSharedDocuments(1)[0];
+
+    if (!shared) {
+      throw new Error("no shared document");
+    }
+
+    await seedFor(USER.id, `document:${shared.id}`);
+    await renderSignedIn({}, [shared]);
+
+    const row = getCardRow(shared.title);
+    const badge = await within(row).findByText("Unsent changes");
+
+    expect(within(row).getByText("Shared").nextElementSibling).toBe(badge);
+  });
+
+  it("выбранная строка таблицы: пометка на месте", async () => {
+    if (!MARKED) {
+      throw new Error("no documents");
+    }
+
+    await seedFor(USER.id, `document:${MARKED.id}`);
+    await renderSignedIn({ view: "table" }, documents);
+
+    const row = getTableRow(MARKED.title);
+
+    await within(row).findByText("Unsent changes");
+    fireEvent.click(
+      within(row).getByRole("checkbox", { name: `Select ${MARKED.title}` }),
+    );
+
+    expect(row).toHaveAttribute("data-state", "selected");
+    expect(within(row).getByText("Unsent changes")).toBeVisible();
+  });
+
+  it("сервер и hydration: в HTML пометки нет, hydration без расхождений, пометка появляется после", async () => {
+    if (!MARKED) {
+      throw new Error("no documents");
+    }
+
+    await seedFor(USER.id, `document:${MARKED.id}`);
+    stubBackend(documents);
+
+    const page = await DocumentsPage(pageProperties());
+    const html = renderToString(page);
+
+    expect(html).not.toContain("Unsent changes");
+
+    const container = document.createElement("div");
+    const onRecoverableError = vi.fn();
+
+    container.innerHTML = html;
+    document.body.append(container);
+
+    const root = await act(async () =>
+      Promise.resolve(hydrateRoot(container, page, { onRecoverableError })),
+    );
+
+    try {
+      expect(
+        await within(container).findByText("Unsent changes"),
+      ).toBeInTheDocument();
+      expect(onRecoverableError).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it("changed из другой вкладки после удаления записи — пометка исчезает без перезагрузки", async () => {
+    if (!MARKED) {
+      throw new Error("no documents");
+    }
+
+    await seedFor(USER.id, `document:${MARKED.id}`);
+    await renderSignedIn({}, documents);
+    await within(getCardRow(MARKED.title)).findByText("Unsent changes");
+
+    const copies = await readLocalCopies({
+      userId: USER.id,
+      documentKey: `document:${MARKED.id}`,
+    });
+
+    expect(await deleteLocalCopies(copies)).toHaveLength(1);
+
+    const otherTab = openOtherTab();
+
+    otherTab.postMessage({ type: "changed", userId: USER.id });
+    await waitFor(() => {
+      expect(screen.queryByText("Unsent changes")).toBeNull();
+    });
+  });
+
+  it("запись, заведённая страницей этой вкладки, — пометка появляется без перезагрузки", async () => {
+    if (!MARKED) {
+      throw new Error("no documents");
+    }
+
+    await renderSignedIn({}, documents);
+
+    const writer = createLocalCopyWriter({
+      key: {
+        userId: USER.id,
+        documentKey: `document:${MARKED.id}`,
+        pageId: "page-1",
+      },
+      document: new Doc(),
+      knownClientIds: new Set([7]),
+      schemaVersion: "v1",
+      onStateChange: () => undefined,
+    });
+
+    writer.save(null);
+    writer.createNow();
+
+    expect(
+      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+    ).toBeVisible();
+
+    writer.remove();
+    await waitFor(() => {
+      expect(screen.queryByText("Unsent changes")).toBeNull();
+    });
+  });
+
+  it("signed-out этого пользователя — пометки сняты; changed и signed-out другого — нет", async () => {
+    if (!MARKED || !OTHER) {
+      throw new Error("no documents");
+    }
+
+    await seedFor(USER.id, `document:${MARKED.id}`);
+    await renderSignedIn({}, documents);
+
+    const marked = await within(getCardRow(MARKED.title)).findByText(
+      "Unsent changes",
+    );
+    const otherTab = openOtherTab();
+
+    // Чужие сообщения идут по тому же каналу раньше маркера: `changed` этого
+    // пользователя после новой записи. Когда вторая пометка появилась,
+    // чужие сообщения уже разобраны, а первая пометка — тот же элемент, не
+    // снятый и поставленный заново.
+    await seedFor(USER.id, `document:${OTHER.id}`);
+    otherTab.postMessage({ type: "signed-out", userId: OTHER_USER_ID });
+    otherTab.postMessage({ type: "changed", userId: OTHER_USER_ID });
+    otherTab.postMessage({ type: "changed", userId: USER.id });
+    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
+
+    expect(marked).toBeInTheDocument();
+    expect(within(getCardRow(MARKED.title)).getByText("Unsent changes")).toBe(
+      marked,
+    );
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(() => {
+      expect(screen.queryByText("Unsent changes")).toBeNull();
+    });
+  });
+
+  it("вкладка снова видна — записи перечитаны", async () => {
+    if (!MARKED || !OTHER) {
+      throw new Error("no documents");
+    }
+
+    // Первое чтение закончилось: у «OTHER» пометка есть, и больше ничего в
+    // пути нет.
+    await seedFor(USER.id, `document:${OTHER.id}`);
+    await renderSignedIn({}, documents);
+    await within(getCardRow(OTHER.title)).findByText("Unsent changes");
+
+    // Запись появилась, пока вкладка была скрыта, а сообщения не было.
+    await seedFor(USER.id, `document:${MARKED.id}`);
+
+    expect(
+      within(getCardRow(MARKED.title)).queryByText("Unsent changes"),
+    ).toBeNull();
+
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+
+    expect(
+      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+    ).toBeVisible();
+  });
+
+  it("IndexedDB недоступен — пометок нет, ошибок нет, список на месте", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+
+    const error = vi.spyOn(console, "error");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    await renderSignedIn({}, documents);
+
+    // Провайдер не читает ничего: ждать нечего, и store не трогался.
+    expect(screen.getAllByRole("listitem")).not.toHaveLength(0);
+    expect(screen.queryByText("Unsent changes")).toBeNull();
+    expect(error).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("IndexedDB не отвечает — пометок нет, список на месте; через 1.5 s следующее чтение не ждёт зависшего", async () => {
+    if (!MARKED) {
+      throw new Error("no documents");
+    }
+
+    const working = new IDBFactory();
+
+    vi.stubGlobal("indexedDB", working);
+    await seedFor(USER.id, `document:${MARKED.id}`);
+    // open() без ответа: ни success, ни error.
+    vi.stubGlobal("indexedDB", { open: vi.fn(() => ({})) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+    try {
+      await renderSignedIn({}, documents);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1499);
+      });
+
+      expect(screen.getAllByRole("listitem")).not.toHaveLength(0);
+      expect(screen.queryByText("Unsent changes")).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Зависшее чтение брошено по таймауту: сообщение читает заново, уже
+    // из работающей базы.
+    vi.stubGlobal("indexedDB", working);
+
+    const otherTab = openOtherTab();
+
+    otherTab.postMessage({ type: "changed", userId: USER.id });
+    expect(
+      await within(getCardRow(MARKED.title)).findByText("Unsent changes"),
+    ).toBeVisible();
   });
 });

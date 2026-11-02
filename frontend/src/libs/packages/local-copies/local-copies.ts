@@ -1,4 +1,4 @@
-export { LOCAL_COPY_ORIGIN } from "./libs/constants/constants";
+export { LOCAL_COPY_ORIGIN, LocalCopyRule } from "./libs/constants/constants";
 export {
   isLocalCopyStorageAvailable,
   readLocalCopies,
@@ -16,6 +16,8 @@ export {
   createLocalCopyWriter,
   deleteLastUser,
   deleteLocalCopiesOfUser,
+  listenForLocalCopyChanges,
+  readDocumentIdsWithLocalCopies,
   readLastUser,
   refreshLastUser,
   writeLastUser,

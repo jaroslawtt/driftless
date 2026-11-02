@@ -1,9 +1,15 @@
 import { type Doc, encodeStateAsUpdate } from "yjs";
-import { LocalCopyRule } from "./libs/constants/constants";
+import {
+  LOCAL_COPY_DOCUMENT_KEY_PREFIX,
+  LocalCopyRule,
+} from "./libs/constants/constants";
 import { warnLocalCopiesUnavailable } from "./libs/helpers/helpers";
 import {
+  announceLocalCopiesChanged,
   announceSignedOut,
   announceTakenLocalCopies,
+  type ChangeListener,
+  listenForLocalCopyChanges as listenForChanges,
   listenForTakenLocalCopy,
   type TakenListener,
 } from "./libs/packages/local-copy-notice/local-copy-notice";
@@ -17,6 +23,7 @@ import {
   deleteUserLocalCopies,
   discardLocalCopies,
   moveLocalCopy,
+  readDocumentIdsWithLocalCopies as readDocumentIds,
   readLastUser,
   readLocalCopiesOrNull,
   refreshLastUser,
@@ -31,6 +38,12 @@ import {
   type LocalCopyState,
   type LocalCopyWriter,
 } from "./libs/types/types";
+
+// A record of a stored document, which the Documents screen marks; a
+// draft's has no row there.
+const isDocumentKey = ({ documentKey }: LocalCopyKey): boolean => {
+  return documentKey.startsWith(LOCAL_COPY_DOCUMENT_KEY_PREFIX);
+};
 
 const toRevision = ({
   userId,
@@ -98,6 +111,14 @@ const createLocalCopyWriter = ({
 
   const hasCopy = (): boolean => exists || read.length > 0;
 
+  // The user's documents with a record changed (ADR-0014, decision 9): the
+  // Documents screen reads them again. Not for a draft's record alone.
+  const announceChanged = (keys: readonly LocalCopyKey[]): void => {
+    if (keys.some(isDocumentKey)) {
+      announceLocalCopiesChanged(initialKey.userId);
+    }
+  };
+
   const report = (): void => {
     if (state.hasCopy !== hasCopy()) {
       state = { hasCopy: hasCopy() };
@@ -160,7 +181,13 @@ const createLocalCopyWriter = ({
         return;
       }
 
-      settle(await createLocalCopy(getInput(target)));
+      const isWritten = await createLocalCopy(getInput(target));
+
+      settle(isWritten);
+
+      if (isWritten) {
+        announceChanged([target]);
+      }
     });
   };
 
@@ -239,7 +266,9 @@ const createLocalCopyWriter = ({
 
       isSignedOut = true;
       isStopped = true;
-      void forget();
+      // Unannounced: the Documents screen of the user heard the sign-out
+      // and drops its marks itself.
+      void forget(read, false);
       onSignedOut?.();
     },
   };
@@ -247,20 +276,30 @@ const createLocalCopyWriter = ({
   // The own record and the records taken go in one transaction: a read in
   // between (Back to the original document, its 404 page) would otherwise
   // find the taken records with the own one gone and offer them again.
+  // `hadRecord`: the page's own record was made or queued; else only the
+  // records taken can have gone, and nothing changed without them.
   const removeAll = async (
     target: LocalCopyKey,
     taken: LocalCopyRevision[],
+    { hadRecord, isAnnounced }: { hadRecord: boolean; isAnnounced: boolean },
   ): Promise<void> => {
     const deleted = await discardLocalCopies({ own: target, read: taken });
 
     if (taken.length > 0) {
       announceTakenLocalCopies(deleted ?? [], listener);
     }
+
+    if (isAnnounced && deleted !== null) {
+      announceChanged(hadRecord ? [target, ...deleted] : deleted);
+    }
   };
 
   const forget = (
     records: readonly LocalCopyRevision[] = read,
+    isAnnounced = true,
   ): Promise<void> => {
+    const hadRecord = exists;
+
     cancelCreate();
     exists = false;
     removals += 1;
@@ -272,7 +311,7 @@ const createLocalCopyWriter = ({
     read = [];
     report();
 
-    return enqueue(() => removeAll(target, taken));
+    return enqueue(() => removeAll(target, taken, { hadRecord, isAnnounced }));
   };
 
   return {
@@ -291,10 +330,10 @@ const createLocalCopyWriter = ({
       if (applied.length === 0) {
         void enqueue(async () => {
           if (generation === removals) {
-            announceTakenLocalCopies(
-              (await deleteLocalCopies(dropped)) ?? [],
-              listener,
-            );
+            const deleted = (await deleteLocalCopies(dropped)) ?? [];
+
+            announceTakenLocalCopies(deleted, listener);
+            announceChanged(deleted);
           }
         });
 
@@ -321,6 +360,10 @@ const createLocalCopyWriter = ({
 
         settle(deleted !== null);
         announceTakenLocalCopies(deleted ?? [], listener);
+
+        if (deleted !== null) {
+          announceChanged([target, ...deleted]);
+        }
       });
     },
     keep: (copies): void => {
@@ -456,6 +499,7 @@ const createLocalCopyWriter = ({
         }
 
         settle(true);
+        announceChanged([{ ...from, documentKey }]);
       });
     },
     remove: (): void => {
@@ -515,11 +559,29 @@ const deleteLocalCopiesOfUser = (userId: string): Promise<boolean> => {
   return deleteUserLocalCopies(userId);
 };
 
+// The ids of the documents the user has local copies of, for the
+// Documents screen's "Unsent changes" mark (ADR-0014, decision 9); drafts
+// are left out. Null when the store cannot be read.
+const readDocumentIdsWithLocalCopies = (
+  userId: string,
+): Promise<null | Set<string>> => {
+  return readDocumentIds(userId);
+};
+
+// Hears, until the returned function is called, that the user's set of
+// documents with local copies changed (`onChanged`: read it again) or that
+// the user signed out (`onSignedOut`), in this tab or another.
+const listenForLocalCopyChanges = (listener: ChangeListener): (() => void) => {
+  return listenForChanges(listener);
+};
+
 export {
   countLocalCopiesOfUser,
   createLocalCopyWriter,
   deleteLastUser,
   deleteLocalCopiesOfUser,
+  listenForLocalCopyChanges,
+  readDocumentIdsWithLocalCopies,
   readLastUser,
   refreshLastUser,
   writeLastUser,

@@ -12,6 +12,7 @@ import {
   DocumentsSidebar,
   DocumentsTable,
   DocumentsTablePagination,
+  LocalChangesProvider,
   RecentDocuments,
 } from "./libs/components/components";
 import {
@@ -207,14 +208,19 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
           {/* The table's hidden columns, for the header's Columns menu and
               the table. */}
           <DocumentsColumnsProvider hiddenColumns={hiddenColumns}>
-            <DocumentsHeader
-              tab={tab}
-              view={view}
-              query={query}
-              documentCount={list.total}
-              unfilteredCount={list.unfilteredTotal}
-            />
-            {renderDocuments()}
+            {/* The user's documents with unsent changes in this browser,
+                read from IndexedDB once mounted, for the rows' "Unsent
+                changes" badge (ADR-0014, decision 9). */}
+            <LocalChangesProvider userId={userId}>
+              <DocumentsHeader
+                tab={tab}
+                view={view}
+                query={query}
+                documentCount={list.total}
+                unfilteredCount={list.unfilteredTotal}
+              />
+              {renderDocuments()}
+            </LocalChangesProvider>
           </DocumentsColumnsProvider>
         </DocumentActionsProvider>
       </main>

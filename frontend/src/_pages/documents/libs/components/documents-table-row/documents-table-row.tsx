@@ -9,6 +9,7 @@ import {
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
+import { UnsentChangesBadge } from "../unsent-changes-badge/unsent-changes-badge";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -38,7 +39,7 @@ type Properties = {
 // user; on one shared with the user its owner's avatar, email and the
 // user's role. A shared document's title is followed by the "Shared" badge,
 // outside the link and kept whole while the title is cut, whether "Owner"
-// shows or not. Versions is the document's own version number: every save
+// shows or not; so is "Unsent changes" (ADR-0014, decision 9), after it. Versions is the document's own version number: every save
 // raises it by one. On the user's own document "Last edited" names the
 // editor as "You":
 // the list does not say who saved last, and before sharing only the owner
@@ -96,6 +97,7 @@ const DocumentsTableRow: FC<Properties> = ({
             {document.title}
           </Link>
           {document.sharing !== null && <SharedBadge />}
+          <UnsentChangesBadge documentId={document.id} />
         </div>
       </TableCell>
       {columns.includes("owner") && (
