@@ -76,6 +76,15 @@ const readHook = vi.hoisted(() => ({
   next: null as (() => Promise<void>) | null,
 }));
 
+// Каждый писатель страницы с ключом и вызовами его методов: какие записи
+// держит писатель брошенных копий (keep) и что он делает.
+const writerSpy = vi.hoisted(() => ({
+  writers: [] as {
+    key: { userId: string; documentKey: string; pageId: string };
+    calls: { name: string; args: unknown[] }[];
+  }[],
+}));
+
 vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -84,6 +93,27 @@ vi.mock("~/libs/packages/local-copies/local-copies", async (importOriginal) => {
 
   return {
     ...actual,
+    createLocalCopyWriter: (
+      options: Parameters<typeof actual.createLocalCopyWriter>[0],
+    ): ReturnType<typeof actual.createLocalCopyWriter> => {
+      const writer = actual.createLocalCopyWriter(options);
+      const calls: { name: string; args: unknown[] }[] = [];
+
+      writerSpy.writers.push({ key: options.key, calls });
+
+      return Object.fromEntries(
+        Object.entries(writer).map(([name, member]) => [
+          name,
+          typeof member === "function"
+            ? (...args: unknown[]): unknown => {
+                calls.push({ name, args });
+
+                return (member as (...rest: unknown[]) => unknown)(...args);
+              }
+            : member,
+        ]),
+      ) as typeof writer;
+    },
     readLocalCopies: async (
       query: Parameters<typeof actual.readLocalCopies>[0],
     ): Promise<LocalCopy[]> => {
@@ -409,6 +439,9 @@ const dispatchBeforeUnload = (): boolean => {
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
+  // A hook an earlier test armed and never reached must not fire here.
+  readHook.next = null;
+  writerSpy.writers.length = 0;
   // A test that created a document left the address at /documents/<id>
   // (history.replaceState); the next draft page would take itself for a
   // draft shown at a document's address and reload.
@@ -2722,7 +2755,12 @@ describe("DocumentSaveProvider: брошенные копии черновика
   const seedDraft = async (
     pageId: string,
     text: string,
-    options: { updatedAt: number; schemaVersion?: string },
+    options: {
+      updatedAt: number;
+      schemaVersion?: string;
+      // A record without the draft's fields.
+      isPlain?: boolean;
+    },
   ): Promise<LocalCopyKey> => {
     const doc = new Y.Doc();
 
@@ -2743,11 +2781,15 @@ describe("DocumentSaveProvider: брошенные копии черновика
         base: Y.encodeStateAsUpdate(doc),
         knownClientIds: [doc.clientID],
         schemaVersion: options.schemaVersion ?? getDocumentSchemaVersion(),
-        draft: {
-          draftKey: DRAFT_ID,
-          hasUncertainCreate: true,
-          draftClientId: doc.clientID,
-        },
+        ...(options.isPlain === true
+          ? {}
+          : {
+              draft: {
+                draftKey: DRAFT_ID,
+                hasUncertainCreate: true,
+                draftClientId: doc.clientID,
+              },
+            }),
       });
     } finally {
       now.mockRestore();
@@ -2756,16 +2798,40 @@ describe("DocumentSaveProvider: брошенные копии черновика
     return key;
   };
 
-  const seedBrokenDraft = async (pageId: string): Promise<void> => {
-    await createLocalCopy({
-      userId: USER.id,
-      documentKey: DRAFT_KEY,
-      pageId,
-      base: new Uint8Array([7, 7, 7, 7, 7, 7]),
-      knownClientIds: [1],
-      schemaVersion: getDocumentSchemaVersion(),
-      draft: { draftKey: DRAFT_ID, hasUncertainCreate: true, draftClientId: 1 },
-    });
+  const seedBrokenDraft = async (
+    pageId: string,
+    updatedAt = 1,
+  ): Promise<void> => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(updatedAt);
+
+    try {
+      await createLocalCopy({
+        userId: USER.id,
+        documentKey: DRAFT_KEY,
+        pageId,
+        base: new Uint8Array([7, 7, 7, 7, 7, 7]),
+        knownClientIds: [1],
+        schemaVersion: getDocumentSchemaVersion(),
+        draft: {
+          draftKey: DRAFT_ID,
+          hasUncertainCreate: true,
+          draftClientId: 1,
+        },
+      });
+    } finally {
+      now.mockRestore();
+    }
+  };
+
+  // The page ids the abandoned records' writer was handed (keep): the
+  // restored record is never among them.
+  const getHeldPageIds = (): string[] => {
+    const held = writerSpy.writers
+      .flatMap(({ calls }) => calls)
+      .filter(({ name }) => name === "keep")
+      .flatMap(({ args }) => args[0] as LocalCopy[]);
+
+    return held.map(({ pageId }) => pageId).sort();
   };
 
   const readDraftCopies = (): Promise<LocalCopy[]> => {
@@ -2846,6 +2912,8 @@ describe("DocumentSaveProvider: брошенные копии черновика
 
     expect(screen.getByText(NOTICE)).toBeVisible();
     expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
+    // Только брошенная запись; восстановленная в писатель не передана.
+    expect(getHeldPageIds()).toEqual(["tab-old"]);
 
     // Страница восстановила новую; брошенная не применена и не ушла в POST.
     const page = getPage();
@@ -2899,6 +2967,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     });
     await waitForChoice();
 
+    expect(getHeldPageIds()).toEqual(["tab-old-version"]);
     // Пустой черновик: заголовок и абзац без текста; создания нет.
     expect(getFragmentJson(getPage().yDocument)).not.toContain("Gamma text");
     expect(getFragmentJson(getPage().yDocument)).toContain("heading");
@@ -2924,6 +2993,7 @@ describe("DocumentSaveProvider: брошенные копии черновика
     });
     renderDraft();
     await waitForChoice();
+    expect(getHeldPageIds()).toEqual(["tab-old-version"]);
     // Запись страницы записана (перехват новой), прочитанная удалена.
     await waitFor(async () => {
       expect(await getPageIds()).toHaveLength(2);
@@ -3273,5 +3343,199 @@ describe("DocumentSaveProvider: брошенные копии черновика
     });
     expect(status).toBeEmptyDOMElement();
     expect(within(group).getByRole("alert")).toBe(alert);
+  });
+
+  it("новая валидная запись и старая нечитаемая: выбора нет, нечитаемая удалена", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    await seedBrokenDraft("tab-broken", 1000);
+    renderDraft();
+    await waitFor(() => {
+      expect(getCreateCalls()).toHaveLength(1);
+    });
+    await waitFor(async () => {
+      const ids = await getPageIds();
+
+      expect(ids).toHaveLength(1);
+      expect(ids).not.toContain("tab-broken");
+      expect(ids).not.toContain("tab-new");
+    });
+
+    expect(getFragmentJson(getPage().yDocument)).toContain("Beta text");
+    expect(getPage().hasAbandonedDraftCopy).toBe(false);
+    expect(getHeldPageIds()).toEqual([]);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("нечитаемая запись и читаемая запись другой вкладки: выбор только для читаемой, копия из неё, нечитаемая удалена", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await seedDraft("tab-new", "Beta text", { updatedAt: 3000 });
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 2000 });
+    await seedBrokenDraft("tab-broken", 1000);
+    renderDraft();
+    await waitForChoice();
+
+    expect(getHeldPageIds()).toEqual(["tab-old"]);
+    await waitFor(async () => {
+      expect(await getPageIds()).not.toContain("tab-broken");
+    });
+
+    click(SAVE_NAME);
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const sent = getSentJson(getCreateCalls().at(-1));
+
+    expect(sent).toContain("Alpha text");
+    expect(sent).not.toContain("Beta text");
+    await waitFor(async () => {
+      const ids = await getPageIds();
+
+      expect(ids).toHaveLength(1);
+      expect(ids).not.toContain("tab-old");
+    });
+  });
+
+  it("запись без полей черновика считается брошенной: выбор есть, копия из неё", async () => {
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    await seedDraft("tab-plain", "Plain text", {
+      updatedAt: 1000,
+      isPlain: true,
+    });
+    renderDraft();
+    await waitForChoice();
+
+    expect(getHeldPageIds()).toEqual(["tab-plain"]);
+    expect(getFragmentJson(getPage().yDocument)).not.toContain("Plain text");
+
+    click(SAVE_NAME);
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const sent = getSentJson(getCreateCalls().at(-1));
+
+    expect(sent).toContain("Plain text");
+    expect(sent).not.toContain("Beta text");
+  });
+
+  it("запись без полей черновика одна: черновик пустой, выбор есть", async () => {
+    await seedDraft("tab-plain", "Plain text", {
+      updatedAt: 1000,
+      isPlain: true,
+    });
+    renderDraft();
+    await waitForChoice();
+
+    expect(getFragmentJson(getPage().yDocument)).not.toContain("Plain text");
+    expect(getHeldPageIds()).toEqual(["tab-plain"]);
+    expect(documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("session-changed черновика прячет выбор: остаётся один Reload", async () => {
+    vi.mocked(documentCreateAction).mockImplementation((payload) =>
+      Promise.resolve(
+        payload.draftId === DRAFT_ID
+          ? { status: "session-changed" }
+          : COPY_CREATED,
+      ),
+    );
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 1000 });
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    renderDraft();
+    await waitFor(() => {
+      expect(getPage().draftStatus).toBe("session-changed");
+    });
+
+    expect(getPage().hasAbandonedDraftCopy).toBe(false);
+    expect(getButtonNames()).toEqual(["Reload"]);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it("session-changed соединения прячет выбор: остаётся один Reload", async () => {
+    vi.mocked(documentCreateAction).mockImplementation((payload) =>
+      Promise.resolve(
+        payload.draftId === DRAFT_ID
+          ? { ...COPY_CREATED, data: { ...COPY_CREATED.data, id: DOCUMENT.id } }
+          : COPY_CREATED,
+      ),
+    );
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 1000 });
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+    renderDraft();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    expect(getButtonNames()).toEqual(["Save as a copy", "Discard changes"]);
+
+    act(() => {
+      getLastConnection().fail("session-changed");
+    });
+    await waitFor(() => {
+      expect(getPage().collaboration?.status).toBe("session-changed");
+    });
+
+    expect(getPage().hasAbandonedDraftCopy).toBe(false);
+    expect(getButtonNames()).toEqual(["Reload"]);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it("писатель брошенных копий ничего не пишет: после signed-out, taken и размонтирования записи те же, он только держит (keep), не слушает", async () => {
+    await seedDraft("tab-old", "Alpha text", { updatedAt: 1000 });
+    await seedDraft("tab-new", "Beta text", { updatedAt: 2000 });
+
+    const { unmount } = renderDraft();
+
+    await waitForChoice();
+    await waitFor(async () => {
+      expect(await getPageIds()).not.toContain("tab-new");
+    });
+
+    const before = await readDraftCopies();
+    const abandoned = writerSpy.writers.find(
+      ({ key }) =>
+        key.documentKey === DRAFT_KEY &&
+        !before.some(({ pageId }) => pageId === key.pageId),
+    );
+
+    expect(abandoned?.calls.map(({ name }) => name)).toEqual(["keep"]);
+
+    const otherTab = new BroadcastChannel("driftless-local-copies");
+
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    await waitFor(() => {
+      expect(getPage().draftStatus).toBe("signed-out");
+    });
+    otherTab.postMessage({
+      type: "taken",
+      keys: [{ userId: USER.id, documentKey: DRAFT_KEY, pageId: "tab-old" }],
+    });
+    unmount();
+    otherTab.postMessage({ type: "signed-out", userId: USER.id });
+    otherTab.postMessage({
+      type: "taken",
+      keys: [{ userId: USER.id, documentKey: DRAFT_KEY, pageId: "tab-old" }],
+    });
+    // Give the channel's messages a task to arrive.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    otherTab.close();
+
+    expect(abandoned?.calls.map(({ name }) => name)).toEqual(["keep"]);
+
+    const after = await readDraftCopies();
+    const abandonedOld = before.find(({ pageId }) => pageId === "tab-old");
+
+    expect(after.find(({ pageId }) => pageId === "tab-old")?.revision).toBe(
+      abandonedOld?.revision,
+    );
+    // Sign out took the page's own record (its writer was attached); the
+    // abandoned record is as it was, and the abandoned writer made none.
+    expect(after.map(({ pageId }) => pageId)).toEqual(["tab-old"]);
   });
 });
