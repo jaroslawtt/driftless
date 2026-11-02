@@ -1,7 +1,8 @@
 # 05 — Экран Documents отмечает документы с неотправленными правками в этом браузере (frontend)
 
 Type: task
-Status: claimed 2026-11-02T13:12Z
+Status: done 2026-11-02T18:17Z
+PR: #85
 Branch: offline-resilience/05
 Blocked by: 01 — нужен пакет `local-copies` (индекс по `userId`) и записи `document:<id>`
 Source: [ADR-0014](../../../docs/adr/0014-offline-local-copies.md), решение 9;
