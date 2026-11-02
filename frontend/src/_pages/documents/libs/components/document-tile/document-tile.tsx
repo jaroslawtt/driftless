@@ -1,0 +1,130 @@
+import Link from "next/link";
+import { type FC, type ReactNode } from "react";
+import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
+import { SharedBadge } from "../shared-badge/shared-badge";
+import { SharedByLabel } from "../shared-by-label/shared-by-label";
+import { UnsentChangesBadge } from "../unsent-changes-badge/unsent-changes-badge";
+import { CollaboratorAvatars, Icon } from "~/libs/components/components";
+import { cn } from "~/libs/helpers/helpers";
+import { type Collaborator } from "~/libs/types/types";
+
+type Properties = {
+  tab: DocumentsTab;
+  document: DocumentListItem;
+  owner: Collaborator;
+};
+
+// One tile of the card view (ADR-0015, ticket documents-redesign/01; the
+// design's "Recent + by date" tile): the document's icon and title, two
+// lines of its first text, and a footer. The title is the link, and its
+// ::after stretches over the whole tile, so the tile is one click target
+// while a screen reader hears one link; the tile shows the link's keyboard
+// focus as its own ring, and in forced colours, which draws no box-shadow,
+// as an outline. On hover the tile's border darkens, it gets a shadow and,
+// unless the user asks for less motion, rises by 1px.
+//
+// The footer of the user's own document has the user's avatar. A document
+// shared with the user has its owner's avatar and the design's "Shared"
+// badge in its place (ADR-0013, decision 4, moved from after the title):
+// the owner's email and the user's role are not drawn, since the tile is
+// 190px wide; a screen reader hears them in one hidden text, and the mouse
+// in the avatar's `title`. The edit time is on the right. A document in
+// Trash shows, in place of both, when it will be deleted forever and when it
+// was deleted, in two lines: the order of that list. It is the user's own,
+// so the avatar would add nothing.
+//
+// The "Unsent changes" badge (ADR-0014, decision 9) follows the title,
+// outside the link, whose name stays the title. The title row is one line
+// of fixed height, so the badge, which shows once the browser has read the
+// store, only cuts the title shorter: nothing below it moves.
+//
+// The excerpt keeps two lines of room whether the document has text or not
+// (an empty one is not "Empty document": the excerpt is also empty for a
+// document whose only text is code, and for one saved before it was
+// filled), so the tiles of a row stay one height.
+//
+// The tile of the user's own document has its "…" menu, the tab's archive
+// and Trash actions, in its top right corner. The button is the link's
+// sibling, not inside it (no control inside an <a>), and sits above the
+// link's ::after so a click reaches it. It shows on hover, on keyboard
+// focus, while its menu is open and always on a device that cannot hover;
+// the title row leaves it 18px, so the button never covers the title. A
+// document shared with the user has no menu (ADR-0013, decision 5): a
+// member neither archives nor trashes it.
+//
+// Contrast on the white tile, WCAG 2 in sRGB (an achromatic OKLCH
+// lightness L has luminance L^3): the title (--foreground) 19.8:1, the
+// excerpt and the badges (--foreground-600) 7.8:1, the edit time and the
+// Trash lines (--muted-foreground) 4.7:1; the document icon is
+// --foreground-400, which is for icons only.
+const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
+  const isOwn = document.sharing === null;
+
+  const renderFooter = (): ReactNode => {
+    if (document.trash !== null) {
+      return (
+        <div className="flex flex-col text-xs text-muted-foreground">
+          <span>{document.trash.purgeLabel}</span>
+          <span>{document.trash.deletedLabel}</span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        {document.sharing === null ? (
+          <CollaboratorAvatars collaborators={[owner]} />
+        ) : (
+          <>
+            <SharedByLabel sharing={document.sharing} variant="avatar" />
+            <SharedBadge />
+          </>
+        )}
+        <span className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+          {document.editedLabel}
+        </span>
+      </div>
+    );
+  };
+
+  return (
+    <li
+      data-slot="document-tile"
+      className="group/tile relative flex min-h-[140px] flex-col gap-2.5 rounded-[10px] border bg-background px-3.5 pt-3.5 pb-3 hover:border-foreground-300 hover:shadow-[0_4px_14px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow,transform] motion-safe:duration-150 motion-safe:hover:-translate-y-px forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
+    >
+      <div
+        className={cn("flex h-5 items-center gap-1.5", isOwn && "pr-[18px]")}
+      >
+        <Icon
+          name="file"
+          strokeWidth={1.8}
+          className="size-4 shrink-0 text-foreground-400"
+        />
+        <Link
+          href={document.href}
+          className="min-w-0 truncate text-[13.5px] font-medium outline-none after:absolute after:inset-0"
+        >
+          {document.title}
+        </Link>
+        <UnsentChangesBadge documentId={document.id} />
+      </div>
+      <p
+        data-slot="document-tile-excerpt"
+        className="min-h-[37.5px] flex-1 line-clamp-2 text-[12.5px] leading-normal text-foreground-600"
+      >
+        {document.excerpt}
+      </p>
+      {renderFooter()}
+      {isOwn && (
+        <DocumentRowMenu
+          tab={tab}
+          document={document}
+          className="absolute top-2 right-2 z-10 border bg-background/90 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        />
+      )}
+    </li>
+  );
+};
+
+export { DocumentTile };

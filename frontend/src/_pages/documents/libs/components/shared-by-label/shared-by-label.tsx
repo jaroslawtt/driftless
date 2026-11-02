@@ -9,6 +9,12 @@ type Properties = {
   sharing: NonNullable<DocumentListItemSharing>;
   // The avatar's ring takes the selected-row fill in a selected table row.
   isOnSelectedRow?: boolean;
+  // "full" draws the owner's avatar and "<email> · <role>"; "avatar" only
+  // the avatar, for the card view's tile (ADR-0015, ticket
+  // documents-redesign/01), whose room is 190px: the email and the role
+  // are then in the avatar's `title` (a hint for the mouse) and in the
+  // hidden text, which both variants share.
+  variant?: "avatar" | "full";
   className?: string;
 };
 
@@ -24,16 +30,33 @@ type Properties = {
 const SharedByLabel: FC<Properties> = ({
   sharing,
   isOnSelectedRow = false,
+  variant = "full",
   className,
 }) => {
   const role = DOCUMENT_ROLE_LABELS[sharing.role];
   const { initials } = getNameParts(sharing.ownerFullName);
+  const hiddenText = `Shared by ${sharing.ownerFullName}, ${sharing.ownerEmail}, ${role}`;
+
+  if (variant === "avatar") {
+    return (
+      <span className={cn("flex min-w-0 items-center", className)}>
+        <span className="sr-only">{hiddenText}</span>
+        <span
+          aria-hidden="true"
+          title={`${sharing.ownerFullName} · ${sharing.ownerEmail} · ${role}`}
+          className="flex"
+        >
+          <CollaboratorAvatars
+            collaborators={[{ initials, tone: AvatarTone.MEDIUM }]}
+          />
+        </span>
+      </span>
+    );
+  }
 
   return (
     <span className={cn("flex min-w-0 items-center", className)}>
-      <span className="sr-only">
-        {`Shared by ${sharing.ownerFullName}, ${sharing.ownerEmail}, ${role}`}
-      </span>
+      <span className="sr-only">{hiddenText}</span>
       <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
         <CollaboratorAvatars
           collaborators={[{ initials, tone: AvatarTone.MEDIUM }]}

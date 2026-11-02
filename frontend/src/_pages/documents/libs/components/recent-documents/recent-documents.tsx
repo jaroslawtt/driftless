@@ -7,7 +7,7 @@ import {
   DOCUMENTS_SORTS,
 } from "../../constants/constants";
 import { type DocumentListItem, type DocumentsTab } from "../../types/types";
-import { RecentDocumentRow } from "../recent-document-row/recent-document-row";
+import { DocumentTile } from "../document-tile/document-tile";
 import { DisabledLink, SectionHeading } from "~/libs/components/components";
 import { type Collaborator } from "~/libs/types/types";
 
@@ -32,7 +32,10 @@ type Properties = {
 // heading names the order's key, not its direction: "Recently edited",
 // "Recently created", "By title", "Recently deleted" (ADR-0012, decision
 // 8). The design's "Pinned" section above it is left out until documents
-// can be pinned. Like the list it shows only the first eight; with more, a
+// can be pinned. The documents are tiles in a grid of columns at least
+// 220px wide with a 16px gap (ADR-0015, ticket documents-redesign/01): two
+// from a window of about 768px, three from 1004px, four from 1240px, one
+// below 460px. Like the list it shows only the first eight; with more, a
 // link under them opens all of them in the table with the same filters,
 // order and search.
 const RecentDocuments: FC<Properties> = ({
@@ -54,9 +57,9 @@ const RecentDocuments: FC<Properties> = ({
           Activity
         </DisabledLink>
       </div>
-      <ul className="overflow-hidden rounded-lg border">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-4">
         {documents.map((document) => (
-          <RecentDocumentRow
+          <DocumentTile
             key={document.id}
             tab={tab}
             document={document}
