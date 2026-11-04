@@ -5317,8 +5317,8 @@ describe("полоса Recent (documents-redesign/03)", () => {
     const html = renderToString(await DocumentsPage(pageProperties()));
 
     expect(html).toContain("Recent");
-    expect(html).toContain('data-slot="recent-strip"');
-    expect(html.indexOf('data-slot="recent-strip"')).toBeLessThan(
+    expect(html).toMatch(/data-slot="recent-strip"/);
+    expect(html.search(/data-slot="recent-strip"/)).toBeLessThan(
       html.indexOf(">Today<"),
     );
   });
