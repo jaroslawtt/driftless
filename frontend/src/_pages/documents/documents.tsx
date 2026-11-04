@@ -29,6 +29,7 @@ import {
   getDocumentsTab,
   getDocumentsView,
   getHiddenDocumentColumns,
+  isRecentStripShown,
   getPageNumber,
   removeDocumentsFilters,
 } from "./libs/helpers/helpers";
@@ -188,6 +189,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         sort={getDocumentsSort(tab, query)}
         total={list.total}
         tablePath={getDocumentsPath({ tab, view: "table", query })}
+        isRecentShown={isRecentStripShown({ tab, query, total: list.total })}
       />
     );
   };

@@ -898,7 +898,8 @@ describe("DocumentsPage", () => {
           within(nav).getByRole("link", { current: "page" }),
         ).toHaveAccessibleName("All documents, 12");
         expect(within(nav).queryByText("Shared with me")).toBeNull();
-        expect(screen.getByText("Shared document 2")).toBeVisible();
+        // В карточном виде документ стоит и в полосе Recent, и в группе.
+        expect(screen.getAllByText("Shared document 2")[0]).toBeVisible();
         // Ссылки экрана ведут уже без tab.
         expect(
           screen.getByRole("link", { name: "Table view" }),
@@ -1756,8 +1757,11 @@ describe("действия архива и корзины", () => {
     await renderTab({});
 
     expect(getRowMenuButton("Document 1").closest("a")).toBeNull();
+    // Ссылка плитки группы; такая же ссылка в полосе Recent — без «…».
     expect(getRowMenuButton("Document 1").closest("li")).toContainElement(
-      screen.getByRole("link", { name: "Document 1" }),
+      within(screen.getByRole("region", { name: "Today" })).getByRole("link", {
+        name: "Document 1",
+      }),
     );
   });
 
@@ -4430,7 +4434,11 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
   };
 
   const getCardTile = (title: string): HTMLElement => {
-    const tile = screen.getByRole("link", { name: title }).closest("li");
+    // Плитка группы, не плитка полосы Recent с той же ссылкой.
+    const tile = screen
+      .getAllByRole("link", { name: title })
+      .map((link) => link.closest("[data-slot=document-tile]"))
+      .find((candidate) => candidate !== null);
 
     if (!(tile instanceof HTMLElement)) {
       throw new Error(`no card tile of ${title}`);

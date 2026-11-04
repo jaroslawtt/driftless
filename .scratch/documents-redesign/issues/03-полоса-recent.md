@@ -1,7 +1,7 @@
 # 03 — Полоса «Recent» над группами: цвет и буква документа (frontend)
 
 Type: task
-Status: open
+Status: claimed 2026-11-04T00:33Z
 Blocked by: 02 — полоса стоит над группами и правит тот же `recent-documents.tsx`; список
 из 24 документов (решение 2 ADR-0015) даёт ей первые шесть без второго запроса
 Source: [ADR-0015](../../../docs/adr/0015-documents-screen-redesign.md), решения 3, 4;

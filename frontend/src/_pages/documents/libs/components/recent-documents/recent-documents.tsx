@@ -10,6 +10,7 @@ import {
 } from "../../constants/constants";
 import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentTile } from "../document-tile/document-tile";
+import { RecentStrip } from "../recent-strip/recent-strip";
 import { DisabledLink, SectionHeading } from "~/libs/components/components";
 import { type Collaborator } from "~/libs/types/types";
 
@@ -27,6 +28,9 @@ type Properties = {
   // same list, first page.
   total: number;
   tablePath: string;
+  // Whether the Recent strip stands above the groups: the page decides
+  // (isRecentStripShown), so the strip is in the server's HTML.
+  isRecentShown: boolean;
 };
 
 type Section = {
@@ -72,7 +76,10 @@ const getSections = (
     .filter((section) => section.documents.length > 0);
 };
 
-// The card view: the tab's first documents in the list's order, up to 24
+// The card view: above everything, on "All documents" in the default order
+// with no filter and no search and with more than six documents, the "Recent"
+// strip, the first six documents of the same response (RecentStrip; ADR-0015,
+// decision 3). Then the tab's first documents in the list's order, up to 24
 // (DOCUMENTS_CARD_LIMIT), the most recently edited by default, on Trash the
 // most recently deleted. Ordered by the edit date they are in groups with
 // a heading and a grid each, "Today", "Previous 7 days" and "Earlier",
@@ -93,11 +100,13 @@ const RecentDocuments: FC<Properties> = ({
   sort,
   total,
   tablePath,
+  isRecentShown,
 }) => {
   const sections = getSections(documents, sort);
 
   return (
     <div className="flex flex-col gap-[26px]">
+      {isRecentShown && <RecentStrip documents={documents} owner={owner} />}
       {sections.map(({ id, heading, documents: sectionDocuments }, index) => (
         <section key={id} aria-labelledby={id}>
           <div className="flex items-baseline justify-between pb-2.5">
