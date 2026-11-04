@@ -1,7 +1,7 @@
 # 04 — Таблица «База данных»: иконки свойств, «Owner» именем, колонка «Access» (frontend)
 
 Type: task
-Status: open
+Status: in review (PR pending)
 Blocked by: none — таблица не делит файлов с тикетами 01–03, кроме `CLAUDE.md`
 Source: [ADR-0015](../../../docs/adr/0015-documents-screen-redesign.md), решение 5;
 решение владельца 2026-10-29 (макет `../design-documents-redesign.html`, `renderT1`,
@@ -145,3 +145,66 @@ VoiceOver: заголовок колонки читается без иконк�
   `presence-`, `highlight-`, hex).
 - Старая cookie без `access` читается как раньше (тест).
 - `CLAUDE.md` описывает «Owner», «Access» и `DOCUMENTS_COLUMNS` с `access`.
+
+## Результат
+
+- Таблица (`/?view=table`) стала видом «База данных»: рамка вокруг таблицы
+  (`overflow-hidden rounded-lg border`) и заливка строки заголовка (`bg-muted/50`) убраны,
+  остались линии между строками (`border-muted`) и прокрутка вбок у `Table` shadcn.
+  Перед названием каждой колонки — иконка свойства (`Icon`, `aria-hidden`; в кнопке
+  сортировки тоже, поэтому имя кнопки прежнее: «Name», «Created», «Last edited» / «Deleted»).
+  Иконки: `DOCUMENTS_COLUMN_ICONS` (`documents-columns.constant.ts`) — `user`, `key`, `hash`,
+  `calendar`, `clock`; у «Name» своя, `type`. В `Icon` добавлены `type`, `user`, `key`, `hash`,
+  `calendar`, `crown`, `pencil`, `eye` (пути макета; `calendar` — по lucide, в макете его
+  нет); экспортирован тип `IconName`.
+- «Owner» — аватар и полное имя владельца, «You» у своего. Email — только в `title` ячейки и в
+  скрытом тексте «Ada Lovelace, ada@example.com» (видимая часть `aria-hidden`), как решено
+  при постановке. «Access» (только «All documents», сразу после «Owner», 120px, не сортирует):
+  иконка (`foreground-400`) и подпись; «Owner» с короной — `text-muted-foreground`, «Can edit»
+  с карандашом и «Can view» с глазом — `text-foreground-600`; цветных классов нет
+  (`DOCUMENT_ACCESS_LABELS`, `DOCUMENT_ACCESS_ICONS`, новый файл
+  `document-access.constant.ts`; роль своей строки — `DocumentAccess.OWNER` при
+  `sharing === null`, нового поля в типе нет). «Owner» 270 → 190px; `min-width` считает обе.
+- `DOCUMENTS_COLUMNS` = `owner`, `access`, `versions`, `created`, `edited`. Имя `owner` не
+  менялось; `getHiddenDocumentColumns` не менялся (только комментарий): cookie без `access`
+  (`versions,created`, `owner`) читаются как раньше и «Access» остаётся видимой;
+  `shared-by` по-прежнему неизвестно. Меню Columns берёт «Access» из
+  `DOCUMENTS_TAB_COLUMNS`, своего кода нет; на Archive и Trash колонок «Owner» и «Access» нет.
+- Высота строки: 40px (макет 38px), на Trash — 52px (две подписи в «Deleted»). «· You» в
+  «Last edited» убран у своей строки; у чужой его не было. Бейдж «Shared» после названия
+  остался; выбор строк, «Select all» только своих, «…» только у своих, подписи Trash не тронуты.
+- `SharedByLabel` после тикета нужен только плитке и полосе «Recent»: видимый вид
+  «<email> · роль» (`variant="full"`, `isOnSelectedRow`) удалён вместе с его тестами; осталась
+  форма из аватара с `title` и скрытым текстом. Вызовы плитки и полосы потеряли
+  `variant="avatar"`.
+- Тесты (vitest), сначала красные (36 упавших в первом прогоне, коммит `test(documents): red
+  tests…`, страничные тоже написаны до реализации): `documents-table.test.tsx` (порядок
+  заголовков, `svg[aria-hidden]` в каждом, одинаковые имена кнопок, разные иконки, «You» и
+  «Owner» у своей, имя владельца без email у editor и viewer, `title` и скрытый текст с email,
+  «Can edit» / «Can view», иконка и класс цвета, нет `presence-` / `highlight-` / hex, «Last
+  edited» без «· You», бейдж «Shared» при скрытых колонках, cookie `access`, `owner`,
+  старая `versions,created`, нет «Owner» и «Access» на Archive и Trash, `min-width`, нет рамки
+  и заливки, 40px и 52px на Trash), `get-hidden-document-columns.helper.test.ts`,
+  `documents-columns-menu.test.tsx` (флажок «Access», cookie `access%2Ccreated`), `documents.test.tsx`
+  (колонки, «· You» в таблицах, cookie), `shared-by-label.test.tsx`. Тест «шеврон на
+  сортируемой колонке» теперь ждёт две иконки (свойство и шеврон).
+- Диверсии, все краснят тесты (14 из 14): «Access» вынута из вкладки All; `access` вынут из
+  `DOCUMENTS_COLUMNS`; `owner` вынут оттуда же; «Me» вместо «You»; email вместо имени;
+  Trash 40px; все строки 52px; нет `title` у «Owner»; другая подпись у владельца; «Owner»
+  не приглушена; `shared-by` известно; «· You» вернулся; `access` без ширины в `min-width`;
+  у кнопки сортировки нет иконки; ещё заливка заголовка (`bg-muted/50`) краснит тест «без рамки и заливки».
+- Проверено в браузере (Playwright, Chromium, 127.0.0.1:3100, свой backend :3101, своя база
+  `driftless_d04`, удалена): Боб — свой документ, документы Ады (editor, viewer) и
+  «Other Ada view doc» второй Ады с тем же именем. 1280px: колонки по порядку, `Name` 317px, строки 40px,
+  «Owner» «Ada Lovelace», «Access» «Owner» / «Can view» / «Can edit», страница не
+  прокручивается; на 1024, 768 и 375px таблица держит `min-width` 811px (931px со всеми
+  колонками), прокручивается внутри контейнера (712, 456, 63px), `Name` ровно 160px.
+  `title` ячейки у двух Ад разный (`ada@example.com` и `ada.other@example.com`). Columns:
+  снять «Access» → cookie `access%2Ccreated`, после перезагрузки скрыта, «Owner» на месте;
+  cookie `versions` — скрыта «Versions», «Access» видна; `owner` — скрыта только «Owner»;
+  `shared-by` — по умолчанию. Под Адой (владелец) в «Access» везде «Owner». На Trash строка
+  52px, колонок «Owner» и «Access» нет. Рамки и заливки нет (`border-top-width` 0px,
+  фон строки заголовка прозрачный).
+- Не проверено: VoiceOver (чтение «Access, column» и «Can edit» проверено только
+  деревом доступности в vitest), Firefox и Safari. Окно 375px: колонка 63px из-за боковой
+  панели 248px — известный долг, не чинил. Кольцо фокуса и «…» 24×24 — тоже долг.
