@@ -1,7 +1,8 @@
 # 04 — Таблица «База данных»: иконки свойств, «Owner» именем, колонка «Access» (frontend)
 
 Type: task
-Status: in review (PR pending)
+Status: in review
+PR: #90
 Blocked by: none — таблица не делит файлов с тикетами 01–03, кроме `CLAUDE.md`
 Source: [ADR-0015](../../../docs/adr/0015-documents-screen-redesign.md), решение 5;
 решение владельца 2026-10-29 (макет `../design-documents-redesign.html`, `renderT1`,
