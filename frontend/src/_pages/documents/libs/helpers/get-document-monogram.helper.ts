@@ -18,10 +18,8 @@ const LEADING_NON_LETTERS = /^[\p{Z}\p{Cc}\p{Cf}\p{M}\s]+/u;
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 const getDocumentMonogram = (title: string): string => {
-  const first = segmenter
-    .segment(title.replace(LEADING_NON_LETTERS, ""))
-    [Symbol.iterator]()
-    .next();
+  const graphemes = segmenter.segment(title.replace(LEADING_NON_LETTERS, ""));
+  const first = graphemes[Symbol.iterator]().next();
 
   if (first.done) {
     return FALLBACK;

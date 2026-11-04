@@ -901,7 +901,7 @@ describe("DocumentsPage", () => {
         // В карточном виде документ стоит и в полосе Recent, и в группе;
         // в таблице групп нет.
         const container =
-          searchParameters.view === "table"
+          "view" in searchParameters
             ? screen.getByRole("table")
             : screen.getByRole("region", { name: "Today" });
 
