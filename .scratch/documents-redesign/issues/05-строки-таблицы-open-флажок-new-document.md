@@ -1,7 +1,8 @@
 # 05 — Строки таблицы: «Open» и флажок при наведении, строка «+ New document» (frontend)
 
 Type: task
-Status: claimed 2026-11-04T14:39Z
+Status: done 2026-11-04T18:56Z
+PR: #92
 Blocked by: 04 — правит те же `documents-table` и `documents-table-row` и считает ширину
 таблицы с колонками тикета 04
 Source: [ADR-0015](../../../docs/adr/0015-documents-screen-redesign.md), контекст;
