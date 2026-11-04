@@ -115,7 +115,7 @@ const HOUR = 60 * MINUTE;
 const PAGE_SIZE = 8;
 // Карточный вид просит 24 документа, таблица — страницу в 8.
 const CARD_LIMIT = 24;
-// «Сейчас» всех тестов: полдень UTC, чтобы документы makeDocuments (до
+// «Сейчас» всех тестов: 15:00 UTC, чтобы документы makeDocuments (до
 // 11 часов назад) не переходили в «Previous 7 days» от времени запуска.
 const TEST_NOW = new Date("2026-10-29T15:00:00.000Z");
 
@@ -4863,6 +4863,22 @@ describe("группы по дате правки (ADR-0015, тикет document
     }
   });
 
+  it("граница суток: правка в 22:00 UTC вчера, сейчас 02:00 UTC — «4 hours ago» стоит в Previous 7 days, региона Today нет", async () => {
+    vi.setSystemTime(new Date("2026-10-29T02:00:00.000Z"));
+    await renderSignedIn(
+      {},
+      makeAged([["Late yesterday", "2026-10-28T22:00:00.000Z"]]),
+    );
+
+    expect(getGroupRegionNames()).toEqual(["Previous 7 days"]);
+    expect(
+      within(screen.getByRole("region", { name: "Previous 7 days" })).getByText(
+        "4 hours ago",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
+  });
+
   it("?sort=edited-asc — регионы в обратном порядке, плитки в порядке ответа", async () => {
     const documents = makeAged().reverse();
 
@@ -5022,9 +5038,13 @@ describe("группы по дате правки (ADR-0015, тикет document
         makeMany().reverse(),
       );
 
-      expect(
-        screen.getByRole("link", { name: "Show all 25 in table" }),
-      ).toHaveAttribute("href", "/?view=table&q=x&sort=edited-asc");
+      const link = screen.getByRole("link", { name: "Show all 25 in table" });
+
+      expect(link).toHaveAttribute("href", "/?view=table&q=x&sort=edited-asc");
+      // Groups run oldest first here, so the last section is Today.
+      expect(screen.getByRole("region", { name: "Today" })).toContainElement(
+        link,
+      );
     });
 
     it("24 документа — ссылки нет", async () => {

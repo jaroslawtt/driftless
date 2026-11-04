@@ -100,6 +100,33 @@ describe("getDocumentListItems", () => {
       expect(item?.editedGroup).toBe(group);
     });
 
+    it("граница суток: подпись в часах, группа по календарным дням — «4 hours ago» и «2 minutes ago» в previous", () => {
+      const items = getDocumentListItems(
+        [
+          { ...DOCUMENT, updatedAt: "2026-10-28T22:00:00.000Z" },
+          { ...DOCUMENT, updatedAt: "2026-10-28T23:58:00.000Z" },
+        ],
+        new Date("2026-10-29T02:00:00.000Z"),
+      );
+
+      expect(
+        items.map(({ editedLabel, editedGroup }) => [editedLabel, editedGroup]),
+      ).toEqual([
+        ["4 hours ago", "previous"],
+        ["2 hours ago", "previous"],
+      ]);
+    });
+
+    it("2 minutes ago по ту сторону полуночи — previous", () => {
+      const [item] = getDocumentListItems(
+        [{ ...DOCUMENT, updatedAt: "2026-10-28T23:58:00.000Z" }],
+        new Date("2026-10-29T00:00:00.000Z"),
+      );
+
+      expect(item?.editedLabel).toBe("2 minutes ago");
+      expect(item?.editedGroup).toBe("previous");
+    });
+
     it("группа согласна с подписью: «6 days ago» — previous, дата — earlier", () => {
       const items = getDocumentListItems(
         [

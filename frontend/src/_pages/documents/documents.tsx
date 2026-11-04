@@ -97,10 +97,11 @@ const getDocumentList = async (
 // table, a page of 8 at a time (`&page=2`); anything else shows the cards:
 // the first 24 documents, in groups by the date of the last edit when the
 // order is that (ADR-0015). A table page past the last one redirects to the
-// last page of the same tab, so the URL always names the rows on screen. `edited`, `title`, `q` and `sort` filter, search and
-// order the list (ADR-0012, decision 5; getDocumentsQuery). With no documents at all, both views show the tab's
-// empty state instead; with documents none of which matches the filters,
-// "No documents match your filters".
+// last page of the same tab, so the URL always names the rows on screen.
+// `edited`, `title`, `q` and `sort` filter, search and order the list
+// (ADR-0012, decision 5; getDocumentsQuery). With no documents at all, both
+// views show the tab's empty state instead; with documents none of which
+// matches the filters, "No documents match your filters".
 //
 // The table's hidden columns come from the `documents-hidden-columns`
 // cookie (ADR-0012, decision 7), read here, so the server draws the table
