@@ -50,6 +50,41 @@ const ICON_PATHS = {
       <path d="M12 8v4l3 2" />
     </>
   ),
+  // The Documents table's property icons and the values of its "Access"
+  // column (ADR-0015, decision 5), the design's own paths (`IC`).
+  type: <path d="M4 7V5h16v2M9 19h6M12 5v14" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 8 0 0 1 16 0" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="15" r="4" />
+      <path d="m11 12 9-9M17 6l3 3" />
+    </>
+  ),
+  hash: <path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18" />,
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+    </>
+  ),
+  crown: <path d="m3 8 4 4 5-7 5 7 4-4-2 11H5z" />,
+  pencil: (
+    <>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
   archive: (
     <>
       <path d="M4 7h16v13H4z" />
@@ -265,8 +300,10 @@ const ICON_PATHS = {
   ),
 } satisfies Record<string, ReactNode>;
 
+type IconName = keyof typeof ICON_PATHS;
+
 type Properties = {
-  name: keyof typeof ICON_PATHS;
+  name: IconName;
   className: string;
   strokeWidth?: number;
 };
@@ -290,4 +327,4 @@ const Icon: FC<Properties> = ({ name, className, strokeWidth = 2 }) => {
   );
 };
 
-export { Icon };
+export { Icon, type IconName };

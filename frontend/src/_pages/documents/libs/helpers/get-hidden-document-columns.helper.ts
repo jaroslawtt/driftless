@@ -16,7 +16,9 @@ const isDocumentsColumn = (value: string): value is DocumentsColumn => {
 // empty name read as the default (only "Created" hidden), the whole list
 // and not the names that do read; an empty string hides nothing. A name the
 // table no longer has is unknown too: `shared-by`, from before "Owner"
-// (ADR-0013, decision 4), resets the rest of that choice once.
+// (ADR-0013, decision 4), resets the rest of that choice once. `access`
+// (ADR-0015, decision 5) is a known name; a cookie from before it has no
+// such name and reads as it always did, "Access" shown.
 const getHiddenDocumentColumns = (
   value: string | undefined,
 ): readonly DocumentsColumn[] => {

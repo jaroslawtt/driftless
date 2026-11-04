@@ -80,6 +80,7 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
 
     expect(getItems(menu)).toEqual([
       ["Owner", "true"],
+      ["Access", "true"],
       ["Versions", "true"],
       ["Created", "false"],
       ["Last edited", "true"],
@@ -106,6 +107,39 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
       "documents-hidden-columns=created",
     ]);
   });
+
+  it("Access: клик пишет access в cookie, рядом с Created; owner остаётся отмеченной", async () => {
+    const menu = await openMenu(renderMenu());
+
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Access" }),
+    );
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Access" }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
+    );
+
+    expect(getCookieValues()).toEqual([
+      "documents-hidden-columns=access%2Ccreated",
+      "documents-hidden-columns=owner%2Caccess%2Ccreated",
+    ]);
+  });
+
+  it.each(["archived", "trashed"] as const)(
+    "%s: без Access — роль есть только у общих документов",
+    async (tab) => {
+      const menu = await openMenu(renderMenu(tab, []));
+
+      expect(
+        within(menu).queryByRole("menuitemcheckbox", { name: "Access" }),
+      ).toBeNull();
+    },
+  );
 
   it("Archive: без Owner — там только свои документы", async () => {
     const menu = await openMenu(renderMenu("archived", []));
@@ -153,6 +187,7 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     ]);
     expect(getItems(menu)).toEqual([
       ["Owner", "true"],
+      ["Access", "true"],
       ["Versions", "true"],
       ["Created", "true"],
       ["Last edited", "true"],
@@ -181,6 +216,16 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     });
 
     fireEvent.keyDown(owner, { key: "ArrowDown" });
+
+    const access = within(menu).getByRole("menuitemcheckbox", {
+      name: "Access",
+    });
+
+    await waitFor(() => {
+      expect(access).toHaveFocus();
+    });
+
+    fireEvent.keyDown(access, { key: "ArrowDown" });
 
     const versions = within(menu).getByRole("menuitemcheckbox", {
       name: "Versions",

@@ -1,12 +1,22 @@
 import { DocumentListScope } from "@shared/index";
 import { type DocumentsColumn, type DocumentsTab } from "../types/types";
+import { type IconName } from "~/libs/components/components";
 
 // The table's columns a user may hide with Columns (ADR-0012, decision 7),
 // in the table's order, as the `documents-hidden-columns` cookie names them.
 // `edited` is the dated column: "Last edited", on Trash "Deleted". "Name",
 // the row selection and the row's "…" menu are always shown, so they have
 // no name here.
-const DOCUMENTS_COLUMNS = ["owner", "versions", "created", "edited"] as const;
+// `access` (ADR-0015, decision 5) is new, right after `owner`, which keeps
+// its name: a cookie written before it names neither `access` nor anything
+// else new, so it reads as it did and "Access" shows.
+const DOCUMENTS_COLUMNS = [
+  "owner",
+  "access",
+  "versions",
+  "created",
+  "edited",
+] as const;
 
 // Hidden without a cookie, or with one that does not read: "Created" only,
 // so the table looks as it did before Columns.
@@ -19,17 +29,30 @@ const DOCUMENTS_HIDDEN_COLUMNS_COOKIE = "documents-hidden-columns";
 type TabColumn = { column: DocumentsColumn; label: string };
 
 const OWNER = { column: "owner", label: "Owner" } as const;
+const ACCESS = { column: "access", label: "Access" } as const;
 const VERSIONS = { column: "versions", label: "Versions" } as const;
 const CREATED = { column: "created", label: "Created" } as const;
 const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 
+// The property icon in each column's heading (ADR-0015, decision 5), the
+// design's own; "Name" has no entry, it is not a hideable column and its
+// icon is the table's own.
+const DOCUMENTS_COLUMN_ICONS = {
+  owner: "user",
+  access: "key",
+  versions: "hash",
+  created: "calendar",
+  edited: "clock",
+} as const satisfies Record<DocumentsColumn, IconName>;
+
 // The columns each tab's table has and Columns offers, with their
 // headings: "Deleted" in place of "Last edited" on Trash. "Owner" (whose
-// document a row is: "You", or who shared it and the user's role; ADR-0013,
-// decision 4) only on "All documents": the archive and Trash hold only the
-// user's own documents. One choice covers every tab.
+// document a row is: "You", or the owner's name; ADR-0013, decision 4,
+// ADR-0015, decision 5) and "Access" (the user's role in it: Owner, Can
+// edit, Can view) only on "All documents": the archive and Trash hold only
+// the user's own documents. One choice covers every tab.
 const DOCUMENTS_TAB_COLUMNS = {
-  [DocumentListScope.ALL]: [OWNER, VERSIONS, CREATED, LAST_EDITED],
+  [DocumentListScope.ALL]: [OWNER, ACCESS, VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.ARCHIVED]: [VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.TRASHED]: [
     VERSIONS,
@@ -39,6 +62,7 @@ const DOCUMENTS_TAB_COLUMNS = {
 } as const satisfies Record<DocumentsTab, readonly TabColumn[]>;
 
 export {
+  DOCUMENTS_COLUMN_ICONS,
   DOCUMENTS_COLUMNS,
   DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,

@@ -20,8 +20,8 @@ type Properties = {
 };
 
 // The table's Columns button and its menu (ADR-0012, decisions 7 and 8): a
-// checkbox per column the tab's table has — "Owner" only on "All
-// documents", "Versions", "Created", "Last edited" or, on Trash, "Deleted" —
+// checkbox per column the tab's table has — "Owner" and "Access"
+// only on "All documents", "Versions", "Created", "Last edited" or, on Trash, "Deleted" —
 // checked while the column is shown. "Name", the row selection and the
 // row's "…" menu are not offered: they are always shown. A choice keeps
 // the menu open (Radix closes it on select otherwise), so several columns

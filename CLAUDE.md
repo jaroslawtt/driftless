@@ -44,20 +44,23 @@ does. Each row is built from the item's `owner` and
 `access` (`getDocumentListItems`): `sharing` is `null` for the user's
 own, else `{ ownerEmail, ownerFullName, role }`. A shared row (ADR-0013,
 decision 4; ticket unified-documents-list/03, its «Решено при
-согласовании») shows `SharedByLabel`: the owner's avatar (initials of
-`ownerFullName` by `getNameParts`, `AvatarTone.MEDIUM`; the user's own
-rows have the user's `DARK` one) and "<email> · Can view" / "Can edit",
-which a screen reader hears as one hidden text, "Shared by Ada Lovelace,
-ada@example.com, Can edit" (the avatar is `aria-hidden`). A shared card
-(a tile, below) shows only the avatar (`variant="avatar"`), with
-"<name> · <email> · <role>" in its `title`, a hint for the mouse, and the
-same hidden text; the table has the full label in the "Owner" column,
-where an own row has the user's avatar and "You" (`documents.tsx` hands
-the table the user's avatar as it does the cards), and its "Last edited"
-has no "· You". A shared row carries the design's "Shared" badge
+согласовании») shows the owner's avatar (initials of `ownerFullName` by
+`getNameParts`, `AvatarTone.MEDIUM`; the user's own rows have the user's
+`DARK` one). A shared card (a tile, below) draws it with `SharedByLabel`:
+only the avatar, with "<name> · <email> · <role>" in its `title`, a hint
+for the mouse, and a hidden text a screen reader hears, "Shared by Ada
+Lovelace, ada@example.com, Can edit" (the avatar is `aria-hidden`); the
+label has no other form since ticket documents-redesign/04. The table
+(ADR-0015, decision 5; ticket documents-redesign/04, its «Результат»)
+draws the owner and the role in two columns of its own, "Owner" and
+"Access", described with Columns below; an own row has the user's avatar
+and "You" in "Owner" (`documents.tsx` hands the table the user's avatar
+as it does the cards), and "Last edited" is the time only, in every row:
+the old "· You" after an own row's time is gone, since "Owner" says it and
+a member may edit too. A shared row carries the design's "Shared" badge
 (`SharedBadge`, drawn as the editor's `ArchivedBadge`): after the title in
 the table, outside the link, whose name stays the title, `shrink-0` while
-the title is cut, read as plain text, there with "Owner" hidden too; in a
+the title is cut, read as plain text, there with "Owner" and "Access" hidden too; in a
 card it is in the footer, between the owner's avatar and the edit time
 (ADR-0015, ticket documents-redesign/01). A row whose document has a local
 copy of the signed-in user in this browser shows "Unsent changes" after
@@ -176,15 +179,24 @@ Columns (ADR-0012, decision 7; ticket document-filters/05, its «Решено
 при согласовании»): the table's "Columns" button (`DocumentsColumnsMenu`,
 a shadcn `DropdownMenu` of `DropdownMenuCheckboxItem`s, table view only)
 shows and hides "Owner" (on "All documents" only, first after "Name",
-270px, shown by default, not a sort), "Versions", "Created" and "Last
-edited" / on Trash "Deleted" (`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
+190px, shown by default, not a sort: the owner's avatar and full name,
+"You" for the user's own; the email is not drawn, it is in the cell's
+`title` and in the hidden text a screen reader hears, "Ada Lovelace,
+ada@example.com", so two owners of one name differ), "Access" (on "All
+documents" only, right after "Owner", 120px, shown by default, not a sort:
+an icon and what the user may do, "Owner" with a crown in `muted-foreground`
+for an own row, "Can edit" with a pencil, "Can view" with an eye in
+`foreground-600`, the icon `foreground-400`, no colour:
+`DOCUMENT_ACCESS_LABELS`, `DOCUMENT_ACCESS_ICONS`; ADR-0015, decision 5),
+"Versions", "Created" and "Last edited" / on Trash "Deleted"
+(`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
 always show and are not in the menu. A choice keeps the menu open (Space
 and Enter toggle, Escape closes it and focus returns to the button).
 "Created" (`createdLabel`, `getRelativeTimeLabel` of `createdAt`, UTC
 like every list label; 120px, between "Versions" and "Last edited") is
 hidden by default. The choice is one for every tab, kept in the cookie
 `documents-hidden-columns`: the hidden names (`DOCUMENTS_COLUMNS`:
-`owner`, `versions`, `created`, `edited`) joined by commas, written
+`owner`, `access`, `versions`, `created`, `edited`) joined by commas, written
 URL-encoded (`versions%2Ccreated`; Next's `cookies()` decodes it); an
 empty value hides nothing. `documents.tsx` reads it with `cookies()`
 (`getHiddenDocumentColumns`: no cookie, an unknown name, a name twice,
@@ -206,7 +218,17 @@ so it takes the room a hidden column leaves; the table's `min-width`
 keeps "Name" at 160px or more, and below that it scrolls sideways in its
 container (ADR-0012, «Уточнение 2026-10-21 (Columns)»). The name
 `shared-by`, from before "Owner", is unknown now: a cookie holding it
-reads as the default once, the rest of that choice included.
+reads as the default once, the rest of that choice included. `access` is
+a known name and `owner` kept its own: a cookie written before "Access"
+(`versions,created`, `owner`) reads as it did, with "Access" shown. The
+table's look is the design's "database" one (ticket
+documents-redesign/04): no frame round it and no fill on the heading, only
+the lines between rows (`border-muted`), and before each column name its
+property icon (`DOCUMENTS_COLUMN_ICONS`: `type` for "Name", `user`, `key`,
+`hash`, `calendar`, `clock`; `aria-hidden` inside the heading's button, so
+a heading is still read as "Name", "Access"). A row is 40px, and 52px on
+Trash, whose "Deleted" holds two lines; "Owner" is 190px, "Access" 120px,
+and `min-width` counts both.
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component

@@ -136,10 +136,7 @@ const RecentStrip: FC<Properties> = ({ documents, owner }) => {
                   {document.sharing === null ? (
                     <CollaboratorAvatars collaborators={[owner]} />
                   ) : (
-                    <SharedByLabel
-                      sharing={document.sharing}
-                      variant="avatar"
-                    />
+                    <SharedByLabel sharing={document.sharing} />
                   )}
                   <span className="min-w-0 truncate text-xs text-muted-foreground">
                     {document.editedLabel}

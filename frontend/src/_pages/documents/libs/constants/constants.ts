@@ -1,3 +1,7 @@
+export {
+  DOCUMENT_ACCESS_ICONS,
+  DOCUMENT_ACCESS_LABELS,
+} from "./document-access.constant";
 export { DOCUMENT_ACTION_LABELS } from "./document-action-labels.constant";
 export {
   DOCUMENT_COLORS,
@@ -6,6 +10,7 @@ export {
 export { DOCUMENT_ROLE_LABELS } from "./document-role-labels.constant";
 export { DOCUMENTS_CARD_LIMIT } from "./documents-card-limit.constant";
 export {
+  DOCUMENTS_COLUMN_ICONS,
   DOCUMENTS_COLUMNS,
   DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
