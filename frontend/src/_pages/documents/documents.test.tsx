@@ -5387,3 +5387,118 @@ describe("полоса Recent (documents-redesign/03)", () => {
     );
   });
 });
+
+describe("DocumentsPage: строка «New document» в таблице (documents-redesign/05)", () => {
+  const NEW_DOCUMENT_HREF = /^\/documents\/new\?draft=[\da-f-]{36}$/;
+
+  const getTable = (): HTMLElement => {
+    return screen.getByRole("table", { name: "All documents" });
+  };
+
+  it("таблица на странице 2: строка «New document» есть; ссылка таблицы и ссылка боковой панели — разные элементы", async () => {
+    await renderSignedIn({ view: "table", page: "2" }, makeDocuments(20));
+
+    const inTable = within(getTable()).getByRole("link", {
+      name: "New document",
+    });
+    const inSidebar = within(screen.getByRole("complementary")).getByRole(
+      "link",
+      { name: "New document" },
+    );
+
+    expect(inTable.getAttribute("href")).toMatch(NEW_DOCUMENT_HREF);
+    expect(inSidebar.getAttribute("href")).toMatch(NEW_DOCUMENT_HREF);
+    expect(inTable).not.toBe(inSidebar);
+    expect(inTable.closest("tfoot")).not.toBeNull();
+  });
+
+  it("первая и последняя страницы: строка на каждой", async () => {
+    for (const page of ["1", "3"]) {
+      await renderSignedIn({ view: "table", page }, makeDocuments(20));
+
+      expect(
+        within(getTable()).getAllByRole("link", { name: "New document" }),
+      ).toHaveLength(1);
+      cleanup();
+    }
+  });
+
+  it("число строк тела по-прежнему равно размеру страницы: подвал их не считает", async () => {
+    await renderSignedIn({ view: "table" }, makeDocuments(12));
+
+    const [, body, foot] = within(getTable()).getAllByRole("rowgroup");
+
+    expect(body && within(body).getAllByRole("row")).toHaveLength(PAGE_SIZE);
+    expect(foot && within(foot).getAllByRole("row")).toHaveLength(1);
+  });
+
+  it("при фильтре и поиске строка остаётся", async () => {
+    await renderSignedIn(
+      { view: "table", q: "document", title: "Document" },
+      makeDocuments(12),
+    );
+
+    expect(
+      within(getTable()).getByRole("link", { name: "New document" }),
+    ).toHaveAttribute("href", expect.stringMatching(NEW_DOCUMENT_HREF));
+  });
+
+  it("Archive и Trash: в таблице ссылки «New document» нет", async () => {
+    for (const tab of ["archived", "trashed"] as const) {
+      stubBackend([], [], { [tab]: makeDocuments(3) });
+      render(await DocumentsPage(pageProperties({ view: "table", tab })));
+
+      const table = screen.getByRole("table");
+
+      expect(
+        within(table).queryByRole("link", { name: "New document" }),
+      ).toBeNull();
+      expect(table.querySelector("tfoot")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("путь приходит свойством: тот же href в HTML сервера и после hydration, без ошибок hydration", async () => {
+    stubBackend(makeDocuments(12));
+
+    const page = await DocumentsPage(pageProperties({ view: "table" }));
+    const html = renderToString(page);
+    const serverContainer = document.createElement("div");
+
+    serverContainer.innerHTML = html;
+
+    const serverHref = serverContainer
+      .querySelector("tfoot a")
+      ?.getAttribute("href");
+
+    expect(serverHref).toMatch(NEW_DOCUMENT_HREF);
+
+    const container = document.createElement("div");
+    const onRecoverableError = vi.fn();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+
+    container.innerHTML = html;
+    document.body.append(container);
+
+    const root = await act(async () =>
+      Promise.resolve(hydrateRoot(container, page, { onRecoverableError })),
+    );
+
+    try {
+      expect(container.querySelector("tfoot a")).toHaveAttribute(
+        "href",
+        serverHref,
+      );
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      consoleError.mockRestore();
+    }
+  });
+});

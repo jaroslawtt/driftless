@@ -40,6 +40,10 @@ vi.mock("~/packages/documents/documents", () => ({
   documentsUnarchiveAction: vi.fn(),
 }));
 
+// Путь строки «New document»: его строит сервер и передаёт свойством.
+const NEW_DOCUMENT_PATH =
+  "/documents/new?draft=7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
+
 // Document 2 на «All documents» — общий: им поделилась Ada Lovelace с
 // правом правки (ADR-0013, решение 4).
 const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
@@ -89,6 +93,7 @@ const renderTable = (
           owner={{ initials: "GH", tone: AvatarTone.DARK }}
           query={query}
           page={1}
+          newDocumentPath={NEW_DOCUMENT_PATH}
         />
       </DocumentsColumnsProvider>
     </DocumentActionsProvider>,
@@ -252,6 +257,7 @@ describe("DocumentsTable: сортировка по заголовку (document
             owner={{ initials: "GH", tone: AvatarTone.DARK }}
             query={query}
             page={page}
+            newDocumentPath={NEW_DOCUMENT_PATH}
           />
         </DocumentsColumnsProvider>
       </DocumentActionsProvider>
@@ -1006,6 +1012,277 @@ describe("DocumentsTable: действия только над своими ст
         ],
         "/?view=table",
       );
+    });
+  });
+});
+
+describe("DocumentsTable: «Open», флажок при наведении, строка «New document» (documents-redesign/05)", () => {
+  const getRow = (title: string): HTMLElement => {
+    const row = screen.getByRole("link", { name: title }).closest("tr");
+
+    expect(row).not.toBeNull();
+
+    return row ?? document.body;
+  };
+
+  const getFooter = (): HTMLElement => {
+    const footer = screen
+      .getByRole("table")
+      .querySelector<HTMLElement>("tfoot");
+
+    expect(footer).not.toBeNull();
+
+    return footer ?? document.body;
+  };
+
+  describe("«Open»", () => {
+    it("в каждой строке — ссылка «Open» на тот же href, aria-hidden и вне порядка Tab", () => {
+      renderTable();
+
+      for (const [index, title] of [
+        "Document 1",
+        "Document 2",
+        "Document 3",
+      ].entries()) {
+        const open = within(getRow(title)).getByRole("link", {
+          name: "Open",
+          hidden: true,
+        });
+
+        expect(open).toHaveAttribute("href", `/documents/${String(index + 1)}`);
+        expect(open).toHaveAttribute("aria-hidden", "true");
+        expect(open).toHaveAttribute("tabindex", "-1");
+      }
+    });
+
+    it("название остаётся единственной ссылкой строки для screen reader: одна ссылка с именем названия, «Open» в дерево доступности не входит", () => {
+      renderTable();
+
+      for (const title of ["Document 1", "Document 2", "Document 3"]) {
+        expect(screen.getAllByRole("link", { name: title })).toHaveLength(1);
+        expect(
+          within(getRow(title)).queryByRole("link", { name: "Open" }),
+        ).toBeNull();
+        expect(within(getRow(title)).getAllByRole("link")).toHaveLength(1);
+      }
+    });
+
+    it("«Open» есть и у чужой строки, и на Archive и Trash", () => {
+      renderTable("all");
+      expect(
+        within(getRow("Document 2")).getByRole("link", {
+          name: "Open",
+          hidden: true,
+        }),
+      ).toBeInTheDocument();
+      cleanup();
+
+      for (const tab of ["archived", "trashed"] as const) {
+        renderTable(tab);
+        expect(
+          within(getRow("Document 1")).getByRole("link", {
+            name: "Open",
+            hidden: true,
+          }),
+        ).toHaveAttribute("href", "/documents/1");
+        cleanup();
+      }
+    });
+
+    it("«Open» виден при наведении на строку и при фокусе названия, на устройстве без hover скрыт", () => {
+      renderTable();
+
+      const open = within(getRow("Document 1")).getByRole("link", {
+        name: "Open",
+        hidden: true,
+      });
+
+      expect(open).toHaveClass("opacity-0");
+      expect(open).toHaveClass("group-hover/row:opacity-100");
+      expect(open).toHaveClass("group-has-[a:focus-visible]/row:opacity-100");
+      expect(open).toHaveClass("[@media(hover:none)]:hidden");
+      expect(open).toHaveClass("ml-auto");
+    });
+
+    it("в порядке Tab строки: флажок, название, «…» — «Open» не получает фокуса", () => {
+      renderTable();
+
+      const row = getRow("Document 1");
+      const tabbable = [
+        ...row.querySelectorAll<HTMLElement>("a[href], button"),
+      ].filter((element) => element.getAttribute("tabindex") !== "-1");
+
+      expect(
+        tabbable.map((element) => element.getAttribute("aria-label")),
+      ).toEqual(["Select Document 1", null, "More options for Document 1"]);
+      expect(tabbable[1]).toHaveTextContent("Document 1");
+    });
+  });
+
+  describe("флажок строки", () => {
+    it("не убран из дерева доступности и фокусируется", () => {
+      renderTable();
+
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Select Document 1",
+      });
+
+      expect(checkbox).not.toHaveAttribute("aria-hidden");
+      expect(checkbox).not.toHaveAttribute("tabindex", "-1");
+      expect(checkbox).not.toBeDisabled();
+
+      checkbox.focus();
+      expect(checkbox).toHaveFocus();
+    });
+
+    it("у чужой строки флажка нет", () => {
+      renderTable();
+
+      expect(
+        within(getRow("Document 2")).queryByRole("checkbox"),
+      ).toBeNull();
+    });
+
+    it("скрыт видом, пока не наведение, не фокус, не выбор и не касание", () => {
+      renderTable();
+
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Select Document 1",
+      });
+
+      expect(checkbox).toHaveClass("opacity-0");
+      expect(checkbox).toHaveClass("group-hover/row:opacity-100");
+      expect(checkbox).toHaveClass("focus-visible:opacity-100");
+      expect(checkbox).toHaveClass("data-[state=checked]:opacity-100");
+      expect(checkbox).toHaveClass("group-data-[state=selected]/row:opacity-100");
+      expect(checkbox).toHaveClass("data-[selecting=true]:opacity-100");
+      expect(checkbox).toHaveClass("[@media(hover:none)]:opacity-100");
+    });
+
+    it("«Select all» в шапке виден всегда", () => {
+      renderTable();
+
+      expect(
+        screen.getByRole("checkbox", { name: "Select all documents" }),
+      ).not.toHaveClass("opacity-0");
+    });
+
+    it("пока выбрана хоть одна строка, у всех своих флажков признак «выбор идёт»; со снятием выбора он уходит", () => {
+      renderTable();
+
+      const first = screen.getByRole("checkbox", { name: "Select Document 1" });
+      const third = screen.getByRole("checkbox", { name: "Select Document 3" });
+
+      expect(first).not.toHaveAttribute("data-selecting");
+      expect(third).not.toHaveAttribute("data-selecting");
+
+      fireEvent.click(first);
+      expect(first).toHaveAttribute("data-selecting", "true");
+      expect(third).toHaveAttribute("data-selecting", "true");
+      expect(third).not.toBeChecked();
+
+      fireEvent.click(first);
+      expect(first).not.toHaveAttribute("data-selecting");
+      expect(third).not.toHaveAttribute("data-selecting");
+    });
+  });
+
+  describe("строка «New document»", () => {
+    it("на All documents — tfoot с одной строкой и ссылкой на переданный путь", () => {
+      renderTable();
+
+      const footer = getFooter();
+
+      expect(within(footer).getAllByRole("row")).toHaveLength(1);
+
+      const link = within(footer).getByRole("link", { name: "New document" });
+
+      expect(link).toHaveAttribute("href", NEW_DOCUMENT_PATH);
+      expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+      expect(link).not.toHaveAttribute("aria-hidden");
+      expect(link).not.toHaveAttribute("tabindex", "-1");
+    });
+
+    it("в таблице одна такая ссылка, три группы строк: шапка, тело, подвал", () => {
+      renderTable();
+
+      const table = screen.getByRole("table");
+
+      expect(
+        within(table).getAllByRole("link", { name: "New document" }),
+      ).toHaveLength(1);
+      expect(within(table).getAllByRole("rowgroup")).toHaveLength(3);
+    });
+
+    it.each(["archived", "trashed"] as const)(
+      "%s: подвала и ссылки нет",
+      (tab) => {
+        renderTable(tab);
+
+        const table = screen.getByRole("table");
+
+        expect(table.querySelector("tfoot")).toBeNull();
+        expect(
+          within(table).queryByRole("link", { name: "New document" }),
+        ).toBeNull();
+        expect(within(table).getAllByRole("rowgroup")).toHaveLength(2);
+      },
+    );
+
+    it("не входит в «Select all» и в число строк тела", () => {
+      renderTable();
+
+      const [, body] = screen.getAllByRole("rowgroup");
+
+      expect(body && within(body).getAllByRole("row")).toHaveLength(3);
+      // «Select all» и два флажка своих строк; в подвале флажка нет.
+      expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+      expect(within(getFooter()).queryByRole("checkbox")).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Select all documents" }),
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("2 selected");
+      expect(getFooter().querySelector("tr")).not.toHaveAttribute(
+        "data-state",
+        "selected",
+      );
+    });
+
+    it("ячейки подвала покрывают все колонки таблицы при любых скрытых", () => {
+      for (const hidden of [
+        ["created"],
+        [],
+        ["owner", "access", "versions", "created", "edited"],
+      ] as const) {
+        renderTable("all", {}, hidden);
+
+        const columnCount = screen.getAllByRole("columnheader").length;
+        const spanned = [...getFooter().querySelectorAll("td")].reduce(
+          (sum, cell) => sum + cell.colSpan,
+          0,
+        );
+
+        expect(spanned).toBe(columnCount);
+        cleanup();
+      }
+    });
+
+    it("не закрашена подвалом по умолчанию (bg-muted/50 и border-t shadcn сняты)", () => {
+      renderTable();
+
+      const footer = getFooter();
+
+      expect(footer).not.toHaveClass("bg-muted/50");
+      expect(footer).toHaveClass("bg-transparent");
+    });
+
+    it("остаётся при фильтре и поиске в адресе", () => {
+      renderTable("all", { q: "report", title: "plan" });
+
+      expect(
+        within(getFooter()).getByRole("link", { name: "New document" }),
+      ).toHaveAttribute("href", NEW_DOCUMENT_PATH);
     });
   });
 });
