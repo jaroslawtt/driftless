@@ -32,6 +32,9 @@ type Properties = {
   // actions, in its order (Columns, ADR-0012, decision 7).
   columns: readonly DocumentsColumn[];
   isSelected: boolean;
+  // Some row of the page is selected: every own row's checkbox shows then,
+  // so the next one needs no hover to find.
+  isSelectionActive: boolean;
   onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
 
@@ -60,12 +63,19 @@ type Properties = {
 // selection checkbox nor the "…" menu (ADR-0013, decision 5): a member
 // neither archives nor trashes it, and every action of the selection bar
 // would be refused. Its cells stay, empty, so the columns line up.
+// An own row's checkbox is drawn only on hover, on keyboard focus, when
+// checked or on a selected row, while any row is selected (so the next is
+// easy to find) and always where the device cannot hover (ADR-0015,
+// decision 6; ticket documents-redesign/05); it stays in the accessibility
+// tree and the Tab order, only its look hides. "Open" (see the cell) is the
+// design's second target to the same document.
 const DocumentsTableRow: FC<Properties> = ({
   tab,
   document,
   owner,
   columns,
   isSelected,
+  isSelectionActive,
   onSelectedChange,
 }) => {
   const titleClass = cn("truncate text-[13.5px]", isSelected && "font-medium");
@@ -89,7 +99,8 @@ const DocumentsTableRow: FC<Properties> = ({
             onCheckedChange={(checked) => {
               onSelectedChange(document.id, checked === true);
             }}
-            className="size-[15px]"
+            data-selecting={isSelectionActive ? "true" : undefined}
+            className="size-[15px] opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 data-[selecting=true]:opacity-100 data-[state=checked]:opacity-100 [@media(hover:none)]:opacity-100"
           />
         )}
       </TableCell>
@@ -111,6 +122,19 @@ const DocumentsTableRow: FC<Properties> = ({
           </Link>
           {document.sharing !== null && <SharedBadge />}
           <UnsentChangesBadge documentId={document.id} />
+          {/* A second target to the same document, for the mouse: hidden
+              from a screen reader and out of the Tab order, so the title
+              stays the row's one link and its name. Shown on hover and
+              while the title has keyboard focus; a device that cannot hover
+              has no use for it (the title is the link). */}
+          <Link
+            href={document.href}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="ml-auto shrink-0 rounded-[5px] border bg-background px-1.5 py-px text-[11px] text-foreground-600 opacity-0 group-hover/row:opacity-100 group-has-[a:focus-visible]/row:opacity-100 [@media(hover:none)]:hidden"
+          >
+            Open
+          </Link>
         </div>
       </TableCell>
       {columns.includes("owner") && (

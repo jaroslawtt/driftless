@@ -1,6 +1,7 @@
 "use client";
 
 import { DocumentListScope, type DocumentListSortValue } from "@shared/index";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useMemo, useState } from "react";
 import {
@@ -32,6 +33,8 @@ import {
   Checkbox,
   Table,
   TableBody,
+  TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -178,6 +181,11 @@ type Properties = {
   // The list's filters, order and search, from the URL.
   query: DocumentsQuery;
   page: number;
+  // Where the "New document" row leads: a new draft's address. The server
+  // builds it (a fresh draft id) and hands it down: made in this client
+  // component's render, `crypto.randomUUID()` would give the server's HTML
+  // and the browser two hrefs (a hydration error).
+  newDocumentPath: string;
 };
 
 // The one client component on the page: row selection is its only state,
@@ -218,6 +226,13 @@ type Properties = {
 // decision 3). A list ordered by a hidden column stays in that order (the
 // header's sort menu names it) and no heading carries `aria-sort`.
 //
+// Under the rows, on "All documents" only and on every page, a "New
+// document" row (a `tfoot`, so it is no row of the list: "Select all" and
+// the row counts do not see it) leads to a new draft; it stays while a
+// filter or search is set (ADR-0015, decision 6; ticket
+// documents-redesign/05). A row shows "Open" on hover and its checkbox on
+// hover, focus, selection and, while any row is selected, on every own row.
+//
 // The selection bar and each row's "…" menu run the tab's archive and
 // Trash actions (ADR-0011, decision 9); a tab with none would have no
 // actions column. Only the user's own documents take them (ADR-0013,
@@ -237,6 +252,7 @@ const DocumentsTable: FC<Properties> = ({
   owner,
   query,
   page,
+  newDocumentPath,
 }) => {
   const router = useRouter();
   const sort = getDocumentsSort(tab, query);
@@ -250,6 +266,7 @@ const DocumentsTable: FC<Properties> = ({
   );
   const hasActions = DOCUMENTS_TAB_ACTIONS[tab].length > 0;
   const isTrash = tab === DocumentListScope.TRASHED;
+  const isNewDocumentShown = tab === DocumentListScope.ALL;
   const editedWidth = isTrash ? COLUMN_WIDTHS.deleted : COLUMN_WIDTHS.edited;
   const tableMinWidth = columns.reduce(
     (sum, column) => {
@@ -440,10 +457,34 @@ const DocumentsTable: FC<Properties> = ({
               owner={owner}
               columns={columns}
               isSelected={selectedIds.has(document.id)}
+              isSelectionActive={selectedIds.size > 0}
               onSelectedChange={handleRowSelectedChange}
             />
           ))}
         </TableBody>
+        {isNewDocumentShown && (
+          <TableFooter className="border-t border-muted bg-transparent font-normal">
+            <TableRow className="h-[40px] border-0">
+              <TableCell className="p-0" />
+              <TableCell
+                colSpan={1 + columns.length + (hasActions ? 1 : 0)}
+                className="p-0"
+              >
+                <Link
+                  href={newDocumentPath}
+                  className="flex h-[40px] items-center gap-2.5 rounded-sm pr-3.5 pl-3.5 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <Icon
+                    name="plus"
+                    strokeWidth={1.8}
+                    className="size-4 shrink-0"
+                  />
+                  New document
+                </Link>
+              </TableCell>
+            </TableRow>
+          </TableFooter>
+        )}
       </Table>
     </>
   );

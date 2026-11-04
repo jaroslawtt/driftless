@@ -40,7 +40,7 @@ import {
   type DocumentsView,
 } from "./libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
-import { getNameParts } from "~/libs/helpers/helpers";
+import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocuments } from "~/packages/documents/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 
@@ -167,6 +167,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
             owner={owner}
             query={query}
             page={page}
+            newDocumentPath={getNewDocumentPath(crypto.randomUUID())}
           />
           <DocumentsTablePagination
             tab={tab}

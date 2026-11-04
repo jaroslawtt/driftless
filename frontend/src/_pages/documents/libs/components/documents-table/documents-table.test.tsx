@@ -365,7 +365,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     ]);
     expect(getRowTexts("Document 1")).toEqual([
       "",
-      "Document 1",
+      "Document 1Open",
       "GHYou",
       "Owner",
       "1",
@@ -454,7 +454,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     ]);
     expect(getRowTexts("Document 2")).toEqual([
       "",
-      "Document 2Shared",
+      "Document 2SharedOpen",
       "Can edit",
       "2",
       "2 hours ago",
@@ -477,7 +477,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
     ]);
     expect(getRowTexts("Document 1")).toEqual([
       "",
-      "Document 1",
+      "Document 1Open",
       "GHYou",
       "1",
       "1 hours ago",
@@ -1025,6 +1025,20 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
     return row ?? document.body;
   };
 
+  // Ссылка скрыта от дерева доступности, поэтому по роли и имени её не найти
+  // (у скрытого элемента имя пустое): ищем по aria-hidden в строке.
+  const getOpenLink = (row: HTMLElement): HTMLElement => {
+    const links = row.querySelectorAll<HTMLElement>("a[aria-hidden='true']");
+
+    expect(links).toHaveLength(1);
+
+    const [link] = links;
+
+    expect(link).toHaveTextContent(/^Open$/);
+
+    return link ?? row;
+  };
+
   const getFooter = (): HTMLElement => {
     const footer = screen
       .getByRole("table")
@@ -1044,10 +1058,7 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
         "Document 2",
         "Document 3",
       ].entries()) {
-        const open = within(getRow(title)).getByRole("link", {
-          name: "Open",
-          hidden: true,
-        });
+        const open = getOpenLink(getRow(title));
 
         expect(open).toHaveAttribute("href", `/documents/${String(index + 1)}`);
         expect(open).toHaveAttribute("aria-hidden", "true");
@@ -1069,22 +1080,15 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
 
     it("«Open» есть и у чужой строки, и на Archive и Trash", () => {
       renderTable("all");
-      expect(
-        within(getRow("Document 2")).getByRole("link", {
-          name: "Open",
-          hidden: true,
-        }),
-      ).toBeInTheDocument();
+      expect(getOpenLink(getRow("Document 2"))).toBeInTheDocument();
       cleanup();
 
       for (const tab of ["archived", "trashed"] as const) {
         renderTable(tab);
-        expect(
-          within(getRow("Document 1")).getByRole("link", {
-            name: "Open",
-            hidden: true,
-          }),
-        ).toHaveAttribute("href", "/documents/1");
+        expect(getOpenLink(getRow("Document 1"))).toHaveAttribute(
+          "href",
+          "/documents/1",
+        );
         cleanup();
       }
     });
@@ -1092,10 +1096,7 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
     it("«Open» виден при наведении на строку и при фокусе названия, на устройстве без hover скрыт", () => {
       renderTable();
 
-      const open = within(getRow("Document 1")).getByRole("link", {
-        name: "Open",
-        hidden: true,
-      });
+      const open = getOpenLink(getRow("Document 1"));
 
       expect(open).toHaveClass("opacity-0");
       expect(open).toHaveClass("group-hover/row:opacity-100");
@@ -1138,9 +1139,7 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
     it("у чужой строки флажка нет", () => {
       renderTable();
 
-      expect(
-        within(getRow("Document 2")).queryByRole("checkbox"),
-      ).toBeNull();
+      expect(within(getRow("Document 2")).queryByRole("checkbox")).toBeNull();
     });
 
     it("скрыт видом, пока не наведение, не фокус, не выбор и не касание", () => {
@@ -1154,7 +1153,9 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
       expect(checkbox).toHaveClass("group-hover/row:opacity-100");
       expect(checkbox).toHaveClass("focus-visible:opacity-100");
       expect(checkbox).toHaveClass("data-[state=checked]:opacity-100");
-      expect(checkbox).toHaveClass("group-data-[state=selected]/row:opacity-100");
+      expect(checkbox).toHaveClass(
+        "group-data-[state=selected]/row:opacity-100",
+      );
       expect(checkbox).toHaveClass("data-[selecting=true]:opacity-100");
       expect(checkbox).toHaveClass("[@media(hover:none)]:opacity-100");
     });
@@ -1201,6 +1202,17 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
       expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
       expect(link).not.toHaveAttribute("aria-hidden");
       expect(link).not.toHaveAttribute("tabindex", "-1");
+    });
+
+    it("таблица не строит путь сама: crypto.randomUUID() при её рисовании не зовётся", () => {
+      const randomUUID = vi.spyOn(crypto, "randomUUID");
+
+      try {
+        renderTable();
+        expect(randomUUID).not.toHaveBeenCalled();
+      } finally {
+        randomUUID.mockRestore();
+      }
     });
 
     it("в таблице одна такая ссылка, три группы строк: шапка, тело, подвал", () => {

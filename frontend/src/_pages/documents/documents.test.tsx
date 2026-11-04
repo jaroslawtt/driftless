@@ -5461,6 +5461,13 @@ describe("DocumentsPage: строка «New document» в таблице (docume
   it("путь приходит свойством: тот же href в HTML сервера и после hydration, без ошибок hydration", async () => {
     stubBackend(makeDocuments(12));
 
+    // Боковая панель — серверный компонент и зовёт randomUUID на каждый свой
+    // рендер; здесь он идёт и на сервере, и при hydration, поэтому id
+    // постоянный. Путь таблицы это не прячет: он считан один раз в
+    // DocumentsPage, а таблица randomUUID не зовёт (свой тест таблицы).
+    const randomUUID = vi
+      .spyOn(crypto, "randomUUID")
+      .mockReturnValue("7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d");
     const page = await DocumentsPage(pageProperties({ view: "table" }));
     const html = renderToString(page);
     const serverContainer = document.createElement("div");
@@ -5499,6 +5506,7 @@ describe("DocumentsPage: строка «New document» в таблице (docume
       });
       container.remove();
       consoleError.mockRestore();
+      randomUUID.mockRestore();
     }
   });
 });
