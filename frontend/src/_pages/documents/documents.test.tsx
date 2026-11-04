@@ -898,7 +898,14 @@ describe("DocumentsPage", () => {
           within(nav).getByRole("link", { current: "page" }),
         ).toHaveAccessibleName("All documents, 12");
         expect(within(nav).queryByText("Shared with me")).toBeNull();
-        expect(screen.getByText("Shared document 2")).toBeVisible();
+        // В карточном виде документ стоит и в полосе Recent, и в группе;
+        // в таблице групп нет.
+        const container =
+          "view" in searchParameters
+            ? screen.getByRole("table")
+            : screen.getByRole("region", { name: "Today" });
+
+        expect(within(container).getByText("Shared document 2")).toBeVisible();
         // Ссылки экрана ведут уже без tab.
         expect(
           screen.getByRole("link", { name: "Table view" }),
@@ -1756,8 +1763,11 @@ describe("действия архива и корзины", () => {
     await renderTab({});
 
     expect(getRowMenuButton("Document 1").closest("a")).toBeNull();
+    // Ссылка плитки группы; такая же ссылка в полосе Recent — без «…».
     expect(getRowMenuButton("Document 1").closest("li")).toContainElement(
-      screen.getByRole("link", { name: "Document 1" }),
+      within(screen.getByRole("region", { name: "Today" })).getByRole("link", {
+        name: "Document 1",
+      }),
     );
   });
 
@@ -4430,7 +4440,11 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
   };
 
   const getCardTile = (title: string): HTMLElement => {
-    const tile = screen.getByRole("link", { name: title }).closest("li");
+    // Плитка группы, не плитка полосы Recent с той же ссылкой.
+    const tile = screen
+      .getAllByRole("link", { name: title })
+      .map((link) => link.closest("[data-slot=document-tile]"))
+      .find((candidate) => candidate !== null);
 
     if (!(tile instanceof HTMLElement)) {
       throw new Error(`no card tile of ${title}`);
@@ -5077,5 +5091,253 @@ describe("группы по дате правки (ADR-0015, тикет document
       expect(html).toContain(`aria-labelledby="recent-heading-${id}"`);
     }
     expect(html).toContain(">Previous 7 days<");
+  });
+});
+
+// Полоса «Recent» (ADR-0015, решение 3; documents-redesign/03): первые шесть
+// документов того же списка над группами.
+describe("полоса Recent (documents-redesign/03)", () => {
+  const getStrip = (): HTMLElement => {
+    return screen.getByRole("region", { name: "Recent" });
+  };
+
+  const getFirstMonogram = (): HTMLElement => {
+    const monogram = getStrip().querySelector<HTMLElement>(
+      "[data-slot=recent-monogram]",
+    );
+
+    if (!monogram) {
+      throw new Error("no monogram");
+    }
+
+    return monogram;
+  };
+
+  it("All documents, 12 документов, без параметров: шесть ссылок — первые шесть ответа, регион стоит перед «Today»", async () => {
+    const documents = makeDocuments(12);
+    const fetchMock = await renderSignedIn({}, documents);
+
+    // Полоса — срез того же ответа: один запрос списка.
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=24",
+    ]);
+
+    const strip = getStrip();
+    const links = within(strip).getAllByRole("link");
+
+    expect(links.map((link) => link.textContent)).toEqual(
+      documents.slice(0, 6).map(({ title }) => title),
+    );
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(
+      documents.slice(0, 6).map(({ id }) => `/documents/${id}`),
+    );
+    expect(
+      strip.compareDocumentPosition(
+        screen.getByRole("region", { name: "Today" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Группы под полосой те же, со всеми двенадцатью документами.
+    expect(
+      within(screen.getByRole("region", { name: "Today" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(12);
+  });
+
+  it("плитка полосы: время правки, аватар владельца; значок часов скрыт от программы экрана", async () => {
+    await renderSignedIn({}, makeDocuments(12));
+
+    const strip = getStrip();
+    const tiles = within(strip).getAllByRole("listitem");
+
+    expect(tiles).toHaveLength(6);
+
+    const first = tiles[0];
+
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+
+    expect(within(first).getByText("5 minutes ago")).toBeVisible();
+    expect(within(first).getByText("GH")).toBeInTheDocument();
+    expect(strip.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
+  });
+
+  it("в полосе нет кнопок «…»; в группах под ней они остались", async () => {
+    await renderSignedIn({}, makeDocuments(12));
+
+    expect(
+      within(getStrip()).queryByRole("button", { name: /More options for/ }),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: /More options for/ }),
+    ).toHaveLength(12);
+  });
+
+  it("буква-знак aria-hidden: ссылка называется ровно названием", async () => {
+    const documents = makeDocuments(12);
+
+    await renderSignedIn({}, documents);
+
+    const strip = getStrip();
+    const first = documents[0];
+
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+
+    expect(
+      within(strip).getByRole("link", { name: first.title }),
+    ).toBeVisible();
+
+    const monograms = [
+      ...strip.querySelectorAll<HTMLElement>("[data-slot=recent-monogram]"),
+    ];
+
+    expect(monograms).toHaveLength(6);
+    for (const monogram of monograms) {
+      expect(monogram).toHaveAttribute("aria-hidden", "true");
+      expect(monogram.textContent).toBe("D");
+    }
+  });
+
+  it("буква — от названия, цвет — от id: любое другое название меняет букву и не цвет", async () => {
+    const documents = makeDocuments(12);
+
+    await renderSignedIn({}, documents);
+
+    const colorBefore = getFirstMonogram().className;
+
+    cleanup();
+
+    // Десять названий: цвет от названия совпал бы с цветом от id не больше
+    // чем у одного из восьми, а у всех десяти — почти никогда.
+    for (const title of [
+      "weekly plan",
+      "Éclair",
+      "Budget",
+      "Roadmap",
+      "Zebra",
+      "Notes",
+      "Invoice",
+      "Launch",
+      "Quarterly review",
+      "Archive of 2026",
+    ]) {
+      await renderSignedIn(
+        {},
+        documents.map((document, index) =>
+          index === 0 ? { ...document, title } : document,
+        ),
+      );
+
+      expect(getFirstMonogram().textContent).toBe(
+        title.slice(0, 1).toLocaleUpperCase("en"),
+      );
+      expect(getFirstMonogram().className).toBe(colorBefore);
+      cleanup();
+    }
+  });
+
+  it("документ другого владельца в полосе: скрытый текст «Shared by …», имя ссылки — название, без «…»", async () => {
+    const shared = makeSharedDocuments(12);
+
+    await renderSignedIn({}, shared);
+
+    const strip = getStrip();
+    const first = shared[0];
+
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+
+    expect(
+      within(strip).getByRole("link", { name: first.title }),
+    ).toBeVisible();
+    expect(
+      within(strip).getAllByText(
+        "Shared by Owner 1, owner1@example.com, Can edit",
+      ),
+    ).toHaveLength(1);
+    // Аватар владельца, не пользователя.
+    expect(within(strip).getAllByText("O1")).not.toHaveLength(0);
+    expect(within(strip).queryByText("GH")).toBeNull();
+    expect(
+      within(strip).queryByRole("button", { name: /More options for/ }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["sort=title-asc", { sort: "title-asc" }],
+    ["sort=edited-asc", { sort: "edited-asc" }],
+    ["edited=7d", { edited: "7d" }],
+    ["title=plan", { title: "plan" }],
+    ["q=plan", { q: "plan" }],
+    ["tab=archived", { tab: "archived" }],
+    ["tab=trashed", { tab: "trashed" }],
+  ])("?%s: региона «Recent» нет", async (_, searchParameters) => {
+    const documents = makeDocuments(12);
+    const fetchMock = stubBackend(documents, [], {
+      archived: documents,
+      trashed: documents,
+    });
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
+    expect(getListRequestUrls(fetchMock)).toHaveLength(1);
+  });
+
+  it.each([
+    ["q=%20", { q: " " }],
+    ["q= (пустой)", { q: "" }],
+  ])(
+    "?%s: страница отбрасывает пустой q — полоса есть",
+    async (_, searchParameters) => {
+      await renderSignedIn(searchParameters, makeDocuments(12));
+
+      expect(getStrip()).toBeInTheDocument();
+    },
+  );
+
+  it("?sort=edited-desc — порядок по умолчанию: полоса есть", async () => {
+    await renderSignedIn({ sort: "edited-desc" }, makeDocuments(12));
+
+    expect(getStrip()).toBeInTheDocument();
+  });
+
+  it("?view=table: региона «Recent» нет", async () => {
+    await renderSignedIn({ view: "table" }, makeDocuments(12));
+
+    expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
+  });
+
+  it.each([6, 3, 1])("total = %i: полосы нет", async (count) => {
+    await renderSignedIn({}, makeDocuments(count));
+
+    expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
+  });
+
+  it("total = 7: полоса из шести плиток", async () => {
+    await renderSignedIn({}, makeDocuments(7));
+
+    expect(within(getStrip()).getAllByRole("link")).toHaveLength(6);
+  });
+
+  it("полоса в HTML ответа сервера: рисуется без браузера и без сдвига после mount", async () => {
+    stubBackend(makeDocuments(12));
+
+    const html = renderToString(await DocumentsPage(pageProperties()));
+
+    expect(html).toContain("Recent");
+    expect(html).toMatch(/data-slot="recent-strip"/);
+    expect(html.search(/data-slot="recent-strip"/)).toBeLessThan(
+      html.indexOf(">Today<"),
+    );
   });
 });

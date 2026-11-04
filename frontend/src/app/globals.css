@@ -60,6 +60,22 @@
   --color-presence-pink: var(--presence-pink);
   --color-presence-indigo: var(--presence-indigo);
   --color-presence-foreground: var(--presence-foreground);
+  --color-document-blue: var(--document-blue);
+  --color-document-blue-tint: var(--document-blue-tint);
+  --color-document-green: var(--document-green);
+  --color-document-green-tint: var(--document-green-tint);
+  --color-document-purple: var(--document-purple);
+  --color-document-purple-tint: var(--document-purple-tint);
+  --color-document-red: var(--document-red);
+  --color-document-red-tint: var(--document-red-tint);
+  --color-document-orange: var(--document-orange);
+  --color-document-orange-tint: var(--document-orange-tint);
+  --color-document-teal: var(--document-teal);
+  --color-document-teal-tint: var(--document-teal-tint);
+  --color-document-pink: var(--document-pink);
+  --color-document-pink-tint: var(--document-pink-tint);
+  --color-document-indigo: var(--document-indigo);
+  --color-document-indigo-tint: var(--document-indigo-tint);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
@@ -155,6 +171,33 @@
   --presence-pink-selection: #fce7f3;
   --presence-indigo-selection: #e0e7ff;
   --presence-foreground: oklch(1 0 0);
+  /* A document's colour (ADR-0015, decision 4): the Recent strip's tile
+     has a band that fades from --document-<key>-tint and a letter in
+     --document-<key> on a square of that tint. The key comes from the
+     document's id (getDocumentColor). Today the values are the presence
+     palette's, Tailwind's 700 and 100 steps, but the tokens are their own:
+     presence colours a person, this a document, and they may part. The
+     letter on its tint, WCAG 2 in sRGB: orange 4.52:1, green 4.57, teal
+     4.86, pink 5.14, red 5.30, blue 5.49, purple 5.92, indigo 6.41; the
+     lowest is just above the 4.5:1 a letter's text needs. The tint against
+     the white page is only 1.10-1.23:1: it paints a decoration, and the
+     title below says what the tile is. Light theme only. */
+  --document-blue: #1d4ed8;
+  --document-green: #15803d;
+  --document-purple: #7e22ce;
+  --document-red: #b91c1c;
+  --document-orange: #c2410c;
+  --document-teal: #0f766e;
+  --document-pink: #be185d;
+  --document-indigo: #4338ca;
+  --document-blue-tint: #dbeafe;
+  --document-green-tint: #dcfce7;
+  --document-purple-tint: #f3e8ff;
+  --document-red-tint: #fee2e2;
+  --document-orange-tint: #ffedd5;
+  --document-teal-tint: #ccfbf1;
+  --document-pink-tint: #fce7f3;
+  --document-indigo-tint: #e0e7ff;
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);

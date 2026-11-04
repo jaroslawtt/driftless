@@ -234,6 +234,39 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
+The "Recent" strip (ADR-0015, decisions 3 and 4; ticket
+documents-redesign/03, its «Решено при согласовании»). Above the groups of
+the card view, a `section` named "Recent" (`RecentStrip`,
+`_pages/documents/libs/components/recent-strip/`; a clock icon, `aria-hidden`,
+before the `h2`): the first six documents (`DOCUMENTS_RECENT_COUNT`) of the
+same response, so the screen still makes one list request. It shows only
+when `isRecentStripShown` says so: `tab` is `all`, the URL holds no `sort`
+(the default order is left out of it, so `?sort=edited-desc` still shows
+it), no `edited`, `title` or `q`, and `total` is above six (with six or
+fewer it would repeat the first group whole). The page decides on the
+server and hands `RecentDocuments` the flag, so the strip is in the HTML
+and nothing shifts at mount; Archive, Trash, the table view, a filter, a
+search and any other order have none, and "Clear filters" brings it back.
+Its documents also stand in the groups below, as in the design. A tile is
+168px wide in a row (`ul`, `grid-flow-col auto-cols-[168px]`) that scrolls
+sideways inside itself, never the page (the ring and the hover shadow have
+6px of padding, undone by an equal negative margin, since a scroll
+container clips them): a 52px band fading from the document's tint to the
+page, a 30px square with the letter on the band's lower edge, the title
+(the link, `::after` over the whole tile, the ring as `DocumentTile`'s),
+and the avatar and edit time. About four tiles show at 1024px, two at
+768px. A tile has no "…" and no "Shared" badge (the group below has both);
+a shared document has its owner's avatar and `SharedByLabel`'s hidden
+"Shared by …", so the link is named by the title alone; the letter is
+`aria-hidden`; a tile has no "Unsent changes" mark (the group's tile has
+it). The colour is `getDocumentColor(id)` (FNV-1a, as `getPresenceColor`)
+over `DOCUMENT_COLORS` (`as const`; the presence palette's eight keys, a
+list of its own), so a rename never recolours a document and the
+"Untitled" ones are not one colour; the letter is `getDocumentMonogram(title)`:
+the first grapheme (`Intl.Segmenter`), upper-cased in "en" so the server
+and the browser agree, "U" for a blank title. The classes of each key are
+whole strings in `COLOR_CLASSES` (`satisfies Record<DocumentColor, …>`),
+since Tailwind does not see a class built from `${key}`.
 Groups of the card view (ADR-0015, decisions 1 and 2; ticket
 documents-redesign/02, its «Решено при согласовании»). With the order
 `edited-desc` (the default on "All documents" and Archive) or
@@ -1029,7 +1062,11 @@ selection tints `--presence-<key>-selection` (used as `var()`), and the document
 `callout-warning-border`, and the code block's syntax colours
 `--code-keyword`, `-string`, `-comment`, `-constant`, `-title`,
 `-built-in`, `-tag`, `-addition`, `-deletion` (used as `var()` in
-`.document-content`, not as utilities).
+`.document-content`, not as utilities), and a document's colour on the
+Documents screen's Recent strip, `document-<key>` (the letter) and
+`document-<key>-tint` (the band and the letter's square) for each
+`DOCUMENT_COLORS` key, own tokens with the presence palette's values
+(letter on its tint 4.52:1 or more, the figures in `globals.css`).
 Use a token before a hex.
 
 UI is built from **shadcn/ui** components wherever one exists — add the

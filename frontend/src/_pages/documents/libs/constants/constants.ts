@@ -1,4 +1,8 @@
 export { DOCUMENT_ACTION_LABELS } from "./document-action-labels.constant";
+export {
+  DOCUMENT_COLORS,
+  type DocumentColor,
+} from "./document-colors.constant";
 export { DOCUMENT_ROLE_LABELS } from "./document-role-labels.constant";
 export { DOCUMENTS_CARD_LIMIT } from "./documents-card-limit.constant";
 export {
@@ -19,6 +23,7 @@ export {
 export { DOCUMENTS_FILTER_DELAY } from "./documents-filter-delay.constant";
 export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
 export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";
+export { DOCUMENTS_RECENT_COUNT } from "./documents-recent-count.constant";
 export { DOCUMENTS_SEARCH_PLACEHOLDERS } from "./documents-search-placeholders.constant";
 export {
   DOCUMENTS_SORT_KEYS,

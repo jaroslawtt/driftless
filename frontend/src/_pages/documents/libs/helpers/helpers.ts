@@ -1,3 +1,4 @@
+export { getDocumentColor } from "./get-document-color.helper";
 export { getDocumentListItems } from "./get-document-list-items.helper";
 export {
   hasDocumentsFilters,
@@ -9,6 +10,7 @@ export {
   getDocumentsSortPath,
   getDocumentsSortValue,
 } from "./documents-sort.helper";
+export { getDocumentMonogram } from "./get-document-monogram.helper";
 export { getDocumentsPath } from "./get-documents-path.helper";
 export { getDocumentsQuery } from "./get-documents-query.helper";
 export { getDocumentsSearchParameters } from "./get-documents-search-parameters.helper";
@@ -17,3 +19,4 @@ export { getDocumentsView } from "./get-documents-view.helper";
 export { getHiddenDocumentColumns } from "./get-hidden-document-columns.helper";
 export { getPageNumber } from "./get-page-number.helper";
 export { setHiddenDocumentColumnsCookie } from "./set-hidden-document-columns-cookie.helper";
+export { isRecentStripShown } from "./is-recent-strip-shown.helper";
