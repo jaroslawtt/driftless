@@ -1,7 +1,7 @@
 # 05 — Строки таблицы: «Open» и флажок при наведении, строка «+ New document» (frontend)
 
 Type: task
-Status: open
+Status: claimed 2026-11-04T14:39Z
 Blocked by: 04 — правит те же `documents-table` и `documents-table-row` и считает ширину
 таблицы с колонками тикета 04
 Source: [ADR-0015](../../../docs/adr/0015-documents-screen-redesign.md), контекст;
@@ -117,3 +117,60 @@ VoiceOver: строка читается без «Open», «New document» — �
 - Нет `crypto.randomUUID()` в клиентских компонентах таблицы (`grep`).
 - Флажок своей строки достижим с клавиатуры при скрытом виде (проверка в браузере).
 - `CLAUDE.md` описывает «Open», флажок при наведении и строку «New document».
+
+## Результат
+
+- «Open» (`documents-table-row.tsx`): после названия и бейджей `Link` на тот же `href`,
+  `ml-auto`, `tabIndex={-1}`, `aria-hidden="true"`; `opacity-0`, виден при `group-hover/row`
+  и `group-has-[a:focus-visible]/row`; `[@media(hover:none)]:hidden`. Название остаётся
+  единственной ссылкой строки для screen reader (в тесте: одна ссылка с именем
+  названия, «Open» в дерево доступности не входит). Текст ячейки теперь «<название>Open»:
+  три существующих теста `getRowTexts` ждут это.
+- Флажок своей строки: `opacity-0`, виден при `group-hover/row`, `focus-visible`,
+  `data-[state=checked]`, `group-data-[state=selected]/row`, `data-[selecting=true]` и
+  `[@media(hover:none)]`. Новое свойство строки `isSelectionActive` (от
+  `selectedIds.size > 0`) пишется как `data-selecting="true"` на флажке: так видимость в
+  jsdom проверяется атрибутом, а в браузере её даёт CSS. «Select all» не менялся (виден
+  всегда). Флажок остаётся в дереве доступности и в порядке Tab.
+- «+ New document» (`documents-table.tsx`): `TableFooter` после `TableBody`, только при
+  `tab === DocumentListScope.ALL`, на каждой странице и при фильтре/поиске; пустая ячейка
+  выбора и ячейка с `colSpan = 1 + число видимых колонок + «…»` (тест: сумма `colSpan`
+  подвала равна числу заголовков при любой скрытой колонке) со ссылкой на `newDocumentPath`
+  и иконкой `plus` (`aria-hidden`). Заливка и верхняя рамка shadcn сняты
+  (`bg-transparent`, `border-muted`: линия между последней строкой и подвалом нужна,
+  потому что у последней строки `tbody` своей нет). Путь строит `documents.tsx`
+  (`getNewDocumentPath(crypto.randomUUID())`), таблица берёт его свойством
+  `newDocumentPath`.
+- Решены вопросы тикета: строка есть и при фильтре/поиске; пока выбрана хоть одна строка,
+  флажки всех своих строк видны; «Open» на устройстве без hover скрыта.
+- Тесты: `documents-table.test.tsx` (новый блок: «Open» — href, `aria-hidden`, `tabindex`,
+  одна ссылка с именем названия, порядок Tab «флажок, название, …»; флажок — в дереве,
+  фокусируется, у чужой строки нет, признак «выбор идёт» ставится и уходит; `tfoot` на All
+  и его нет на Archive/Trash; не входит в «Select all» и в строки `tbody`; `colSpan`;
+  таблица не зовёт `crypto.randomUUID()`), `documents.test.tsx` (страница 2, первая и
+  последняя страницы, 8 строк `tbody` и одна строка `tfoot`, фильтр/поиск, Archive и
+  Trash, один и тот же `href` в HTML сервера и после hydration без `console.error` и
+  `onRecoverableError`). Красные до реализации (коммит 95b4270: 11 в таблице, 5 в
+  странице), затем зелёные; 10 прогонов подряд зелёные. Мутации (каждая краснит тест): `tfoot` на
+  каждой вкладке, «Open» без `aria-hidden`, без `tabIndex={-1}`, флажок у чужой строки,
+  признак «выбор идёт» не выставляется, строка в `tbody`, `crypto.randomUUID()` в таблице.
+- Проверено в браузере (Playwright, Chromium, 127.0.0.1:3100, свой backend :3101, своя
+  база `driftless_d05`, удалена): пользователь «Grace Hopper» с 12 своими документами и
+  одним документом Ады (editor). 1280px: в покое `opacity` флажка и «Open» 0, при
+  наведении 1 и 1; Tab от «Select all»: на флажке своей строки `opacity` 1, на названии
+  «Open» 1 (`tabindex=-1`, в Tab не попал: за названием идёт «…»); выбрана одна строка —
+  у всех семи флажков своих строк `opacity` 1, у чужой строки флажка нет. В `tbody` 8
+  строк, подвал одна, ссылка «New document» `/documents/new?draft=<uuid>`; клик — новый
+  черновик, Back — `/?view=table` и 8 строк. На 1024, 768 и 375px таблица держит
+  `min-width` 811px и прокручивается внутри контейнера (712, 456, 63px), страница не
+  прокручивается, подвал на месте. Сенсорный экран (`hasTouch`, `isMobile`, 1024px,
+  `hover: none` = true): `opacity` флажка 1, у «Open» `display: none`. В консоли ошибок и
+  предупреждений ни одной (включая hydration).
+- `grep -rn randomUUID` по `libs/components/documents-table` и `documents-table-row` без
+  тестов — пусто (код выхода 1: совпадений нет).
+- Не проверено: VoiceOver (строка без «Open», «New document» — ссылка проверены деревом
+  доступности в vitest), Firefox, Safari. Окно 375px (колонка 63px из-за панели 248px),
+  кольцо фокуса и «…» 24×24 — известные долги эпика, не чинил. На 1024px и на сенсорном
+  экране «…» лежит правее видимой части таблицы (она прокручивается вбок): так и до тикета.
+- Отступ от текста тикета: ссылку «New document» боковой панели тест ищет внутри
+  `aside` (`complementary`), а не её `nav`: кнопка стоит над `nav`.
