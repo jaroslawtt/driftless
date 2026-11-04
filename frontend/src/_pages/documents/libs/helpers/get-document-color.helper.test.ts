@@ -38,9 +38,15 @@ describe("getDocumentColor", () => {
 
       return hash;
     };
-    const id = "00000000-0000-4000-8000-000000000001";
 
-    expect(getDocumentColor(id)).toBe(DOCUMENT_COLORS[fnv(id) % 8]);
+    // Сорок id подряд: один случайный совпал бы с ответом на любой хеш
+    // с вероятностью 1/8.
+    for (let index = 0; index < 40; index += 1) {
+      const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
+      expect(getDocumentColor(id)).toBe(DOCUMENT_COLORS[fnv(id) % 8]);
+    }
+
     expect(getDocumentColor("")).toBe(DOCUMENT_COLORS[0x81_1c_9d_c5 % 8]);
   });
 
