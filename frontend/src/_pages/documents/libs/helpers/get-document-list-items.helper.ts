@@ -1,4 +1,5 @@
 import { DocumentAccess, type DocumentSummaryDto } from "@shared/index";
+import { type DocumentEditedGroup } from "../constants/constants";
 import {
   type DocumentListItem,
   type DocumentListItemSharing,
@@ -6,10 +7,17 @@ import {
 } from "../types/types";
 import {
   capitalize,
+  getCalendarDayDifference,
   getDocumentPath,
   getRelativeTimeLabel,
   getTrashPurgeDays,
 } from "~/libs/helpers/helpers";
+
+// The last UTC calendar day, counting back from today, that is still in the
+// group "Previous 7 days": today is day 0, so the window is the seven days
+// of the filter "Edited · Last 7 days". From the next day back a tile's time
+// is a date.
+const PREVIOUS_DAYS_MAX = 6;
 
 const RELATIVE_DAYS = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
@@ -47,6 +55,19 @@ const getSharing = ({
     : { ownerEmail: owner.email, ownerFullName: owner.fullName, role: access };
 };
 
+// The card view's group of an edit: the UTC calendar days from it to `now`,
+// the days the tile's time counts ("yesterday" … "6 days ago" are Previous 7
+// days, a date is Earlier). A moment ahead of `now` is today.
+const getEditedGroup = (updatedAt: string, now: Date): DocumentEditedGroup => {
+  const days = getCalendarDayDifference(new Date(updatedAt), now);
+
+  if (days <= 0) {
+    return "today";
+  }
+
+  return days <= PREVIOUS_DAYS_MAX ? "previous" : "earlier";
+};
+
 const toDocumentListItem = (
   document: DocumentSummaryDto,
   now: Date,
@@ -61,6 +82,7 @@ const toDocumentListItem = (
     version,
     href: getDocumentPath(id),
     editedLabel: capitalize(getRelativeTimeLabel(updatedAt, now)),
+    editedGroup: getEditedGroup(updatedAt, now),
     createdLabel: capitalize(getRelativeTimeLabel(createdAt, now)),
     sharing: getSharing(document),
     trash: getTrashLabels(trashedAt, now),

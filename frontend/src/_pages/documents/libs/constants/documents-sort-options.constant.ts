@@ -14,7 +14,9 @@ type SortKeyOption = {
   // The sort menu's item and the table's column.
   label: string;
   // The card view's section heading, whichever the direction (ADR-0012,
-  // decision 8).
+  // decision 8). Not drawn for `edited`: ordered by the edit date the card
+  // view has the groups Today, Previous 7 days and Earlier instead
+  // (ADR-0015, decision 1).
   heading: string;
   // The menu's directions, the key's default first: the one the menu and a
   // column heading choose when the key is picked.

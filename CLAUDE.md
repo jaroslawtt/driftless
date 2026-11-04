@@ -65,8 +65,8 @@ the title in the table (after "Shared" when both show), and in a card in
 a row of its own below the excerpt, drawn as "Shared" is (ADR-0014, decision 9; see "Unsent changes on the Documents
 screen"). A shared row has no "…" menu and no selection checkbox (ticket
 unified-documents-list/04, below) —
-the card view (a grid of tiles, below), the user's first eight documents
-by default, a table with row selection at `/?view=table`, paged
+the card view (a grid of tiles in groups, below), the user's first 24
+documents by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last), an empty
 state with "New document" when there are none ("Documents you create or
@@ -138,9 +138,11 @@ line, so a screen reader hears the new count after a filter. With `unfilteredTot
 the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
 "No documents match your filters" and a "Clear filters" link (the URL
 without `q`, `edited`, `title`; `sort` and `view` stay;
-`removeDocumentsFilters`), no "New document". The card view shows the
-first eight, and with `total` over eight a "Show all N in table" link
-under them to the table with the same state. Sorting (ADR-0012,
+`removeDocumentsFilters`), no "New document". The card view asks for and
+shows the first 24 documents (`DOCUMENTS_CARD_LIMIT`, `pageSize=24`; the
+table asks for its page of 8, `DOCUMENTS_PAGE_SIZE`, which a test keeps
+within `BULK_IDS_MAX`), and with `total` over 24 a "Show all N in table"
+link under the last section to the table with the same state. Sorting (ADR-0012,
 decisions 3 and 8; ticket document-filters/03, its «Решения»): the
 header's sort button (`DocumentsSortMenu`, a shadcn `DropdownMenu`, in
 both views, between Filter and Columns / the view switch) names the order
@@ -167,8 +169,9 @@ when that changes (page, order, filter, search), while a refresh of the
 same URL drops only the rows that left. `getDocumentsSort(tab,
 query)` is the order on screen; `DocumentsSortParts`,
 `DocumentsSortKey` and `DocumentsSortDirection` split a `sort` value at
-its dash. The card view's heading names the key, not the direction:
-"Recently edited", "Recently created", "By title", "Recently deleted".
+its dash. Ordered by anything but the edit date the card view's one
+heading names the key, not the direction: "Recently created", "By title",
+"Recently deleted"; ordered by the edit date it has groups (below).
 Columns (ADR-0012, decision 7; ticket document-filters/05, its «Решено
 при согласовании»): the table's "Columns" button (`DocumentsColumnsMenu`,
 a shadcn `DropdownMenu` of `DropdownMenuCheckboxItem`s, table view only)
@@ -231,6 +234,30 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
+Groups of the card view (ADR-0015, decisions 1 and 2; ticket
+documents-redesign/02, its «Решено при согласовании»). With the order
+`edited-desc` (the default on "All documents" and Archive) or
+`edited-asc`, on any tab (on Trash only when the URL asks for it: its
+default is `deleted-desc`, one grid "Recently deleted"), the card view is
+one `section` per group that has documents — "Today", "Previous 7 days",
+"Earlier" (`DOCUMENT_EDITED_GROUPS`, `DOCUMENT_EDITED_GROUP_LABELS`) — each
+with its own `h2` (`recent-heading-today`, …) and its own tile grid, newest
+group first for `desc` and oldest first for `asc`, the documents of a group
+in the order of the response. The heading has no count: only the first 24
+are shown, and "Earlier · 5" would be untrue. Any other key (`created`,
+`title`, `deleted`) is one section, headed by the key: a group laid over an
+order the list does not have would say what the list does not. A document's
+group is `editedGroup` of `DocumentListItem`, computed on the server in
+`getDocumentListItems` from `updatedAt` and the same `now` as the labels:
+UTC calendar days from the edit to today (`getCalendarDayDifference`) — 0
+and fewer (a clock ahead included) Today, 1 to 6 Previous 7 days (the seven
+days of the filter "Edited · Last 7 days", today included; "yesterday" to
+"6 days ago"), 7 and more Earlier (a date label). A tile edited 22 hours
+ago just before midnight UTC may read "22 hours ago" in Previous 7 days:
+the groups are calendar days, as the filter is. "Activity" is in the first
+section, "Show all N in table" under the last. The card view's request is
+`pageSize=24` and its page is always 1 (no redirect for a page past the
+last one; the table has it). The design's "This week" is not used.
 The card view is a grid of tiles (`DocumentTile`,
 `_pages/documents/libs/components/document-tile/`; ADR-0015, ticket
 documents-redesign/01, the design's "Recent + by date" tile), a `ul` of

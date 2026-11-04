@@ -1,5 +1,5 @@
 import { type DocumentSummaryDto } from "@shared/index";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDocumentListItems } from "./get-document-list-items.helper";
 
 const NOW = new Date("2026-10-26T12:00:00.000Z");
@@ -61,5 +61,87 @@ describe("getDocumentListItems", () => {
         role: "viewer",
       },
     ]);
+  });
+
+  // The group of the card view (ADR-0015, decision 1): UTC calendar days
+  // between the edit and `now`, whatever the process's time zone.
+  describe("editedGroup", () => {
+    const GROUP_NOW = new Date("2026-10-29T10:00:00.000Z");
+
+    beforeEach(() => {
+      // Kyiv is ahead of UTC: 2026-10-28T23:59Z is already the 29th there.
+      vi.stubEnv("TZ", "Europe/Kyiv");
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("часовой пояс процесса в этих тестах — не UTC", () => {
+      expect(GROUP_NOW.getTimezoneOffset()).toBeLessThan(0);
+    });
+
+    it.each([
+      ["2026-10-29T10:00:00.000Z", "today"],
+      ["2026-10-29T00:00:00.000Z", "today"],
+      ["2026-10-28T23:59:00.000Z", "previous"],
+      ["2026-10-23T00:00:00.000Z", "previous"],
+      ["2026-10-22T23:59:00.000Z", "earlier"],
+      ["2026-09-14T08:00:00.000Z", "earlier"],
+      // A clock ahead of the server's is today.
+      ["2026-10-29T12:00:00.000Z", "today"],
+      ["2026-10-31T12:00:00.000Z", "today"],
+    ])("правка %s — группа «%s»", (updatedAt, group) => {
+      const [item] = getDocumentListItems(
+        [{ ...DOCUMENT, updatedAt }],
+        GROUP_NOW,
+      );
+
+      expect(item?.editedGroup).toBe(group);
+    });
+
+    it("граница суток: подпись в часах, группа по календарным дням — «4 hours ago» и «2 minutes ago» в previous", () => {
+      const items = getDocumentListItems(
+        [
+          { ...DOCUMENT, updatedAt: "2026-10-28T22:00:00.000Z" },
+          { ...DOCUMENT, updatedAt: "2026-10-28T23:58:00.000Z" },
+        ],
+        new Date("2026-10-29T02:00:00.000Z"),
+      );
+
+      expect(
+        items.map(({ editedLabel, editedGroup }) => [editedLabel, editedGroup]),
+      ).toEqual([
+        ["4 hours ago", "previous"],
+        ["2 hours ago", "previous"],
+      ]);
+    });
+
+    it("2 minutes ago по ту сторону полуночи — previous", () => {
+      const [item] = getDocumentListItems(
+        [{ ...DOCUMENT, updatedAt: "2026-10-28T23:58:00.000Z" }],
+        new Date("2026-10-29T00:00:00.000Z"),
+      );
+
+      expect(item?.editedLabel).toBe("2 minutes ago");
+      expect(item?.editedGroup).toBe("previous");
+    });
+
+    it("группа согласна с подписью: «6 days ago» — previous, дата — earlier", () => {
+      const items = getDocumentListItems(
+        [
+          { ...DOCUMENT, updatedAt: "2026-10-23T09:00:00.000Z" },
+          { ...DOCUMENT, updatedAt: "2026-10-22T09:00:00.000Z" },
+        ],
+        GROUP_NOW,
+      );
+
+      expect(
+        items.map(({ editedLabel, editedGroup }) => [editedLabel, editedGroup]),
+      ).toEqual([
+        ["6 days ago", "previous"],
+        ["22 Oct", "earlier"],
+      ]);
+    });
   });
 });

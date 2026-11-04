@@ -6,7 +6,8 @@ type Properties = PropsWithChildren<{
   className?: string;
 }>;
 
-// The small uppercase label above each section ("Pinned", "Recently edited").
+// The small uppercase label above each section ("Today", "Previous 7 days",
+// "Recently created").
 const SectionHeading: FC<Properties> = ({ id, className, children }) => {
   return (
     <h2

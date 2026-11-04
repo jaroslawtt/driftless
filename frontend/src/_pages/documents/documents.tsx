@@ -16,6 +16,7 @@ import {
   RecentDocuments,
 } from "./libs/components/components";
 import {
+  DOCUMENTS_CARD_LIMIT,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
   DOCUMENTS_PAGE_SIZE,
   DOCUMENTS_TAB_TITLES,
@@ -35,6 +36,7 @@ import {
   type DocumentListItem,
   type DocumentsQuery,
   type DocumentsTab,
+  type DocumentsView,
 } from "./libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts } from "~/libs/helpers/helpers";
@@ -59,11 +61,17 @@ type DocumentList = {
 // for the tab on screen.
 const getDocumentList = async (
   tab: DocumentsTab,
+  view: DocumentsView,
   page: number,
   query: DocumentsQuery,
 ): Promise<DocumentList> => {
   const { items, total, unfilteredTotal } = await getDocuments(
-    { page, pageSize: DOCUMENTS_PAGE_SIZE, ...query },
+    {
+      page,
+      // The cards show the first 24 documents, the table a page of 8.
+      pageSize: view === "table" ? DOCUMENTS_PAGE_SIZE : DOCUMENTS_CARD_LIMIT,
+      ...query,
+    },
     tab,
   );
 
@@ -86,13 +94,14 @@ const getDocumentList = async (
 // user's archive and `?tab=trashed` their Trash (ADR-0011). Any other
 // `tab`, the old "Shared with me" `?tab=shared` included, is "All
 // documents" (ADR-0013, decision 3). `?view=table` shows the documents as a
-// table, a page of them at a time (`&page=2`); anything else shows the
-// cards: the most recently edited documents. A page past the last one
-// redirects to the last page of the same tab, so the URL always names the
-// rows on screen. `edited`, `title`, `q` and `sort` filter, search and
-// order the list (ADR-0012, decision 5; getDocumentsQuery). With no documents at all, both views show the tab's
-// empty state instead; with documents none of which matches the filters,
-// "No documents match your filters".
+// table, a page of 8 at a time (`&page=2`); anything else shows the cards:
+// the first 24 documents, in groups by the date of the last edit when the
+// order is that (ADR-0015). A table page past the last one redirects to the
+// last page of the same tab, so the URL always names the rows on screen.
+// `edited`, `title`, `q` and `sort` filter, search and order the list
+// (ADR-0012, decision 5; getDocumentsQuery). With no documents at all, both
+// views show the tab's empty state instead; with documents none of which
+// matches the filters, "No documents match your filters".
 //
 // The table's hidden columns come from the `documents-hidden-columns`
 // cookie (ADR-0012, decision 7), read here, so the server draws the table
@@ -111,15 +120,16 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   const [{ id: userId, fullName, email }, list, cookieStore] =
     await Promise.all([
       getCurrentUser(),
-      getDocumentList(tab, page, query),
+      getDocumentList(tab, view, page, query),
       cookies(),
     ]);
   const hiddenColumns = getHiddenDocumentColumns(
     cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
   );
+  // The table's pages; the card view has one, the first 24.
   const pageCount = Math.max(1, Math.ceil(list.total / DOCUMENTS_PAGE_SIZE));
 
-  if (list.items.length === 0 && page > pageCount) {
+  if (view === "table" && list.items.length === 0 && page > pageCount) {
     redirect(getDocumentsPath({ tab, view, query, page: pageCount }));
   }
 

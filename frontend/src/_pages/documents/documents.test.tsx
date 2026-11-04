@@ -15,7 +15,10 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Doc } from "yjs";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
-import { DOCUMENTS_PAGE_SIZE } from "./libs/constants/constants";
+import {
+  DOCUMENTS_CARD_LIMIT,
+  DOCUMENTS_PAGE_SIZE,
+} from "./libs/constants/constants";
 import {
   createLocalCopy,
   deleteLocalCopies,
@@ -110,6 +113,15 @@ const TOKEN = "raw-session-token";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const PAGE_SIZE = 8;
+// Карточный вид просит 24 документа, таблица — страницу в 8.
+const CARD_LIMIT = 24;
+// «Сейчас» всех тестов: 15:00 UTC, чтобы документы makeDocuments (до
+// 11 часов назад) не переходили в «Previous 7 days» от времени запуска.
+const TEST_NOW = new Date("2026-10-29T15:00:00.000Z");
+
+// Фикстуры describe-блоков строятся при сборе тестов, до первого beforeEach.
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(TEST_NOW);
 
 const USER = {
   id: "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b",
@@ -293,6 +305,8 @@ const LIFECYCLE_ACTIONS = [
 ] as const;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(TEST_NOW);
   router.refresh.mockReset();
   transition.isRefreshDrawing = false;
   for (const action of LIFECYCLE_ACTIONS) {
@@ -307,17 +321,18 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
 describe("DocumentsPage", () => {
-  it("карточный вид: Recently edited — первые 8 документов из GET /documents", async () => {
+  it("карточный вид: 12 документов за сегодня — регион Today с 12 плитками из GET /documents с pageSize=24", async () => {
     const documents = makeDocuments(12);
     const fetchMock = await renderSignedIn({}, documents);
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8",
+      "http://localhost:3001/documents?page=1&pageSize=24",
     ]);
     expect(
       screen.getByRole("heading", { level: 1, name: "All documents" }),
@@ -328,11 +343,18 @@ describe("DocumentsPage", () => {
     // Закреплять документы пока нельзя: секции Pinned нет.
     expect(screen.queryByRole("region", { name: "Pinned" })).toBeNull();
 
-    const recent = screen.getByRole("region", { name: "Recently edited" });
+    // Групп с одним заголовком «Recently edited» больше нет (ADR-0015,
+    // решение 1): все 12 документов правлены сегодня.
+    expect(
+      screen.queryByRole("region", { name: "Recently edited" }),
+    ).toBeNull();
+
+    const recent = screen.getByRole("region", { name: "Today" });
     const rows = within(recent).getAllByRole("listitem");
 
-    expect(rows).toHaveLength(PAGE_SIZE);
-    documents.slice(0, PAGE_SIZE).forEach((document, index) => {
+    // Не первые 8: карточный вид держит до 24 плиток.
+    expect(rows).toHaveLength(documents.length);
+    documents.forEach((document, index) => {
       const row = rows[index];
 
       expect(row).toBeDefined();
@@ -348,7 +370,7 @@ describe("DocumentsPage", () => {
       // Единственный аватар — владельца.
       expect(within(row).getByText("GH")).toBeInTheDocument();
     });
-    expect(screen.queryByText("Document 9")).toBeNull();
+    expect(screen.getByText("Document 9")).toBeVisible();
   });
 
   it("один документ — «1 document»", async () => {
@@ -433,11 +455,9 @@ describe("DocumentsPage", () => {
     const fetchMock = await renderSignedIn(searchParameters);
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8",
+      "http://localhost:3001/documents?page=1&pageSize=24",
     ]);
-    expect(
-      screen.getByRole("region", { name: "Recently edited" }),
-    ).toBeVisible();
+    expect(screen.getByRole("region", { name: "Today" })).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Sort by Last edited" }),
@@ -463,9 +483,7 @@ describe("DocumentsPage", () => {
     expect(getListRequestUrls(fetchMock)).toEqual([
       "http://localhost:3001/documents?page=1&pageSize=8",
     ]);
-    expect(
-      screen.queryByRole("region", { name: "Recently edited" }),
-    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
 
     const table = screen.getByRole("table", { name: "All documents" });
     const [head, body] = within(table).getAllByRole("rowgroup");
@@ -727,9 +745,7 @@ describe("DocumentsPage", () => {
       expect(newDocument.getAttribute("href")).toMatch(
         /^\/documents\/new\?draft=[\da-f-]{36}$/,
       );
-      expect(
-        screen.queryByRole("region", { name: "Recently edited" }),
-      ).toBeNull();
+      expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
       expect(screen.queryByRole("table")).toBeNull();
       expect(
         screen.queryByRole("navigation", { name: "Pagination" }),
@@ -757,11 +773,11 @@ describe("DocumentsPage", () => {
 
       await renderSignedIn({}, documents);
 
-      const recent = screen.getByRole("region", { name: "Recently edited" });
+      const recent = screen.getByRole("region", { name: "Today" });
       const rows = within(recent).getAllByRole("listitem");
 
-      expect(rows).toHaveLength(PAGE_SIZE);
-      documents.slice(0, PAGE_SIZE).forEach((document, index) => {
+      expect(rows).toHaveLength(documents.length);
+      documents.forEach((document, index) => {
         const row = rows[index];
 
         expect(row).toBeDefined();
@@ -857,11 +873,11 @@ describe("DocumentsPage", () => {
     });
 
     it.each([
-      ["карточный вид", { tab: "shared" }],
-      ["таблица", { tab: "shared", view: "table" }],
+      ["карточный вид", { tab: "shared" }, 24],
+      ["таблица", { tab: "shared", view: "table" }, 8],
     ])(
       "?tab=shared — All documents без redirect, запрос без scope (%s)",
-      async (_, searchParameters) => {
+      async (_, searchParameters, pageSize) => {
         const fetchMock = await renderSignedIn(
           { ...searchParameters, owner: "ada" },
           makeMixedDocuments(12),
@@ -869,7 +885,7 @@ describe("DocumentsPage", () => {
 
         // Один запрос — смешанный список; owner из адреса не уходит.
         expect(getListRequestUrls(fetchMock)).toEqual([
-          "http://localhost:3001/documents?page=1&pageSize=8",
+          `http://localhost:3001/documents?page=1&pageSize=${String(pageSize)}`,
         ]);
         expect(
           screen.getByRole("heading", { level: 1, name: "All documents" }),
@@ -903,7 +919,7 @@ describe("DocumentsPage", () => {
       const fetchMock = await renderSignedIn(searchParameters);
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8",
+        "http://localhost:3001/documents?page=1&pageSize=24",
       ]);
       expect(
         screen.getByRole("heading", { level: 1, name: "All documents" }),
@@ -982,18 +998,18 @@ describe("DocumentsPage", () => {
       render(await DocumentsPage(pageProperties({ tab: "archived" })));
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8&scope=archived",
+        "http://localhost:3001/documents?page=1&pageSize=24&scope=archived",
       ]);
       expect(
         screen.getByRole("heading", { level: 1, name: "Archive" }),
       ).toBeVisible();
       expect(screen.getByText("10 documents")).toBeVisible();
 
-      const recent = screen.getByRole("region", { name: "Recently edited" });
+      const recent = screen.getByRole("region", { name: "Today" });
       const rows = within(recent).getAllByRole("listitem");
 
-      expect(rows).toHaveLength(PAGE_SIZE);
-      archived.slice(0, PAGE_SIZE).forEach((document, index) => {
+      expect(rows).toHaveLength(archived.length);
+      archived.forEach((document, index) => {
         const row = rows[index];
 
         expect(row).toBeDefined();
@@ -1182,16 +1198,14 @@ describe("DocumentsPage", () => {
       render(await DocumentsPage(pageProperties({ tab: "trashed" })));
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8&scope=trashed",
+        "http://localhost:3001/documents?page=1&pageSize=24&scope=trashed",
       ]);
       expect(
         screen.getByRole("heading", { level: 1, name: "Trash" }),
       ).toBeVisible();
       expect(screen.getByText("8 documents")).toBeVisible();
       // Порядок корзины — по удалению, не по правке.
-      expect(
-        screen.queryByRole("region", { name: "Recently edited" }),
-      ).toBeNull();
+      expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
       expect(
         screen.getByRole("button", { name: "Sort by Deleted" }),
       ).toBeInTheDocument();
@@ -1695,35 +1709,48 @@ describe("действия архива и корзины", () => {
     );
   });
 
+  // Сколько кнопок «…» на экране: карточный вид держит все документы
+  // вкладки (до 24), таблица — страницу в 8.
   it.each([
-    [{}, "Document 1", ["Archive", "Move to Trash"]],
-    [{ view: "table" }, "Document 1", ["Archive", "Move to Trash"]],
+    [{}, "Document 1", ["Archive", "Move to Trash"], 12],
+    [{ view: "table" }, "Document 1", ["Archive", "Move to Trash"], PAGE_SIZE],
     [
       { tab: "archived" },
       "Archived document 1",
       ["Unarchive", "Move to Trash"],
+      10,
     ],
     [
       { tab: "archived", view: "table" },
       "Archived document 1",
       ["Unarchive", "Move to Trash"],
+      PAGE_SIZE,
     ],
-    [{ tab: "trashed" }, "Trashed document 1", ["Restore", "Delete forever"]],
+    [
+      { tab: "trashed" },
+      "Trashed document 1",
+      ["Restore", "Delete forever"],
+      10,
+    ],
     [
       { tab: "trashed", view: "table" },
       "Trashed document 1",
       ["Restore", "Delete forever"],
+      PAGE_SIZE,
     ],
-  ])("меню строки %j: пункты вкладки", async (search, title, items) => {
-    await renderTab(search);
+  ])(
+    "меню строки %j: пункты вкладки",
+    async (search, title, items, buttonCount) => {
+      await renderTab(search);
 
-    expect(
-      screen.getAllByRole("button", { name: /^More options for / }),
-    ).toHaveLength(PAGE_SIZE);
-    expect(getRowMenuButton(title)).toHaveAttribute("aria-haspopup", "menu");
-    expect(getRowMenuButton(title)).not.toHaveAttribute("aria-disabled");
-    expect(getMenuItems(await openRowMenu(title))).toEqual(items);
-  });
+      expect(
+        screen.getAllByRole("button", { name: /^More options for / }),
+      ).toHaveLength(buttonCount);
+      expect(getRowMenuButton(title)).toHaveAttribute("aria-haspopup", "menu");
+      expect(getRowMenuButton(title)).not.toHaveAttribute("aria-disabled");
+      expect(getMenuItems(await openRowMenu(title))).toEqual(items);
+    },
+  );
 
   it("карточка: кнопка «…» не внутри ссылки плитки", async () => {
     await renderTab({});
@@ -2842,7 +2869,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     });
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8",
+      "http://localhost:3001/documents?page=1&pageSize=24",
     ]);
   });
 
@@ -2977,25 +3004,36 @@ describe("фильтры в адресе и панель Filter (document-filter
     );
   });
 
-  it("карточный вид: «Show all 12 in table» при total = 12 — на таблицу с тем же состоянием", async () => {
+  it("карточный вид: «Show all 25» при total = 25 — на таблицу с тем же состоянием; плиток 24", async () => {
     await renderFiltered(
       { title: "plan", sort: "created-desc" },
-      { total: 12, unfilteredTotal: 20 },
+      { total: 25, unfilteredTotal: 40 },
     );
 
     const recent = screen.getByRole("region", { name: "Recently created" });
 
-    expect(within(recent).getAllByRole("listitem")).toHaveLength(PAGE_SIZE);
+    expect(within(recent).getAllByRole("listitem")).toHaveLength(CARD_LIMIT);
     expect(
-      screen.getByRole("link", { name: "Show all 12 in table" }),
+      screen.getByRole("link", { name: "Show all 25 in table" }),
     ).toHaveAttribute("href", "/?view=table&title=plan&sort=created-desc");
   });
 
-  it("карточный вид: при total = 8 ссылки «Show all» нет", async () => {
-    await renderFiltered({ title: "plan" }, { total: 8, unfilteredTotal: 20 });
+  it.each([
+    [{ title: "plan" }, 8],
+    [{ title: "plan" }, 12],
+    [{ title: "plan" }, CARD_LIMIT],
+    [{ title: "plan", sort: "edited-asc" }, CARD_LIMIT],
+  ])(
+    "карточный вид %j: при total = %i ссылки «Show all» нет",
+    async (searchParameters, total) => {
+      await renderFiltered(searchParameters, {
+        total,
+        unfilteredTotal: 40,
+      });
 
-    expect(screen.queryByRole("link", { name: /^Show all/ })).toBeNull();
-  });
+      expect(screen.queryByRole("link", { name: /^Show all/ })).toBeNull();
+    },
+  );
 
   it.each([
     ["карточный вид", {}],
@@ -3426,19 +3464,19 @@ describe("сортировка: меню и заголовки колонок (d
   };
 
   it.each([
-    [{ sort: "created-asc" }, "page=1&pageSize=8&sort=created-asc"],
+    [{ sort: "created-asc" }, "page=1&pageSize=24&sort=created-asc"],
     [
       { tab: "trashed", view: "table", sort: "title-desc" },
       "page=1&pageSize=8&scope=trashed&sort=title-desc",
     ],
     [
       { tab: "trashed", sort: "edited-desc" },
-      "page=1&pageSize=8&scope=trashed&sort=edited-desc",
+      "page=1&pageSize=24&scope=trashed&sort=edited-desc",
     ],
     // Порядок вкладки по умолчанию в запрос не уходит.
     [
       { tab: "trashed", sort: "deleted-desc" },
-      "page=1&pageSize=8&scope=trashed",
+      "page=1&pageSize=24&scope=trashed",
     ],
   ])(
     "sort из адреса %j доходит до запроса, один запрос списка",
@@ -3471,8 +3509,6 @@ describe("сортировка: меню и заголовки колонок (d
   });
 
   it.each([
-    [{}, "Recently edited"],
-    [{ sort: "edited-asc" }, "Recently edited"],
     [{ sort: "created-desc" }, "Recently created"],
     [{ sort: "created-asc" }, "Recently created"],
     [{ sort: "title-asc" }, "By title"],
@@ -3490,6 +3526,11 @@ describe("сортировка: меню и заголовки колонок (d
         screen.getByRole("heading", { level: 2, name: heading }),
       ).toBeVisible();
       expect(screen.getByRole("region", { name: heading })).toBeVisible();
+      // Одна плоская сетка: групп по дате правки над чужим порядком нет.
+      expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+      for (const group of ["Today", "Previous 7 days", "Earlier"]) {
+        expect(screen.queryByRole("region", { name: group })).toBeNull();
+      }
     },
   );
 
@@ -3541,10 +3582,11 @@ describe("сортировка: меню и заголовки колонок (d
     );
 
     cleanup();
-    await renderSorted({ sort: "title-desc" });
+    stubBackend(makeDocuments(30));
+    render(await DocumentsPage(pageProperties({ sort: "title-desc" })));
 
     expect(
-      screen.getByRole("link", { name: "Show all 20 in table" }),
+      screen.getByRole("link", { name: "Show all 30 in table" }),
     ).toHaveAttribute("href", "/?view=table&sort=title-desc");
   });
 
@@ -3671,7 +3713,7 @@ describe("поиск в боковой панели (document-filters/04)", () =
     const fetchMock = await renderSearched({ q: " plan " });
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8&q=plan",
+      "http://localhost:3001/documents?page=1&pageSize=24&q=plan",
     ]);
 
     const field = getSearchField();
@@ -3809,7 +3851,7 @@ describe("поиск в боковой панели (document-filters/04)", () =
     );
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8",
+      "http://localhost:3001/documents?page=1&pageSize=24",
     ]);
     expect(getSearchField()).toHaveValue("");
     expect(screen.queryByRole("link", { name: "Clear search" })).toBeNull();
@@ -4135,7 +4177,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     await renderSignedIn({}, makeDocuments(12));
 
     const list = within(
-      screen.getByRole("region", { name: "Recently edited" }),
+      screen.getByRole("region", { name: "Today" }),
     ).getByRole("list");
 
     expect(list).toHaveClass("grid", "gap-4");
@@ -4145,9 +4187,9 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     );
     expect(list).not.toHaveClass("border", "overflow-hidden");
 
-    const tiles = getTiles("Recently edited");
+    const tiles = getTiles("Today");
 
-    expect(tiles).toHaveLength(PAGE_SIZE);
+    expect(tiles).toHaveLength(12);
     for (const tile of tiles) {
       expect(tile).toHaveAttribute("data-slot", "document-tile");
     }
@@ -4156,7 +4198,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("наведение: сдвиг на 1px — только при motion-safe, и он анимируется: Tailwind 4 пишет его свойством translate, оно в списке transition; полоса под плиткой держит наведение", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
 
     expect(tile).toHaveClass("motion-safe:hover:-translate-y-px");
     expect(tile?.className).not.toMatch(/(^|\s)hover:-translate-y/);
@@ -4180,7 +4222,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
       ...rest,
     ]);
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
 
     expect(
       tile?.querySelector("[data-slot=document-tile-excerpt]"),
@@ -4190,7 +4232,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("строки «Unsent changes» нет, пока пометка не показана: плитка без неё — подпись сразу под отрывком", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    getTiles("Recently edited").forEach((tile, index) => {
+    getTiles("Today").forEach((tile, index) => {
       const excerpt = tile.querySelector("[data-slot=document-tile-excerpt]");
       const footer = excerpt?.nextElementSibling;
 
@@ -4206,7 +4248,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("кольцо фокуса — у плитки, а в forced-colors оно обводкой, которую режим не стирает", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
 
     expect(tile?.className).toContain(
       "forced-colors:has-[a:focus-visible]:outline-2",
@@ -4216,7 +4258,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("вся плитка — одна цель клика: ::after ссылки на всю плитку, «…» над ним", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
     const link = within(tile ?? document.body).getByRole("link", {
       name: "Document 1",
     });
@@ -4251,7 +4293,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("свой документ: аватар пользователя в подписи, время справа, без Shared", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
     const edited = within(tile ?? document.body).getByText(getEditedLabel(0));
 
     expect(within(tile ?? document.body).getByText("GH")).toBeVisible();
@@ -4268,7 +4310,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
 
     await renderSignedIn({}, [shared]);
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
     const scope = within(tile ?? document.body);
 
     expect(scope.queryByText(shared.owner.email)).toBeNull();
@@ -4290,7 +4332,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
 
     await renderSignedIn({}, documents);
 
-    const tiles = getTiles("Recently edited");
+    const tiles = getTiles("Today");
     const excerpts = tiles.map((tile) => {
       return tile.querySelector("[data-slot=document-tile-excerpt]");
     });
@@ -4314,7 +4356,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
   it("отрывок — две строки, text-foreground-600, не светлее muted-foreground; foreground-400 у текста нет", async () => {
     await renderSignedIn({}, makeDocuments(3));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
     const excerpt = tile?.querySelector("[data-slot=document-tile-excerpt]");
 
     expect(excerpt).toHaveClass(
@@ -4340,7 +4382,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
     stubBackend([], [], { archived });
     render(await DocumentsPage(pageProperties({ tab: "archived" })));
 
-    const [tile] = getTiles("Recently edited");
+    const [tile] = getTiles("Today");
 
     expect(within(tile ?? document.body).getByText("GH")).toBeVisible();
     expect(within(tile ?? document.body).queryByText(/^Deleted/)).toBeNull();
@@ -4731,5 +4773,309 @@ describe("пометка Unsent changes (ADR-0014, решение 9)", () => {
     expect(
       await within(getCardTile(MARKED.title)).findByText("Unsent changes"),
     ).toBeVisible();
+  });
+});
+
+// Группы карточного вида по дате правки и 24 плитки (ADR-0015, решения 1 и
+// 2, тикет documents-redesign/02). «Сейчас» — TEST_NOW, 2026-10-29T15:00Z.
+describe("группы по дате правки (ADR-0015, тикет documents-redesign/02)", () => {
+  const GROUP_NAMES = ["Today", "Previous 7 days", "Earlier"] as const;
+
+  // Правки: два сегодня, два в «Previous 7 days» (вчера и ровно шесть дней
+  // назад, 23 Oct), два в «Earlier» (седьмой день назад и месяц).
+  const AGES = [
+    ["Today A", "2026-10-29T14:55:00.000Z"],
+    ["Today B", "2026-10-29T00:00:00.000Z"],
+    ["Yesterday", "2026-10-28T23:59:00.000Z"],
+    ["Six days ago", "2026-10-23T00:00:00.000Z"],
+    ["Seven days ago", "2026-10-22T23:59:00.000Z"],
+    ["Long ago", "2026-09-14T08:00:00.000Z"],
+  ] as const;
+
+  const makeAged = (
+    ages: readonly (readonly [string, string])[] = AGES,
+  ): SummaryDocument[] => {
+    return makeDocuments(ages.length).map((document, index) => {
+      const [title, updatedAt] = ages[index] ?? ["", ""];
+
+      return { ...document, title, updatedAt };
+    });
+  };
+
+  const getRegionTitles = (name: string): string[] => {
+    return within(screen.getByRole("region", { name }))
+      .getAllByRole("listitem")
+      .map((tile) => within(tile).getAllByRole("link")[0]?.textContent ?? "");
+  };
+
+  const countTiles = (): number => {
+    return globalThis.document.querySelectorAll("[data-slot=document-tile]")
+      .length;
+  };
+
+  const getGroupRegionNames = (): string[] => {
+    return screen
+      .getAllByRole("region")
+      .map((region) => region.getAttribute("aria-labelledby") ?? "")
+      .map((id) => document.getElementById(id)?.textContent ?? "");
+  };
+
+  it("три даты — регионы Today, Previous 7 days, Earlier в этом порядке, в каждом свои плитки в порядке ответа", async () => {
+    await renderSignedIn({}, makeAged());
+
+    expect(getGroupRegionNames()).toEqual([...GROUP_NAMES]);
+    expect(getRegionTitles("Today")).toEqual(["Today A", "Today B"]);
+    expect(getRegionTitles("Previous 7 days")).toEqual([
+      "Yesterday",
+      "Six days ago",
+    ]);
+    expect(getRegionTitles("Earlier")).toEqual(["Seven days ago", "Long ago"]);
+    expect(
+      screen.queryByRole("region", { name: "Recently edited" }),
+    ).toBeNull();
+    expect(
+      screen
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual([...GROUP_NAMES]);
+  });
+
+  it("группа согласна с подписью плитки: «6 days ago» в Previous 7 days, дата — в Earlier", async () => {
+    await renderSignedIn({}, makeAged());
+
+    const previous = screen.getByRole("region", { name: "Previous 7 days" });
+    const earlier = screen.getByRole("region", { name: "Earlier" });
+
+    expect(within(previous).getByText("6 days ago")).toBeVisible();
+    expect(within(earlier).getByText("22 Oct")).toBeVisible();
+    expect(within(earlier).getByText("14 Sep")).toBeVisible();
+  });
+
+  it("часовой пояс процесса не двигает границы: Kyiv, 23:59 UTC — вчера по UTC", async () => {
+    vi.stubEnv("TZ", "Europe/Kyiv");
+    try {
+      await renderSignedIn({}, makeAged());
+
+      expect(getRegionTitles("Today")).toEqual(["Today A", "Today B"]);
+      expect(getRegionTitles("Previous 7 days")).toContain("Yesterday");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("граница суток: правка в 22:00 UTC вчера, сейчас 02:00 UTC — «4 hours ago» стоит в Previous 7 days, региона Today нет", async () => {
+    vi.setSystemTime(new Date("2026-10-29T02:00:00.000Z"));
+    await renderSignedIn(
+      {},
+      makeAged([["Late yesterday", "2026-10-28T22:00:00.000Z"]]),
+    );
+
+    expect(getGroupRegionNames()).toEqual(["Previous 7 days"]);
+    expect(
+      within(screen.getByRole("region", { name: "Previous 7 days" })).getByText(
+        "4 hours ago",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
+  });
+
+  it("?sort=edited-asc — регионы в обратном порядке, плитки в порядке ответа", async () => {
+    const documents = makeAged().reverse();
+
+    await renderSignedIn({ sort: "edited-asc" }, documents);
+
+    expect(getGroupRegionNames()).toEqual([...GROUP_NAMES].reverse());
+    expect(getRegionTitles("Earlier")).toEqual(["Long ago", "Seven days ago"]);
+    expect(getRegionTitles("Previous 7 days")).toEqual([
+      "Six days ago",
+      "Yesterday",
+    ]);
+    expect(getRegionTitles("Today")).toEqual(["Today B", "Today A"]);
+  });
+
+  it("без правок за прошлые шесть дней региона Previous 7 days нет", async () => {
+    const [todayA, todayB, , , sevenDaysAgo, longAgo] = makeAged();
+
+    await renderSignedIn(
+      {},
+      [todayA, todayB, sevenDaysAgo, longAgo].filter(
+        (document) => document !== undefined,
+      ),
+    );
+
+    expect(getGroupRegionNames()).toEqual(["Today", "Earlier"]);
+    expect(
+      screen.queryByRole("region", { name: "Previous 7 days" }),
+    ).toBeNull();
+  });
+
+  it("заголовки групп — ровно подпись, без числа", async () => {
+    await renderSignedIn({}, makeAged());
+
+    for (const name of GROUP_NAMES) {
+      expect(screen.getByRole("heading", { level: 2, name })).toHaveTextContent(
+        new RegExp(`^${name}$`),
+      );
+    }
+  });
+
+  it("«Activity» одна, у первой секции", async () => {
+    await renderSignedIn({}, makeAged());
+
+    const activity = screen.getAllByText("Activity");
+
+    expect(activity).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Today" })).toContainElement(
+      activity[0] ?? null,
+    );
+  });
+
+  it("у каждой секции свой id заголовка", async () => {
+    await renderSignedIn({}, makeAged());
+
+    const ids = screen
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.id);
+
+    expect(new Set(ids).size).toBe(GROUP_NAMES.length);
+  });
+
+  it("фильтр edited=today — запрос с ним, только регион Today", async () => {
+    const [todayA, todayB] = makeAged();
+    const fetchMock = await renderSignedIn(
+      { edited: "today" },
+      [todayA, todayB].filter((document) => document !== undefined),
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=24&edited=today",
+    ]);
+    expect(getGroupRegionNames()).toEqual(["Today"]);
+  });
+
+  it("?sort=title-asc — один регион By title, групп нет", async () => {
+    await renderSignedIn({ sort: "title-asc" }, makeAged());
+
+    expect(getGroupRegionNames()).toEqual(["By title"]);
+    expect(getRegionTitles("By title")).toHaveLength(AGES.length);
+  });
+
+  describe("Trash", () => {
+    const renderTrash = async (
+      searchParameters: SearchParameters,
+    ): Promise<void> => {
+      const trashed = makeAged().map((document) => ({
+        ...document,
+        trashedAt: "2026-10-28T10:00:00.000Z",
+      }));
+
+      stubBackend([], [], { trashed });
+      render(
+        await DocumentsPage(
+          pageProperties({ tab: "trashed", ...searchParameters }),
+        ),
+      );
+    };
+
+    it("по умолчанию — плоская сетка Recently deleted", async () => {
+      await renderTrash({});
+
+      expect(getGroupRegionNames()).toEqual(["Recently deleted"]);
+    });
+
+    it("?sort=edited-desc — группы по дате правки, как на других вкладках", async () => {
+      await renderTrash({ sort: "edited-desc" });
+
+      expect(getGroupRegionNames()).toEqual([...GROUP_NAMES]);
+      expect(getRegionTitles("Today")).toEqual(["Today A", "Today B"]);
+    });
+  });
+
+  describe("24 плитки и «Show all»", () => {
+    // 10 за сегодня, 10 за прошлые дни, 5 раньше — в порядке edited-desc.
+    const makeMany = (): SummaryDocument[] => {
+      const base = makeAged([
+        ...Array.from({ length: 10 }, (_, index): [string, string] => [
+          `Today ${index + 1}`,
+          `2026-10-29T${String(14 - index).padStart(2, "0")}:00:00.000Z`,
+        ]),
+        ...Array.from({ length: 10 }, (_, index): [string, string] => [
+          `Previous ${index + 1}`,
+          `2026-10-27T${String(14 - index).padStart(2, "0")}:00:00.000Z`,
+        ]),
+        ...Array.from({ length: 5 }, (_, index): [string, string] => [
+          `Earlier ${index + 1}`,
+          `2026-09-1${String(index)}T10:00:00.000Z`,
+        ]),
+      ]);
+
+      return base;
+    };
+
+    it("25 документов — 24 плитки и «Show all 25 in table» под последней секцией", async () => {
+      const fetchMock = await renderSignedIn({}, makeMany());
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=24",
+      ]);
+      expect(countTiles()).toBe(CARD_LIMIT);
+      expect(getRegionTitles("Earlier")).toHaveLength(4);
+
+      const link = screen.getByRole("link", { name: "Show all 25 in table" });
+
+      expect(link).toHaveAttribute("href", "/?view=table");
+      expect(screen.getByRole("region", { name: "Earlier" })).toContainElement(
+        link,
+      );
+      expect(screen.getAllByRole("link", { name: /^Show all/ })).toHaveLength(
+        1,
+      );
+    });
+
+    it("«Show all» несёт sort и фильтры на таблицу", async () => {
+      await renderSignedIn(
+        { sort: "edited-asc", q: "x" },
+        makeMany().reverse(),
+      );
+
+      const link = screen.getByRole("link", { name: "Show all 25 in table" });
+
+      expect(link).toHaveAttribute("href", "/?view=table&q=x&sort=edited-asc");
+      // Groups run oldest first here, so the last section is Today.
+      expect(screen.getByRole("region", { name: "Today" })).toContainElement(
+        link,
+      );
+    });
+
+    it("24 документа — ссылки нет", async () => {
+      await renderSignedIn({}, makeMany().slice(0, CARD_LIMIT));
+
+      expect(countTiles()).toBe(CARD_LIMIT);
+      expect(screen.queryByRole("link", { name: /^Show all/ })).toBeNull();
+    });
+
+    it("таблица просит 8, и страница таблицы по-прежнему 8", async () => {
+      const fetchMock = await renderSignedIn({ view: "table" }, makeMany());
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=8",
+      ]);
+      expect(DOCUMENTS_PAGE_SIZE).toBe(PAGE_SIZE);
+      expect(CARD_LIMIT).toBe(DOCUMENTS_CARD_LIMIT);
+      expect(DOCUMENTS_CARD_LIMIT).toBeLessThanOrEqual(
+        DocumentValidationRule.PAGE_SIZE_MAX,
+      );
+    });
+  });
+
+  it("группы уже в HTML сервера", async () => {
+    stubBackend(makeAged());
+
+    const html = renderToString(await DocumentsPage(pageProperties()));
+
+    for (const id of ["today", "previous", "earlier"]) {
+      expect(html).toContain(`aria-labelledby="recent-heading-${id}"`);
+    }
+    expect(html).toContain(">Previous 7 days<");
   });
 });
