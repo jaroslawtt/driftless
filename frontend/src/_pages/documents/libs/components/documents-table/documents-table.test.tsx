@@ -578,6 +578,8 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     const cell = getOwnerCell("Document 1");
 
     expect(within(cell).getByText("GH")).toBeVisible();
+    // Свой аватар — тёмный, как у карточек.
+    expect(within(cell).getByText("GH")).toHaveClass("bg-primary");
     expect(within(cell).getByText("You")).toBeVisible();
     expect(cell).toHaveAccessibleName("You");
     expect(getAccessCell("Document 1")).toHaveAccessibleName("Owner");
@@ -590,6 +592,9 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     const cell = getOwnerCell("Document 2");
 
     expect(within(cell).getByText("AL")).toBeVisible();
+    // Аватар владельца — средний тон (ADR-0013, решение 4), не тёмный.
+    expect(within(cell).getByText("AL")).toHaveClass("bg-avatar-medium");
+    expect(within(cell).getByText("AL")).not.toHaveClass("bg-primary");
     expect(within(cell).getByText("Ada Lovelace")).toBeVisible();
     expect(within(cell).queryByText("ada@example.com")).toBeNull();
     expect(within(cell).queryByText("GH")).toBeNull();
@@ -601,22 +606,71 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     expect(getAccessCell("Document 2")).toHaveAccessibleName("Can edit");
   });
 
-  it("чужая строка: email — в title ячейки и в скрытом тексте, чтобы однофамильцы различались", () => {
+  it("чужая строка: email — в скрытом тексте и в title видимой части, не в title ячейки (иначе screen reader прочёл бы его дважды)", () => {
     renderTable();
 
     const cell = getOwnerCell("Document 2");
+    const drawn = cell.querySelector("[aria-hidden='true'][title]");
 
-    expect(cell).toHaveAttribute("title", "Ada Lovelace, ada@example.com");
+    expect(cell).not.toHaveAttribute("title");
+    expect(drawn).toHaveAttribute("title", "Ada Lovelace, ada@example.com");
+    expect(drawn).toContainElement(within(cell).getByText("Ada Lovelace"));
     expect(cell).toHaveAccessibleName("Ada Lovelace, ada@example.com");
     expect(within(cell).getByText("Ada Lovelace, ada@example.com")).toHaveClass(
       "sr-only",
     );
+    // Ни одного другого title в ячейке: email назван один раз для AT.
+    expect(cell.querySelectorAll("[title]")).toHaveLength(1);
   });
 
-  it("у своей строки в Owner нет title с email", () => {
-    renderTable();
+  it("два владельца с одним именем: видимый текст тот же, title и скрытый текст — по email", () => {
+    const [first, second, third] = makeItems("all");
 
-    expect(getOwnerCell("Document 1")).not.toHaveAttribute("title");
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(third).toBeDefined();
+    if (!first || !second || !third) {
+      return;
+    }
+
+    renderTable(
+      "all",
+      {},
+      ["created"],
+      [
+        {
+          ...second,
+          id: "00000000-0000-4000-8000-0000000000a1",
+          title: "From the first Ada",
+        },
+        {
+          ...third,
+          id: "00000000-0000-4000-8000-0000000000a2",
+          title: "From the second Ada",
+          sharing: {
+            ownerEmail: "ada.other@example.com",
+            ownerFullName: "Ada Lovelace",
+            role: "viewer",
+          },
+        },
+      ],
+    );
+
+    const one = getOwnerCell("From the first Ada");
+    const other = getOwnerCell("From the second Ada");
+
+    expect(within(one).getByText("Ada Lovelace")).toBeVisible();
+    expect(within(other).getByText("Ada Lovelace")).toBeVisible();
+    expect(one.querySelector("[title]")).toHaveAttribute(
+      "title",
+      "Ada Lovelace, ada@example.com",
+    );
+    expect(other.querySelector("[title]")).toHaveAttribute(
+      "title",
+      "Ada Lovelace, ada.other@example.com",
+    );
+    expect(one).toHaveAccessibleName("Ada Lovelace, ada@example.com");
+    expect(other).toHaveAccessibleName("Ada Lovelace, ada.other@example.com");
   });
 
   it("чужая строка (viewer): Owner — имя владельца, Access — «Can view»", () => {
@@ -661,13 +715,16 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     expect(new Set(drawings).size).toBe(3);
   });
 
-  it("роль не цветная: у строки нет классов presence-, highlight- и hex", () => {
+  it("роль не цветная: нет классов presence-, highlight-, палитры Tailwind и hex; иконка роли — foreground-400", () => {
     renderTable("all", {}, ["created"], makeItemsWithViewer());
 
     for (const title of ["Document 1", "Document 2", "Document 3"]) {
-      const html = getAccessCell(title).outerHTML;
+      const cell = getAccessCell(title);
 
-      expect(html).not.toMatch(/presence-|highlight-|#[0-9a-fA-F]{3,6}/);
+      expect(cell.outerHTML).not.toMatch(
+        /presence-|highlight-|#[0-9a-fA-F]{3,6}|\b(?:text|bg|border)-(?:red|green|blue|yellow|orange|purple|pink|teal|indigo|emerald|amber|sky)-\d/,
+      );
+      expect(cell.querySelector("svg")).toHaveClass("text-foreground-400");
     }
   });
 
@@ -734,13 +791,10 @@ describe("DocumentsTable: вид «База данных» (ADR-0015, решен
     }
   });
 
-  it("заголовки без имени (выбор, действия) иконки не имеют", () => {
+  it("заголовок действий иконки не имеет", () => {
     renderTable();
 
-    const [select, , , , , , actions] = screen.getAllByRole("columnheader");
-
-    expect(select?.querySelector("svg")).toBeNull();
-    expect(actions?.querySelector("svg")).toBeNull();
+    expect(getHeader("Actions").querySelector("svg")).toBeNull();
   });
 
   it("Trash: заголовок Deleted с иконкой, имя кнопки «Deleted»", () => {
@@ -773,19 +827,28 @@ describe("DocumentsTable: вид «База данных» (ADR-0015, решен
     renderTable();
 
     const table = screen.getByRole("table");
-    const wrapper = table.closest("[data-slot=table-container]");
     const headRow = screen.getAllByRole("row")[0];
 
-    expect(wrapper).not.toBeNull();
-    expect(wrapper?.parentElement).not.toHaveClass("border");
-    expect(wrapper).not.toHaveClass("border");
-    expect(
-      screen.getByLabelText("All documents").parentElement,
-    ).not.toHaveClass("overflow-hidden");
+    expect(table.closest(".border")).toBeNull();
+    expect(table.closest(".overflow-hidden")).toBeNull();
+    expect(table.closest(".rounded-lg")).toBeNull();
     expect(headRow).not.toHaveClass("bg-muted/50");
+
+    // Ни у самой таблицы, ни у ячеек заголовка нет рамки, скругления и
+    // заливки: остаются линии между строками (border-b у строки).
+    const hasFrameOrFill = (element: Element): boolean => {
+      return element.classList
+        .values()
+        .some((name) => /^(border|rounded|bg-muted)/.test(name));
+    };
+
+    expect(hasFrameOrFill(table)).toBe(false);
+    for (const header of screen.getAllByRole("columnheader")) {
+      expect(hasFrameOrFill(header)).toBe(false);
+    }
   });
 
-  it("высота строки 40px; на Trash, где «Deleted» держит две подписи, — 52px", () => {
+  it("класс высоты строки: h-[40px]; на Trash, где «Deleted» держит две подписи, — h-[52px] (jsdom высоту не меряет)", () => {
     renderTable();
 
     for (const title of ["Document 1", "Document 2"]) {

@@ -209,3 +209,4 @@ VoiceOver: заголовок колонки читается без иконк�
 - Не проверено: VoiceOver (чтение «Access, column» и «Can edit» проверено только
   деревом доступности в vitest), Firefox и Safari. Окно 375px: колонка 63px из-за боковой
   панели 248px — известный долг, не чинил. Кольцо фокуса и «…» 24×24 — тоже долг.
+- Раунд ревью PR #90: `title` с email перенесён с `<td>` на видимую `aria-hidden`-часть «Owner» (screen reader читал email дважды); контраст «Owner» в «Access» — `muted-foreground` 4.73:1 на белом и 4.53:1 на `row-selected` (комментарий и `access-contrast.test.ts`, оба ≥ 4.5); тесты стали строже: нет `border*` / `rounded*` / `bg-muted*` у таблицы и `th`, тон аватара владельца (`bg-avatar-medium`) и своего (`bg-primary`), палитровые классы Tailwind и `text-foreground-400` иконки Access, два владельца с одним именем и разными email, тест высоты назван как проверка класса; диверсии по каждому пункту краснят тесты.

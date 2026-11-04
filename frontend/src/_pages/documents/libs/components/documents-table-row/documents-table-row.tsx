@@ -38,10 +38,14 @@ type Properties = {
 // "Owner" says whose the document is (ADR-0013, decision 4; ADR-0015,
 // decision 5): on the user's own the user's avatar and "You"; on one shared
 // with the user its owner's avatar and full name. The owner's email is not
-// drawn: it is in the cell's `title` and in the hidden text a screen reader
-// hears ("Ada Lovelace, ada@example.com"), so two owners of one name differ.
+// drawn: it is in the `title` of the drawn (aria-hidden) avatar and name,
+// a hint for the mouse, and in the hidden text a screen reader hears
+// ("Ada Lovelace, ada@example.com"), so two owners of one name differ. The
+// `title` is not on the cell: a screen reader would read the email twice.
 // "Access" says what the user may do (`sharing === null` is the owner): an
-// icon and the word in grey text, no colour (ADR-0015, decision 5). A shared
+// icon and the word in grey text, no colour (ADR-0015, decision 5): "Owner"
+// is `muted-foreground`, 4.73:1 on white and 4.53:1 on the selected row's
+// `row-selected` at 12.5px (held by access-contrast.test.ts), AA is 4.5. A shared
 // document's title is followed by the "Shared" badge, outside the link and
 // kept whole while the title is cut, whether "Owner" and "Access" show or
 // not; so is "Unsent changes" (ADR-0014, decision 9), after it. Versions is
@@ -110,14 +114,7 @@ const DocumentsTableRow: FC<Properties> = ({
         </div>
       </TableCell>
       {columns.includes("owner") && (
-        <TableCell
-          title={
-            document.sharing === null
-              ? undefined
-              : `${document.sharing.ownerFullName}, ${document.sharing.ownerEmail}`
-          }
-          className={TEXT_CELL_CLASS}
-        >
+        <TableCell className={TEXT_CELL_CLASS}>
           {document.sharing === null ? (
             <span className="flex items-center gap-2">
               <CollaboratorAvatars
@@ -131,7 +128,11 @@ const DocumentsTableRow: FC<Properties> = ({
               <span className="sr-only">
                 {`${document.sharing.ownerFullName}, ${document.sharing.ownerEmail}`}
               </span>
-              <span aria-hidden="true" className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                title={`${document.sharing.ownerFullName}, ${document.sharing.ownerEmail}`}
+                className="flex items-center gap-2"
+              >
                 <CollaboratorAvatars
                   collaborators={[
                     {
