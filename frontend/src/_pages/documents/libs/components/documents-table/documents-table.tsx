@@ -4,6 +4,7 @@ import { DocumentListScope, type DocumentListSortValue } from "@shared/index";
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useMemo, useState } from "react";
 import {
+  DOCUMENTS_COLUMN_ICONS,
   DOCUMENTS_SORTS,
   DOCUMENTS_TAB_ACTIONS,
   DOCUMENTS_TAB_COLUMNS,
@@ -25,7 +26,7 @@ import {
 import { useDocumentsColumns } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsSelectionBar } from "../documents-selection-bar/documents-selection-bar";
 import { DocumentsTableRow } from "../documents-table-row/documents-table-row";
-import { Icon } from "~/libs/components/components";
+import { Icon, type IconName } from "~/libs/components/components";
 import {
   Button,
   Checkbox,
@@ -44,12 +45,13 @@ type DocumentId = DocumentListItem["id"];
 // row (the table is `table-fixed`), at least NAME_MIN_WIDTH: past that the
 // table grows wider than the screen and scrolls sideways in its container
 // (shadcn's `Table` wraps it in `overflow-x-auto`) instead of squeezing
-// the titles or cutting the right-hand columns off. "Owner" is 240px for
-// the email and the role, as the shared list's column had, plus the
-// owner's 22px avatar and its 8px gap.
+// the titles or cutting the right-hand columns off. "Owner" is 190px: the
+// owner's 22px avatar, its 8px gap and a name (the email is in the cell's
+// `title`), "Access" 120px for an icon and "Can edit".
 const COLUMN_WIDTHS = {
   selection: 29,
-  owner: 270,
+  owner: 190,
+  access: 120,
   versions: 90,
   created: 120,
   edited: 170,
@@ -73,8 +75,41 @@ const getSelectAllState = (
   return selectedCount === rowCount ? true : "indeterminate";
 };
 
+const HEAD_ICON_CLASS = "size-3.5 shrink-0 text-foreground-400";
+
+type PlainHeadProperties = {
+  icon: IconName;
+  label: string;
+  width: number;
+  // The heading's content sits at the end of the cell, over right-aligned
+  // numbers.
+  isEnd?: boolean;
+};
+
+// The heading of a column that does not order the list ("Owner", "Access",
+// "Versions"): the property icon, hidden from a screen reader as every
+// icon, and the name.
+const PlainHead: FC<PlainHeadProperties> = ({
+  icon,
+  label,
+  width,
+  isEnd = false,
+}) => {
+  return (
+    <TableHead scope="col" style={{ width }} className={HEAD_CLASS}>
+      <span
+        className={cn("flex items-center gap-[5px]", isEnd && "justify-end")}
+      >
+        <Icon name={icon} className={HEAD_ICON_CLASS} />
+        {label}
+      </span>
+    </TableHead>
+  );
+};
+
 type SortableHeadProperties = {
   sortKey: DocumentsSortKey;
+  icon: IconName;
   label: string;
   // The list's order.
   sort: DocumentListSortValue;
@@ -86,9 +121,11 @@ type SortableHeadProperties = {
 // A column heading that orders the list by its column (ADR-0012, decision
 // 8): a button inside the `th`, so the header cell keeps its column role
 // and name. Only the heading of the current order carries `aria-sort` and
-// the direction's chevron (down for descending).
+// the direction's chevron (down for descending). The property icon before
+// the name is decoration, so the button's name is the label alone.
 const SortableHead: FC<SortableHeadProperties> = ({
   sortKey,
+  icon,
   label,
   sort,
   onSort,
@@ -118,6 +155,7 @@ const SortableHead: FC<SortableHeadProperties> = ({
         }}
         className="-ml-1.5 h-7 gap-[5px] px-1.5 text-[11.5px] font-medium text-inherit hover:bg-transparent hover:text-foreground"
       >
+        <Icon name={icon} className={HEAD_ICON_CLASS} />
         {label}
         {isSorted && (
           <Icon
@@ -151,15 +189,22 @@ type Properties = {
 // the selection once every row is selected, and shows the mixed state while
 // only some are. The design's "Space" column is left out: documents have no
 // spaces. Its "Shared with" column (the members of the user's own document)
-// is left out too: GET /documents does not list members. "Owner", on "All
-// documents" only, says whose each document is (ADR-0013, decision 4); the
-// archive and Trash hold only the user's own. On Trash the dated column is
+// is left out too: GET /documents does not list members. "Owner" (whose
+// each document is: the owner's avatar and name, "You" for the user's own)
+// and "Access" (the user's role: Owner, Can edit, Can view), on "All
+// documents" only (ADR-0013, decision 4; ADR-0015, decision 5); the archive
+// and Trash hold only the user's own. On Trash the dated column is
 // "Deleted", the order of that list. "Created" (when the document was
 // created) is hidden by default.
 //
+// The look is the design's "database" table (ADR-0015, decision 5): no
+// frame round the table and no fill on the heading, only the lines between
+// rows, and a property icon before every column name. The icons are
+// decoration (`aria-hidden`), so a heading is still read as its name.
+//
 // Columns (ADR-0012, decision 7; DocumentsColumnsProvider) hides "Owner",
-// "Versions", "Created" and "Last edited" / "Deleted", in the header
-// and the rows alike; the table is `table-fixed` and "Name" has no width,
+// "Access", "Versions", "Created" and "Last edited" / "Deleted", in the
+// header and the rows alike; the table is `table-fixed` and "Name" has no width,
 // so it takes the room a hidden column leaves. "Name", the selection and
 // the actions column always show.
 //
@@ -168,8 +213,9 @@ type Properties = {
 // its direction, on another heading orders by that column in its default
 // direction, A–Z or newest first (the ticket's «Решения»). It replaces the URL with the first
 // page in that order, as the header's sort menu does; the table stays
-// mounted, so focus stays on the heading. "Versions" and "Owner" do not
-// order: the backend has no order by owner (ADR-0012, decision 3). A list ordered by a hidden column stays in that order (the
+// mounted, so focus stays on the heading. "Versions", "Owner" and "Access"
+// do not order: the backend has no order by owner or role (ADR-0012,
+// decision 3). A list ordered by a hidden column stays in that order (the
 // header's sort menu names it) and no heading carries `aria-sort`.
 //
 // The selection bar and each row's "…" menu run the tab's archive and
@@ -305,95 +351,100 @@ const DocumentsTable: FC<Properties> = ({
           onActionSuccess={handleSelectionClear}
         />
       )}
-      <div className="overflow-hidden rounded-lg border">
-        <Table
-          aria-label={DOCUMENTS_TAB_TITLES[tab]}
-          style={{ minWidth: tableMinWidth }}
-          className="table-fixed"
-        >
-          <TableHeader>
-            <TableRow className="bg-muted/50 hover:bg-muted/50">
-              <TableHead
-                scope="col"
-                style={{ width: COLUMN_WIDTHS.selection }}
-                className={HEAD_CLASS}
-              >
-                <Checkbox
-                  aria-label="Select all documents"
-                  checked={getSelectAllState(selectedIds.size, allIds.length)}
-                  disabled={allIds.length === 0}
-                  onCheckedChange={handleSelectAllChange}
-                  className="size-[15px]"
-                />
-              </TableHead>
+      <Table
+        aria-label={DOCUMENTS_TAB_TITLES[tab]}
+        style={{ minWidth: tableMinWidth }}
+        className="table-fixed"
+      >
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead
+              scope="col"
+              style={{ width: COLUMN_WIDTHS.selection }}
+              className={HEAD_CLASS}
+            >
+              <Checkbox
+                aria-label="Select all documents"
+                checked={getSelectAllState(selectedIds.size, allIds.length)}
+                disabled={allIds.length === 0}
+                onCheckedChange={handleSelectAllChange}
+                className="size-[15px]"
+              />
+            </TableHead>
+            <SortableHead
+              sortKey="title"
+              icon="type"
+              label="Name"
+              sort={sort}
+              onSort={handleSort}
+            />
+            {columns.includes("owner") && (
+              <PlainHead
+                icon={DOCUMENTS_COLUMN_ICONS.owner}
+                label="Owner"
+                width={COLUMN_WIDTHS.owner}
+              />
+            )}
+            {columns.includes("access") && (
+              <PlainHead
+                icon={DOCUMENTS_COLUMN_ICONS.access}
+                label="Access"
+                width={COLUMN_WIDTHS.access}
+              />
+            )}
+            {columns.includes("versions") && (
+              <PlainHead
+                icon={DOCUMENTS_COLUMN_ICONS.versions}
+                label="Versions"
+                width={COLUMN_WIDTHS.versions}
+                isEnd
+              />
+            )}
+            {columns.includes("created") && (
               <SortableHead
-                sortKey="title"
-                label="Name"
+                sortKey="created"
+                icon={DOCUMENTS_COLUMN_ICONS.created}
+                label="Created"
                 sort={sort}
                 onSort={handleSort}
+                width={COLUMN_WIDTHS.created}
               />
-              {columns.includes("owner") && (
-                <TableHead
-                  scope="col"
-                  style={{ width: COLUMN_WIDTHS.owner }}
-                  className={HEAD_CLASS}
-                >
-                  Owner
-                </TableHead>
-              )}
-              {columns.includes("versions") && (
-                <TableHead
-                  scope="col"
-                  style={{ width: COLUMN_WIDTHS.versions }}
-                  className={cn(HEAD_CLASS, "text-right")}
-                >
-                  Versions
-                </TableHead>
-              )}
-              {columns.includes("created") && (
-                <SortableHead
-                  sortKey="created"
-                  label="Created"
-                  sort={sort}
-                  onSort={handleSort}
-                  width={COLUMN_WIDTHS.created}
-                />
-              )}
-              {columns.includes("edited") && (
-                <SortableHead
-                  sortKey={isTrash ? "deleted" : "edited"}
-                  label={isTrash ? "Deleted" : "Last edited"}
-                  sort={sort}
-                  onSort={handleSort}
-                  width={editedWidth}
-                />
-              )}
-              {hasActions && (
-                <TableHead
-                  scope="col"
-                  style={{ width: COLUMN_WIDTHS.actions }}
-                  className={HEAD_CLASS}
-                >
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              )}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {documents.map((document) => (
-              <DocumentsTableRow
-                key={document.id}
-                tab={tab}
-                document={document}
-                owner={owner}
-                columns={columns}
-                isSelected={selectedIds.has(document.id)}
-                onSelectedChange={handleRowSelectedChange}
+            )}
+            {columns.includes("edited") && (
+              <SortableHead
+                sortKey={isTrash ? "deleted" : "edited"}
+                icon={DOCUMENTS_COLUMN_ICONS.edited}
+                label={isTrash ? "Deleted" : "Last edited"}
+                sort={sort}
+                onSort={handleSort}
+                width={editedWidth}
               />
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+            )}
+            {hasActions && (
+              <TableHead
+                scope="col"
+                style={{ width: COLUMN_WIDTHS.actions }}
+                className={HEAD_CLASS}
+              >
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            )}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {documents.map((document) => (
+            <DocumentsTableRow
+              key={document.id}
+              tab={tab}
+              document={document}
+              owner={owner}
+              columns={columns}
+              isSelected={selectedIds.has(document.id)}
+              onSelectedChange={handleRowSelectedChange}
+            />
+          ))}
+        </TableBody>
+      </Table>
     </>
   );
 };

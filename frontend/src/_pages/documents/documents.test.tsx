@@ -4108,6 +4108,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Owner",
+      "Access",
       "Created",
       "Last edited",
       "Actions",

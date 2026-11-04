@@ -97,7 +97,7 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
           <CollaboratorAvatars collaborators={[owner]} />
         ) : (
           <>
-            <SharedByLabel sharing={document.sharing} variant="avatar" />
+            <SharedByLabel sharing={document.sharing} />
             <SharedBadge />
           </>
         )}

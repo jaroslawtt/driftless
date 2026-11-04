@@ -1,6 +1,11 @@
+import { DocumentAccess } from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
-import { DOCUMENTS_TAB_ACTIONS } from "../../constants/constants";
+import {
+  DOCUMENT_ACCESS_ICONS,
+  DOCUMENT_ACCESS_LABELS,
+  DOCUMENTS_TAB_ACTIONS,
+} from "../../constants/constants";
 import {
   type DocumentListItem,
   type DocumentsColumn,
@@ -8,19 +13,15 @@ import {
 } from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedBadge } from "../shared-badge/shared-badge";
-import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { UnsentChangesBadge } from "../unsent-changes-badge/unsent-changes-badge";
 import { CollaboratorAvatars, Icon } from "~/libs/components/components";
 import { Checkbox, TableCell, TableRow } from "~/libs/components/ui/ui";
-import { cn } from "~/libs/helpers/helpers";
+import { AvatarTone } from "~/libs/enums/enums";
+import { cn, getNameParts } from "~/libs/helpers/helpers";
 import { type Collaborator } from "~/libs/types/types";
 
 const CELL_CLASS = "py-0 pr-0 pl-3.5";
 const TEXT_CELL_CLASS = cn(CELL_CLASS, "text-[12.5px] text-foreground-600");
-
-const getEditedText = ({ sharing, editedLabel }: DocumentListItem): string => {
-  return sharing === null ? `${editedLabel} · You` : editedLabel;
-};
 
 type Properties = {
   tab: DocumentsTab;
@@ -34,22 +35,25 @@ type Properties = {
   onSelectedChange: (id: DocumentListItem["id"], isSelected: boolean) => void;
 };
 
-// "Owner" says whose the document is (ADR-0013, decision 4): on the user's
-// own the user's avatar and "You", the word "Last edited" uses for the
-// user; on one shared with the user its owner's avatar, email and the
-// user's role. A shared document's title is followed by the "Shared" badge,
-// outside the link and kept whole while the title is cut, whether "Owner"
-// shows or not; so is "Unsent changes" (ADR-0014, decision 9), after it. Versions is the document's own version number: every save
-// raises it by one. On the user's own document "Last edited" names the
-// editor as "You":
-// the list does not say who saved last, and before sharing only the owner
-// could. A document shared with the user shows only the time: its last
-// editor may be anyone with access. On Trash the column is "Deleted": when
-// the document was moved there, and under it when it will be deleted
-// forever. "Created" is when the document was created. A column the table
-// hides has no cell. The last cell holds the row's "…" menu with the tab's
-// actions, if the tab has any. A document shared with the user has neither
-// the selection checkbox nor the "…" menu (ADR-0013, decision 5): a member
+// "Owner" says whose the document is (ADR-0013, decision 4; ADR-0015,
+// decision 5): on the user's own the user's avatar and "You"; on one shared
+// with the user its owner's avatar and full name. The owner's email is not
+// drawn: it is in the cell's `title` and in the hidden text a screen reader
+// hears ("Ada Lovelace, ada@example.com"), so two owners of one name differ.
+// "Access" says what the user may do (`sharing === null` is the owner): an
+// icon and the word in grey text, no colour (ADR-0015, decision 5). A shared
+// document's title is followed by the "Shared" badge, outside the link and
+// kept whole while the title is cut, whether "Owner" and "Access" show or
+// not; so is "Unsent changes" (ADR-0014, decision 9), after it. Versions is
+// the document's own version number: every save raises it by one. "Last
+// edited" is the time only: the list does not say who saved last, and with
+// sharing anyone with access may have. On Trash the column is "Deleted":
+// when the document was moved there, and under it when it will be deleted
+// forever; its two lines are why a Trash row is 52px and every other 40px.
+// "Created" is when the document was created. A column the table hides has
+// no cell. The last cell holds the row's "…" menu with the tab's actions, if
+// the tab has any. A document shared with the user has neither the
+// selection checkbox nor the "…" menu (ADR-0013, decision 5): a member
 // neither archives nor trashes it, and every action of the selection bar
 // would be refused. Its cells stay, empty, so the columns line up.
 const DocumentsTableRow: FC<Properties> = ({
@@ -62,11 +66,16 @@ const DocumentsTableRow: FC<Properties> = ({
 }) => {
   const titleClass = cn("truncate text-[13.5px]", isSelected && "font-medium");
   const isOwn = document.sharing === null;
+  const access =
+    document.sharing === null ? DocumentAccess.OWNER : document.sharing.role;
 
   return (
     <TableRow
       data-state={isSelected ? "selected" : undefined}
-      className="group/row h-[52px] border-muted data-[state=selected]:bg-row-selected"
+      className={cn(
+        "group/row border-muted data-[state=selected]:bg-row-selected",
+        document.trash === null ? "h-[40px]" : "h-[52px]",
+      )}
     >
       <TableCell className={CELL_CLASS}>
         {isOwn && (
@@ -101,7 +110,14 @@ const DocumentsTableRow: FC<Properties> = ({
         </div>
       </TableCell>
       {columns.includes("owner") && (
-        <TableCell className={TEXT_CELL_CLASS}>
+        <TableCell
+          title={
+            document.sharing === null
+              ? undefined
+              : `${document.sharing.ownerFullName}, ${document.sharing.ownerEmail}`
+          }
+          className={TEXT_CELL_CLASS}
+        >
           {document.sharing === null ? (
             <span className="flex items-center gap-2">
               <CollaboratorAvatars
@@ -111,11 +127,45 @@ const DocumentsTableRow: FC<Properties> = ({
               You
             </span>
           ) : (
-            <SharedByLabel
-              sharing={document.sharing}
-              isOnSelectedRow={isSelected}
-            />
+            <>
+              <span className="sr-only">
+                {`${document.sharing.ownerFullName}, ${document.sharing.ownerEmail}`}
+              </span>
+              <span aria-hidden="true" className="flex items-center gap-2">
+                <CollaboratorAvatars
+                  collaborators={[
+                    {
+                      initials: getNameParts(document.sharing.ownerFullName)
+                        .initials,
+                      tone: AvatarTone.MEDIUM,
+                    },
+                  ]}
+                  isOnSelectedRow={isSelected}
+                />
+                <span className="truncate">
+                  {document.sharing.ownerFullName}
+                </span>
+              </span>
+            </>
           )}
+        </TableCell>
+      )}
+      {columns.includes("access") && (
+        <TableCell className={CELL_CLASS}>
+          <span
+            className={cn(
+              "flex items-center gap-1.5 text-[12.5px]",
+              access === DocumentAccess.OWNER
+                ? "text-muted-foreground"
+                : "text-foreground-600",
+            )}
+          >
+            <Icon
+              name={DOCUMENT_ACCESS_ICONS[access]}
+              className="size-3.5 shrink-0 text-foreground-400"
+            />
+            {DOCUMENT_ACCESS_LABELS[access]}
+          </span>
         </TableCell>
       )}
       {columns.includes("versions") && (
@@ -131,7 +181,7 @@ const DocumentsTableRow: FC<Properties> = ({
       {columns.includes("edited") && (
         <TableCell className={TEXT_CELL_CLASS}>
           {document.trash === null ? (
-            getEditedText(document)
+            document.editedLabel
           ) : (
             <span className="flex flex-col">
               <span className="truncate">{document.trash.deletedLabel}</span>

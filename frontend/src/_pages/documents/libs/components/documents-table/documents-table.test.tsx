@@ -222,17 +222,19 @@ describe("DocumentsTable: сортировка по заголовку (document
     (sort, column, isUp) => {
       renderTable("all", { sort });
 
+      // Иконка свойства и за ней шеврон.
       const icons = getHeader(column).querySelectorAll("svg");
 
-      expect(icons).toHaveLength(1);
-      expect(icons[0]?.classList.contains("rotate-180")).toBe(isUp);
+      expect(icons).toHaveLength(2);
+      expect(icons[1]?.classList.contains("rotate-180")).toBe(isUp);
     },
   );
 
   it("на несортированной колонке шеврона нет", () => {
     renderTable("all", { sort: "title-asc" });
 
-    expect(getHeader("Last edited").querySelector("svg")).toBeNull();
+    // Только иконка свойства, без шеврона.
+    expect(getHeader("Last edited").querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("другая страница или порядок — выбор пуст, даже если выбранный документ снова на экране; тот же список после refresh — выбор остаётся", () => {
@@ -591,7 +593,10 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     expect(within(cell).getByText("Ada Lovelace")).toBeVisible();
     expect(within(cell).queryByText("ada@example.com")).toBeNull();
     expect(within(cell).queryByText("GH")).toBeNull();
-    expect(cell.textContent).not.toContain("@");
+    // Всё, что видно глазами, скрыто от screen reader и без email.
+    expect(
+      cell.querySelector("[aria-hidden='true']")?.textContent,
+    ).not.toContain("@");
     expect(cell.textContent).not.toContain("Can edit");
     expect(getAccessCell("Document 2")).toHaveAccessibleName("Can edit");
   });
