@@ -499,6 +499,7 @@ describe("DocumentsPage", () => {
       "Select all documents",
       "Name",
       "Owner",
+      "Access",
       "Versions",
       "Last edited",
       "Actions",
@@ -535,9 +536,8 @@ describe("DocumentsPage", () => {
         within(row).getByRole("link", { name: document.title }),
       ).toHaveAttribute("href", `/documents/${document.id}`);
       expect(within(row).getByText(String(document.version))).toBeVisible();
-      expect(
-        within(row).getByText(`${getEditedLabel(index)} · You`),
-      ).toBeVisible();
+      expect(within(row).getByText(getEditedLabel(index))).toBeVisible();
+      expect(within(row).queryByText(/· You/)).toBeNull();
 
       const moreOptions = within(row).getByRole("button", {
         name: `More options for ${document.title}`,
@@ -840,7 +840,7 @@ describe("DocumentsPage", () => {
       });
     });
 
-    it("таблица: колонка Owner — «You» у своей строки, владелец и роль у чужой; у чужой Last edited без «· You» и бейдж Shared", async () => {
+    it("таблица: Owner — «You» у своей строки, имя владельца у чужой; Access — Owner / Can edit / Can view; Last edited без «· You»; бейдж Shared", async () => {
       const documents = makeMixedDocuments(12);
 
       await renderSignedIn({ view: "table" }, documents);
@@ -851,19 +851,33 @@ describe("DocumentsPage", () => {
         within(table)
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
-      ).toEqual(["", "Name", "Owner", "Versions", "Last edited", "Actions"]);
+      ).toEqual([
+        "",
+        "Name",
+        "Owner",
+        "Access",
+        "Versions",
+        "Last edited",
+        "Actions",
+      ]);
 
       const own = screen.getByRole("row", { name: /Document 1\b/ });
       const shared = screen.getByRole("row", { name: /Shared document 2/ });
 
-      expect(within(own).getByText("5 minutes ago · You")).toBeVisible();
+      expect(within(own).getByText("5 minutes ago")).toBeVisible();
+      expect(within(own).queryByText(/· You$/)).toBeNull();
       expect(within(own).getByText("GH")).toBeVisible();
       expect(within(own).getByText("You")).toBeVisible();
+      expect(within(own).getByText("Owner")).toBeVisible();
       expect(within(own).queryByText("Shared")).toBeNull();
       expect(within(shared).getByText("1 hour ago")).toBeVisible();
       expect(within(shared).queryByText(/· You$/)).toBeNull();
       expect(within(shared).getByText("O2")).toBeVisible();
-      expect(within(shared).getByText("owner2@example.com")).toBeVisible();
+      expect(within(shared).getByText("Owner 2")).toBeVisible();
+      expect(within(shared).queryByText("owner2@example.com")).toBeNull();
+      expect(
+        within(shared).getByText("Owner 2, owner2@example.com"),
+      ).toHaveClass("sr-only");
       expect(within(shared).getByText("Can view")).toBeVisible();
       expect(within(shared).queryByText("GH")).toBeNull();
       expect(within(shared).getByText("Shared")).toBeVisible();
@@ -1070,9 +1084,8 @@ describe("DocumentsPage", () => {
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
       ).toEqual(["", "Name", "Versions", "Last edited", "Actions"]);
-      expect(
-        within(table).getByText(`${getEditedLabel(0)} · You`),
-      ).toBeVisible();
+      expect(within(table).getByText(getEditedLabel(0))).toBeVisible();
+      expect(within(table).queryByText(/· You/)).toBeNull();
 
       const pagination = screen.getByRole("navigation", {
         name: "Pagination",
@@ -3971,6 +3984,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Owner",
+      "Access",
       "Versions",
       "Last edited",
       "Actions",
@@ -3993,6 +4007,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Owner",
+      "Access",
       "Versions",
       "Last edited",
       "Actions",
@@ -4019,6 +4034,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Owner",
+      "Access",
       "Versions",
       "Created",
       "Last edited",
@@ -4104,12 +4120,13 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("All documents: cookie owner скрывает Owner в таблице, в меню она без флажка; Shared by нет; Trash: колонка Deleted, без Owner", async () => {
+  it("All documents: cookie owner скрывает только Owner, Access остаётся; в меню Owner без флажка; Shared by нет; Trash: колонка Deleted, без Owner и Access", async () => {
     await renderList({ view: "table" }, "owner,created");
 
     expect(getHeaderNames()).toEqual([
       "",
       "Name",
+      "Access",
       "Versions",
       "Last edited",
       "Actions",
@@ -4119,6 +4136,9 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(
       within(menu).getByRole("menuitemcheckbox", { name: "Owner" }),
     ).toHaveAttribute("aria-checked", "false");
+    expect(
+      within(menu).getByRole("menuitemcheckbox", { name: "Access" }),
+    ).toHaveAttribute("aria-checked", "true");
     expect(
       within(menu).queryByRole("menuitemcheckbox", { name: "Shared by" }),
     ).toBeNull();
@@ -4139,6 +4159,31 @@ describe("Columns: показать и скрыть колонки таблиц�
         .getAllByRole("menuitemcheckbox")
         .map((item) => item.textContent),
     ).toEqual(["Versions", "Created", "Deleted"]);
+  });
+
+  it("cookie access скрывает Access, Owner на месте; старая cookie versions,created читается как раньше", async () => {
+    await renderList({ view: "table" }, "access,created");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Owner",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+
+    cleanup();
+    await renderList({ view: "table" }, "versions,created");
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Owner",
+      "Access",
+      "Last edited",
+      "Actions",
+    ]);
   });
 
   it("сортировка по скрытой Created из меню работает: запрос с sort, aria-sort ни на одном заголовке", async () => {
