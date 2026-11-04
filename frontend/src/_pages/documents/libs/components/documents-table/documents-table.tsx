@@ -182,9 +182,9 @@ type Properties = {
   query: DocumentsQuery;
   page: number;
   // Where the "New document" row leads: a new draft's address. The server
-  // builds it (a fresh draft id) and hands it down: made in this client
-  // component's render, `crypto.randomUUID()` would give the server's HTML
-  // and the browser two hrefs (a hydration error).
+  // builds it (a fresh draft id) and hands it down: a draft id
+  // made in this client component's render would give the server's HTML and
+  // the browser two hrefs (a hydration error), so the table makes no id.
   newDocumentPath: string;
 };
 

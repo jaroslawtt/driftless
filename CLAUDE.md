@@ -228,7 +228,31 @@ property icon (`DOCUMENTS_COLUMN_ICONS`: `type` for "Name", `user`, `key`,
 `hash`, `calendar`, `clock`; `aria-hidden` inside the heading's button, so
 a heading is still read as "Name", "Access"). A row is 40px, and 52px on
 Trash, whose "Deleted" holds two lines; "Owner" is 190px, "Access" 120px,
-and `min-width` counts both.
+and `min-width` counts both. A row has three more behaviours (ticket
+documents-redesign/05, ADR-0015, decisions 5 and 6). "Open": after the
+title and its badges a second `Link` to the same document, `ml-auto`, with
+`tabIndex={-1}` and `aria-hidden="true"`, so the title stays the row's one
+link and its name; it shows on hover over the row and while the title has
+keyboard focus (`group-has-[a:focus-visible]/row`), and a device that cannot
+hover (`hover: none`) does not draw it at all. The own row's checkbox is
+`opacity-0` until hover, keyboard focus, its own checked state, a selected
+row, or any selection on the page (`isSelectionActive` on the row, from
+`selectedIds.size > 0`, written as `data-selecting="true"`, so every own
+row's checkbox shows while one is selected), and always on a device that
+cannot hover; it stays in the accessibility tree and the Tab order, only its
+look hides ("Select all" always shows; a shared row has no checkbox).
+"New document": under the rows of "All documents" only, on every page and
+also while a filter or search is set, a `tfoot` (shadcn `TableFooter`, its
+fill and top border replaced by a `border-muted` line) with one row, an
+empty selection cell and a cell over the other columns (`colSpan` from the
+visible columns) holding a `Link` with the `plus` icon (`aria-hidden`) to a
+new draft. It is no row of the list: "Select all", the row count of `tbody`
+and the selection never see it. The server builds its path
+(`getNewDocumentPath(crypto.randomUUID())` in `documents.tsx`) and hands it
+to the table as `newDocumentPath`: `DocumentsTable` is a client component,
+and a `crypto.randomUUID()` in its render would give the server's HTML and
+the browser two hrefs (a hydration error); a test holds that the table never
+calls it.
 Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 «Решения»): the sidebar's field (`SidebarSearch`,
 `frontend/src/libs/components/sidebar-search/`, a client component
