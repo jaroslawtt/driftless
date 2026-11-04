@@ -1016,6 +1016,9 @@ describe("DocumentsTable: действия только над своими ст
   });
 });
 
+// Видимость (opacity, display) здесь проверяется только по классам и
+// атрибутам: jsdom не загружает CSS. Настоящую видимость и настоящий Tab
+// закрывает проверка в браузере из «Результата» тикета (Playwright).
 describe("DocumentsTable: «Open», флажок при наведении, строка «New document» (documents-redesign/05)", () => {
   const getRow = (title: string): HTMLElement => {
     const row = screen.getByRole("link", { name: title }).closest("tr");
@@ -1105,7 +1108,7 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
       expect(open).toHaveClass("ml-auto");
     });
 
-    it("в порядке Tab строки: флажок, название, «…» — «Open» не получает фокуса", () => {
+    it("порядок tabbable-элементов строки по DOM: флажок, название, «…»; «Open» с tabindex=-1 в него не входит (настоящий Tab проверен в браузере)", () => {
       renderTable();
 
       const row = getRow("Document 1");
@@ -1152,6 +1155,9 @@ describe("DocumentsTable: «Open», флажок при наведении, ст
       expect(checkbox).toHaveClass("opacity-0");
       expect(checkbox).toHaveClass("group-hover/row:opacity-100");
       expect(checkbox).toHaveClass("focus-visible:opacity-100");
+      // Любой фокус, и после щелчка мыши: иначе сфокусированный флажок
+      // остался бы невидимым, а Space его переключает.
+      expect(checkbox).toHaveClass("focus:opacity-100");
       expect(checkbox).toHaveClass("data-[state=checked]:opacity-100");
       expect(checkbox).toHaveClass(
         "group-data-[state=selected]/row:opacity-100",

@@ -5409,6 +5409,10 @@ describe("DocumentsPage: строка «New document» в таблице (docume
     expect(inTable.getAttribute("href")).toMatch(NEW_DOCUMENT_HREF);
     expect(inSidebar.getAttribute("href")).toMatch(NEW_DOCUMENT_HREF);
     expect(inTable).not.toBe(inSidebar);
+    // У каждой ссылки свой черновик (свой uuid).
+    expect(inTable.getAttribute("href")).not.toBe(
+      inSidebar.getAttribute("href"),
+    );
     expect(inTable.closest("tfoot")).not.toBeNull();
   });
 
@@ -5458,42 +5462,43 @@ describe("DocumentsPage: строка «New document» в таблице (docume
     }
   });
 
-  it("путь приходит свойством: тот же href в HTML сервера и после hydration, без ошибок hydration", async () => {
+  // Этот тест проверяет только совпадение href строки в HTML сервера и после
+  // hydration. Что таблица сама не строит путь (randomUUID в её рендере дал бы
+  // расхождение), держит отдельный тест таблицы «таблица не строит путь сама»:
+  // здесь randomUUID замокан одним значением (боковая панель тоже зовёт его на
+  // каждый рендер), поэтому такая правка этот тест не краснит.
+  it("href строки «New document» в HTML сервера и после hydration один и тот же, без ошибок hydration", async () => {
     stubBackend(makeDocuments(12));
 
-    // Боковая панель — серверный компонент и зовёт randomUUID на каждый свой
-    // рендер; здесь он идёт и на сервере, и при hydration, поэтому id
-    // постоянный. Путь таблицы это не прячет: он считан один раз в
-    // DocumentsPage, а таблица randomUUID не зовёт (свой тест таблицы).
-    const randomUUID = vi
-      .spyOn(crypto, "randomUUID")
-      .mockReturnValue("7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d");
-    const page = await DocumentsPage(pageProperties({ view: "table" }));
-    const html = renderToString(page);
-    const serverContainer = document.createElement("div");
-
-    serverContainer.innerHTML = html;
-
-    const serverHref = serverContainer
-      .querySelector("tfoot a")
-      ?.getAttribute("href");
-
-    expect(serverHref).toMatch(NEW_DOCUMENT_HREF);
-
+    const randomUUID = vi.spyOn(crypto, "randomUUID");
+    const consoleError = vi.spyOn(console, "error");
     const container = document.createElement("div");
-    const onRecoverableError = vi.fn();
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-
-    container.innerHTML = html;
-    document.body.append(container);
-
-    const root = await act(async () =>
-      Promise.resolve(hydrateRoot(container, page, { onRecoverableError })),
-    );
+    let root: ReturnType<typeof hydrateRoot> | null = null;
 
     try {
+      randomUUID.mockReturnValue("7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d");
+      consoleError.mockImplementation(() => undefined);
+
+      const page = await DocumentsPage(pageProperties({ view: "table" }));
+      const html = renderToString(page);
+      const serverContainer = document.createElement("div");
+
+      serverContainer.innerHTML = html;
+
+      const serverHref = serverContainer
+        .querySelector("tfoot a")
+        ?.getAttribute("href");
+
+      expect(serverHref).toMatch(NEW_DOCUMENT_HREF);
+
+      const onRecoverableError = vi.fn();
+
+      container.innerHTML = html;
+      document.body.append(container);
+      root = await act(async () =>
+        Promise.resolve(hydrateRoot(container, page, { onRecoverableError })),
+      );
+
       expect(container.querySelector("tfoot a")).toHaveAttribute(
         "href",
         serverHref,
@@ -5501,9 +5506,13 @@ describe("DocumentsPage: строка «New document» в таблице (docume
       expect(onRecoverableError).not.toHaveBeenCalled();
       expect(consoleError).not.toHaveBeenCalled();
     } finally {
-      act(() => {
-        root.unmount();
-      });
+      const mounted = root;
+
+      if (mounted) {
+        act(() => {
+          mounted.unmount();
+        });
+      }
       container.remove();
       consoleError.mockRestore();
       randomUUID.mockRestore();

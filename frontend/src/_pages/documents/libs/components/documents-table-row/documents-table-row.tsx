@@ -100,7 +100,7 @@ const DocumentsTableRow: FC<Properties> = ({
               onSelectedChange(document.id, checked === true);
             }}
             data-selecting={isSelectionActive ? "true" : undefined}
-            className="size-[15px] opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus-visible:opacity-100 data-[selecting=true]:opacity-100 data-[state=checked]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="size-[15px] opacity-0 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 focus:opacity-100 focus-visible:opacity-100 data-[selecting=true]:opacity-100 data-[state=checked]:opacity-100 [@media(hover:none)]:opacity-100"
           />
         )}
       </TableCell>
@@ -126,7 +126,9 @@ const DocumentsTableRow: FC<Properties> = ({
               from a screen reader and out of the Tab order, so the title
               stays the row's one link and its name. Shown on hover and
               while the title has keyboard focus; a device that cannot hover
-              has no use for it (the title is the link). */}
+              has no use for it (the title is the link). At `opacity-0` it
+              still takes its room (about 40px of "Name"): on purpose, so
+              nothing shifts when it appears on hover. */}
           <Link
             href={document.href}
             tabIndex={-1}
