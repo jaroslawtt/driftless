@@ -25,29 +25,18 @@ describe("getDocumentColor", () => {
     expect([...seen].toSorted()).toEqual([...DOCUMENT_COLORS].toSorted());
   });
 
-  it("известные id дают известные ключи: FNV-1a, как у цвета присутствия", () => {
-    // Значения посчитаны отдельно от помощника: FNV-1a по кодам UTF-16,
-    // остаток от деления на восемь.
-    const fnv = (text: string): number => {
-      let hash = 0x81_1c_9d_c5;
-
-      for (const character of text) {
-        hash ^= character.charCodeAt(0);
-        hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
-      }
-
-      return hash;
-    };
-
-    // Сорок id подряд: один случайный совпал бы с ответом на любой хеш
-    // с вероятностью 1/8.
-    for (let index = 0; index < 40; index += 1) {
-      const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-
-      expect(getDocumentColor(id)).toBe(DOCUMENT_COLORS[fnv(id) % 8]);
-    }
-
-    expect(getDocumentColor("")).toBe(DOCUMENT_COLORS[0x81_1c_9d_c5 % 8]);
+  it.each([
+    ["00000000-0000-4000-8000-000000000000", "teal"],
+    ["00000000-0000-4000-8000-000000000001", "purple"],
+    ["3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b", "indigo"],
+    ["ffffffff-ffff-4fff-bfff-ffffffffffff", "red"],
+    ["a", "orange"],
+  ])("id %s — ключ %s, записанный заранее", (id, expected) => {
+    // Ответы посчитаны отдельно от помощника, скриптами на node и на
+    // python (FNV-1a по кодам UTF-16, остаток от деления на восемь), и
+    // вставлены как есть: другой хеш, другая смесь или другой порядок
+    // палитры дают другой ключ.
+    expect(getDocumentColor(id)).toBe(expected);
   });
 
   it("палитра — восемь ключей", () => {

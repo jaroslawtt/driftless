@@ -81,9 +81,14 @@ type Properties = {
 // SharedByLabel, no "Shared" badge: the tile is narrow, and the group below
 // carries it.
 //
-// The list scrolls inside itself, `overflow-x-auto`; a focus on a tile past
-// the edge scrolls it into view. Its padding and equal negative margin leave
-// the ring and the hover shadow room, since a scroll container clips both.
+// The list scrolls inside itself, `overflow-x-auto`, and a scroll container
+// clips whatever is drawn outside its padding box. So the list has 12px of
+// padding and an equal negative margin, which keeps the tiles where they were
+// and leaves room for the 3px focus ring and for the hover shadow, which is
+// `0 2px 8px` here (at most 10px below a tile), lighter than DocumentTile's
+// `0 4px 14px`, since 14px of blur and 4px of offset would not fit in 12px.
+// A focus on a tile past the edge scrolls it into view with 16px to spare
+// (`scroll-px-4`), so the ring never sits against the edge.
 //
 // Contrast: the letter on its square, 4.52:1 or more on every colour (the
 // figures are in globals.css beside the tokens); the title on the white tile
@@ -99,7 +104,7 @@ const RecentStrip: FC<Properties> = ({ documents, owner }) => {
         />
         <SectionHeading id={HEADING_ID}>Recent</SectionHeading>
       </div>
-      <ul className="-m-1.5 grid auto-cols-[168px] grid-flow-col gap-3 overflow-x-auto p-1.5">
+      <ul className="-m-3 grid auto-cols-[168px] grid-flow-col gap-3 overflow-x-auto scroll-px-4 p-3">
         {documents.slice(0, DOCUMENTS_RECENT_COUNT).map((document) => {
           const color = COLOR_CLASSES[getDocumentColor(document.id)];
 
@@ -107,7 +112,7 @@ const RecentStrip: FC<Properties> = ({ documents, owner }) => {
             <li
               key={document.id}
               data-slot="recent-tile"
-              className="group/tile relative flex flex-col rounded-[10px] border bg-background before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_4px_14px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
+              className="group/tile relative flex flex-col rounded-[10px] border bg-background before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_2px_8px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
             >
               <div
                 className={`relative h-[52px] rounded-t-[9px] bg-linear-135 to-background ${color.band}`}

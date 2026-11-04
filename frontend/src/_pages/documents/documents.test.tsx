@@ -898,8 +898,14 @@ describe("DocumentsPage", () => {
           within(nav).getByRole("link", { current: "page" }),
         ).toHaveAccessibleName("All documents, 12");
         expect(within(nav).queryByText("Shared with me")).toBeNull();
-        // В карточном виде документ стоит и в полосе Recent, и в группе.
-        expect(screen.getAllByText("Shared document 2")[0]).toBeVisible();
+        // В карточном виде документ стоит и в полосе Recent, и в группе;
+        // в таблице групп нет.
+        const container =
+          searchParameters.view === "table"
+            ? screen.getByRole("table")
+            : screen.getByRole("region", { name: "Today" });
+
+        expect(within(container).getByText("Shared document 2")).toBeVisible();
         // Ссылки экрана ведут уже без tab.
         expect(
           screen.getByRole("link", { name: "Table view" }),
@@ -5286,6 +5292,18 @@ describe("полоса Recent (documents-redesign/03)", () => {
     expect(screen.queryByRole("region", { name: "Recent" })).toBeNull();
     expect(getListRequestUrls(fetchMock)).toHaveLength(1);
   });
+
+  it.each([
+    ["q=%20", { q: " " }],
+    ["q= (пустой)", { q: "" }],
+  ])(
+    "?%s: страница отбрасывает пустой q — полоса есть",
+    async (_, searchParameters) => {
+      await renderSignedIn(searchParameters, makeDocuments(12));
+
+      expect(getStrip()).toBeInTheDocument();
+    },
+  );
 
   it("?sort=edited-desc — порядок по умолчанию: полоса есть", async () => {
     await renderSignedIn({ sort: "edited-desc" }, makeDocuments(12));
