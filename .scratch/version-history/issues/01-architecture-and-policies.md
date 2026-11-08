@@ -59,11 +59,15 @@ ADR содержит проверяемую таблицу: два онлайн-
 
 - [ ] Владелец принял ADR; предложения явно подтверждены или заменены.
 - [ ] Выбранный протокол покрывает базу, комнату, подключение, Undo и локальные копии.
+  - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
 - [ ] Числовые параметры обоснованы; нет неограниченной автоматической истории.
+  - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
 - [ ] Матрица отказов и границы транзакции однозначны; последующие тикеты
   не требуют самостоятельно выбирать несовместимые способы восстановления.
+  - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
 - [ ] Зафиксированы связь с offline-first и изменения документации без
   изменения текста старых принятых решений.
+  - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
 
 ## Результат
 
@@ -76,3 +80,7 @@ ADR содержит проверяемую таблицу: два онлайн-
 - Проверка существующего приложения: GATE_SCOPE=all, gate fast — exit 0
   с явной строкой green (lint, typecheck, test). Это не проверка будущей
   реализации протокола: в тикете изменяются только документы.
+- Независимое ревью: VERIFIED, замечаний нет; документ покрывает критерии 2–5.
+  Повторный gate fast по всему проекту, форма HANDOFF, privacy и diff — exit 0.
+  Act on: нет; Consider: нет; Noted: нет; Dismissed: нет.
+  Review depth: low (в профиле нет review.depth.wave); Review tokens: не измерены.
