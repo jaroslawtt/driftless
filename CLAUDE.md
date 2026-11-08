@@ -1151,6 +1151,9 @@ hands both the static HTML and the editor the document with the empty last
 paragraph StarterKit's `TrailingNode` keeps after a final divider, callout,
 table, code block, list or heading (`addTrailingParagraph`), so neither the
 mount nor the first click adds a line, and that click is no edit to save);
+the keyed collaborative workspace preserves the reader's latest scroll offset
+when first sync replaces the pending workspace, and a different document starts
+with its own offset.
 the extension list is
 `libs/extensions/get-document-extensions.ts`; the content is the document's
 Tiptap JSON from `GET /documents/:id` (`getDocument`,
@@ -1203,6 +1206,9 @@ reading the scheme; the backend runs the same function before a save),
 both in the toolbar field and in `DocumentLink`, whose `target` and `rel` are
 fixed whatever pasted HTML says. The
 toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar).
+Its block-type trigger reserves the widest choice in the current font, so
+pending-to-live labels and subsequent block-type choices do not move the tools
+beside it; the hidden sizing labels are excluded from its accessible name.
 Inserting blocks (ADR-0009, decision 6; ticket rich-text/01, its
 «Решения»). `DOCUMENT_INSERT_ITEMS` (`libs/constants/`, `as const`: `id`,
 `label`, `keywords`, `icon` — an `Icon` name — and `command(chain)`, which

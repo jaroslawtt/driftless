@@ -10,7 +10,7 @@ import {
   useEditor,
   useEditorState,
 } from "@tiptap/react";
-import { type FC, type ReactNode, useEffect, useState } from "react";
+import { type FC, type ReactNode, type Ref, useEffect, useState } from "react";
 import { type Awareness } from "y-protocols/awareness";
 import { type Doc } from "yjs";
 import {
@@ -74,6 +74,9 @@ type Properties = {
   // own: the new document's design sets it lower and spaces its title
   // differently.
   className?: string;
+  // Shared by the pending and live workspaces when their scroll position
+  // must survive the first collaboration sync.
+  scrollAreaRef?: Ref<HTMLDivElement> | undefined;
 };
 
 const getHeading = (document: Node): string | null => {
@@ -120,6 +123,7 @@ type FrameProperties = Pick<
   isEditable: boolean;
   renderEmptyState?: Properties["renderEmptyState"] | undefined;
   className?: string | undefined;
+  scrollAreaRef?: Properties["scrollAreaRef"];
 };
 
 type StaticWorkspace = {
@@ -163,6 +167,7 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
   isEditable,
   renderEmptyState,
   className,
+  scrollAreaRef,
 }) => {
   // Reads the `editor` variable rather than the snapshot's, for the reason
   // given in FormattingToolbar: the snapshot lags one transaction behind a
@@ -185,6 +190,7 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
         />
       )}
       <div
+        ref={scrollAreaRef}
         className={cn(
           "flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10",
           className,
@@ -239,6 +245,7 @@ const DocumentWorkspace: FC<Properties> = ({
   renderEmptyState,
   className,
   collaboration,
+  scrollAreaRef,
 }) => {
   // Access is read once, like the rest of the editor's setup: a change of
   // role reaches the page as a new key, so a new workspace (DocumentEditor).
@@ -308,6 +315,7 @@ const DocumentWorkspace: FC<Properties> = ({
       isEditable={isEditable}
       renderEmptyState={renderEmptyState}
       className={className}
+      scrollAreaRef={scrollAreaRef}
     />
   );
 };
@@ -320,6 +328,7 @@ type PendingProperties = Pick<
   | "editedLabel"
   | "renderEmptyState"
   | "title"
+  | "scrollAreaRef"
 > & {
   isEditable: boolean;
 };
@@ -337,6 +346,7 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
   isEditable,
   renderEmptyState,
   className,
+  scrollAreaRef,
 }) => {
   const [extensions] = useState(() => {
     return getDocumentExtensions(editedLabel, { isEditable });
@@ -358,6 +368,7 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
       isEditable={isEditable}
       renderEmptyState={renderEmptyState}
       className={className}
+      scrollAreaRef={scrollAreaRef}
     />
   );
 };
