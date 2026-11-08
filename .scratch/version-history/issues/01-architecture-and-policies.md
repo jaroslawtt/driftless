@@ -1,7 +1,8 @@
 # 01 — Модель истории и протокол восстановления (docs)
 
 Type: task
-Status: claimed 2026-11-08T22:44Z
+Status: done 2026-11-08T22:46Z
+PR: #95
 Branch: version-history/01
 Blocked by: —
 Source: запрос владельца 2026-11-08; ../spec.md; ADR-0010 и ADR-0014
@@ -56,24 +57,27 @@ ADR содержит проверяемую таблицу: два онлайн-
 ## Критерии приёмки
 
 - [x] Владелец принял ADR; предложения явно подтверждены или заменены.
-  - evidence: owner accepted ADR-0017 on 2026-11-09: «так, імплментуй».
   - evidence: owner-check pass · Owner accepted ADR-0017 in chat on 2026-11-09: yes, implement · mac dev · 78711900ace33cbc9b17a6a6db4770c5755fa122
-- [ ] Выбранный протокол покрывает базу, комнату, подключение, Undo и локальные копии.
+- [x] Выбранный протокол покрывает базу, комнату, подключение, Undo и локальные копии.
   - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
-- [ ] Числовые параметры обоснованы; нет неограниченной автоматической истории.
+  - evidence: commit pass · ADR-0017 documentation merged in PR #95; document-level criterion reviewed VERIFIED; implementation deferred · - - · 486b548c110ca2c3e10f4fb9d781bae285b9b66a
+- [x] Числовые параметры обоснованы; нет неограниченной автоматической истории.
   - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
-- [ ] Матрица отказов и границы транзакции однозначны; последующие тикеты
+  - evidence: commit pass · ADR-0017 documentation merged in PR #95; document-level criterion reviewed VERIFIED; implementation deferred · - - · 486b548c110ca2c3e10f4fb9d781bae285b9b66a
+- [x] Матрица отказов и границы транзакции однозначны; последующие тикеты
   не требуют самостоятельно выбирать несовместимые способы восстановления.
   - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
-- [ ] Зафиксированы связь с offline-first и изменения документации без
+  - evidence: commit pass · ADR-0017 documentation merged in PR #95; document-level criterion reviewed VERIFIED; implementation deferred · - - · 486b548c110ca2c3e10f4fb9d781bae285b9b66a
+- [x] Зафиксированы связь с offline-first и изменения документации без
   изменения текста старых принятых решений.
   - evidence: review pass · PR #95 independent document review VERIFIED; future implementation not runtime-verified · - - · 726bb7b7dc3fbb18e2e89213a390107db7d79712
+  - evidence: commit pass · ADR-0017 documentation merged in PR #95; document-level criterion reviewed VERIFIED; implementation deferred · - - · 486b548c110ca2c3e10f4fb9d781bae285b9b66a
 
 ## Результат
 
 - Подготовлен ADR-0017 в [PR #95](https://github.com/jaroslawtt/driftless/pull/95)
   со статусом «принято владельцем 2026-11-09». Первый критерий выполнен;
-  PR #95 ожидает слияния перед запуском последующих тикетов.
+  PR #95 влит 2026-11-09, commit 486b548; последующие тикеты могут начинаться.
 - Владелец подтвердил: автоматические и именованные версии,
   восстановление владельцем, доступ к истории с начала текущего членства,
   поколение документа и числовые лимиты. Обоснования и матрица сбоев — в ADR.
