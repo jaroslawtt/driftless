@@ -1,7 +1,7 @@
 "use client";
 import { DocumentAccess } from "@shared/index";
 import { type JSONContent } from "@tiptap/react";
-import { type FC } from "react";
+import { type FC, useCallback, useRef } from "react";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
@@ -48,6 +48,25 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
   const isEditable =
     access !== DocumentAccess.VIEWER &&
     (collaboration === null || !isCollaborationFinal(collaboration.status));
+  const scrollOffsetReference = useRef(0);
+  const preserveScrollPosition = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element === null) {
+        return;
+      }
+
+      element.scrollTop = scrollOffsetReference.current;
+
+      // Sync replaces the pending workspace, including its scroll element.
+      // Capture the latest position at detach, so scrolling while the room
+      // connects is preserved. The page's document key resets this reference
+      // on navigation; an intentional editor autofocus can still scroll later.
+      return () => {
+        scrollOffsetReference.current = element.scrollTop;
+      };
+    },
+    [],
+  );
 
   if (collaboration === null || !collaboration.isSynced) {
     return (
@@ -57,6 +76,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
         createdLabel={createdLabel}
         content={content}
         isEditable={isEditable}
+        scrollAreaRef={preserveScrollPosition}
       />
     );
   }
@@ -69,6 +89,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
       content={content}
       isEditable={isEditable}
       autofocus={isTextFocusRequested}
+      scrollAreaRef={preserveScrollPosition}
       collaboration={{
         document: yDocument,
         presence,

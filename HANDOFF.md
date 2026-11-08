@@ -184,11 +184,10 @@
 - Эпик `documents-redesign` (ADR-0015, тикеты 01–05, PR #83): редизайн экрана Documents.
   Все пять тикетов влиты, 5/5 (PR #87–#92; 05 — «Open», флажок, строка «New document»).
   Не решено: окно 375px, панель 248px, как до эпика; остальные долги — в ADR-0015, «Уточнение 2026-11-07».
-- Другие эпики на потом: диалог «New document» из макета, изображения, экран
-  Version history, «Leave document» для участника, полнотекстовый поиск, CI в GitHub
-  Actions, оптимизация нагрузки комнаты из тикета collaboration-debt/04.
-- В `.claude/worktrees/` остался `review-documents-02-design` (detached HEAD) — удалить,
-  если владелец не против.
+- `editor-polish/03` — PR #93: стабильная ширина типа блока и сохранение прокрутки при sync; независимая проверка VERIFIED, gate/build exit 0. Открытие авторизованного документа не проверено; автоматическое слияние ждёт согласования CI в профиле (workflow отсутствует).
+- Другие эпики на потом: диалог «New document», изображения, Version history,
+  «Leave document», полнотекстовый поиск, CI, нагрузка комнаты (collaboration-debt/04).
+- В `.claude/worktrees/` остался `review-documents-02-design` (detached HEAD) — удалить, если владелец не против.
 
 ## Где остальное
 

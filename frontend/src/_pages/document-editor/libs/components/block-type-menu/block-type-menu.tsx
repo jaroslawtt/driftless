@@ -88,7 +88,23 @@ const BlockTypeMenu: FC<Properties> = ({ editor, blockType }) => {
               "px-2.5 text-[12.5px] font-normal text-foreground-700",
             )}
           >
-            {current.label}
+            <span className="grid">
+              {/* Reserve the widest choice in the current font, including
+                  before the editor mounts. Invisible choices stay out of
+                  the accessible name and never move neighbouring tools. */}
+              {BLOCK_TYPES.map(({ value, label }) => (
+                <span
+                  key={value}
+                  aria-hidden="true"
+                  className="invisible col-start-1 row-start-1"
+                >
+                  {label}
+                </span>
+              ))}
+              <span className="col-start-1 row-start-1 text-left">
+                {current.label}
+              </span>
+            </span>
           </Button>
         </DropdownMenuTrigger>
       </Toolbar.Button>
