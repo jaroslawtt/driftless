@@ -9,6 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
+Planned version history: [ADR-0017](docs/adr/0017-document-version-history.md)
+proposes immutable content versions and restoration into a new collaboration
+generation. Owner confirmation is pending. No history API, storage migration,
+restore operation or generation protocol has been implemented by this document.
+
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
