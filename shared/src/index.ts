@@ -1,5 +1,23 @@
 export { ApiPath } from "./libs/enums/enums";
 export {
+  DocumentVersionKind,
+  DocumentVersionLimit,
+  DocumentVersionsApiPath,
+  documentVersionCreateValidationSchema,
+  documentVersionDeleteValidationSchema,
+  documentVersionDetailValidationSchema,
+  documentVersionListValidationSchema,
+  documentVersionListQueryValidationSchema,
+  documentVersionMetadataValidationSchema,
+  type DocumentVersionCreateRequestDto,
+  type DocumentVersionDeleteRequestDto,
+  type DocumentVersionDetailResponseDto,
+  type DocumentVersionListResponseDto,
+  type DocumentVersionListQueryDto,
+  type DocumentVersionMetadataDto,
+  type DocumentVersionKindValue,
+} from "./packages/document-versions/document-versions";
+export {
   AuthApiPath,
   type AuthMeResponseDto,
   authMeResponseValidationSchema,

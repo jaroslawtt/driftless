@@ -149,7 +149,7 @@ class DocumentSharingRepository {
   }
 
   // Joins the user to the document of the link with `token` (ADR-0008,
-  // decision 3), in one statement: a new member gets the link's role, a
+  // decision 3), in one statement under the parent document lock: a new member gets the link's role, a
   // member keeps the higher of their role and the link's, so a link never
   // lowers a role. Returns null and writes nothing when no link has the
   // token, the user owns the document or it is in Trash (ADR-0011,
@@ -167,13 +167,18 @@ class DocumentSharingRepository {
       documentId: string;
       role: DocumentRoleValue;
     }>(sql`
-      insert into ${documentMemberModel} (document_id, user_id, role)
-      select ${documentShareLinkModel.documentId}, ${userId}::uuid, ${documentShareLinkModel.role}
-      from ${documentShareLinkModel}
-      inner join ${documentModel} on ${documentModel.id} = ${documentShareLinkModel.documentId}
-      where ${documentShareLinkModel.token} = ${token}
-        and ${documentModel.ownerId} <> ${userId}::uuid
-        and ${documentModel.trashedAt} is null
+      with locked_document as materialized (
+        select ${documentModel.id} as id, ${documentModel.lastHistorySequence} as sequence,
+          ${documentShareLinkModel.role} as role
+        from ${documentModel}
+        inner join ${documentShareLinkModel} on ${documentModel.id} = ${documentShareLinkModel.documentId}
+        where ${documentShareLinkModel.token} = ${token}
+          and ${documentModel.ownerId} <> ${userId}::uuid
+          and ${documentModel.trashedAt} is null
+        for update of ${documentModel}
+      )
+      insert into ${documentMemberModel} (document_id, user_id, role, history_floor)
+      select id, ${userId}::uuid, role, sequence + 1 from locked_document
       on conflict (document_id, user_id) do update
         set role = case
           when ${documentMemberModel}.role = ${DocumentRole.EDITOR}

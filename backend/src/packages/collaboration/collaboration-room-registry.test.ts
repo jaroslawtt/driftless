@@ -273,6 +273,174 @@ const change = (
   registry.message(connection, new Uint8Array([1]));
 };
 
+describe("history capture across the collaboration room lifecycle", () => {
+  test("waits for opening and includes accepted buffered changes", async () => {
+    const { connect, registry } = setUp();
+    const connection = connect();
+    change(registry, connection);
+    expect(await registry.captureCurrent(DOCUMENT_ID)).toEqual({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "v1" }] }],
+    });
+  });
+
+  test("captures closing content while an earlier write is in flight", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+    await Bun.sleep(20);
+    const save = repository.saveCollaborationState;
+    let started: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let unblock: () => void = () => {};
+    const release = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    let first = true;
+    spyOn(repository, "saveCollaborationState").mockImplementation(
+      async (write) => {
+        if (first) {
+          first = false;
+          started();
+          await release;
+        }
+        return await save(write);
+      },
+    );
+    change(registry, connection);
+    // leave starts a flush synchronously, before the close-delay timer.
+    registry.leave(connection);
+    await ready;
+    // A second connection still uses the same room while that write waits.
+    const second = connect({ userId: "second" });
+    change(registry, second);
+    const closing = registry.closeAll();
+    const captured = await registry.captureCurrent(DOCUMENT_ID);
+    expect(captured?.content).toEqual([
+      { type: "paragraph", content: [{ type: "text", text: "v2" }] },
+    ]);
+    unblock();
+    await closing;
+    expect(repository.writes.at(-1)?.state).toEqual(new Uint8Array([2]));
+    expect(await registry.captureCurrent(DOCUMENT_ID)).toBeNull();
+  });
+
+  test("keeps capture requests ordered through their history transaction", async () => {
+    const { connect, registry } = setUp();
+    const connection = connect();
+    await Bun.sleep(20);
+    change(registry, connection);
+    let started: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let unblock: () => void = () => {};
+    const release = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    const values: unknown[] = [];
+    const first = registry.withCurrentSnapshot(
+      DOCUMENT_ID,
+      async (snapshot) => {
+        values.push(snapshot());
+        started();
+        await release;
+      },
+    );
+    await ready;
+    change(registry, connection);
+    const second = registry.withCurrentSnapshot(
+      DOCUMENT_ID,
+      async (snapshot) => {
+        values.push(snapshot());
+      },
+    );
+    await Bun.sleep(5);
+    expect(values).toHaveLength(1);
+    unblock();
+    await Promise.all([first, second]);
+    expect(values).toEqual(
+      [1, 2].map((version) => ({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "v" + version }],
+          },
+        ],
+      })),
+    );
+  });
+
+  test("retains failed final writes, then recovers before an unrelated room opens", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+    await Bun.sleep(20);
+    const save = repository.saveCollaborationState;
+    let fail = true;
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const writer = spyOn(
+      repository,
+      "saveCollaborationState",
+    ).mockImplementation(async (write) => {
+      if (fail) throw new Error("temporary database outage");
+      return await save(write);
+    });
+    try {
+      change(registry, connection);
+      await registry.closeAll();
+      expect(repository.writes).toHaveLength(0);
+      expect((await registry.captureCurrent(DOCUMENT_ID))?.content).toEqual([
+        { type: "paragraph", content: [{ type: "text", text: "v1" }] },
+      ]);
+      fail = false;
+      const unrelated = connect({
+        documentId: "00000000-0000-4000-8000-000000000002",
+      });
+      await Bun.sleep(30);
+      expect(unrelated.closes).toEqual([]);
+      expect(repository.writes.at(-1)?.state).toEqual(new Uint8Array([1]));
+      expect(await registry.captureCurrent(DOCUMENT_ID)).toBeNull();
+    } finally {
+      fail = false;
+      writer.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  test("a document-specific failed save does not block unrelated rooms; purge clears retained state", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+    await Bun.sleep(20);
+    const save = repository.saveCollaborationState;
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const writer = spyOn(
+      repository,
+      "saveCollaborationState",
+    ).mockImplementation(async (write) => {
+      if (write.id === DOCUMENT_ID)
+        throw new Error("document-specific save failure");
+      return await save(write);
+    });
+    try {
+      change(registry, connection);
+      await registry.closeAll();
+      const unrelated = connect({
+        documentId: "00000000-0000-4000-8000-000000000002",
+      });
+      await Bun.sleep(30);
+      expect(unrelated.closes).toEqual([]);
+      expect(await registry.captureCurrent(DOCUMENT_ID)).not.toBeNull();
+      await registry.onDocumentsPurged([DOCUMENT_ID]);
+      expect(await registry.captureCurrent(DOCUMENT_ID)).toBeNull();
+    } finally {
+      writer.mockRestore();
+      log.mockRestore();
+    }
+  });
+});
+
 describe("CollaborationRoomRegistry", () => {
   test("two first connections open one room; opening writes nothing", async () => {
     const yjs = createProtocol("yjs");

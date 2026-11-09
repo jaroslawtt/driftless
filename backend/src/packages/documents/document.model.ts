@@ -2,6 +2,7 @@ import { type DocumentContent } from "@shared/index";
 import { sql } from "drizzle-orm";
 import {
   check,
+  bigint,
   customType,
   index,
   integer,
@@ -59,6 +60,10 @@ const documentModel = pgTable(
     // Raised by one on every write of the room: a count of writes, no
     // longer a guard against overwriting (ADR-0010, decisions 5 and 11).
     version: integer("version").notNull().default(1),
+    generation: uuid("generation").notNull().defaultRandom(),
+    lastHistorySequence: bigint("last_history_sequence", { mode: "number" })
+      .notNull()
+      .default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
