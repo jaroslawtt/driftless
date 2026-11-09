@@ -73,20 +73,27 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 
 - [ ] Версия независимо читается; её payload нельзя изменить обычным API.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Список не отдаёт весь контент; пагинация не дублирует и не пропускает записи.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Создание именованной точки фиксирует корректное актуальное состояние.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Доступ и ограничения ADR соблюдаются; чужие версии не раскрываются.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Постоянное удаление не оставляет доступных снимков документа.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Граница membership и owner cleanup защищённых версий соответствуют
   принятому ADR; превышение бюджета не становится необратимой блокировкой restore.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Миграция, контракты, exports, документация и тесты включены;
   штатные проверки проходят с записанными кодами выхода.
   - evidence: gate pass · `gate fast` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 
 ## Результат реализации
 
@@ -140,4 +147,9 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
   recovery, `missing/conflict`, остановка таймера и однократное освобождение.
   Мутант с общим ожиданием recovery и мутант без `destroy` также дали exit 1.
   После восстановления исправленного исходника suite registry: 44 теста,
-  128 проверок, exit 0. Полные проверки и Evidence обновляются на исправленный head.
+  128 проверок, exit 0.
+- На исправленном code head `5712b1dee1c9a4a2c2848de7658ab06f5863bcbe`:
+  `pnpm lint && pnpm typecheck && pnpm test` — exit 0
+  (2026 Vitest, 415 Bun, 2752 Bun assertions). `gate fast` — exit 0,
+  явный `[gate] green (fast)`. Evidence всех семи критериев привязаны к этому SHA.
+  Gate предупреждает о размере registry (1021 строка) и его suite (1237 строк).
