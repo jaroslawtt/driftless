@@ -90,6 +90,8 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 
 ## Результат реализации
 
+- PR реализации: [#97](https://github.com/jaroslawtt/driftless/pull/97);
+  ожидает независимого ревью и слияния, статус claimed.
 - Добавлен домен `document-versions`: независимый нормализованный JSON, версия
   схемы, SHA-256, размер UTF-8, тип, создатель точки и исходный generation.
   Миграция `0011_cool_warstar` получена штатным `db:generate`; snapshot/journal включены.
