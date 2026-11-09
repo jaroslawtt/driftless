@@ -373,7 +373,7 @@ describe("history capture across the collaboration room lifecycle", () => {
     );
   });
 
-  test("retains failed final writes, then recovers before an unrelated room opens", async () => {
+  test("retains failed final writes and recovers when an unrelated room opens", async () => {
     const { connect, registry, repository } = setUp();
     const connection = connect();
     await Bun.sleep(20);
@@ -439,6 +439,141 @@ describe("history capture across the collaboration room lifecycle", () => {
       log.mockRestore();
     }
   });
+  test("a pending recovery does not block unrelated opening or enqueue duplicate retries", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry, repository } = setUp([yjs]);
+    const connection = connect();
+    await Bun.sleep(20);
+    const save = repository.saveCollaborationState;
+    let isFailing = true;
+    let retryCount = 0;
+    let markRetryStarted: () => void = () => {};
+    const retryStarted = new Promise<void>((resolve) => {
+      markRetryStarted = resolve;
+    });
+    let releaseRetry: () => void = () => {};
+    const blockedRetry = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const writer = spyOn(
+      repository,
+      "saveCollaborationState",
+    ).mockImplementation(async (write) => {
+      if (write.id === DOCUMENT_ID) {
+        if (isFailing) throw new Error("temporary save failure");
+        retryCount += 1;
+        markRetryStarted();
+        await blockedRetry;
+      }
+      return await save(write);
+    });
+    const otherIds = [
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003",
+    ];
+    const opened = new Map<string, () => void>();
+    const createRoom = yjs.protocol.createRoom;
+    spyOn(yjs.protocol, "createRoom").mockImplementation((parameters) => {
+      const room = createRoom(parameters);
+      opened.get(parameters.documentId)?.();
+      return room;
+    });
+    try {
+      change(registry, connection);
+      await registry.closeAll();
+      isFailing = false;
+      for (const documentId of otherIds) {
+        const didOpen = new Promise<boolean>((resolve) => {
+          opened.set(documentId, () => resolve(true));
+        });
+        connect({ documentId });
+        await retryStarted;
+        expect(
+          await Promise.race([didOpen, Bun.sleep(500).then(() => false)]),
+        ).toBe(true);
+      }
+      expect(retryCount).toBe(1);
+      const reopened = new Promise<boolean>((resolve) => {
+        opened.set(DOCUMENT_ID, () => resolve(true));
+      });
+      connect({ documentId: DOCUMENT_ID });
+      await Bun.sleep(10);
+      expect(
+        yjs.created.filter(({ documentId }) => documentId === DOCUMENT_ID),
+      ).toHaveLength(1);
+      releaseRetry();
+      expect(
+        await Promise.race([reopened, Bun.sleep(500).then(() => false)]),
+      ).toBe(true);
+      expect(retryCount).toBe(1);
+    } finally {
+      isFailing = false;
+      releaseRetry();
+      await registry.closeAll();
+      writer.mockRestore();
+      log.mockRestore();
+    }
+  });
+
+  for (const outcome of ["missing", "conflict"] as const) {
+    test(`terminal recovery ${outcome} destroys the retained room and stops its timer exactly once`, async () => {
+      const yjs = createProtocol("yjs");
+      let destroys = 0;
+      let ticks = 0;
+      const timers: ReturnType<typeof setInterval>[] = [];
+      const createRoom = yjs.protocol.createRoom;
+      spyOn(yjs.protocol, "createRoom").mockImplementation((parameters) => {
+        const room = createRoom(parameters);
+        const timer = setInterval(() => {
+          ticks += 1;
+        }, 5);
+        timer.unref();
+        timers.push(timer);
+        return {
+          ...room,
+          destroy: () => {
+            destroys += 1;
+            clearInterval(timer);
+            room.destroy();
+          },
+        };
+      });
+      const { connect, registry, repository } = setUp([yjs]);
+      const connection = connect();
+      await Bun.sleep(20);
+      let isFailing = true;
+      const log = spyOn(console, "error").mockImplementation(() => {});
+      const writer = spyOn(
+        repository,
+        "saveCollaborationState",
+      ).mockImplementation(async () => {
+        if (isFailing) throw new Error("failed final save");
+        return outcome;
+      });
+      try {
+        change(registry, connection);
+        await registry.closeAll();
+        expect(destroys).toBe(0);
+        expect(ticks).toBeGreaterThan(0);
+        isFailing = false;
+        await registry.closeAll();
+        expect(destroys).toBe(1);
+        expect(await registry.captureCurrent(DOCUMENT_ID)).toBeNull();
+        const stoppedAt = ticks;
+        await Bun.sleep(20);
+        expect(ticks).toBe(stoppedAt);
+        await registry.closeAll();
+        await registry.onDocumentsPurged([DOCUMENT_ID]);
+        expect(destroys).toBe(1);
+      } finally {
+        isFailing = false;
+        for (const timer of timers) clearInterval(timer);
+        writer.mockRestore();
+        log.mockRestore();
+      }
+    });
+  }
 });
 
 describe("CollaborationRoomRegistry", () => {

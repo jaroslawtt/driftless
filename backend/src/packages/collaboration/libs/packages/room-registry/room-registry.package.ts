@@ -138,6 +138,8 @@ class CollaborationRoomRegistry
 
   private readonly failedClosures = new Map<string, RoomEntry>();
 
+  private readonly recoveringClosures = new Map<string, Promise<void>>();
+
   private readonly connectionEntries = new Map<
     ICollaborationConnection,
     RoomEntry
@@ -309,8 +311,7 @@ class CollaborationRoomRegistry
     for (const id of documentIds) {
       const entry = this.failedClosures.get(id);
       if (entry !== undefined) {
-        this.failedClosures.delete(id);
-        entry.room?.destroy();
+        this.destroyClosedRoom(entry);
       }
       this.closingSnapshots.delete(id);
     }
@@ -544,6 +545,10 @@ class CollaborationRoomRegistry
     isDiscarded = false,
   ): Promise<void> {
     if (entry.isClosed) {
+      if (isDiscarded) {
+        entry.isDirty = false;
+        this.destroyClosedRoom(entry);
+      }
       return;
     }
 
@@ -575,8 +580,7 @@ class CollaborationRoomRegistry
       if (entry.isDirty) {
         this.failedClosures.set(entry.documentId, entry);
       } else {
-        this.closingSnapshots.delete(entry.documentId);
-        entry.room?.destroy();
+        this.destroyClosedRoom(entry);
       }
     })();
 
@@ -586,6 +590,17 @@ class CollaborationRoomRegistry
     if (this.closing.get(entry.documentId) === closed) {
       this.closing.delete(entry.documentId);
     }
+  }
+
+  private destroyClosedRoom(entry: RoomEntry): void {
+    this.forget(entry);
+    if (this.failedClosures.get(entry.documentId) === entry) {
+      this.failedClosures.delete(entry.documentId);
+    }
+    this.closingSnapshots.delete(entry.documentId);
+    const room = entry.room;
+    entry.room = null;
+    room?.destroy();
   }
 
   // The room could not open: every connection is closed with `code`, and a
@@ -693,10 +708,19 @@ class CollaborationRoomRegistry
   ): Promise<void> {
     try {
       await previous;
-      // Retry failed final writes before reading a new room from disk.
-      // An unrelated room may open after its own DB read succeeds; a
-      // document-specific failure must not block other users.
-      await this.recoverClosedRooms();
+      // Only this document's recovery can delay its opening. Other failed
+      // final writes retry in the background, once per document.
+      for (const id of this.failedClosures.keys()) {
+        if (id !== entry.documentId) {
+          void this.recoverClosedRoom(id).catch((error: unknown) => {
+            console.error(
+              "Collaboration could not recover a closed room",
+              toSafeLogEntry(error),
+            );
+          });
+        }
+      }
+      await this.recoverClosedRoom(entry.documentId);
       if (this.failedClosures.has(entry.documentId)) {
         throw new Error(
           "The previous room has changes that could not be saved",
@@ -936,9 +960,7 @@ class CollaborationRoomRegistry
       // Not awaited below: close() waits for this write.
       if (result === "missing") {
         entry.isDirty = false;
-        this.failedClosures.delete(entry.documentId);
-        this.closingSnapshots.delete(entry.documentId);
-        void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED);
+        void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED, true);
 
         return;
       }
@@ -948,8 +970,6 @@ class CollaborationRoomRegistry
       // Reload opens the stored document.
       if (result === "conflict") {
         entry.isDirty = false;
-        this.failedClosures.delete(entry.documentId);
-        this.closingSnapshots.delete(entry.documentId);
         void this.close(entry, CollaborationCloseCode.PROTOCOL_CONFLICT, true);
 
         return;
@@ -971,13 +991,29 @@ class CollaborationRoomRegistry
   }
 
   private async recoverClosedRooms(): Promise<void> {
-    for (const [id, entry] of this.failedClosures) {
-      await this.flush(entry);
-      if (!entry.isDirty && this.failedClosures.get(id) === entry) {
-        this.failedClosures.delete(id);
-        this.closingSnapshots.delete(id);
-        entry.room?.destroy();
-      }
+    await Promise.all(
+      [...this.failedClosures.keys()].map((id) => this.recoverClosedRoom(id)),
+    );
+  }
+
+  private async recoverClosedRoom(id: string): Promise<void> {
+    const pending = this.recoveringClosures.get(id);
+    if (pending !== undefined) {
+      await pending;
+      return;
+    }
+    const entry = this.failedClosures.get(id);
+    if (entry === undefined) return;
+    const recovery = this.flush(entry).then(() => {
+      if (!entry.isDirty && this.failedClosures.get(id) === entry)
+        this.destroyClosedRoom(entry);
+    });
+    this.recoveringClosures.set(id, recovery);
+    try {
+      await recovery;
+    } finally {
+      if (this.recoveringClosures.get(id) === recovery)
+        this.recoveringClosures.delete(id);
     }
   }
 }
