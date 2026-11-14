@@ -23,6 +23,12 @@ import {
 } from "../history-scheduler/history-scheduler";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
+  type IRestoreCoordinator,
+  type RestoreExclusiveAccess,
+  type RestoreRoomState,
+  RestoreStateChangedError,
+} from "~/packages/document-versions/document-versions";
+import {
   type DocumentAccessChange,
   type IDocumentAccessListener,
 } from "~/packages/document-sharing/document-sharing";
@@ -41,7 +47,8 @@ type Constructor = {
   documentRepository: Pick<
     DocumentRepository,
     "findAccessibleCollaborationState" | "saveCollaborationState"
-  >;
+  > &
+    Partial<Pick<DocumentRepository, "findGeneration">>;
   // Automatic history points (ADR-0017, decision 3); without it the
   // registry plans none.
   history?: {
@@ -80,6 +87,21 @@ type RoomEntry = {
   closeTimer: null | Timer;
   connections: Set<ICollaborationConnection>;
   documentId: string;
+  // Content changes accepted since the room was built (ADR-0017, decision
+  // 5): a restore token is bound to it.
+  acceptedChanges: number;
+  // The generation the room was built from; every write is conditional on
+  // it (ADR-0017, decision 4). Null until the room is read.
+  generation: null | string;
+  // Messages that arrived while a restore held the room, per connection,
+  // in order; replayed if the restore did not replace it, dropped if it did.
+  held: Map<ICollaborationConnection, Pending>;
+  // This room's identity: a restore token never survives a new instance.
+  instanceId: string;
+  // After a restore replaced the document: the room accepts and writes
+  // nothing more.
+  isDetached: boolean;
+  isFrozen: boolean;
   // When the oldest change not yet written was accepted (Date.now()).
   firstUnsavedAt: null | number;
   // The version the room was built from while the row has no state yet:
@@ -133,8 +155,14 @@ class CollaborationRoomRegistry
     IDocumentAccessListener,
     IDocumentLifecycleListener,
     ILiveDocumentSource,
+    IRestoreCoordinator,
     ISessionRevocationListener
 {
+  // Documents whose restore is committing: no room opens or accepts a
+  // connection for them meanwhile (a room built from the old row would be
+  // stale the moment the transaction commits).
+  private readonly restoring = new Set<string>();
+
   // By `<documentId>:<userId>`: the upgrade reads the role before Bun opens
   // the connection, and a change in between finds no connection to close;
   // join looks here instead.
@@ -259,6 +287,24 @@ class CollaborationRoomRegistry
     }
   }
 
+  // One document's restore operations (ADR-0017, decisions 4–5): they run
+  // in the same queue as history captures, after the room's accepted
+  // changes are in the row. Throws when they cannot be written.
+  public async exclusive<T>(
+    documentId: string,
+    work: (access: RestoreExclusiveAccess) => Promise<T>,
+  ): Promise<T> {
+    return await this.enqueue(documentId, async () => {
+      await this.settleForRestore(documentId);
+
+      return await work({
+        state: () => this.describeRoom(documentId),
+        replace: async (expected, commit) =>
+          await this.replaceDocument(documentId, expected, commit),
+      });
+    });
+  }
+
   // The document as its room holds it, while the room has accepted a change
   // its last write did not carry; null otherwise, and the row is current.
   public findLive(documentId: string): LiveDocumentObject | null {
@@ -315,11 +361,19 @@ class CollaborationRoomRegistry
     documentId: string,
     callback: (readContent: () => DocumentContent | null) => Promise<T>,
   ): Promise<T> {
-    const previous = this.snapshotRequests.get(documentId) ?? Promise.resolve();
-    const result = previous.then(async () => {
+    return await this.enqueue(documentId, async () => {
       await this.captureCurrent(documentId);
       return await callback(() => this.readCurrentSnapshot(documentId));
     });
+  }
+
+  // One document's captures and restores run one after another.
+  private async enqueue<T>(
+    documentId: string,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const previous = this.snapshotRequests.get(documentId) ?? Promise.resolve();
+    const result = previous.then(task);
     const completed = result.then(
       () => {},
       () => {},
@@ -375,7 +429,28 @@ class CollaborationRoomRegistry
       return;
     }
 
+    // A restore is committing: whatever room this would join or open is
+    // about to be stale. The client reconnects with a new ticket.
+    if (this.restoring.has(documentId)) {
+      connection.close(CollaborationCloseCode.SERVER_RESTART);
+
+      return;
+    }
+
     const existing = this.entries.get(documentId);
+
+    // The connection belongs to another generation than the room's.
+    if (
+      existing?.generation !== null &&
+      existing?.generation !== undefined &&
+      connection.generation !== undefined &&
+      connection.generation !== null &&
+      connection.generation !== existing.generation
+    ) {
+      connection.close(CollaborationCloseCode.GENERATION_CHANGED);
+
+      return;
+    }
 
     if (existing !== undefined && existing.protocol !== protocol) {
       connection.close(CollaborationCloseCode.PROTOCOL_CONFLICT);
@@ -453,7 +528,13 @@ class CollaborationRoomRegistry
   ): void {
     const entry = this.connectionEntries.get(connection);
 
-    if (entry === undefined) {
+    if (entry === undefined || entry.isDetached) {
+      return;
+    }
+
+    if (entry.isFrozen) {
+      this.hold(entry, connection, message);
+
       return;
     }
 
@@ -693,6 +774,190 @@ class CollaborationRoomRegistry
     );
   }
 
+  private describeRoom(documentId: string): RestoreRoomState {
+    const entry = this.entries.get(documentId);
+
+    // A room still opening is a room too: it will hold the row it reads.
+    return entry === undefined || entry.isClosed
+      ? { acceptedChanges: 0, instanceId: null }
+      : { acceptedChanges: entry.acceptedChanges, instanceId: entry.instanceId };
+  }
+
+  // Everything the room accepted is in the row, or this throws: a closing
+  // room is awaited, a failed final write retried, an opening finished and
+  // the open room flushed.
+  private async settleForRestore(documentId: string): Promise<void> {
+    await this.closing.get(documentId);
+    await this.recoverClosedRoom(documentId);
+
+    if (this.failedClosures.has(documentId)) {
+      throw new Error("The previous room has changes that could not be saved");
+    }
+
+    const entry = this.entries.get(documentId);
+
+    if (entry === undefined) {
+      return;
+    }
+
+    await entry.opening;
+
+    if (entry.room !== null && !entry.isClosed) {
+      await this.flush(entry);
+
+      if (entry.isDirty) {
+        throw new Error("The room has changes not yet saved");
+      }
+    }
+  }
+
+  // Holds the room while `commit` runs, then detaches it if the document
+  // was replaced (ADR-0017, decision 5, steps 3–5). A room that accepted a
+  // change, or a room that appeared, since `expected` was read is a
+  // RestoreStateChangedError: the change would be erased by the replacement.
+  private async replaceDocument<T>(
+    documentId: string,
+    expected: RestoreRoomState,
+    commit: () => Promise<{ replaced: boolean; value: T }>,
+  ): Promise<T> {
+    const entry = this.entries.get(documentId);
+    const live = this.describeRoom(documentId);
+
+    if (
+      live.instanceId !== expected.instanceId ||
+      live.acceptedChanges !== expected.acceptedChanges ||
+      (entry !== undefined && (entry.room === null || entry.isDirty))
+    ) {
+      throw new RestoreStateChangedError();
+    }
+
+    this.restoring.add(documentId);
+
+    if (entry !== undefined) {
+      entry.isFrozen = true;
+    }
+
+    try {
+      let result: { replaced: boolean; value: T };
+
+      try {
+        result = await commit();
+      } catch (error: unknown) {
+        await this.settleFailedCommit(documentId, entry);
+
+        throw error;
+      }
+
+      if (entry !== undefined) {
+        if (result.replaced) {
+          await this.detach(entry);
+        } else {
+          this.release(entry);
+        }
+      }
+
+      return result.value;
+    } finally {
+      this.restoring.delete(documentId);
+    }
+  }
+
+  // The commit threw: the transaction may or may not have committed (a
+  // lost answer after COMMIT looks the same as a rollback). The row's
+  // generation tells. Unchanged: the room goes on and its held messages are
+  // applied. Changed, or not readable: the room is closed for a retryable
+  // reconnect, and every write it still attempts is conditional on its
+  // generation, so a stale one lands nowhere.
+  private async settleFailedCommit(
+    documentId: string,
+    entry: RoomEntry | undefined,
+  ): Promise<void> {
+    if (entry === undefined) {
+      return;
+    }
+
+    let current: null | string = null;
+
+    try {
+      current =
+        (await this.documentRepository.findGeneration?.(documentId)) ?? null;
+    } catch (error: unknown) {
+      console.error(
+        "Collaboration could not read a generation",
+        toSafeLogEntry(error),
+      );
+    }
+
+    if (current !== null && current === entry.generation) {
+      this.release(entry);
+
+      return;
+    }
+
+    entry.isFrozen = false;
+    entry.held.clear();
+    await this.close(
+      entry,
+      current === null
+        ? CollaborationCloseCode.SERVER_RESTART
+        : CollaborationCloseCode.GENERATION_CHANGED,
+      current !== null,
+    );
+  }
+
+  private async detach(entry: RoomEntry): Promise<void> {
+    entry.isDetached = true;
+    entry.isFrozen = false;
+    entry.held.clear();
+    await this.close(entry, CollaborationCloseCode.GENERATION_CHANGED, true);
+  }
+
+  // The restore did not replace the document: the messages that waited go to
+  // the room in their order.
+  private release(entry: RoomEntry): void {
+    entry.isFrozen = false;
+
+    const held = [...entry.held];
+
+    entry.held.clear();
+
+    if (entry.isClosed || entry.room === null) {
+      return;
+    }
+
+    for (const [connection, { messages }] of held) {
+      if (!entry.connections.has(connection)) {
+        continue;
+      }
+
+      for (const message of messages) {
+        entry.room.message(connection, message);
+      }
+    }
+  }
+
+  // The existing limits of a room that is not open: past them the
+  // connection is closed and nothing is acknowledged.
+  private hold(
+    entry: RoomEntry,
+    connection: ICollaborationConnection,
+    message: Uint8Array,
+  ): void {
+    const held = entry.held.get(connection) ?? { bytes: 0, messages: [] };
+
+    held.bytes += message.length;
+
+    if (held.bytes > this.limits.maxPendingBytes) {
+      entry.held.delete(connection);
+      connection.close(CollaborationCloseCode.DOCUMENT_TOO_LARGE);
+
+      return;
+    }
+
+    held.messages.push(message);
+    entry.held.set(connection, held);
+  }
+
   private forgetConnection(connection: ICollaborationConnection): void {
     const count = (this.connectionsPerUser.get(connection.userId) ?? 1) - 1;
 
@@ -735,6 +1000,7 @@ class CollaborationRoomRegistry
   private markChanged(entry: RoomEntry): void {
     const now = Date.now();
 
+    entry.acceptedChanges += 1;
     entry.isDirty = true;
     entry.changedAt = new Date(now);
     entry.firstUnsavedAt ??= now;
@@ -803,6 +1069,20 @@ class CollaborationRoomRegistry
       entry.room = room;
       this.history?.noteOpened(entry.documentId);
 
+      // A connection bound to another generation than the one just read
+      // never joins (a restore committed after its ticket).
+      for (const connection of [...entry.connections]) {
+        if (
+          connection.generation !== undefined &&
+          connection.generation !== null &&
+          connection.generation !== entry.generation
+        ) {
+          entry.pending.delete(connection);
+          entry.connections.delete(connection);
+          connection.close(CollaborationCloseCode.GENERATION_CHANGED);
+        }
+      }
+
       for (const connection of entry.connections) {
         room.join(connection);
 
@@ -833,14 +1113,20 @@ class CollaborationRoomRegistry
     protocol: ICollaborationProtocol;
   }): RoomEntry {
     const entry: RoomEntry = {
+      acceptedChanges: 0,
       changedAt: null,
       closeTimer: null,
       connections: new Set(),
       documentId,
       firstUnsavedAt: null,
+      generation: null,
+      held: new Map(),
       initialVersion: null,
+      instanceId: crypto.randomUUID(),
       isClosed: false,
+      isDetached: false,
       isDirty: false,
+      isFrozen: false,
       isHistoryReady: false,
       opening: Promise.resolve(),
       pending: new Map(),
@@ -960,6 +1246,7 @@ class CollaborationRoomRegistry
     });
 
     entry.initialVersion = stored.state === null ? stored.version : null;
+    entry.generation = stored.generation;
 
     return room;
   }
@@ -970,9 +1257,15 @@ class CollaborationRoomRegistry
       entry.saveTimer = null;
     }
 
-    const { changedAt, initialVersion, room } = entry;
+    const { changedAt, generation, initialVersion, room } = entry;
 
-    if (!entry.isDirty || room === null || changedAt === null) {
+    if (
+      !entry.isDirty ||
+      entry.isDetached ||
+      room === null ||
+      changedAt === null ||
+      generation === null
+    ) {
       return;
     }
 
@@ -998,6 +1291,7 @@ class CollaborationRoomRegistry
         id: entry.documentId,
         initialVersion,
         ensureBaseline: !entry.isHistoryReady,
+        generation,
         state,
         content,
         excerpt: getDocumentExcerpt(content),
@@ -1009,6 +1303,16 @@ class CollaborationRoomRegistry
       if (result === "missing") {
         entry.isDirty = false;
         void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED, true);
+
+        return;
+      }
+
+      // The document was restored (or otherwise moved to another
+      // generation) after this room was built: nothing of it is written,
+      // and it is not saved again.
+      if (result === "stale") {
+        entry.isDirty = false;
+        void this.close(entry, CollaborationCloseCode.GENERATION_CHANGED, true);
 
         return;
       }

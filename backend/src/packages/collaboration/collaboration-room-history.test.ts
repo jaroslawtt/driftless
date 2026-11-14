@@ -54,6 +54,7 @@ const setUp = ({ captureFails = 0 } = {}) => {
       findAccessibleCollaborationState: async () => ({
         access: "owner" as const,
         content: CONTENT,
+        generation: "generation-1",
         state: null,
         version: 1,
       }),

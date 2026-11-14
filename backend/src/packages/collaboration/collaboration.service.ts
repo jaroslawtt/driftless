@@ -1,9 +1,14 @@
 import {
+  COLLABORATION_PROTOCOL_VERSION,
   CollaborationCloseCode,
   type CollaborationTicketResponseDto,
 } from "@shared/index";
+import { CollaborationTicketRefusedError } from "./libs/exceptions/exceptions";
 import { type CollaborationTicketStore } from "./libs/packages/ticket-store/ticket-store";
-import { type CollaborationConnectionData } from "./libs/types/types";
+import {
+  type CollaborationConnectionData,
+  type CollaborationTicketGrant,
+} from "./libs/types/types";
 import { type Token } from "~/libs/packages/token/token";
 import {
   type DocumentRepository,
@@ -18,6 +23,9 @@ type Constructor = {
   // The server's document schema version (getDocumentSchemaVersion).
   schemaVersion: string;
   sessionRepository: Pick<SessionRepository, "findValidByTokenHash">;
+  // Strict mode (ADR-0017, decision 6): only the generation-aware protocol
+  // is admitted. Off, a client without a protocol version is admitted too.
+  strictProtocol?: boolean;
   tickets: Pick<CollaborationTicketStore, "issue" | "redeem">;
   token: Pick<Token, "hash">;
 };
@@ -49,6 +57,8 @@ class CollaborationService {
 
   private readonly sessionRepository: Constructor["sessionRepository"];
 
+  private readonly strictProtocol: boolean;
+
   private readonly tickets: Constructor["tickets"];
 
   private readonly token: Constructor["token"];
@@ -58,9 +68,11 @@ class CollaborationService {
     frontendOrigin,
     schemaVersion,
     sessionRepository,
+    strictProtocol = false,
     tickets,
     token,
   }: Constructor) {
+    this.strictProtocol = strictProtocol;
     this.documentRepository = documentRepository;
     this.frontendOrigin = frontendOrigin;
     this.schemaVersion = schemaVersion;
@@ -121,13 +133,9 @@ class CollaborationService {
       status: "admitted",
       data: {
         accessReadAt,
-        closeCode:
-          grant.schemaVersion === this.schemaVersion
-            ? grant.access === found.access
-              ? null
-              : CollaborationCloseCode.ROLE_CHANGED
-            : CollaborationCloseCode.SCHEMA_MISMATCH,
+        closeCode: this.getCloseCode(grant, found),
         documentId,
+        generation: grant.generation,
         protocol,
         role: found.access,
         sessionTokenHash: grant.sessionTokenHash,
@@ -143,17 +151,30 @@ class CollaborationService {
   // decision 5).
   public async issueTicket({
     documentId,
+    expectedGeneration,
+    protocolVersion,
     schemaVersion,
     sessionToken,
     userId,
     userName,
   }: {
     documentId: string;
+    expectedGeneration?: string | undefined;
+    protocolVersion?: number | undefined;
     schemaVersion: string;
     sessionToken: string;
     userId: string;
     userName: string;
   }): Promise<CollaborationTicketResponseDto> {
+    // A client that cannot speak the protocol is told so before anything
+    // about the document: it could not use the answer anyway.
+    if (
+      this.strictProtocol &&
+      protocolVersion !== COLLABORATION_PROTOCOL_VERSION
+    ) {
+      throw new CollaborationTicketRefusedError("client-update-required");
+    }
+
     const found = await this.documentRepository.findAccessibleVersion({
       id: documentId,
       userId,
@@ -163,9 +184,17 @@ class CollaborationService {
       throw new DocumentNotFoundError();
     }
 
+    // The page's Y.Doc belongs to another generation than the document's
+    // now: no ticket for it, so none of that Y.Doc reaches the new one.
+    if (expectedGeneration !== undefined && expectedGeneration !== found.generation) {
+      throw new CollaborationTicketRefusedError("generation-changed");
+    }
+
     const { expiresAt, ticket } = this.tickets.issue({
       access: found.access,
       documentId,
+      generation: found.generation,
+      protocolVersion: protocolVersion ?? null,
       schemaVersion,
       sessionTokenHash: this.token.hash(sessionToken),
       userId,
@@ -177,7 +206,37 @@ class CollaborationService {
       expiresAt: expiresAt.toISOString(),
       access: found.access,
       userId,
+      generation: found.generation,
+      protocolVersion: COLLABORATION_PROTOCOL_VERSION,
     };
+  }
+
+  // Why an admitted connection is closed at once, if it is: the client
+  // does not speak the protocol the server requires, the document left the
+  // generation the ticket was bound to (a restore between issue and
+  // upgrade), its schema differs, or its role did.
+  private getCloseCode(
+    grant: CollaborationTicketGrant,
+    found: { access: string; generation: string },
+  ): null | number {
+    if (
+      this.strictProtocol &&
+      grant.protocolVersion !== COLLABORATION_PROTOCOL_VERSION
+    ) {
+      return CollaborationCloseCode.CLIENT_UPDATE_REQUIRED;
+    }
+
+    if (grant.generation !== found.generation) {
+      return CollaborationCloseCode.GENERATION_CHANGED;
+    }
+
+    if (grant.schemaVersion !== this.schemaVersion) {
+      return CollaborationCloseCode.SCHEMA_MISMATCH;
+    }
+
+    return grant.access === found.access
+      ? null
+      : CollaborationCloseCode.ROLE_CHANGED;
   }
 }
 

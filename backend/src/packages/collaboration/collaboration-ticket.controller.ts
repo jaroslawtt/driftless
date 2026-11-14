@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type CollaborationService } from "./collaboration.service";
+import { CollaborationTicketRefusedError } from "./libs/exceptions/exceptions";
 import { DocumentsApiPath, HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
@@ -74,16 +75,31 @@ class CollaborationTicketController {
         const ticket = await collaborationService
           .issueTicket({
             documentId: id.data,
+            expectedGeneration: result.data.expectedGeneration,
+            protocolVersion: result.data.protocolVersion,
             schemaVersion: result.data.schemaVersion,
             sessionToken: context.get("sessionToken"),
             userId: context.get("user").id,
             userName: context.get("user").fullName,
           })
           .catch((error: unknown) => {
+            if (error instanceof CollaborationTicketRefusedError) {
+              return error;
+            }
+
             throw error instanceof DocumentNotFoundError
               ? notFound(error)
               : error;
           });
+
+        if (ticket instanceof CollaborationTicketRefusedError) {
+          return context.json(
+            { code: ticket.code, message: ticket.message },
+            ticket.code === "client-update-required"
+              ? HttpCode.UPGRADE_REQUIRED
+              : HttpCode.CONFLICT,
+          );
+        }
 
         return context.json(ticket satisfies CollaborationTicketResponseDto);
       },

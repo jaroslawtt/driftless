@@ -28,6 +28,7 @@ const CONTENT: DocumentContent = {
 
 type Write = {
   content: DocumentContent;
+  generation: string;
   initialVersion: null | number;
   state: null | Uint8Array;
   updatedAt: Date;
@@ -137,6 +138,8 @@ const createRepository = () => {
   const repository = {
     exists: true,
     failNext: false,
+    // The row's generation (ADR-0017, decision 4); a restore changes it.
+    generation: "generation-1",
     reads: 0,
     // Users who can no longer reach the document.
     refused: new Set<string>(),
@@ -156,6 +159,7 @@ const createRepository = () => {
         ? {
             access: "owner" as const,
             content: CONTENT,
+            generation: repository.generation,
             state: repository.state,
             version: repository.version,
           }
@@ -163,7 +167,7 @@ const createRepository = () => {
     },
     saveCollaborationState: async (
       write: Write & { id: string },
-    ): Promise<"conflict" | "missing" | "saved"> => {
+    ): Promise<"conflict" | "missing" | "saved" | "stale"> => {
       await Bun.sleep(1);
 
       if (repository.failNext) {
@@ -174,6 +178,10 @@ const createRepository = () => {
 
       if (!repository.exists) {
         return "missing";
+      }
+
+      if (write.generation !== repository.generation) {
+        return "stale";
       }
 
       if (
@@ -1154,6 +1162,8 @@ describe("CollaborationTicketStore", () => {
   const grant = {
     access: "editor" as const,
     documentId: DOCUMENT_ID,
+    generation: "generation-1",
+    protocolVersion: 2,
     schemaVersion: "v",
     sessionTokenHash: "hash",
     userId: "user",

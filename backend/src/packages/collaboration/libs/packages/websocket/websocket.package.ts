@@ -45,6 +45,10 @@ class BunCollaborationConnection implements ICollaborationConnection {
     return this.socket.data.accessReadAt;
   }
 
+  public get generation(): string {
+    return this.socket.data.generation;
+  }
+
   public get role(): DocumentAccessValue {
     return this.socket.data.role;
   }

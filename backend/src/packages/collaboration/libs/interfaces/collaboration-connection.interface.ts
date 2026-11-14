@@ -12,6 +12,10 @@ import { type DocumentAccessValue } from "@shared/index";
 interface ICollaborationConnection {
   readonly accessReadAt: number;
   close(code: number, reason?: string): void;
+  // The generation the connection's ticket was bound to (ADR-0017, decision
+  // 6); null for a client of the transitional protocol, which is admitted
+  // to whatever generation the document has.
+  readonly generation?: null | string;
   readonly role: DocumentAccessValue;
   send(message: Uint8Array): void;
   readonly sessionTokenHash: string;

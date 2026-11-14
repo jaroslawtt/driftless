@@ -1,10 +1,12 @@
 import {
+  DocumentVersionRestoreErrorCode,
+  documentVersionRestoreValidationSchema,
   documentVersionCreateValidationSchema,
   documentVersionDeleteValidationSchema,
   documentVersionListQueryValidationSchema,
   DocumentVersionsApiPath,
 } from "@shared/index";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type DocumentVersionService } from "./document-version.service";
@@ -15,7 +17,7 @@ import { type SessionPlugin } from "~/libs/plugins/plugins";
 type Constructor = {
   documentVersionService: Pick<
     DocumentVersionService,
-    "list" | "find" | "create" | "delete"
+    "list" | "find" | "create" | "delete" | "prepareRestore" | "restore"
   >;
   sessionPlugin: SessionPlugin;
 };
@@ -37,8 +39,37 @@ const mapError = (error: unknown): never => {
     "invalid-snapshot": HttpCode.UNPROCESSABLE_ENTITY,
     limit: HttpCode.CONFLICT,
     reserved: HttpCode.CONFLICT,
+    disabled: HttpCode.CONFLICT,
+    incompatible: HttpCode.UNPROCESSABLE_ENTITY,
+    "operation-conflict": HttpCode.CONFLICT,
+    stale: HttpCode.CONFLICT,
   }[error.code];
   throw new HttpError({ message: error.message, status, cause: error });
+};
+// Restore refusals carry a machine-readable `code` next to the message, so a
+// client tells "look at the document again" from "update" from "disabled".
+const RESTORE_CODES = {
+  disabled: DocumentVersionRestoreErrorCode.DISABLED,
+  inactive: DocumentVersionRestoreErrorCode.INACTIVE,
+  incompatible: DocumentVersionRestoreErrorCode.INCOMPATIBLE,
+  limit: DocumentVersionRestoreErrorCode.LIMIT,
+  "operation-conflict": DocumentVersionRestoreErrorCode.OPERATION_CONFLICT,
+  stale: DocumentVersionRestoreErrorCode.STALE,
+} as const;
+const respondRestoreError = (
+  context: Context,
+  error: unknown,
+): Response => {
+  if (!(error instanceof DocumentVersionError)) throw error;
+  const code = (
+    RESTORE_CODES as Partial<Record<DocumentVersionError["code"], string>>
+  )[error.code];
+  if (code === undefined) return mapError(error);
+  const status =
+    error.code === "incompatible"
+      ? HttpCode.UNPROCESSABLE_ENTITY
+      : HttpCode.CONFLICT;
+  return context.json({ code, message: error.message }, status);
 };
 class DocumentVersionController {
   public routes = new Hono();
@@ -81,6 +112,50 @@ class DocumentVersionController {
             })
             .catch(mapError),
         );
+      },
+    );
+    this.routes.post(
+      DocumentVersionsApiPath.RESTORE_PREPARATION,
+      sessionPlugin,
+      limit,
+      async (context) => {
+        try {
+          return context.json(
+            await service.prepareRestore({
+              documentId: readId(context.req.param("id")),
+              userId: context.get("user").id,
+            }),
+          );
+        } catch (error: unknown) {
+          return respondRestoreError(context, error);
+        }
+      },
+    );
+    this.routes.post(
+      DocumentVersionsApiPath.$VERSION_ID_RESTORE,
+      sessionPlugin,
+      limit,
+      async (context) => {
+        const payload = documentVersionRestoreValidationSchema.safeParse(
+          await context.req.json().catch(() => null),
+        );
+        if (!payload.success)
+          return context.json(
+            { message: "Invalid history payload" },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        try {
+          return context.json(
+            await service.restore({
+              documentId: readId(context.req.param("id")),
+              versionId: readId(context.req.param("versionId")),
+              userId: context.get("user").id,
+              payload: payload.data,
+            }),
+          );
+        } catch (error: unknown) {
+          return respondRestoreError(context, error);
+        }
       },
     );
     this.routes.get(

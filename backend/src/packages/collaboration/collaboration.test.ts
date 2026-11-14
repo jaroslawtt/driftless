@@ -1219,6 +1219,7 @@ describe("DocumentRepository.saveCollaborationState", () => {
     const write = {
       content: { type: "doc" as const, content: [] },
       excerpt: "",
+      generation: (await readRow(documentId)).generation,
       state: new Uint8Array([0]),
       title: "x",
       updatedAt: new Date(),
@@ -1254,6 +1255,45 @@ describe("DocumentRepository.saveCollaborationState", () => {
         initialVersion: 2,
       }),
     ).toBe("conflict");
+  });
+
+  test("a write of another generation lands nowhere, whichever kind it is", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const repository = new DocumentRepository(database.client);
+    const before = await readRow(documentId);
+    const write = {
+      content: { type: "doc" as const, content: [] },
+      excerpt: "",
+      generation: crypto.randomUUID(),
+      id: documentId,
+      state: new Uint8Array([9]),
+      title: "stale",
+      updatedAt: new Date(),
+    };
+
+    for (const parameters of [
+      { ...write, initialVersion: null },
+      { ...write, initialVersion: null, ensureBaseline: true },
+      { ...write, initialVersion: before.version },
+    ]) {
+      expect(await repository.saveCollaborationState(parameters)).toBe(
+        "stale",
+      );
+    }
+
+    const after = await readRow(documentId);
+
+    expect(after.title).toBe(before.title);
+    expect(after.version).toBe(before.version);
+    expect(after.lastHistorySequence).toBe(before.lastHistorySequence);
+    expect(
+      await repository.saveCollaborationState({
+        ...write,
+        generation: before.generation,
+        initialVersion: null,
+      }),
+    ).toBe("saved");
   });
 });
 

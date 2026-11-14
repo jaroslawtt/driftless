@@ -3,6 +3,15 @@ import {
   type DocumentVersionCreateRequestDto,
   type DocumentVersionDeleteRequestDto,
   type DocumentContent,
+  type DocumentVersionRestorePreparationResponseDto,
+  type DocumentVersionRestoreRequestDto,
+  type DocumentVersionRestoreResponseDto,
+  documentVersionRestorePreparationValidationSchema,
+  documentVersionRestoreResultValidationSchema,
+  documentVersionRestoreValidationSchema,
+  DEFAULT_DOCUMENT_TITLE,
+  getDocumentExcerpt,
+  getDocumentTitle,
   type DocumentVersionDetailResponseDto,
   DocumentVersionKind,
   DocumentVersionLimit,
@@ -14,20 +23,65 @@ import {
   documentVersionListValidationSchema,
   getDocumentSchemaVersion,
 } from "@shared/index";
+import { createHash } from "node:crypto";
 import { type DocumentVersionRepository } from "./document-version.repository";
 import { DocumentVersionError } from "./libs/exceptions/exceptions";
-import { prepareDocumentSnapshot } from "./libs/helpers/helpers";
+import { buildRestoredState, prepareDocumentSnapshot } from "./libs/helpers/helpers";
+import {
+  type IRestoreCoordinator,
+  RestoreStateChangedError,
+} from "./libs/interfaces/interfaces";
+import { RestoreTokenStore } from "./libs/packages/packages";
 import { type LockedDocument } from "./libs/types/types";
+import { token } from "~/libs/packages/token/token";
 import { type ILiveDocumentSource } from "~/packages/documents/documents";
 
 type Accessed = { documentId: string; userId: string };
+type Constructor = {
+  now?: () => Date;
+  // Strict mode (ADR-0017, decision 6): the restore endpoints work and the
+  // list says so. Off, they answer "disabled" whatever else is true.
+  restoreEnabled?: boolean;
+  restoreTokens?: RestoreTokenStore;
+};
+
+// Runs a restore without a room registry (a service used alone, tests that
+// need none): nothing to hold, the commit is the whole operation.
+const NO_RESTORE_COORDINATOR: IRestoreCoordinator = {
+  exclusive: async (_id, work) =>
+    await work({
+      state: () => ({ acceptedChanges: 0, instanceId: null }),
+      replace: async (_expected, commit) => (await commit()).value,
+    }),
+};
+
 class DocumentVersionService {
+  private readonly now: () => Date;
   private readonly repository: DocumentVersionRepository;
+  private readonly restoreEnabled: boolean;
+  private restoreCoordinator: IRestoreCoordinator = NO_RESTORE_COORDINATOR;
+  private readonly restoreTokens: RestoreTokenStore;
   private liveDocuments: Pick<ILiveDocumentSource, "withCurrentSnapshot"> = {
     withCurrentSnapshot: async (_id, callback) => await callback(() => null),
   };
-  public constructor(repository: DocumentVersionRepository) {
+  public constructor(
+    repository: DocumentVersionRepository,
+    {
+      now = () => new Date(),
+      restoreEnabled = false,
+      restoreTokens = new RestoreTokenStore({
+        lifetime: DocumentVersionLimit.RESTORE_TOKEN_TTL_MS,
+        token,
+      }),
+    }: Constructor = {},
+  ) {
+    this.now = now;
     this.repository = repository;
+    this.restoreEnabled = restoreEnabled;
+    this.restoreTokens = restoreTokens;
+  }
+  public setRestoreCoordinator(coordinator: IRestoreCoordinator): void {
+    this.restoreCoordinator = coordinator;
   }
   public setLiveDocumentSource(
     source: Pick<ILiveDocumentSource, "withCurrentSnapshot">,
@@ -120,7 +174,7 @@ class DocumentVersionService {
             rows.length > accessed.pageSize
               ? String(items.at(-1)?.historySequence)
               : null,
-          restoreEnabled: false,
+          restoreEnabled: this.restoreEnabled,
         });
       },
     );
@@ -239,6 +293,255 @@ class DocumentVersionService {
         await repository.deleteProtected(accessed);
       },
     );
+  }
+
+  // ADR-0017, decision 5, step 1: the owner is shown the current state,
+  // already in the row, and gets a token that the confirmation must present.
+  // Any accepted change after this makes the token stale.
+  public async prepareRestore(
+    accessed: Accessed,
+  ): Promise<DocumentVersionRestorePreparationResponseDto> {
+    this.requireRestoreEnabled();
+    // Authorize before waiting for the room; recheck under the lock.
+    await this.repository.withDocument(accessed, async (document) => {
+      this.checkRestorable(document);
+    });
+    return await this.restoreCoordinator.exclusive(
+      accessed.documentId,
+      async (room) => {
+        // A change accepted while the row is read would make the shown
+        // content older than the counter the token binds: the room is held
+        // for the read, and the attempt repeats if it moved first.
+        for (let attempt = 1; ; attempt += 1) {
+          const expected = room.state();
+          try {
+            return await room.replace(expected, async () => ({
+              replaced: false,
+              value: await this.repository.withDocument(
+                accessed,
+                async (document) => {
+                  this.checkRestorable(document);
+                  const snapshot = prepareDocumentSnapshot(document.content);
+                  const issued = this.restoreTokens.issue({
+                    ...expected,
+                    documentId: document.id,
+                    generation: document.generation,
+                    rowVersion: document.version,
+                    userId: accessed.userId,
+                  });
+                  return documentVersionRestorePreparationValidationSchema.parse(
+                    {
+                      token: issued.token,
+                      expiresAt: issued.expiresAt.toISOString(),
+                      generation: document.generation,
+                      content: snapshot.content,
+                    },
+                  );
+                },
+              ),
+            }));
+          } catch (error: unknown) {
+            if (!(error instanceof RestoreStateChangedError) || attempt >= 3)
+              throw error instanceof RestoreStateChangedError
+                ? new DocumentVersionError("stale")
+                : error;
+          }
+        }
+      },
+    );
+  }
+
+  // ADR-0017, decision 5, steps 2–6. Order: current rights, the stored
+  // result of this operation id, the token against the room, then, with the
+  // room held and under the document row lock, the single transaction.
+  public async restore(
+    accessed: Accessed & {
+      versionId: string;
+      payload: DocumentVersionRestoreRequestDto;
+    },
+  ): Promise<DocumentVersionRestoreResponseDto> {
+    this.requireRestoreEnabled();
+    const payload = documentVersionRestoreValidationSchema.safeParse(
+      accessed.payload,
+    );
+    if (!payload.success) throw new DocumentVersionError("invalid-snapshot");
+    const { operationId, token: restoreToken } = payload.data;
+    const payloadHash = createHash("sha256")
+      .update(
+        accessed.versionId +
+          "\n" +
+          createHash("sha256").update(restoreToken).digest("hex"),
+      )
+      .digest("hex");
+    await this.repository.withDocument(accessed, async (document) => {
+      this.checkRestorable(document);
+    });
+    return await this.restoreCoordinator.exclusive(
+      accessed.documentId,
+      async (room) => {
+        const retention = (): Date =>
+          new Date(
+            this.now().getTime() - DocumentVersionLimit.RESTORE_RESULT_RETENTION_MS,
+          );
+        const done = await this.repository.findOperation({
+          documentId: accessed.documentId,
+          operationId,
+          since: retention(),
+        });
+        if (done !== null) {
+          if (done.payloadHash !== payloadHash)
+            throw new DocumentVersionError("operation-conflict");
+          return this.toRestoreResponse(done);
+        }
+        const binding = this.restoreTokens.find(restoreToken);
+        if (
+          binding === null ||
+          binding.documentId !== accessed.documentId ||
+          binding.userId !== accessed.userId
+        )
+          throw new DocumentVersionError("stale");
+        try {
+          const response = await room.replace(
+            {
+              acceptedChanges: binding.acceptedChanges,
+              instanceId: binding.instanceId,
+            },
+            async () =>
+              await this.repository.withDocument(
+                accessed,
+                async (document, repository) => {
+                  this.checkRestorable(document);
+                  if (
+                    document.generation !== binding.generation ||
+                    document.version !== binding.rowVersion
+                  )
+                    throw new DocumentVersionError("stale");
+                  const entity = await repository.findForUpdate(accessed);
+                  if (entity === null) throw new DocumentVersionError("not-found");
+                  const version = entity.toObject();
+                  if (version.schemaVersion !== getDocumentSchemaVersion())
+                    throw new DocumentVersionError("incompatible");
+                  const target = prepareDocumentSnapshot(version.content);
+                  if (
+                    target.contentHash !== version.contentHash ||
+                    target.contentBytes !== version.contentBytes
+                  )
+                    throw new DocumentVersionError("invalid-snapshot");
+                  const current = prepareDocumentSnapshot(document.content);
+                  const restoredAt = this.now();
+                  const store = async (
+                    outcome: "already-current" | "restored",
+                    generation: string,
+                    beforeRestoreVersionId: null | string,
+                  ) =>
+                    await repository.insertOperation(
+                      {
+                        documentId: document.id,
+                        operationId,
+                        initiatorId: accessed.userId,
+                        payloadHash,
+                        outcome,
+                        versionId: version.id,
+                        beforeRestoreVersionId,
+                        generation,
+                        createdAt: restoredAt,
+                      },
+                      retention(),
+                    );
+                  if (current.contentHash === target.contentHash) {
+                    const row = await store(
+                      "already-current",
+                      document.generation,
+                      null,
+                    );
+                    return {
+                      replaced: false,
+                      value: this.toRestoreResponse(row),
+                    };
+                  }
+                  const restored = buildRestoredState(target.content);
+                  if (restored === null)
+                    throw new DocumentVersionError("invalid-snapshot");
+                  const usage = await repository.protectedUsage(document.id);
+                  const beforeRestoreCount =
+                    usage.find(
+                      ({ kind }) => kind === DocumentVersionKind.BEFORE_RESTORE,
+                    )?.count ?? 0;
+                  const bytes = usage.reduce(
+                    (total, group) => total + Number(group.bytes ?? 0),
+                    0,
+                  );
+                  if (
+                    beforeRestoreCount >=
+                      DocumentVersionLimit.BEFORE_RESTORE_COUNT ||
+                    bytes + current.contentBytes >
+                      DocumentVersionLimit.PROTECTED_BYTES
+                  )
+                    throw new DocumentVersionError("limit");
+                  const before = await repository.create({
+                    ...current,
+                    documentId: document.id,
+                    sourceGeneration: document.generation,
+                    historySequence: await repository.nextSequence(document.id),
+                    kind: DocumentVersionKind.BEFORE_RESTORE,
+                    checkpointCreatorId: accessed.userId,
+                  });
+                  const generation = await repository.replaceState({
+                    content: restored.content,
+                    documentId: document.id,
+                    excerpt: getDocumentExcerpt(restored.content),
+                    generation: document.generation,
+                    state: restored.state,
+                    title: getDocumentTitle({
+                      content: restored.content,
+                      fallback: DEFAULT_DOCUMENT_TITLE,
+                    }),
+                    updatedAt: restoredAt,
+                  });
+                  const row = await store(
+                    "restored",
+                    generation,
+                    before.toObject().id,
+                  );
+                  return { replaced: true, value: this.toRestoreResponse(row) };
+                },
+              ),
+          );
+          this.restoreTokens.consume(restoreToken);
+          return response;
+        } catch (error: unknown) {
+          throw error instanceof RestoreStateChangedError
+            ? new DocumentVersionError("stale")
+            : error;
+        }
+      },
+    );
+  }
+
+  private toRestoreResponse(
+    row: NonNullable<
+      Awaited<ReturnType<DocumentVersionRepository["findOperation"]>>
+    >,
+  ): DocumentVersionRestoreResponseDto {
+    return documentVersionRestoreResultValidationSchema.parse({
+      outcome: row.outcome,
+      operationId: row.operationId,
+      versionId: row.versionId,
+      beforeRestoreVersionId: row.beforeRestoreVersionId,
+      generation: row.generation,
+      restoredAt: row.createdAt.toISOString(),
+    });
+  }
+
+  private requireRestoreEnabled(): void {
+    if (!this.restoreEnabled) throw new DocumentVersionError("disabled");
+  }
+
+  // Only the current owner restores, and only an active document.
+  private checkRestorable(document: LockedDocument): void {
+    if (document.access !== DocumentAccess.OWNER)
+      throw new DocumentVersionError("forbidden");
+    this.checkWritable(document);
   }
 
   private checkWritable(document: LockedDocument): void {

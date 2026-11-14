@@ -233,15 +233,25 @@ describe("document version API and durable storage", () => {
         })
       ).status,
     ).toBe(404);
+    // The restore endpoints exist but this server is not in strict mode
+    // (ADR-0017, decision 6): they refuse whatever the document is.
+    const disabled = await request(
+      owner,
+      path(doc.id) + "/" + checkpoint.version.id + "/restore",
+      {
+        method: "POST",
+        body: { token: "x", operationId: crypto.randomUUID() },
+      },
+    );
+    expect(disabled.status).toBe(409);
+    expect(await disabled.json()).toMatchObject({ code: "restore-disabled" });
     expect(
       (
-        await request(
-          owner,
-          path(doc.id) + "/" + checkpoint.version.id + "/restore",
-          { method: "POST", body: {} },
-        )
+        await request(owner, path(doc.id) + "/restore-preparation", {
+          method: "POST",
+        })
       ).status,
-    ).toBe(404);
+    ).toBe(409);
   });
 
   test("metadata pages use exclusive sequence cursors at identical dates without skips", async () => {

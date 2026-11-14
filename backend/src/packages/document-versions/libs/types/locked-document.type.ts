@@ -7,6 +7,7 @@ type LockedDocument = Pick<
   | "content"
   | "generation"
   | "lastHistorySequence"
+  | "version"
   | "archivedAt"
   | "trashedAt"
 > & {
