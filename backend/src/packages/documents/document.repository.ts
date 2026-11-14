@@ -543,7 +543,10 @@ class DocumentRepository implements Pick<
         // Every write of a room, a retry and the first fill of a state
         // included, is conditional on the generation it was built from.
         initialVersion === null
-          ? and(eq(documentModel.id, id), eq(documentModel.generation, generation))
+          ? and(
+              eq(documentModel.id, id),
+              eq(documentModel.generation, generation),
+            )
           : and(
               eq(documentModel.id, id),
               eq(documentModel.generation, generation),

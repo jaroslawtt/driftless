@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { COLLABORATION_PROTOCOL_VERSION } from "../constants/collaboration-protocol-version.constant";
 import { DocumentAccess } from "../../../documents/documents";
+import { COLLABORATION_PROTOCOL_VERSION } from "../constants/collaboration-protocol-version.constant";
 
 // A single-use pass to the websocket endpoint (ADR-0010, decision 3), the
 // caller's role, read from the database when it was issued, and the id of

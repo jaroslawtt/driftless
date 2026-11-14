@@ -56,10 +56,7 @@ const RESTORE_CODES = {
   "operation-conflict": DocumentVersionRestoreErrorCode.OPERATION_CONFLICT,
   stale: DocumentVersionRestoreErrorCode.STALE,
 } as const;
-const respondRestoreError = (
-  context: Context,
-  error: unknown,
-): Response => {
+const respondRestoreError = (context: Context, error: unknown): Response => {
   if (!(error instanceof DocumentVersionError)) throw error;
   const code = (
     RESTORE_CODES as Partial<Record<DocumentVersionError["code"], string>>

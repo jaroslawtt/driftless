@@ -1277,9 +1277,7 @@ describe("DocumentRepository.saveCollaborationState", () => {
       { ...write, initialVersion: null, ensureBaseline: true },
       { ...write, initialVersion: before.version },
     ]) {
-      expect(await repository.saveCollaborationState(parameters)).toBe(
-        "stale",
-      );
+      expect(await repository.saveCollaborationState(parameters)).toBe("stale");
     }
 
     const after = await readRow(documentId);

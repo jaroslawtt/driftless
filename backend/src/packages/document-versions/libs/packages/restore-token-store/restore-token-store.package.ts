@@ -66,7 +66,10 @@ class RestoreTokenStore {
         other.userId === binding.userId,
     );
 
-    for (const [key] of own.slice(0, own.length - this.maxPerUserDocument + 1)) {
+    for (const [key] of own.slice(
+      0,
+      own.length - this.maxPerUserDocument + 1,
+    )) {
       this.tokens.delete(key);
     }
 

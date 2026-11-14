@@ -14,8 +14,8 @@ import {
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { documentModel } from "../documents/document.model";
 import { documentVersionReservationModel } from "./document-version-reservation.model";
-import { DocumentVersionEntity } from "./document-version.entity";
 import { documentVersionRestoreOperationModel } from "./document-version-restore-operation.model";
+import { DocumentVersionEntity } from "./document-version.entity";
 import { documentVersionModel } from "./document-version.model";
 import { DocumentVersionError } from "./libs/exceptions/exceptions";
 import { type LockedDocument } from "./libs/types/types";

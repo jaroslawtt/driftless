@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   DocumentAccess,
   type DocumentVersionCreateRequestDto,
@@ -23,10 +24,12 @@ import {
   documentVersionListValidationSchema,
   getDocumentSchemaVersion,
 } from "@shared/index";
-import { createHash } from "node:crypto";
 import { type DocumentVersionRepository } from "./document-version.repository";
 import { DocumentVersionError } from "./libs/exceptions/exceptions";
-import { buildRestoredState, prepareDocumentSnapshot } from "./libs/helpers/helpers";
+import {
+  buildRestoredState,
+  prepareDocumentSnapshot,
+} from "./libs/helpers/helpers";
 import {
   type IRestoreCoordinator,
   RestoreStateChangedError,
@@ -381,7 +384,8 @@ class DocumentVersionService {
       async (room) => {
         const retention = (): Date =>
           new Date(
-            this.now().getTime() - DocumentVersionLimit.RESTORE_RESULT_RETENTION_MS,
+            this.now().getTime() -
+              DocumentVersionLimit.RESTORE_RESULT_RETENTION_MS,
           );
         const done = await this.repository.findOperation({
           documentId: accessed.documentId,
@@ -417,7 +421,8 @@ class DocumentVersionService {
                   )
                     throw new DocumentVersionError("stale");
                   const entity = await repository.findForUpdate(accessed);
-                  if (entity === null) throw new DocumentVersionError("not-found");
+                  if (entity === null)
+                    throw new DocumentVersionError("not-found");
                   const version = entity.toObject();
                   if (version.schemaVersion !== getDocumentSchemaVersion())
                     throw new DocumentVersionError("incompatible");

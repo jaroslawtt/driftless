@@ -23,15 +23,15 @@ import {
 } from "../history-scheduler/history-scheduler";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
+  type DocumentAccessChange,
+  type IDocumentAccessListener,
+} from "~/packages/document-sharing/document-sharing";
+import {
   type IRestoreCoordinator,
   type RestoreExclusiveAccess,
   type RestoreRoomState,
   RestoreStateChangedError,
 } from "~/packages/document-versions/document-versions";
-import {
-  type DocumentAccessChange,
-  type IDocumentAccessListener,
-} from "~/packages/document-sharing/document-sharing";
 import {
   type DocumentRepository,
   type IDocumentLifecycleListener,
@@ -780,7 +780,10 @@ class CollaborationRoomRegistry
     // A room still opening is a room too: it will hold the row it reads.
     return entry === undefined || entry.isClosed
       ? { acceptedChanges: 0, instanceId: null }
-      : { acceptedChanges: entry.acceptedChanges, instanceId: entry.instanceId };
+      : {
+          acceptedChanges: entry.acceptedChanges,
+          instanceId: entry.instanceId,
+        };
   }
 
   // Everything the room accepted is in the row, or this throws: a closing

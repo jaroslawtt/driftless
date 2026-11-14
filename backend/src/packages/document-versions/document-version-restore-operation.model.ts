@@ -1,5 +1,12 @@
-import { check, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import {
+  check,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { documentModel } from "../documents/document.model";
 import { userModel } from "../users/user.model";
 

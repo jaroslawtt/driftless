@@ -186,7 +186,10 @@ class CollaborationService {
 
     // The page's Y.Doc belongs to another generation than the document's
     // now: no ticket for it, so none of that Y.Doc reaches the new one.
-    if (expectedGeneration !== undefined && expectedGeneration !== found.generation) {
+    if (
+      expectedGeneration !== undefined &&
+      expectedGeneration !== found.generation
+    ) {
       throw new CollaborationTicketRefusedError("generation-changed");
     }
 
