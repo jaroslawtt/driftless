@@ -1,7 +1,7 @@
 # 04 — Восстановление версии при параллельном редактировании (backend/shared)
 
 Type: task
-Status: in-progress 2026-11-15
+Status: review 2026-11-15
 Branch: version-history/04
 Blocked by: 03
 Source: запрос владельца 2026-11-08; ../spec.md; принятый ADR тикета 01
@@ -104,3 +104,5 @@ Undo, отзыв доступа, Trash и purge. Для каждой гонки 
   возвращает результат), перезапуск, комната старого поколения, поздний flush/Undo
   старого Y.Doc, права/Trash/purge/архив, схема и бюджет, строгий и переходный режим,
   HTTP. Плюс тесты хранилища токенов и записи по generation.
+- Проверки: `pnpm lint` — exit 0; `pnpm typecheck` — exit 0; `pnpm test` — exit 0
+  (Vitest 2026 тестов, Bun 466 тестов). `gate fast` — exit 0, `[gate] green (fast)`.
