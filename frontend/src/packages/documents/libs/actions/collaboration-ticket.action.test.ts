@@ -25,6 +25,11 @@ const ANSWER = {
   expiresAt: "2026-10-06T10:00:30.000Z",
   access: "editor",
   userId: USER_ID,
+  // ADR-0017, decision 6: the backend's answer carries the generation and
+  // the protocol version; the browser's answer does not need them yet
+  // (ticket version-history/06).
+  generation: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  protocolVersion: 2,
 };
 
 const stubFetch = (
