@@ -127,4 +127,4 @@ Bun 1.3.4, PostgreSQL 18 в Docker на той же машине, база `drif
   при сбое, лимиты количества/возраста/байтов, защищённые и reserved точки,
   одновременные чтение и очистка.
 - `pnpm lint` — exit 0; `pnpm typecheck` — exit 0; `pnpm test` — exit 0
-  (Vitest 2026 тестов, Bun 438 тестов). `gate fast` — см. PR.
+  (Vitest 2026 тестов, Bun 438 тестов). `gate fast` — exit 0, `[gate] green (fast)`.
