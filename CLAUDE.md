@@ -13,8 +13,9 @@ Document version history storage and API implement the first backend part of
 [ADR-0017](docs/adr/0017-document-version-history.md), the accepted history and
 restoration decision. New documents receive an atomic baseline; existing documents
 receive one on their first history list or named checkpoint request. Ordinary
-room writes create automatic history points on the cadence below. History UI
-and the frontend side of the generation-aware protocol remain future work. The
+room writes create automatic history points on the cadence below. The history
+panel (ticket version-history/05, below) reads and checkpoints; the frontend
+side of the generation-aware protocol and any restore UI remain future work. The
 restore operation (ADR-0017, decisions 4–6; ticket version-history/04) exists
 on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
@@ -147,6 +148,42 @@ transaction's rechecks, not through the registry queue; acknowledgements stay
 acceptance, not durability (a crash before the preparation's flush loses
 unwritten changes as before); a restore waits for a room whose final write is
 failing (it is refused until that write succeeds).
+
+Version history panel (ADR-0017; ticket version-history/05;
+`frontend/src/_pages/document-editor/libs/components/document-version-history/`,
+`document-version-preview/`, `frontend/src/packages/document-versions/`). The
+editor's top bar has a "Version history" button (`DocumentVersionHistory`, after
+Share) for a stored document: not on a draft, and not once the connection ended
+for good (`signed-out`, `session-changed`, `access-revoked`, `deleted`,
+`trashed`), which unmounts the panel and drops what it loaded. It opens a
+shadcn `Sheet` with the newest-first timeline (`useDocumentVersionHistory`;
+pages of the server's default size by `nextCursor`, "Load older versions"):
+name (a checkpoint's own, else "Starting version" / "Automatic version" /
+"Before restore"), date, author and a "Kept" mark on protected versions;
+loading, empty, error with "Try again", and a page that fails keeps what is
+loaded. Metadata carries only `checkpointCreatorId`, so the author is "You",
+for the owner the member's email from `GET /documents/:id/sharing`, else
+"Another collaborator" ("Former collaborator" when the creator is gone);
+automatic and starting points are "Automatic". A viewer reads only; an owner or
+editor of an active document may "Name this version" (name checked with
+`documentVersionCreateValidationSchema`, the version is added only from the
+backend's answer, a refusal such as the protected limit stays in the dialog);
+the owner alone may delete a named or before-restore version of an active
+document, after an `AlertDialog` that says it is lost for good and the
+document stays as it is, then "N of protected history freed". Cancel and a
+refusal change nothing. Choosing a version loads it (`GET …/:versionId`) and
+`StaticDocumentContent` draws it with its own `getDocumentExtensions`
+(read-only, no placeholders): no editor, Y.Doc or UndoManager is made for it,
+so the live document and its Undo are never touched. "Compare with" puts a
+second version beside it ("Version A" / "Version B", names and dates, no
+diff). `compatible: false` shows metadata and an explanation, no content. A
+404 or 403 from any history call drops everything loaded and shows "You no
+longer have access"; answers that come back after the panel closed, the
+selection changed or the document changed are dropped (an epoch and a token
+per preview). There is no restore button, and `restoreEnabled` is not read.
+The server actions (`documentVersionsListAction`, `…GetAction`, `…CreateAction`,
+`…DeleteAction`) go through `requestDocumentVersions`, which maps 403, 404,
+413/422 and the three 409 messages (limit, reserved, archived) to reasons.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
