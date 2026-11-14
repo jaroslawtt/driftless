@@ -248,10 +248,13 @@ const TIMING = {
   sessionCheckInterval: 60_000,
 };
 
-const createRegistry = (timing = TIMING): CollaborationRoomRegistry => {
+const createRegistry = (
+  timing = TIMING,
+  limits = COLLABORATION_ROOM_LIMITS,
+): CollaborationRoomRegistry => {
   const registry = new CollaborationRoomRegistry({
     documentRepository: new DocumentRepository(database.client),
-    limits: COLLABORATION_ROOM_LIMITS,
+    limits,
     protocols: [new YjsProtocol(YJS_ROOM_LIMITS)],
     sessionRepository: { findValidTokenHashes: async () => new Set<string>() },
     timing,
@@ -273,10 +276,10 @@ const createService = (
   return service;
 };
 
-const setup = async (timing = TIMING) => {
+const setup = async (timing = TIMING, limits = COLLABORATION_ROOM_LIMITS) => {
   const owner = await signUp();
   const documentId = await createDocument(owner);
-  const registry = createRegistry(timing);
+  const registry = createRegistry(timing, limits);
   const service = createService(registry);
   const accessed = { documentId, userId: owner.id };
   const checkpoint = async (name: string): Promise<string> =>
@@ -812,6 +815,45 @@ describe("restore of a version under a live room", () => {
     expect(stale.closes).toEqual([CollaborationCloseCode.GENERATION_CHANGED]);
     expect(current.closes).toEqual([]);
     expect(current.text()).toContain("initial");
+  });
+
+  test("messages held past the pending limit close the connection without an acknowledgement", async () => {
+    const { checkpoint, editor, prepare, restore } = await setup(TIMING, {
+      ...COLLABORATION_ROOM_LIMITS,
+      maxPendingBytes: 16,
+    });
+    const v1 = await checkpoint("v1");
+    const first = await editor();
+    first.edit("one");
+    await settle();
+    const preparation = await prepare();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const original = DocumentVersionRepository.prototype.replaceState;
+    spyOn(
+      DocumentVersionRepository.prototype,
+      "replaceState",
+    ).mockImplementation(async function (
+      this: DocumentVersionRepository,
+      ...args
+    ) {
+      await gate;
+      return await original.apply(this, args);
+    });
+
+    // Event order: the commit waits; a large edit is held past the limit;
+    // the commit finishes and replaces the document.
+    const attempt = restore(v1, preparation.token);
+    await settle();
+    const acks = first.acks;
+    first.edit("an edit longer than sixteen bytes of held messages");
+    await settle();
+    expect(first.closes).toEqual([CollaborationCloseCode.DOCUMENT_TOO_LARGE]);
+    release();
+    await attempt;
+    expect(first.acks).toBe(acks);
   });
 
   test("a connection that raced the restore is refused while it commits", async () => {
