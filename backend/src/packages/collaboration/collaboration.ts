@@ -19,6 +19,7 @@ import { database } from "~/libs/packages/database/database";
 import { token } from "~/libs/packages/token/token";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentSharingService } from "~/packages/document-sharing/document-sharing";
+import { documentVersionService } from "~/packages/document-versions/document-versions";
 import {
   DocumentRepository,
   documentService,
@@ -42,6 +43,7 @@ const collaborationRooms = new CollaborationRoomRegistry({
 });
 
 documentService.setLiveDocumentSource(collaborationRooms);
+documentVersionService.setLiveDocumentSource(collaborationRooms);
 // A document moved to Trash closes its room (ADR-0011, decision 6).
 documentService.setLifecycleListener(collaborationRooms);
 // Role changes, removed members and revoked sessions close the connections

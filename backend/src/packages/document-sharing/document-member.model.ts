@@ -2,6 +2,7 @@ import { type DocumentRoleValue } from "@shared/index";
 import { sql } from "drizzle-orm";
 import {
   check,
+  bigint,
   index,
   pgTable,
   primaryKey,
@@ -29,6 +30,9 @@ const documentMemberModel = pgTable(
     // text with a check rather than a pg enum: a new role is one migration
     // that replaces the check, with no ALTER TYPE.
     role: text("role").$type<DocumentRoleValue>().notNull(),
+    historyFloor: bigint("history_floor", { mode: "number" })
+      .notNull()
+      .default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

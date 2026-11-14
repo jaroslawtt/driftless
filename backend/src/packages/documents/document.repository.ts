@@ -26,6 +26,7 @@ import {
 } from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentMemberModel } from "../document-sharing/document-member.model";
+import { ensureDocumentBaseline } from "../document-versions/document-versions";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
@@ -320,16 +321,19 @@ class DocumentRepository implements Pick<
     document: DocumentEntity,
     collaborationState: null | Uint8Array = null,
   ): Promise<DocumentEntity> {
-    const [row] = await this.client
-      .insert(documentModel)
-      .values({ ...document.toNewObject(), collaborationState })
-      .returning(documentColumns);
+    return await this.client.transaction(async (executor) => {
+      const [row] = await executor
+        .insert(documentModel)
+        .values({ ...document.toNewObject(), collaborationState })
+        .returning(documentColumns);
 
-    if (!row) {
-      throw new Error("Inserting a document returned no row.");
-    }
+      if (!row) {
+        throw new Error("Inserting a document returned no row.");
+      }
 
-    return DocumentEntity.initialize(row);
+      await ensureDocumentBaseline(executor, row);
+      return DocumentEntity.initialize(row);
+    });
   }
 
   // A new document created from the draft `draftId` (ticket
@@ -348,38 +352,47 @@ class DocumentRepository implements Pick<
     document: DocumentEntity;
     draftId: string;
   }): Promise<{ document: DocumentEntity; isCreated: boolean }> {
-    const [inserted] = await this.client
-      .insert(documentModel)
-      .values({ ...document.toNewObject(), collaborationState, draftId })
-      .onConflictDoNothing({
-        target: [documentModel.ownerId, documentModel.draftId],
-        where: sql`${documentModel.draftId} is not null`,
-      })
-      .returning(documentColumns);
+    return await this.client.transaction(async (executor) => {
+      const [inserted] = await executor
+        .insert(documentModel)
+        .values({ ...document.toNewObject(), collaborationState, draftId })
+        .onConflictDoNothing({
+          target: [documentModel.ownerId, documentModel.draftId],
+          where: sql`${documentModel.draftId} is not null`,
+        })
+        .returning(documentColumns);
 
-    if (inserted) {
-      return { document: DocumentEntity.initialize(inserted), isCreated: true };
-    }
+      if (inserted) {
+        await ensureDocumentBaseline(executor, inserted);
+        return {
+          document: DocumentEntity.initialize(inserted),
+          isCreated: true,
+        };
+      }
 
-    const { ownerId } = document.toNewObject();
-    const [existing] = await this.client
-      .select(documentColumns)
-      .from(documentModel)
-      .where(
-        and(
-          eq(documentModel.ownerId, ownerId),
-          eq(documentModel.draftId, draftId),
-        ),
-      )
-      .limit(1);
+      const { ownerId } = document.toNewObject();
+      const [existing] = await executor
+        .select(documentColumns)
+        .from(documentModel)
+        .where(
+          and(
+            eq(documentModel.ownerId, ownerId),
+            eq(documentModel.draftId, draftId),
+          ),
+        )
+        .limit(1);
 
-    if (!existing) {
-      throw new Error(
-        "A document's draft id conflicted, but no document has it.",
-      );
-    }
+      if (!existing) {
+        throw new Error(
+          "A document's draft id conflicted, but no document has it.",
+        );
+      }
 
-    return { document: DocumentEntity.initialize(existing), isCreated: false };
+      return {
+        document: DocumentEntity.initialize(existing),
+        isCreated: false,
+      };
+    });
   }
 
   // The document and the caller's access to it, or null when the caller is

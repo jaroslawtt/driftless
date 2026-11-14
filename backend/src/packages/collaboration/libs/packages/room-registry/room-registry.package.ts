@@ -2,6 +2,7 @@ import {
   CollaborationCloseCode,
   DEFAULT_DOCUMENT_TITLE,
   DocumentAccess,
+  type DocumentContent,
   type DocumentRoleValue,
   getDocumentExcerpt,
   getDocumentTitle,
@@ -126,6 +127,19 @@ class CollaborationRoomRegistry
 
   private readonly closing = new Map<string, Promise<void>>();
 
+  // close() removes the entry before its last asynchronous write finishes.
+  // Keep a detached snapshot over that interval, and after a failed write.
+  private readonly closingSnapshots = new Map<
+    string,
+    { content: DocumentContent } | { error: unknown }
+  >();
+
+  private readonly snapshotRequests = new Map<string, Promise<void>>();
+
+  private readonly failedClosures = new Map<string, RoomEntry>();
+
+  private readonly recoveringClosures = new Map<string, Promise<void>>();
+
   private readonly connectionEntries = new Map<
     ICollaborationConnection,
     RoomEntry
@@ -178,6 +192,7 @@ class CollaborationRoomRegistry
       [...this.entries.values()].map((entry) => this.close(entry, code)),
     );
     await Promise.all(this.closing.values());
+    await this.recoverClosedRooms();
   }
 
   // Closes every open connection whose session has expired (or is gone)
@@ -237,6 +252,69 @@ class CollaborationRoomRegistry
       title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
       updatedAt: entry.changedAt,
     };
+  }
+
+  public async captureCurrent(
+    documentId: string,
+  ): Promise<DocumentContent | null> {
+    const entry = this.entries.get(documentId);
+    if (entry !== undefined && entry.room === null) {
+      await entry.opening;
+      // Re-read: opening may have closed or replaced this entry.
+      if (this.entries.get(documentId) !== entry || entry.room !== null) {
+        return await this.captureCurrent(documentId);
+      }
+    }
+    return this.readCurrentSnapshot(documentId);
+  }
+
+  private readCurrentSnapshot(documentId: string): DocumentContent | null {
+    const entry = this.entries.get(documentId);
+    if (entry?.room !== null && entry?.room !== undefined) {
+      return structuredClone(entry.room.getContent());
+    }
+    const closing = this.closingSnapshots.get(documentId);
+    if (closing === undefined) return null;
+    if ("error" in closing) throw closing.error;
+    return structuredClone(closing.content);
+  }
+
+  // Keep captures ordered until the history transaction finishes. The read of
+  // getContent is the capture's linearization point, invoked by the caller
+  // under the parent DB lock. Later updates belong to later snapshots.
+  // No DB lock is held while a room opens.
+  public async withCurrentSnapshot<T>(
+    documentId: string,
+    callback: (readContent: () => DocumentContent | null) => Promise<T>,
+  ): Promise<T> {
+    const previous = this.snapshotRequests.get(documentId) ?? Promise.resolve();
+    const result = previous.then(async () => {
+      await this.captureCurrent(documentId);
+      return await callback(() => this.readCurrentSnapshot(documentId));
+    });
+    const completed = result.then(
+      () => {},
+      () => {},
+    );
+    this.snapshotRequests.set(documentId, completed);
+    try {
+      return await result;
+    } finally {
+      if (this.snapshotRequests.get(documentId) === completed)
+        this.snapshotRequests.delete(documentId);
+    }
+  }
+
+  public async onDocumentsPurged(
+    documentIds: readonly string[],
+  ): Promise<void> {
+    for (const id of documentIds) {
+      const entry = this.failedClosures.get(id);
+      if (entry !== undefined) {
+        this.destroyClosedRoom(entry);
+      }
+      this.closingSnapshots.delete(id);
+    }
   }
 
   // Whether a protocol of this name exists: the upgrade answers 404
@@ -467,10 +545,23 @@ class CollaborationRoomRegistry
     isDiscarded = false,
   ): Promise<void> {
     if (entry.isClosed) {
+      if (isDiscarded) {
+        entry.isDirty = false;
+        this.destroyClosedRoom(entry);
+      }
       return;
     }
 
     entry.isClosed = true;
+    if (!isDiscarded && entry.room !== null) {
+      try {
+        this.closingSnapshots.set(entry.documentId, {
+          content: structuredClone(entry.room.getContent()),
+        });
+      } catch (error: unknown) {
+        this.closingSnapshots.set(entry.documentId, { error });
+      }
+    }
     this.forget(entry);
 
     if (isDiscarded) {
@@ -486,7 +577,11 @@ class CollaborationRoomRegistry
     const closed = (async (): Promise<void> => {
       await entry.opening;
       await this.flush(entry);
-      entry.room?.destroy();
+      if (entry.isDirty) {
+        this.failedClosures.set(entry.documentId, entry);
+      } else {
+        this.destroyClosedRoom(entry);
+      }
     })();
 
     this.closing.set(entry.documentId, closed);
@@ -495,6 +590,17 @@ class CollaborationRoomRegistry
     if (this.closing.get(entry.documentId) === closed) {
       this.closing.delete(entry.documentId);
     }
+  }
+
+  private destroyClosedRoom(entry: RoomEntry): void {
+    this.forget(entry);
+    if (this.failedClosures.get(entry.documentId) === entry) {
+      this.failedClosures.delete(entry.documentId);
+    }
+    this.closingSnapshots.delete(entry.documentId);
+    const room = entry.room;
+    entry.room = null;
+    room?.destroy();
   }
 
   // The room could not open: every connection is closed with `code`, and a
@@ -602,6 +708,24 @@ class CollaborationRoomRegistry
   ): Promise<void> {
     try {
       await previous;
+      // Only this document's recovery can delay its opening. Other failed
+      // final writes retry in the background, once per document.
+      for (const id of this.failedClosures.keys()) {
+        if (id !== entry.documentId) {
+          void this.recoverClosedRoom(id).catch((error: unknown) => {
+            console.error(
+              "Collaboration could not recover a closed room",
+              toSafeLogEntry(error),
+            );
+          });
+        }
+      }
+      await this.recoverClosedRoom(entry.documentId);
+      if (this.failedClosures.has(entry.documentId)) {
+        throw new Error(
+          "The previous room has changes that could not be saved",
+        );
+      }
 
       let room: ICollaborationRoom | null = null;
 
@@ -835,7 +959,8 @@ class CollaborationRoomRegistry
 
       // Not awaited below: close() waits for this write.
       if (result === "missing") {
-        void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED);
+        entry.isDirty = false;
+        void this.close(entry, CollaborationCloseCode.DOCUMENT_DELETED, true);
 
         return;
       }
@@ -844,6 +969,7 @@ class CollaborationRoomRegistry
       // wins, and the room, built from older content, closes unwritten. A
       // Reload opens the stored document.
       if (result === "conflict") {
+        entry.isDirty = false;
         void this.close(entry, CollaborationCloseCode.PROTOCOL_CONFLICT, true);
 
         return;
@@ -861,6 +987,33 @@ class CollaborationRoomRegistry
       entry.isDirty = true;
       entry.firstUnsavedAt ??= Date.now();
       this.planSave(entry);
+    }
+  }
+
+  private async recoverClosedRooms(): Promise<void> {
+    await Promise.all(
+      [...this.failedClosures.keys()].map((id) => this.recoverClosedRoom(id)),
+    );
+  }
+
+  private async recoverClosedRoom(id: string): Promise<void> {
+    const pending = this.recoveringClosures.get(id);
+    if (pending !== undefined) {
+      await pending;
+      return;
+    }
+    const entry = this.failedClosures.get(id);
+    if (entry === undefined) return;
+    const recovery = this.flush(entry).then(() => {
+      if (!entry.isDirty && this.failedClosures.get(id) === entry)
+        this.destroyClosedRoom(entry);
+    });
+    this.recoveringClosures.set(id, recovery);
+    try {
+      await recovery;
+    } finally {
+      if (this.recoveringClosures.get(id) === recovery)
+        this.recoveringClosures.delete(id);
     }
   }
 }

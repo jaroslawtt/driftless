@@ -5,6 +5,7 @@
 // settles once the rooms of those documents are closed and written.
 interface IDocumentLifecycleListener {
   onDocumentsTrashed(documentIds: readonly string[]): Promise<void>;
+  onDocumentsPurged(documentIds: readonly string[]): Promise<void>;
 }
 
 export { type IDocumentLifecycleListener };

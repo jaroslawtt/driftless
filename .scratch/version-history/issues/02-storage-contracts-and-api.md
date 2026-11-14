@@ -1,7 +1,7 @@
 # 02 — Хранилище версий, контракты и API истории (backend/shared)
 
 Type: task
-Status: open 2026-11-08T18:04Z
+Status: claimed 2026-11-09T15:37Z
 Branch: version-history/02
 Blocked by: 01
 Source: запрос владельца 2026-11-08; ../spec.md; принятый ADR тикета 01
@@ -50,6 +50,15 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
   `backend/drizzle/` — сгенерированная миграция и journal.
 - Новые colocated `*.test.ts` домена, shared-схем и его публичные exports;
   `CLAUDE.md` — API и правила прав доступа.
+- Дополненная карта перед реализацией: `backend/src/packages/documents/document.service.ts`
+  и `documents.ts`; `backend/src/packages/document-sharing/document-sharing.repository.ts`
+  и `document-sharing.service.ts`; `backend/src/packages/collaboration/collaboration.ts`.
+- Регрессии в `backend/src/packages/documents/documents.test.ts`,
+  `backend/src/packages/document-sharing/document-sharing.test.ts` и
+  `backend/src/packages/collaboration/collaboration-room-registry.test.ts`.
+- Захват живого состояния учитывает открытие, закрытие и незавершённый flush комнаты:
+  синхронного `findLive` недостаточно, так как закрытая комната уже убрана из реестра,
+  но её последнее сохранение ещё может не завершиться.
 
 ## Тесты
 
@@ -63,11 +72,84 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] Версия независимо читается; её payload нельзя изменить обычным API.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Список не отдаёт весь контент; пагинация не дублирует и не пропускает записи.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Создание именованной точки фиксирует корректное актуальное состояние.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Доступ и ограничения ADR соблюдаются; чужие версии не раскрываются.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Постоянное удаление не оставляет доступных снимков документа.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Граница membership и owner cleanup защищённых версий соответствуют
   принятому ADR; превышение бюджета не становится необратимой блокировкой restore.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
 - [ ] Миграция, контракты, exports, документация и тесты включены;
   штатные проверки проходят с записанными кодами выхода.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e458dea654a62413d62c5959e973bd564d2a46ba
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 5712b1dee1c9a4a2c2848de7658ab06f5863bcbe
+
+## Результат реализации
+
+- PR реализации: [#97](https://github.com/jaroslawtt/driftless/pull/97);
+  ожидает независимого ревью и слияния, статус claimed.
+- Добавлен домен `document-versions`: независимый нормализованный JSON, версия
+  схемы, SHA-256, размер UTF-8, тип, создатель точки и исходный generation.
+  Миграция `0011_cool_warstar` получена штатным `db:generate`; snapshot/journal включены.
+- Маршруты: `GET/POST /documents/:id/versions` и
+  `GET/DELETE /documents/:id/versions/:versionId`. Курсор `before` — десятичный
+  `historySequence`, исключительная верхняя граница. Метаданные отделены от JSON.
+  Канонический JSON сортирует ключи объектов по UTF-16, сохраняет порядок массивов
+  и использует стандартное JSON-кодирование скаляров.
+- Baseline нового документа записывается в одной транзакции с созданием, включая
+  идемпотентный draft. Старому документу baseline создаётся один раз при первом
+  списке/именованной точке; удалённая при будущей очистке история не воссоздаётся.
+- Очередь capture дожидается открытия комнаты без блокировки БД. Финальное
+  синхронное чтение контента происходит под блокировкой строки документа, поэтому
+  вступление участника и выделение sequence не открывают старый контент через гонку.
+  После ожидания повторно проверяются текущие права, incarnation членства и generation.
+- Закрывающаяся комната оставляет снимок до последнего flush. Ошибка финальной записи
+  сохраняет комнату/Yjs state для повторной записи при следующем открытии комнаты.
+  Ошибка одного документа не блокирует другие; owner purge освобождает удерживаемое
+  состояние. Это восстановление в памяти процесса, не новая гарантия durable ack.
+- Удаление защищённых точек требует текущего владельца и `confirm: true`.
+  Квота проверяется под той же блокировкой; действующая reservation восстановления
+  запрещает конкурентное удаление. Публичного restore endpoint нет;
+  `restoreEnabled: false`. Автоматические интервалы/очистка, замена generation,
+  новый протокол и интерфейс остаются следующим тикетам.
+- Проверены схемы, новый процесс чтения сохранённого снимка, пагинация с одинаковыми
+  датами, права/отзыв/повторное вступление, роль и archive/Trash/purge, лимит named,
+  reservation/delete, capture/purge и capture/join. Фактические проверки полного
+  дерева: `pnpm lint && pnpm typecheck && pnpm test` — exit 0
+  (Vitest: 2026 тестов, 103 файла; Bun: 412 тестов, 18 файлов).
+  `gate fast` — exit 0, явный `[gate] green (fast)`.
+  Gate предупреждает о размере файла тестов registry (1102 строки), проверка зелёная.
+  Слияние и независимое ревью выполняет оркестратор; статус остаётся claimed.
+
+## Исправления после независимого ревью
+
+- Проверено на исходном head `93bb0c4`: незавершённый retry одного документа
+  задерживал открытие другой комнаты. Теперь открытие ожидает только recovery
+  своего документа; остальные записи повторяются в фоне. Одновременные открытия
+  используют одну незавершённую попытку на документ.
+- При `missing` или `conflict` у повторной записи закрытой комнаты запись
+  удалялась из реестра до вызова `destroy`. Исправлено единым освобождением
+  комнаты, снимка и таймеров. Ссылка на комнату обнуляется до `destroy`,
+  поэтому повторный cleanup не вызывает деструктор дважды.
+- Три новых регрессии сначала упали на исходном коде (exit 1). Проверены
+  controlled pending promise, открытие двух независимых комнат, ожидание своей
+  recovery, `missing/conflict`, остановка таймера и однократное освобождение.
+  Мутант с общим ожиданием recovery и мутант без `destroy` также дали exit 1.
+  После восстановления исправленного исходника suite registry: 44 теста,
+  128 проверок, exit 0.
+- На исправленном code head `5712b1dee1c9a4a2c2848de7658ab06f5863bcbe`:
+  `pnpm lint && pnpm typecheck && pnpm test` — exit 0
+  (2026 Vitest, 415 Bun, 2752 Bun assertions). `gate fast` — exit 0,
+  явный `[gate] green (fast)`. Evidence всех семи критериев привязаны к этому SHA.
+  Gate предупреждает о размере registry (1021 строка) и его suite (1237 строк).

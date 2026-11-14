@@ -78,6 +78,13 @@
       "when": 1792513567019,
       "tag": "0010_soft_nuke",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794179240759,
+      "tag": "0011_cool_warstar",
+      "breakpoints": true
     }
   ]
 }

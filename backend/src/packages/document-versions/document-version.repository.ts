@@ -1,0 +1,256 @@
+import { DocumentAccess } from "@shared/index";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  gt,
+  inArray,
+  lt,
+  sql,
+  sum,
+} from "drizzle-orm";
+import { documentMemberModel } from "../document-sharing/document-member.model";
+import { documentModel } from "../documents/document.model";
+import { documentVersionReservationModel } from "./document-version-reservation.model";
+import { DocumentVersionEntity } from "./document-version.entity";
+import { documentVersionModel } from "./document-version.model";
+import { DocumentVersionError } from "./libs/exceptions/exceptions";
+import { type LockedDocument } from "./libs/types/types";
+import { type DatabaseExecutor } from "~/libs/packages/database/database";
+
+type AccessedDocument = { documentId: string; userId: string };
+const metadataColumns = {
+  id: documentVersionModel.id,
+  documentId: documentVersionModel.documentId,
+  historySequence: documentVersionModel.historySequence,
+  createdAt: documentVersionModel.createdAt,
+  schemaVersion: documentVersionModel.schemaVersion,
+  contentHash: documentVersionModel.contentHash,
+  contentBytes: documentVersionModel.contentBytes,
+  kind: documentVersionModel.kind,
+  name: documentVersionModel.name,
+  checkpointCreatorId: documentVersionModel.checkpointCreatorId,
+  sourceGeneration: documentVersionModel.sourceGeneration,
+};
+class DocumentVersionRepository {
+  private readonly client: DatabaseExecutor;
+  public constructor(client: DatabaseExecutor) {
+    this.client = client;
+  }
+
+  // Lock order: document, membership, version/reservation. Lifecycle, joins,
+  // quota checks and history writes serialize on the same document row.
+  public async withDocument<T>(
+    { documentId, userId }: AccessedDocument,
+    callback: (
+      document: LockedDocument,
+      repository: DocumentVersionRepository,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return await this.client.transaction(async (executor) => {
+      const [row] = await executor
+        .select({
+          id: documentModel.id,
+          ownerId: documentModel.ownerId,
+          content: documentModel.content,
+          generation: documentModel.generation,
+          lastHistorySequence: documentModel.lastHistorySequence,
+          archivedAt: documentModel.archivedAt,
+          trashedAt: documentModel.trashedAt,
+        })
+        .from(documentModel)
+        .where(eq(documentModel.id, documentId))
+        .for("update");
+      if (row === undefined || row.trashedAt !== null)
+        throw new DocumentVersionError("not-found");
+      const [member] =
+        row.ownerId === userId
+          ? []
+          : await executor
+              .select({
+                role: documentMemberModel.role,
+                historyFloor: documentMemberModel.historyFloor,
+                // Preserve PostgreSQL microseconds when identifying this membership.
+                // Role changes keep created_at; deletion and rejoin allocate it anew.
+                createdAt: sql<string>`${documentMemberModel.createdAt}::text`,
+              })
+              .from(documentMemberModel)
+              .where(
+                and(
+                  eq(documentMemberModel.documentId, documentId),
+                  eq(documentMemberModel.userId, userId),
+                ),
+              )
+              .for("share");
+      if (
+        row.ownerId !== userId &&
+        (member === undefined || row.archivedAt !== null)
+      ) {
+        throw new DocumentVersionError("not-found");
+      }
+      const access =
+        row.ownerId === userId ? DocumentAccess.OWNER : member?.role;
+      if (access === undefined) throw new DocumentVersionError("not-found");
+      return await callback(
+        {
+          ...row,
+          access,
+          historyFloor: member?.historyFloor ?? 0,
+          membershipCreatedAt: member?.createdAt ?? null,
+        },
+        new DocumentVersionRepository(executor),
+      );
+    });
+  }
+
+  public async nextSequence(documentId: string): Promise<number> {
+    const [row] = await this.client
+      .update(documentModel)
+      .set({
+        lastHistorySequence: sql`${documentModel.lastHistorySequence} + 1`,
+      })
+      .where(
+        and(
+          eq(documentModel.id, documentId),
+          lt(documentModel.lastHistorySequence, Number.MAX_SAFE_INTEGER),
+        ),
+      )
+      .returning({ sequence: documentModel.lastHistorySequence });
+    if (row === undefined) throw new DocumentVersionError("limit");
+    return row.sequence;
+  }
+
+  public async create(
+    value: typeof documentVersionModel.$inferInsert,
+  ): Promise<DocumentVersionEntity> {
+    const [row] = await this.client
+      .insert(documentVersionModel)
+      .values(value)
+      .returning();
+    if (row === undefined)
+      throw new Error("Inserting a document version returned no row.");
+    return DocumentVersionEntity.initialize(row);
+  }
+
+  public async find({
+    documentId,
+    versionId,
+    historyFloor,
+  }: {
+    documentId: string;
+    versionId: string;
+    historyFloor: number;
+  }): Promise<DocumentVersionEntity | null> {
+    const [row] = await this.client
+      .select()
+      .from(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          eq(documentVersionModel.id, versionId),
+          gte(documentVersionModel.historySequence, historyFloor),
+        ),
+      );
+    return row === undefined ? null : DocumentVersionEntity.initialize(row);
+  }
+
+  // Metadata only: list requests never fetch historical JSON from PostgreSQL.
+  public async list({
+    documentId,
+    historyFloor,
+    before,
+    pageSize,
+  }: {
+    documentId: string;
+    historyFloor: number;
+    before: string | undefined;
+    pageSize: number;
+  }) {
+    return await this.client
+      .select(metadataColumns)
+      .from(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          gte(documentVersionModel.historySequence, historyFloor),
+          before === undefined
+            ? undefined
+            : lt(documentVersionModel.historySequence, Number(before)),
+        ),
+      )
+      .orderBy(desc(documentVersionModel.historySequence))
+      .limit(pageSize + 1);
+  }
+
+  public async protectedUsage(documentId: string) {
+    return await this.client
+      .select({
+        kind: documentVersionModel.kind,
+        count: count(),
+        bytes: sum(documentVersionModel.contentBytes),
+      })
+      .from(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          inArray(documentVersionModel.kind, ["named", "before-restore"]),
+        ),
+      )
+      .groupBy(documentVersionModel.kind);
+  }
+
+  public async deleteProtected({
+    documentId,
+    versionId,
+  }: {
+    documentId: string;
+    versionId: string;
+  }): Promise<void> {
+    const [reservation] = await this.client
+      .select({ id: documentVersionReservationModel.id })
+      .from(documentVersionReservationModel)
+      .where(
+        and(
+          eq(documentVersionReservationModel.documentId, documentId),
+          eq(documentVersionReservationModel.versionId, versionId),
+          gt(documentVersionReservationModel.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    if (reservation !== undefined) throw new DocumentVersionError("reserved");
+    await this.client
+      .delete(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          eq(documentVersionModel.id, versionId),
+          inArray(documentVersionModel.kind, ["named", "before-restore"]),
+        ),
+      );
+  }
+
+  // Internal storage contract for future restore preparation. Call only on the
+  // scoped repository handed to withDocument, while holding the parent lock.
+  public async reserve({
+    documentId,
+    versionId,
+    expiresAt,
+  }: {
+    documentId: string;
+    versionId: string;
+    expiresAt: Date;
+  }): Promise<string> {
+    const version = await this.find({ documentId, versionId, historyFloor: 0 });
+    if (version === null) throw new DocumentVersionError("not-found");
+    const [row] = await this.client
+      .insert(documentVersionReservationModel)
+      .values({ documentId, versionId, expiresAt })
+      .returning({ id: documentVersionReservationModel.id });
+    if (row === undefined)
+      throw new Error("Inserting a version reservation returned no row.");
+    return row.id;
+  }
+}
+export { DocumentVersionRepository };

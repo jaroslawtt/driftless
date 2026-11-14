@@ -10,6 +10,7 @@ import {
   documentSharingController,
   shareLinkController,
 } from "~/packages/document-sharing/document-sharing";
+import { documentVersionController } from "~/packages/document-versions/document-versions";
 import { documentController } from "~/packages/documents/documents";
 
 const serverApp = new ServerApplication({
@@ -24,6 +25,7 @@ const serverApp = new ServerApplication({
       documentController,
       documentSharingController,
       collaborationTicketController,
+      documentVersionController,
     ],
     [ApiPath.SHARE_LINKS]: shareLinkController,
   },

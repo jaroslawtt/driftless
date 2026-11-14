@@ -9,11 +9,69 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Planned version history: [ADR-0017](docs/adr/0017-document-version-history.md)
-defines immutable content versions and restoration into a new collaboration
-generation. The owner accepted it on 2026-11-09; the feature remains planned.
-No history API, storage migration,
-restore operation or generation protocol has been implemented by this document.
+Document version history storage and API implement the first backend part of
+[ADR-0017](docs/adr/0017-document-version-history.md), the accepted history and
+restoration decision. New documents receive an atomic baseline; existing documents
+receive one on their first history list or named checkpoint request. Ordinary
+room writes do not yet create automatic history. Automatic capture and retention,
+history UI, restoration, and the generation-aware collaboration protocol remain
+future work. The server reports `restoreEnabled: false` and exposes no version
+restoration endpoint.
+
+History routes are mounted under `/documents/:id/versions`:
+
+- `GET /` returns metadata only, newest `historySequence` first. `pageSize`
+  defaults to 20 and is at most 50. The optional `before` cursor is a positive,
+  safe-integer decimal sequence, used as an exclusive upper bound. `nextCursor`
+  is null at the end. Concurrent newer inserts do not shift subsequent pages.
+- `GET /:versionId` returns `{ version, compatible: true, content }` for a
+  validated compatible snapshot. An unsupported schema returns metadata with
+  `compatible: false, reason: "unsupported-schema"` and no content. A corrupt
+  compatible snapshot returns 422. A version cannot be read through another
+  document's id.
+- `POST /` accepts only `{ name }` and returns the created detail with 201.
+  The name is trimmed, contains 1–120 Unicode code points, and excludes control
+  characters and malformed UTF-16. Owners and editors can create checkpoints
+  on active documents. Intentional named checkpoints remain separate.
+- `DELETE /:versionId` requires `{ confirm: true }`. Only the current owner
+  can delete named or before-restore versions on an active document. A version
+  held by an unexpired internal restore reservation returns 409. Deletion frees
+  its quota and leaves the current document unchanged.
+
+Every history request checks current document access. A member reads only
+sequences at or above the current membership's `historyFloor`. A new or rejoined
+membership atomically receives `lastHistorySequence + 1` under the parent document
+lock. Role changes and link upgrades preserve the floor; pre-migration memberships
+start at zero. Capture requests authorize before waiting for the room, then recheck
+access, membership incarnation, and generation under database locks. Inaccessible
+documents, earlier history, and all history in Trash return 404. Only owners read
+archived history; writes require unarchiving. Document purge cascades versions
+and reservations.
+
+Snapshots are independently stored normalized JSON, bounded by the existing
+1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted
+by UTF-16 code units, array order preserved, and standard JSON scalar encoding.
+The stored schema version, hash, bytes, content, and source generation belong
+to the same captured state. Checkpoint creation changes only the history sequence,
+never current title, content, write counter, or edited time. Named history is
+limited to 50 checkpoints; named and before-restore JSON together have a 100 MiB
+budget. Exhaustion returns 409 before inserting anything and explains owner cleanup.
+The separate 50 before-restore limit is declared for the future restore writer.
+
+The room registry serializes capture requests through their history transaction.
+It waits for opening outside database locks, then supplies a synchronous detached
+content read under the parent row lock. This includes accepted unflushed updates
+and the last content of a closing room. Later accepted updates belong to a later
+checkpoint. A failed final flush retains the room and its state; a subsequent room
+open retries retained saves before reading the database. A failure specific to one
+document blocks reopening that document, while unrelated documents can open.
+Owner purge clears retained state. This is process-memory recovery, not a promise
+that ordinary collaboration acknowledgements survive a backend crash.
+
+Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
+`documents.generation`, a separate monotonic history counter, and membership
+floors. The existing `documents.version` still counts room writes. This migration
+does not change the collaboration protocol or enable generation replacement.
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves the `auth`

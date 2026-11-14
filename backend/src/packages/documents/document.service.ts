@@ -9,6 +9,7 @@ import {
   DocumentListScope,
   type DocumentResponseDto,
   type DocumentSummaryDto,
+  documentContentValidationSchema,
   getDefaultDocumentListSort,
   getDocumentExcerpt,
   getDocumentTitle,
@@ -101,12 +102,15 @@ const toDocumentResponse = (
 // open in a room.
 const NO_LIVE_DOCUMENTS: ILiveDocumentSource = {
   findLive: () => null,
+  captureCurrent: async () => null,
+  withCurrentSnapshot: async (_id, callback) => await callback(() => null),
 };
 
 // Until the collaboration barrel connects its room registry, no room is
 // told about documents moved to Trash.
 const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
   onDocumentsTrashed: async () => {},
+  onDocumentsPurged: async () => {},
 };
 
 // A list row as the API sends it: ISO dates, the stored excerpt, the owner
@@ -146,6 +150,9 @@ const toStored = ({ state }: DocumentCreateRequestDto) => {
   }
 
   const content = sanitizeDocumentContent(read.content);
+  if (!documentContentValidationSchema.safeParse(content).success) {
+    throw new DocumentStateInvalidError();
+  }
 
   return {
     collaborationState: read.state,
@@ -248,6 +255,7 @@ class DocumentService {
         executor,
       );
     });
+    await this.lifecycleListener.onDocumentsPurged(ids);
   }
 
   public async create({
