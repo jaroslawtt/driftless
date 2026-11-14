@@ -78,6 +78,16 @@ export {
   SelectValue,
 } from "./select";
 export { Separator } from "./separator";
+export {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "./sheet";
 export { Spinner } from "./spinner";
 export { Switch } from "./switch";
 export { Toaster } from "./sonner";

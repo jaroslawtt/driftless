@@ -9,6 +9,13 @@ export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
+export {
+  formatDocumentVersionBytes,
+  formatDocumentVersionDate,
+  getDocumentVersionAuthor,
+  getDocumentVersionTitle,
+  isDocumentVersionProtected,
+} from "./get-document-version-labels.helper";
 export { getPresenceUsers } from "./get-presence-users.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
 export { isCollaborationFinal } from "./is-collaboration-final.helper";

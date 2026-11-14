@@ -1,1 +1,2 @@
 export { useSaveAsCopy } from "./use-save-as-copy.hook";
+export { useDocumentVersionHistory } from "./use-document-version-history.hook";
