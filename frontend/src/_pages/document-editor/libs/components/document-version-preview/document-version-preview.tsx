@@ -98,6 +98,8 @@ const VersionPane: FC<PaneProperties> = ({
       {view.status === "ready" && view.detail.compatible && (
         <article aria-label={`${heading} content`} className="min-w-0">
           <StaticDocumentContent
+            // Checked against the shared content schema when it was read; only
+            // exactOptionalPropertyTypes keeps the two types apart.
             content={view.detail.content as JSONContent}
             extensions={extensions}
             editedLabel=""
@@ -115,8 +117,9 @@ type Properties = {
   items: DocumentVersionMetadataDto[];
   userId: string;
   memberEmails: ReadonlyMap<string, string>;
-  // The owner's delete button of a protected version, or null.
-  deleteButton: null | ((versionId: string) => React.ReactNode);
+  // The owner's delete of a protected version (the panel asks first), or
+  // null where the caller may not delete this one.
+  onDelete: null | ((versionId: string) => void);
   onBack: () => void;
   onCompareWith: (versionId: null | string) => void;
   onRetry: (versionId: string) => void;
@@ -133,7 +136,7 @@ const DocumentVersionPreview: FC<Properties> = ({
   items,
   userId,
   memberEmails,
-  deleteButton,
+  onDelete,
   onBack,
   onCompareWith,
   onRetry,
@@ -178,7 +181,19 @@ const DocumentVersionPreview: FC<Properties> = ({
             </Select>
           </div>
         )}
-        {deleteButton?.(view.versionId)}
+        {onDelete !== null && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto text-destructive"
+            onClick={() => {
+              onDelete(view.versionId);
+            }}
+          >
+            Delete this version
+          </Button>
+        )}
       </div>
       <div
         className={

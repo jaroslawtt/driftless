@@ -3,7 +3,6 @@ import {
   type DocumentVersionMetadataDto,
 } from "@shared/index";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { documentSharingGetAction } from "~/packages/documents/documents";
 import {
   documentVersionCreateAction,
   documentVersionDeleteAction,
@@ -11,6 +10,7 @@ import {
   documentVersionsListAction,
   type DocumentVersionsFailure,
 } from "~/packages/document-versions/document-versions";
+import { documentSharingGetAction } from "~/packages/documents/documents";
 
 type Timeline =
   | { status: "error"; message: string }
@@ -20,7 +20,9 @@ type Timeline =
       status: "ready";
       items: DocumentVersionMetadataDto[];
       nextCursor: null | string;
-      more: { status: "error"; message: string } | { status: "idle" | "loading" };
+      more:
+        | { status: "error"; message: string }
+        | { status: "idle" | "loading" };
     };
 
 type VersionView =
@@ -75,10 +77,7 @@ const mergeItems = (
 // the session or the selection changed is dropped. A 404 or 403 from any
 // call means the caller's access is gone or lower: everything loaded is
 // dropped and `isGone` stays until the panel is rebuilt.
-const useDocumentVersionHistory = ({
-  documentId,
-  isOwner,
-}: Properties) => {
+const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
   const epoch = useRef(0);
   const previewToken = useRef(0);
   const compareToken = useRef(0);
@@ -101,7 +100,8 @@ const useDocumentVersionHistory = ({
     };
   }, []);
 
-  const drop = useCallback((): void => {
+  // Forgets everything loaded and ignores every call still out.
+  const clear = useCallback((): void => {
     epoch.current += 1;
     previewToken.current += 1;
     compareToken.current += 1;
@@ -109,8 +109,12 @@ const useDocumentVersionHistory = ({
     setPreview(null);
     setCompare(null);
     setMemberEmails(new Map());
-    setIsGone(true);
   }, []);
+
+  const drop = useCallback((): void => {
+    clear();
+    setIsGone(true);
+  }, [clear]);
 
   const load = useCallback(async (): Promise<void> => {
     const current = epoch.current;
@@ -362,6 +366,7 @@ const useDocumentVersionHistory = ({
     memberEmails,
     open,
     retry: load,
+    close: clear,
     loadMore,
     showVersion,
     closeVersion,

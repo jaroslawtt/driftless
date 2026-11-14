@@ -3,6 +3,7 @@ import { type FC, type ReactNode } from "react";
 import { ArchivedBadge } from "../archived-badge/archived-badge";
 import { CollaboratorPresence } from "../collaborator-presence/collaborator-presence";
 import { DocumentOptionsMenu } from "../document-options-menu/document-options-menu";
+import { DocumentVersionHistory } from "../document-version-history/document-version-history";
 import { DraftBadge } from "../draft-badge/draft-badge";
 import { SaveStatus } from "../save-status/save-status";
 import { ShareDialog } from "../share-dialog/share-dialog";
@@ -21,7 +22,8 @@ type Properties = {
 // "View only" for a member who may only read — (all from
 // DocumentSaveProvider, which the page puts around the top bar), who has the
 // document open now (CollaboratorPresence, from the room's presence), Share
-// with its dialog (the owner's, once the document exists) and More options
+// with its dialog (the owner's, once the document exists), the version
+// history panel (DocumentVersionHistory, a stored document's) and More options
 // (DocumentOptionsMenu: the owner's Archive or Unarchive and Move to Trash).
 // An archived document shows "Archived" after the breadcrumb. A document
 // in Trash has no connection, so no save state, presence, Share or menu:
@@ -66,6 +68,7 @@ const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
           <ViewOnlyBadge />
           <CollaboratorPresence />
           <ShareDialog />
+          <DocumentVersionHistory />
           <DocumentOptionsMenu />
         </div>
       )}
