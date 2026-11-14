@@ -3,6 +3,7 @@ import { CollaborationTicketController } from "./collaboration-ticket.controller
 import { CollaborationController } from "./collaboration.controller";
 import { CollaborationService } from "./collaboration.service";
 import {
+  COLLABORATION_HISTORY_TIMING,
   COLLABORATION_RATE_LIMITS,
   COLLABORATION_ROOM_LIMITS,
   COLLABORATION_ROOM_TIMING,
@@ -36,6 +37,11 @@ const sessionRepository = new SessionRepository(database.client);
 
 const collaborationRooms = new CollaborationRoomRegistry({
   documentRepository,
+  history: {
+    capture: async (documentId, reason) =>
+      await documentVersionService.captureAutomatic(documentId, { reason }),
+    timing: COLLABORATION_HISTORY_TIMING,
+  },
   limits: COLLABORATION_ROOM_LIMITS,
   protocols: [new YjsProtocol(YJS_ROOM_LIMITS)],
   sessionRepository,

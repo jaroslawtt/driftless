@@ -105,6 +105,131 @@ class DocumentVersionRepository {
     });
   }
 
+  // System writers (automatic capture): the document row is locked and the
+  // callback runs in the transaction, with no caller access check. null when
+  // the document no longer exists.
+  public async withLockedDocument<T>(
+    documentId: string,
+    callback: (
+      document: Pick<
+        LockedDocument,
+        "id" | "content" | "generation" | "lastHistorySequence"
+      >,
+      repository: DocumentVersionRepository,
+    ) => Promise<T>,
+  ): Promise<null | T> {
+    return await this.client.transaction(async (executor) => {
+      const [row] = await executor
+        .select({
+          id: documentModel.id,
+          content: documentModel.content,
+          generation: documentModel.generation,
+          lastHistorySequence: documentModel.lastHistorySequence,
+        })
+        .from(documentModel)
+        .where(eq(documentModel.id, documentId))
+        .for("update");
+      if (row === undefined) return null;
+      return await callback(row, new DocumentVersionRepository(executor));
+    });
+  }
+
+  public async latest(documentId: string) {
+    const [row] = await this.client
+      .select({
+        contentHash: documentVersionModel.contentHash,
+        createdAt: documentVersionModel.createdAt,
+      })
+      .from(documentVersionModel)
+      .where(eq(documentVersionModel.documentId, documentId))
+      .orderBy(desc(documentVersionModel.historySequence))
+      .limit(1);
+    return row ?? null;
+  }
+
+  // Cheap check without a lock or any JSON: the stored content was written
+  // after the newest point, or there is no point at all.
+  public async hasUnrecordedChanges(documentId: string): Promise<boolean> {
+    const [row] = await this.client
+      .select({
+        updatedAt: documentModel.updatedAt,
+        lastHistorySequence: documentModel.lastHistorySequence,
+      })
+      .from(documentModel)
+      .where(eq(documentModel.id, documentId));
+    if (row === undefined) return false;
+    if (row.lastHistorySequence === 0) return true;
+    const latest = await this.latest(documentId);
+    return latest === null || latest.createdAt < row.updatedAt;
+  }
+
+  // ADR-0017, decision 3: baseline and automatic points keep the newest
+  // `count`, none older than `maxAgeMs`, `maxBytes` of JSON in total. Named,
+  // before-restore and reserved points are never removed. Caller holds the
+  // parent row lock.
+  public async pruneAutomatic({
+    documentId,
+    limits,
+    now,
+  }: {
+    documentId: string;
+    limits: { count: number; maxAgeMs: number; maxBytes: number };
+    now: Date;
+  }): Promise<number> {
+    const rows = await this.client
+      .select({
+        id: documentVersionModel.id,
+        bytes: documentVersionModel.contentBytes,
+        createdAt: documentVersionModel.createdAt,
+      })
+      .from(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          inArray(documentVersionModel.kind, ["baseline", "automatic"]),
+        ),
+      )
+      .orderBy(desc(documentVersionModel.historySequence));
+    const reserved = new Set(
+      (
+        await this.client
+          .select({ id: documentVersionReservationModel.versionId })
+          .from(documentVersionReservationModel)
+          .where(
+            and(
+              eq(documentVersionReservationModel.documentId, documentId),
+              gt(documentVersionReservationModel.expiresAt, now),
+            ),
+          )
+      ).map(({ id }) => id),
+    );
+    const oldest = now.getTime() - limits.maxAgeMs;
+    const doomed: string[] = [];
+    let kept = 0;
+    let bytes = 0;
+    for (const row of rows) {
+      const fits =
+        kept < limits.count &&
+        row.createdAt.getTime() >= oldest &&
+        bytes + row.bytes <= limits.maxBytes;
+      if (fits || reserved.has(row.id)) {
+        kept += 1;
+        bytes += row.bytes;
+      } else doomed.push(row.id);
+    }
+    if (doomed.length === 0) return 0;
+    await this.client
+      .delete(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          inArray(documentVersionModel.id, doomed),
+          inArray(documentVersionModel.kind, ["baseline", "automatic"]),
+        ),
+      );
+    return doomed.length;
+  }
+
   public async nextSequence(documentId: string): Promise<number> {
     const [row] = await this.client
       .update(documentModel)
