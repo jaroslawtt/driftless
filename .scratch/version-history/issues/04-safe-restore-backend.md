@@ -1,7 +1,7 @@
 # 04 — Восстановление версии при параллельном редактировании (backend/shared)
 
 Type: task
-Status: open 2026-11-08T18:04Z
+Status: in-progress 2026-11-15
 Branch: version-history/04
 Blocked by: 03
 Source: запрос владельца 2026-11-08; ../spec.md; принятый ADR тикета 01
