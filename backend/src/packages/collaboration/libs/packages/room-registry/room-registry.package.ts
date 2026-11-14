@@ -17,6 +17,10 @@ import {
   type CollaborationRoomLimits,
   type CollaborationRoomTiming,
 } from "../../types/types";
+import {
+  HistoryScheduler,
+  type HistorySchedulerTiming,
+} from "../history-scheduler/history-scheduler";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
   type DocumentAccessChange,
@@ -38,6 +42,15 @@ type Constructor = {
     DocumentRepository,
     "findAccessibleCollaborationState" | "saveCollaborationState"
   >;
+  // Automatic history points (ADR-0017, decision 3); without it the
+  // registry plans none.
+  history?: {
+    capture: (
+      documentId: string,
+      reason: "changed" | "opened",
+    ) => Promise<unknown>;
+    timing: HistorySchedulerTiming;
+  };
   limits: CollaborationRoomLimits;
   // The clock of access changes, the one `accessReadAt` is read on
   // (CollaborationService.admit): performance.now(), monotonic, so a step
@@ -74,6 +87,8 @@ type RoomEntry = {
   initialVersion: null | number;
   isClosed: boolean;
   isDirty: boolean;
+  // A write of this room has found or made the document's history baseline.
+  isHistoryReady: boolean;
   opening: Promise<void>;
   // Messages that came before the room was open, per connection, in order.
   pending: Map<ICollaborationConnection, Pending>;
@@ -151,6 +166,8 @@ class CollaborationRoomRegistry
 
   private readonly entries = new Map<string, RoomEntry>();
 
+  private readonly history: HistoryScheduler | null;
+
   private isStopping = false;
 
   private readonly limits: CollaborationRoomLimits;
@@ -167,6 +184,7 @@ class CollaborationRoomRegistry
 
   public constructor({
     documentRepository,
+    history,
     limits,
     now = () => performance.now(),
     protocols,
@@ -181,6 +199,16 @@ class CollaborationRoomRegistry
       protocols.map((protocol) => [protocol.name, protocol]),
     );
     this.timing = timing;
+    this.history =
+      history === undefined
+        ? null
+        : new HistoryScheduler({
+            capture: async (documentId, reason) => {
+              await this.flushForHistory(documentId);
+              return await history.capture(documentId, reason);
+            },
+            timing: history.timing,
+          });
   }
 
   // Every room is written and closed, its connections with `code`: between
@@ -314,6 +342,7 @@ class CollaborationRoomRegistry
         this.destroyClosedRoom(entry);
       }
       this.closingSnapshots.delete(id);
+      this.history?.forget(id);
     }
   }
 
@@ -580,6 +609,10 @@ class CollaborationRoomRegistry
       if (entry.isDirty) {
         this.failedClosures.set(entry.documentId, entry);
       } else {
+        // Changes are in the row: the check at closing (ADR-0017, decision
+        // 3). A discarded room has nothing to record.
+        if (isDiscarded) this.history?.forget(entry.documentId);
+        else await this.history?.settle(entry.documentId);
         this.destroyClosedRoom(entry);
       }
     })();
@@ -620,6 +653,17 @@ class CollaborationRoomRegistry
     entry.saving = entry.saving.then(() => this.save(entry));
 
     return entry.saving;
+  }
+
+  // An automatic point covers only what is in the row: write the room's
+  // accepted changes first, and fail (the scheduler retries) if they could
+  // not be written, so a point never claims content the row lacks.
+  private async flushForHistory(documentId: string): Promise<void> {
+    const entry =
+      this.entries.get(documentId) ?? this.failedClosures.get(documentId);
+    if (entry === undefined) return;
+    await this.flush(entry);
+    if (entry.isDirty) throw new Error("The room has changes not yet saved");
   }
 
   private forget(entry: RoomEntry): void {
@@ -695,6 +739,7 @@ class CollaborationRoomRegistry
     entry.changedAt = new Date(now);
     entry.firstUnsavedAt ??= now;
     this.planSave(entry);
+    this.history?.noteChange(entry.documentId);
   }
 
   // Opens the room with the access of its first connection. A connection
@@ -756,6 +801,7 @@ class CollaborationRoomRegistry
       }
 
       entry.room = room;
+      this.history?.noteOpened(entry.documentId);
 
       for (const connection of entry.connections) {
         room.join(connection);
@@ -795,6 +841,7 @@ class CollaborationRoomRegistry
       initialVersion: null,
       isClosed: false,
       isDirty: false,
+      isHistoryReady: false,
       opening: Promise.resolve(),
       pending: new Map(),
       protocol,
@@ -950,6 +997,7 @@ class CollaborationRoomRegistry
       const result = await this.documentRepository.saveCollaborationState({
         id: entry.documentId,
         initialVersion,
+        ensureBaseline: !entry.isHistoryReady,
         state,
         content,
         excerpt: getDocumentExcerpt(content),
@@ -976,6 +1024,7 @@ class CollaborationRoomRegistry
       }
 
       entry.initialVersion = null;
+      entry.isHistoryReady = true;
       entry.savedChangeAt = changedAt;
     } catch (error: unknown) {
       // The log line carries no document text (toSafeLogEntry). The changes

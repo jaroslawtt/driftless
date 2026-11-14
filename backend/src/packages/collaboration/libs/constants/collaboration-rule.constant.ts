@@ -1,4 +1,5 @@
 import { DocumentValidationRule } from "@shared/index";
+import { type HistorySchedulerTiming } from "../packages/history-scheduler/history-scheduler";
 import { type YjsRoomLimits } from "../packages/yjs-protocol/yjs-protocol";
 import {
   type CollaborationRateLimits,
@@ -25,6 +26,16 @@ const COLLABORATION_ROOM_TIMING: CollaborationRoomTiming = {
   saveDelay: 2000,
   saveMaxDelay: 10_000,
   sessionCheckInterval: 60_000,
+};
+
+// Automatic history points (ADR-0017, decision 3): 30 s after the last
+// change, at most 5 min after the first change not yet covered; a failed
+// capture is retried every 30 s, 5 times at most.
+const COLLABORATION_HISTORY_TIMING: HistorySchedulerTiming = {
+  idleDelay: 30_000,
+  maxAttempts: 5,
+  maxDelay: 300_000,
+  retryDelay: 30_000,
 };
 
 // A Y.Doc state of 4 MiB: four times the content limit (1 MiB of JSON,
@@ -69,6 +80,7 @@ const COLLABORATION_RATE_LIMITS: CollaborationRateLimits = {
 };
 
 export {
+  COLLABORATION_HISTORY_TIMING,
   COLLABORATION_RATE_LIMITS,
   COLLABORATION_ROOM_LIMITS,
   COLLABORATION_ROOM_TIMING,

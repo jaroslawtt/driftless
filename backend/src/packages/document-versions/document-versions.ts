@@ -12,3 +12,4 @@ const documentVersionController = new DocumentVersionController({
 });
 export { documentVersionController, documentVersionService };
 export { ensureDocumentBaseline } from "./libs/helpers/helpers";
+export { DocumentVersionError } from "./libs/exceptions/exceptions";

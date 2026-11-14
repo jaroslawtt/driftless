@@ -35,6 +35,60 @@ class DocumentVersionService {
     this.liveDocuments = source;
   }
 
+  // Automatic point of the persisted content (ADR-0017, decision 3). The
+  // caller has flushed the room, so the row holds every accepted change it
+  // wants covered. Capture, dedupe against the newest point and retention
+  // share one transaction under the document row lock; a failure rolls all
+  // of it back and is thrown, never reported as a point.
+  public async captureAutomatic(
+    documentId: string,
+    { now = new Date(), reason = "changed" } = {},
+  ): Promise<"baseline" | "created" | "missing" | "unchanged"> {
+    if (
+      reason === "opened" &&
+      !(await this.repository.hasUnrecordedChanges(documentId))
+    )
+      return "unchanged";
+    const outcome = await this.repository.withLockedDocument(
+      documentId,
+      async (document, repository) => {
+        const snapshot = prepareDocumentSnapshot(document.content);
+        let result: "baseline" | "created" | "unchanged" = "unchanged";
+        if (document.lastHistorySequence === 0) {
+          await this.ensureBaseline({
+            document: { ...document },
+            repository,
+            content: snapshot.content,
+          });
+          result = "baseline";
+        } else {
+          const latest = await repository.latest(document.id);
+          if (latest?.contentHash !== snapshot.contentHash) {
+            await repository.create({
+              ...snapshot,
+              documentId: document.id,
+              sourceGeneration: document.generation,
+              historySequence: await repository.nextSequence(document.id),
+              kind: DocumentVersionKind.AUTOMATIC,
+            });
+            result = "created";
+          }
+        }
+        await repository.pruneAutomatic({
+          documentId: document.id,
+          limits: {
+            count: DocumentVersionLimit.AUTOMATIC_COUNT,
+            maxAgeMs: DocumentVersionLimit.AUTOMATIC_MAX_AGE_MS,
+            maxBytes: DocumentVersionLimit.AUTOMATIC_BYTES,
+          },
+          now,
+        });
+        return result;
+      },
+    );
+    return outcome ?? "missing";
+  }
+
   public async list(
     accessed: Accessed & DocumentVersionListQueryDto,
   ): Promise<DocumentVersionListResponseDto> {
@@ -233,7 +287,7 @@ class DocumentVersionService {
     repository,
     content,
   }: {
-    document: LockedDocument;
+    document: Pick<LockedDocument, "generation" | "id" | "lastHistorySequence">;
     repository: DocumentVersionRepository;
     content: unknown;
   }): Promise<void> {

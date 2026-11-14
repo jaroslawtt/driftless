@@ -13,9 +13,9 @@ Document version history storage and API implement the first backend part of
 [ADR-0017](docs/adr/0017-document-version-history.md), the accepted history and
 restoration decision. New documents receive an atomic baseline; existing documents
 receive one on their first history list or named checkpoint request. Ordinary
-room writes do not yet create automatic history. Automatic capture and retention,
-history UI, restoration, and the generation-aware collaboration protocol remain
-future work. The server reports `restoreEnabled: false` and exposes no version
+room writes create automatic history points on the cadence below. History UI,
+restoration, and the generation-aware collaboration protocol remain future
+work. The server reports `restoreEnabled: false` and exposes no version
 restoration endpoint.
 
 History routes are mounted under `/documents/:id/versions`:
@@ -67,6 +67,33 @@ open retries retained saves before reading the database. A failure specific to o
 document blocks reopening that document, while unrelated documents can open.
 Owner purge clears retained state. This is process-memory recovery, not a promise
 that ordinary collaboration acknowledgements survive a backend crash.
+
+Automatic points (ADR-0017, decision 3; ticket version-history/03) come from
+the room registry's `HistoryScheduler`
+(`collaboration/libs/packages/history-scheduler/`), in memory, one entry per
+document with pending work, unref'd timers (`COLLABORATION_HISTORY_TIMING`):
+a point 30 s after the last accepted change, or 5 min after the first change
+not yet covered by a point, whichever is first; a failed capture retries every
+30 s, 5 times at most, then the work is dropped until the next change. Before a
+capture the registry flushes the room (and fails the capture if the flush
+fails), so a point holds only content that is in the row;
+`DocumentVersionService.captureAutomatic` then, in one transaction under the
+document row lock, reads the persisted content, skips it when its hash equals
+the newest point's (opening a room or a repeated flush adds nothing), else
+inserts an `automatic` point and prunes. Closing a room after its final write
+records pending changes at once; opening a room schedules a check
+(`reason: "opened"`, cheap: only when the row is newer than the newest point),
+so changes persisted before a crash get a point. A document saved before
+history gets its baseline inside the room's first write
+(`saveCollaborationState({ ensureBaseline })`), from the content that write
+replaces, in the same transaction; later writes of that room do not repeat it.
+Retention (`DocumentVersionLimit.AUTOMATIC_*`): baseline and automatic points
+keep the newest 100, none older than 30 days, 50 MiB of JSON in total, older
+first; named, before-restore and points held by an unexpired reservation are
+never removed, and nothing runs for a document nobody changes or opens.
+Cost, measured by `pnpm --filter @driftless/backend bench:document-history`
+(ticket result): a steady-state room write is unchanged; a point costs about
+5 ms on a 3 KB document and 70 ms on a 955 KB one.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

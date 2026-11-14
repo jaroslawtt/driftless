@@ -26,7 +26,10 @@ import {
 } from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentMemberModel } from "../document-sharing/document-member.model";
-import { ensureDocumentBaseline } from "../document-versions/document-versions";
+import {
+  DocumentVersionError,
+  ensureDocumentBaseline,
+} from "../document-versions/document-versions";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
@@ -35,7 +38,7 @@ import {
   type DocumentListFilters,
   type DocumentSummaryObject,
 } from "./libs/types/types";
-import { escapeLikePattern } from "~/libs/helpers/helpers";
+import { escapeLikePattern, toSafeLogEntry } from "~/libs/helpers/helpers";
 import { type IRepository } from "~/libs/interfaces/interfaces";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
@@ -50,6 +53,9 @@ type AccessedDocument = {
 
 type CollaborationStateParameters = {
   content: DocumentContent;
+  // Record the baseline of a document with no history from the stored
+  // content, in the write's own transaction before the content changes.
+  ensureBaseline?: boolean;
   excerpt: string;
   id: string;
   // The version the room read, for its first write of a document with no
@@ -456,16 +462,60 @@ class DocumentRepository implements Pick<
   // any other write in between wins, and the answer is `conflict`
   // (ADR-0010, «Уточнение 2026-10-06»). `missing`: the document no longer
   // exists.
-  public async saveCollaborationState({
-    content,
-    excerpt,
-    id,
-    initialVersion,
-    state,
-    title,
-    updatedAt,
-  }: CollaborationStateParameters): Promise<"conflict" | "missing" | "saved"> {
-    const rows = await this.client
+  public async saveCollaborationState(
+    parameters: CollaborationStateParameters,
+  ): Promise<"conflict" | "missing" | "saved"> {
+    if (parameters.ensureBaseline !== true) {
+      return await this.writeCollaborationState(this.client, parameters);
+    }
+
+    // A document saved before history (ADR-0017, decision 3) gets its
+    // baseline from the content the room is about to replace. Baseline and
+    // write commit together or not at all.
+    return await this.client.transaction(async (executor) => {
+      // The lock first, the (up to 1 MiB) content only when it is needed.
+      const [row] = await executor
+        .select({ lastHistorySequence: documentModel.lastHistorySequence })
+        .from(documentModel)
+        .where(eq(documentModel.id, parameters.id))
+        .for("update");
+
+      if (row !== undefined && row.lastHistorySequence === 0) {
+        const [stored] = await executor
+          .select({ content: documentModel.content })
+          .from(documentModel)
+          .where(eq(documentModel.id, parameters.id));
+        try {
+          await ensureDocumentBaseline(executor, {
+            id: parameters.id,
+            content: stored?.content,
+          });
+        } catch (error: unknown) {
+          // Stored content that is not a valid snapshot cannot be shown as
+          // history; the room's write must not be blocked by it. The
+          // validation runs before any query, so the transaction is intact.
+          if (!(error instanceof DocumentVersionError)) throw error;
+          console.error("Document baseline skipped", toSafeLogEntry(error));
+        }
+      }
+
+      return await this.writeCollaborationState(executor, parameters);
+    });
+  }
+
+  private async writeCollaborationState(
+    executor: DatabaseExecutor,
+    {
+      content,
+      excerpt,
+      id,
+      initialVersion,
+      state,
+      title,
+      updatedAt,
+    }: CollaborationStateParameters,
+  ): Promise<"conflict" | "missing" | "saved"> {
+    const rows = await executor
       .update(documentModel)
       .set({
         collaborationState: state,
@@ -494,7 +544,7 @@ class DocumentRepository implements Pick<
       return "missing";
     }
 
-    const [row] = await this.client
+    const [row] = await executor
       .select({ id: documentModel.id })
       .from(documentModel)
       .where(eq(documentModel.id, id));
