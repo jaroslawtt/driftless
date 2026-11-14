@@ -1,6 +1,7 @@
 export {
   DocumentVersionKind,
   DocumentVersionLimit,
+  DocumentVersionRestoreErrorCode,
   DocumentVersionsApiPath,
 } from "./libs/constants/constants";
 export {
@@ -10,6 +11,10 @@ export {
   documentVersionListValidationSchema,
   documentVersionListQueryValidationSchema,
   documentVersionMetadataValidationSchema,
+  documentVersionRestoreErrorValidationSchema,
+  documentVersionRestorePreparationValidationSchema,
+  documentVersionRestoreResultValidationSchema,
+  documentVersionRestoreValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 export {
   type DocumentVersionCreateRequestDto,
@@ -19,4 +24,7 @@ export {
   type DocumentVersionListQueryDto,
   type DocumentVersionMetadataDto,
   type DocumentVersionKindValue,
+  type DocumentVersionRestorePreparationResponseDto,
+  type DocumentVersionRestoreRequestDto,
+  type DocumentVersionRestoreResponseDto,
 } from "./libs/types/types";

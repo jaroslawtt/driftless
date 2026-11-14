@@ -36,6 +36,13 @@ const environmentValidationSchema = z.object({
       })
       .default(DEFAULT_FRONTEND_ORIGIN),
   ),
+  // ADR-0017, decision 6: "true" starts the strict generation-aware mode
+  // (restore enabled; clients without the protocol are refused). Anything
+  // else, or nothing, keeps the transitional protocol and restore off.
+  HISTORY_RESTORE_ENABLED: z
+    .enum(["true", "false", ""])
+    .optional()
+    .transform((value) => value === "true"),
 });
 
 export { environmentValidationSchema };

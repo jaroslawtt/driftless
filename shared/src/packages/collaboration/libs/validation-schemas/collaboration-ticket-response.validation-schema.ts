@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { COLLABORATION_PROTOCOL_VERSION } from "../constants/collaboration-protocol-version.constant";
 import { DocumentAccess } from "../../../documents/documents";
 
 // A single-use pass to the websocket endpoint (ADR-0010, decision 3), the
@@ -15,6 +16,11 @@ const collaborationTicketResponseValidationSchema = z.strictObject({
     DocumentAccess.VIEWER,
   ]),
   userId: z.guid(),
+  // The document's generation when the ticket was issued (ADR-0017,
+  // decision 6); the connection is bound to it. Compared by the client with
+  // its bootstrap's before it sends any part of a local Y.Doc.
+  generation: z.guid(),
+  protocolVersion: z.literal(COLLABORATION_PROTOCOL_VERSION),
 });
 
 export { collaborationTicketResponseValidationSchema };

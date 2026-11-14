@@ -1,5 +1,6 @@
 export {
   COLLABORATION_FRAGMENT_NAME,
+  COLLABORATION_PROTOCOL_VERSION,
   PRESENCE_COLORS,
   type PresenceColor,
 } from "./libs/constants/constants";

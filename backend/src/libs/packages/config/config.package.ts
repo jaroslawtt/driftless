@@ -23,6 +23,7 @@ const parse = (environment: Environment): ConfigParseResult => {
       app: { port: result.data.PORT },
       collaboration: { frontendOrigin: result.data.FRONTEND_ORIGIN },
       database: { url: result.data.DATABASE_URL },
+      history: { restoreEnabled: result.data.HISTORY_RESTORE_ENABLED },
     },
   };
 };
