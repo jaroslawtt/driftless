@@ -50,6 +50,7 @@ const collaborationRooms = new CollaborationRoomRegistry({
 
 documentService.setLiveDocumentSource(collaborationRooms);
 documentVersionService.setLiveDocumentSource(collaborationRooms);
+documentVersionService.setRestoreCoordinator(collaborationRooms);
 // A document moved to Trash closes its room (ADR-0011, decision 6).
 documentService.setLifecycleListener(collaborationRooms);
 // Role changes, removed members and revoked sessions close the connections
@@ -62,6 +63,7 @@ const collaborationService = new CollaborationService({
   frontendOrigin: config.collaboration.frontendOrigin,
   schemaVersion: getDocumentSchemaVersion(),
   sessionRepository,
+  strictProtocol: config.history.restoreEnabled,
   tickets: new CollaborationTicketStore({
     lifetime: COLLABORATION_TICKET_LIFETIME,
     maxPerUser: COLLABORATION_TICKETS_PER_USER,

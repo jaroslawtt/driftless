@@ -1030,7 +1030,11 @@ describe("DocumentSharingService and its access listener (ticket collaboration/0
     const deleted: unknown[] = [];
     const service = new DocumentSharingService({
       documentRepository: {
-        findAccessibleVersion: async () => ({ access: "owner", version: 1 }),
+        findAccessibleVersion: async () => ({
+          access: "owner",
+          generation: "generation-1",
+          version: 1,
+        }),
       },
       documentSharingRepository: {
         deleteLink: async () => {},

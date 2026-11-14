@@ -19,6 +19,11 @@ const CollaborationCloseCode = {
   // exists and may be restored, but no one edits it there, and a member
   // has no access until it is restored. Final, like every 44xx.
   DOCUMENT_TRASHED: 4410,
+  // The document's state was replaced by a restore (ADR-0017, decisions 4–6),
+  // or the connection was bound to another generation than the document has:
+  // nothing of this connection's Y.Doc may reach the new generation. Final;
+  // the client keeps its unsent work as a local copy and reloads.
+  GENERATION_CHANGED: 4411,
   // The document is open in a room of another protocol, or its row was
   // written by something else between the room's read and its first write.
   PROTOCOL_CONFLICT: 4409,
@@ -30,6 +35,9 @@ const CollaborationCloseCode = {
   INVALID_CHANGE: 4422,
   // The client's document schema differs from the server's.
   SCHEMA_MISMATCH: 4426,
+  // The server runs the generation-aware protocol (ADR-0017, decision 6) and
+  // the client does not speak it: it must be updated. Final.
+  CLIENT_UPDATE_REQUIRED: 4427,
   // The connection sent more messages or bytes than the rate allows, or
   // the user has too many connections open.
   RATE_LIMITED: 4429,

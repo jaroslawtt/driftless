@@ -13,10 +13,12 @@ Document version history storage and API implement the first backend part of
 [ADR-0017](docs/adr/0017-document-version-history.md), the accepted history and
 restoration decision. New documents receive an atomic baseline; existing documents
 receive one on their first history list or named checkpoint request. Ordinary
-room writes create automatic history points on the cadence below. History UI,
-restoration, and the generation-aware collaboration protocol remain future
-work. The server reports `restoreEnabled: false` and exposes no version
-restoration endpoint.
+room writes create automatic history points on the cadence below. History UI
+and the frontend side of the generation-aware protocol remain future work. The
+restore operation (ADR-0017, decisions 4–6; ticket version-history/04) exists
+on the server but is **disabled** until the strict mode below is switched on:
+the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
+off by default.
 
 History routes are mounted under `/documents/:id/versions`:
 
@@ -94,6 +96,57 @@ never removed, and nothing runs for a document nobody changes or opens.
 Cost, measured by `pnpm --filter @driftless/backend bench:document-history`
 (ticket result): a steady-state room write is unchanged; a point costs about
 5 ms on a 3 KB document and 70 ms on a 955 KB one.
+
+Restore (ADR-0017, decision 5; `DocumentVersionService.prepareRestore` /
+`restore`, `POST /documents/:id/versions/restore-preparation` and `POST
+/documents/:id/versions/:versionId/restore`, owner only). Preparation, in the
+registry's per-document queue (the one captures use): the room is flushed,
+and the owner gets the current content with an opaque token that lives in
+process memory only (5 min, `RestoreTokenStore`, gone after a restart) bound
+to the document, owner, `generation`, room instance, the room's count of
+accepted content changes (deletions included) and the row's `version`. The
+confirmation carries `{ token, operationId }` and the version id in the path.
+Order: current rights (owner, active, not Trash: 403/404/409), the stored
+result of `operationId` (table `document_version_restore_operations`, kept 7
+days; same id and payload returns it, same id with another payload is 409
+`operation-conflict`), then the token against the live room, then in one
+transaction under the document row lock: owner, generation and row version
+rechecked, the selected version locked, schema version and hash checked,
+budgets checked (`before-restore` 50, 100 MiB protected), an immutable
+`before-restore` version of the stored current state, a new Y.Doc built from
+the version's validated JSON through the state check of `POST /documents`, a
+new `generation`, content/title/excerpt/`updated_at`, `version + 1` and the
+stored result. A version whose canonical hash equals the current one is
+`already-current`: no generation change, no safeguard. A stale token, a newer
+accepted change, another generation or room instance is 409 `restore-stale`
+(codes in `DocumentVersionRestoreErrorCode`; the client looks at the document
+again, nothing repeats by itself). While the transaction runs the registry
+holds the room (`IRestoreCoordinator`): its messages wait unacknowledged
+within `maxPendingBytes` (past it the connection closes with 4413), joins are
+closed with 1012. If the transaction replaced the document the old room is
+detached (timers cancelled, writes and acks forbidden) and its connections
+get 4411 `GENERATION_CHANGED`; if it failed, the row's generation says
+whether it committed (unchanged: the room goes on and the held messages are
+applied; changed or unreadable: the room closes, retryable). Every room write
+(retry, first fill, close flush, baseline) is conditional on the room's
+generation; zero rows is `stale` and the room closes without saving again.
+The connection ticket carries `generation` and `protocolVersion`
+(`COLLABORATION_PROTOCOL_VERSION` 2); the request may name
+`expectedGeneration` (409 `generation-changed` when the page's Y.Doc is of
+another one) and the upgrade rechecks the generation (4411). Strict mode
+(`HISTORY_RESTORE_ENABLED=true`) is the only switch: it enables restore and
+refuses a client without `protocolVersion` (426 at the ticket, 4427 at the
+upgrade); off, the transitional protocol is admitted and restore answers 409
+`restore-disabled`, so one process never has restore and the old protocol
+together. Undo and the local-copy path across a restore are the frontend's
+(tickets 05/06; the page destroys its UndoManager and compares generations
+before sending any Y.Doc). Residual limits: one process; GET
+`/documents/:id` does not yet carry `generation` (the ticket does); archive,
+purge and access changes serialize through the document row lock and the
+transaction's rechecks, not through the registry queue; acknowledgements stay
+acceptance, not durability (a crash before the preparation's flush loses
+unwritten changes as before); a restore waits for a room whose final write is
+failing (it is refused until that write succeeds).
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

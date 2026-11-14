@@ -2,6 +2,7 @@ export { ApiPath } from "./libs/enums/enums";
 export {
   DocumentVersionKind,
   DocumentVersionLimit,
+  DocumentVersionRestoreErrorCode,
   DocumentVersionsApiPath,
   documentVersionCreateValidationSchema,
   documentVersionDeleteValidationSchema,
@@ -9,6 +10,10 @@ export {
   documentVersionListValidationSchema,
   documentVersionListQueryValidationSchema,
   documentVersionMetadataValidationSchema,
+  documentVersionRestoreErrorValidationSchema,
+  documentVersionRestorePreparationValidationSchema,
+  documentVersionRestoreResultValidationSchema,
+  documentVersionRestoreValidationSchema,
   type DocumentVersionCreateRequestDto,
   type DocumentVersionDeleteRequestDto,
   type DocumentVersionDetailResponseDto,
@@ -16,6 +21,9 @@ export {
   type DocumentVersionListQueryDto,
   type DocumentVersionMetadataDto,
   type DocumentVersionKindValue,
+  type DocumentVersionRestorePreparationResponseDto,
+  type DocumentVersionRestoreRequestDto,
+  type DocumentVersionRestoreResponseDto,
 } from "./packages/document-versions/document-versions";
 export {
   AuthApiPath,
@@ -28,6 +36,7 @@ export {
   applyDocumentContentRepairs,
   checkYjsDocument,
   COLLABORATION_FRAGMENT_NAME,
+  COLLABORATION_PROTOCOL_VERSION,
   CollaborationApiPath,
   CollaborationCloseCode,
   CollaborationProtocol,

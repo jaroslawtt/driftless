@@ -6,6 +6,6 @@ const documentVersionListValidationSchema = z.strictObject({
     .string()
     .regex(/^[1-9][0-9]*$/u)
     .nullable(),
-  restoreEnabled: z.literal(false),
+  restoreEnabled: z.boolean(),
 });
 export { documentVersionListValidationSchema };

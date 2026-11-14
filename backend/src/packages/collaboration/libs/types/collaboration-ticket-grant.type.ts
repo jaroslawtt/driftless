@@ -10,6 +10,12 @@ import { type DocumentAccessValue } from "@shared/index";
 type CollaborationTicketGrant = {
   access: DocumentAccessValue;
   documentId: string;
+  // The document's generation when the ticket was issued; the upgrade reads
+  // it again and refuses a ticket of another one (ADR-0017, decision 6).
+  generation: string;
+  // The protocol version the client announced; null from a client built
+  // before it, which only a transitional server admits.
+  protocolVersion: null | number;
   schemaVersion: string;
   sessionTokenHash: string;
   userId: string;

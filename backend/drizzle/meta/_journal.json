@@ -85,6 +85,13 @@
       "when": 1794179240759,
       "tag": "0011_cool_warstar",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794694042023,
+      "tag": "0012_parched_warpath",
+      "breakpoints": true
     }
   ]
 }

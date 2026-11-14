@@ -57,6 +57,9 @@ type CollaborationStateParameters = {
   // content, in the write's own transaction before the content changes.
   ensureBaseline?: boolean;
   excerpt: string;
+  // The generation the room was built from (ADR-0017, decision 4): the
+  // write only lands while the row is still in it.
+  generation: string;
   id: string;
   // The version the room read, for its first write of a document with no
   // state yet; null for every later write.
@@ -433,6 +436,7 @@ class DocumentRepository implements Pick<
   ): Promise<null | {
     access: DocumentAccessValue;
     content: DocumentContent;
+    generation: string;
     state: null | Uint8Array;
     version: number;
   }> {
@@ -440,6 +444,7 @@ class DocumentRepository implements Pick<
       .select({
         access: accessOf(accessed.userId),
         content: documentModel.content,
+        generation: documentModel.generation,
         state: documentModel.collaborationState,
         version: documentModel.version,
       })
@@ -464,7 +469,7 @@ class DocumentRepository implements Pick<
   // exists.
   public async saveCollaborationState(
     parameters: CollaborationStateParameters,
-  ): Promise<"conflict" | "missing" | "saved"> {
+  ): Promise<"conflict" | "missing" | "saved" | "stale"> {
     if (parameters.ensureBaseline !== true) {
       return await this.writeCollaborationState(this.client, parameters);
     }
@@ -475,10 +480,18 @@ class DocumentRepository implements Pick<
     return await this.client.transaction(async (executor) => {
       // The lock first, the (up to 1 MiB) content only when it is needed.
       const [row] = await executor
-        .select({ lastHistorySequence: documentModel.lastHistorySequence })
+        .select({
+          generation: documentModel.generation,
+          lastHistorySequence: documentModel.lastHistorySequence,
+        })
         .from(documentModel)
         .where(eq(documentModel.id, parameters.id))
         .for("update");
+
+      // A room of an older generation records nothing of its own.
+      if (row !== undefined && row.generation !== parameters.generation) {
+        return "stale";
+      }
 
       if (row !== undefined && row.lastHistorySequence === 0) {
         const [stored] = await executor
@@ -508,13 +521,14 @@ class DocumentRepository implements Pick<
     {
       content,
       excerpt,
+      generation,
       id,
       initialVersion,
       state,
       title,
       updatedAt,
     }: CollaborationStateParameters,
-  ): Promise<"conflict" | "missing" | "saved"> {
+  ): Promise<"conflict" | "missing" | "saved" | "stale"> {
     const rows = await executor
       .update(documentModel)
       .set({
@@ -526,10 +540,16 @@ class DocumentRepository implements Pick<
         updatedAt,
       })
       .where(
+        // Every write of a room, a retry and the first fill of a state
+        // included, is conditional on the generation it was built from.
         initialVersion === null
-          ? eq(documentModel.id, id)
+          ? and(
+              eq(documentModel.id, id),
+              eq(documentModel.generation, generation),
+            )
           : and(
               eq(documentModel.id, id),
+              eq(documentModel.generation, generation),
               isNull(documentModel.collaborationState),
               eq(documentModel.version, initialVersion),
             ),
@@ -540,16 +560,31 @@ class DocumentRepository implements Pick<
       return "saved";
     }
 
-    if (initialVersion === null) {
-      return "missing";
-    }
-
     const [row] = await executor
-      .select({ id: documentModel.id })
+      .select({ generation: documentModel.generation })
       .from(documentModel)
       .where(eq(documentModel.id, id));
 
-    return row === undefined ? "missing" : "conflict";
+    if (row === undefined) {
+      return "missing";
+    }
+
+    if (row.generation !== generation) {
+      return "stale";
+    }
+
+    return initialVersion === null ? "missing" : "conflict";
+  }
+
+  // The document's current generation, no access check; null when the row
+  // is gone. The registry reads it to settle an unknown outcome of a restore.
+  public async findGeneration(id: string): Promise<null | string> {
+    const [row] = await this.client
+      .select({ generation: documentModel.generation })
+      .from(documentModel)
+      .where(eq(documentModel.id, id));
+
+    return row?.generation ?? null;
   }
 
   // One page of a user's list in one state (ADR-0011, decision 4) that
@@ -639,9 +674,14 @@ class DocumentRepository implements Pick<
   // it (ADR-0011, decision 3).
   public async findAccessibleVersion(
     accessed: AccessedDocument,
-  ): Promise<null | { access: DocumentAccessValue; version: number }> {
+  ): Promise<null | {
+    access: DocumentAccessValue;
+    generation: string;
+    version: number;
+  }> {
     const [row] = await this.client
       .select({
+        generation: documentModel.generation,
         version: documentModel.version,
         access: accessOf(accessed.userId),
       })

@@ -1,4 +1,4 @@
-import { DocumentAccess } from "@shared/index";
+import { type DocumentContent, DocumentAccess } from "@shared/index";
 import {
   and,
   count,
@@ -14,6 +14,7 @@ import {
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { documentModel } from "../documents/document.model";
 import { documentVersionReservationModel } from "./document-version-reservation.model";
+import { documentVersionRestoreOperationModel } from "./document-version-restore-operation.model";
 import { DocumentVersionEntity } from "./document-version.entity";
 import { documentVersionModel } from "./document-version.model";
 import { DocumentVersionError } from "./libs/exceptions/exceptions";
@@ -57,6 +58,7 @@ class DocumentVersionRepository {
           content: documentModel.content,
           generation: documentModel.generation,
           lastHistorySequence: documentModel.lastHistorySequence,
+          version: documentModel.version,
           archivedAt: documentModel.archivedAt,
           trashedAt: documentModel.trashedAt,
         })
@@ -354,6 +356,116 @@ class DocumentVersionRepository {
           inArray(documentVersionModel.kind, ["named", "before-restore"]),
         ),
       );
+  }
+
+  // The selected version, locked against a concurrent delete or prune until
+  // the restore's transaction ends. Caller holds the parent lock.
+  public async findForUpdate({
+    documentId,
+    versionId,
+  }: {
+    documentId: string;
+    versionId: string;
+  }): Promise<DocumentVersionEntity | null> {
+    const [row] = await this.client
+      .select()
+      .from(documentVersionModel)
+      .where(
+        and(
+          eq(documentVersionModel.documentId, documentId),
+          eq(documentVersionModel.id, versionId),
+        ),
+      )
+      .for("update");
+    return row === undefined ? null : DocumentVersionEntity.initialize(row);
+  }
+
+  // The stored result of a restore operation younger than `since`.
+  public async findOperation({
+    documentId,
+    operationId,
+    since,
+  }: {
+    documentId: string;
+    operationId: string;
+    since: Date;
+  }) {
+    const [row] = await this.client
+      .select()
+      .from(documentVersionRestoreOperationModel)
+      .where(
+        and(
+          eq(documentVersionRestoreOperationModel.documentId, documentId),
+          eq(documentVersionRestoreOperationModel.operationId, operationId),
+          gt(documentVersionRestoreOperationModel.createdAt, since),
+        ),
+      );
+    return row ?? null;
+  }
+
+  // Stores the result and drops this document's results past their
+  // retention. Caller holds the parent lock, in the restore's transaction.
+  public async insertOperation(
+    value: typeof documentVersionRestoreOperationModel.$inferInsert,
+    since: Date,
+  ) {
+    await this.client
+      .delete(documentVersionRestoreOperationModel)
+      .where(
+        and(
+          eq(documentVersionRestoreOperationModel.documentId, value.documentId),
+          lt(documentVersionRestoreOperationModel.createdAt, since),
+        ),
+      );
+    const [row] = await this.client
+      .insert(documentVersionRestoreOperationModel)
+      .values(value)
+      .returning();
+    if (row === undefined)
+      throw new Error("Inserting a restore operation returned no row.");
+    return row;
+  }
+
+  // The replacement itself: a new Yjs state with its content, title,
+  // excerpt and edit time, a new generation and the write counter + 1, only
+  // while the row is still in `generation`. Caller holds the parent lock.
+  public async replaceState({
+    content,
+    documentId,
+    excerpt,
+    generation,
+    state,
+    title,
+    updatedAt,
+  }: {
+    content: DocumentContent;
+    documentId: string;
+    excerpt: string;
+    generation: string;
+    state: Uint8Array;
+    title: string;
+    updatedAt: Date;
+  }): Promise<string> {
+    const [row] = await this.client
+      .update(documentModel)
+      .set({
+        collaborationState: state,
+        content,
+        excerpt,
+        generation: sql`gen_random_uuid()`,
+        title,
+        updatedAt,
+        version: sql`${documentModel.version} + 1`,
+      })
+      .where(
+        and(
+          eq(documentModel.id, documentId),
+          eq(documentModel.generation, generation),
+        ),
+      )
+      .returning({ generation: documentModel.generation });
+    if (row === undefined) throw new DocumentVersionError("stale");
+    return row.generation;
   }
 
   // Internal storage contract for future restore preparation. Call only on the

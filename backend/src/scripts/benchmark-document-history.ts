@@ -110,9 +110,14 @@ const run = async (label: string, paragraphs: number, runs: number) => {
       `\n${label}: ${paragraphs} paragraphs, ${(size / 1000).toFixed(0)} KB of JSON`,
     );
 
+    const [{ generation = "" } = {}] = await database.client
+      .select({ generation: documentModel.generation })
+      .from(documentModel)
+      .where(eq(documentModel.id, id));
     const write = async (index: number, ensureBaseline: boolean) => {
       const content = buildContent(paragraphs, `w${index}-`);
       return await documents.saveCollaborationState({
+        generation,
         id,
         initialVersion: null,
         ensureBaseline,

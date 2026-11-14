@@ -22,6 +22,7 @@ const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
       app: { port },
       collaboration: { frontendOrigin: FRONTEND_ORIGIN },
       database: { url: DATABASE_URL },
+      history: { restoreEnabled: false },
     },
   });
 };
@@ -52,6 +53,7 @@ describe("config parse", () => {
         app: { port: 3001 },
         collaboration: { frontendOrigin: FRONTEND_ORIGIN },
         database: { url },
+        history: { restoreEnabled: false },
       },
     });
   });
@@ -121,5 +123,27 @@ describe("config parse", () => {
     expect(result.success && result.config.collaboration).toEqual({
       frontendOrigin: "https://app.example.com",
     });
+  });
+
+  test("enables strict history mode only on an explicit true", () => {
+    for (const [value, expected] of [
+      ["true", true],
+      ["false", false],
+      ["", false],
+      [undefined, false],
+    ] as const) {
+      const result = parse({
+        DATABASE_URL,
+        HISTORY_RESTORE_ENABLED: value,
+      });
+
+      expect(result.success && result.config.history.restoreEnabled).toBe(
+        expected,
+      );
+    }
+
+    expect(
+      parse({ DATABASE_URL, HISTORY_RESTORE_ENABLED: "yes" }).success,
+    ).toBe(false);
   });
 });

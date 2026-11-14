@@ -3,3 +3,4 @@ export {
   PRESENCE_COLORS,
   type PresenceColor,
 } from "./presence-colors.constant";
+export { COLLABORATION_PROTOCOL_VERSION } from "./collaboration-protocol-version.constant";

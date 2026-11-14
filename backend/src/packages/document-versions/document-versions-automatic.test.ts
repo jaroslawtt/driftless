@@ -212,8 +212,13 @@ describe("automatic history points", () => {
     const id = await createDocument();
     await makeLegacy(id);
     const repository = new DocumentRepository(database.client);
+    const [{ generation = "" } = {}] = await database.client
+      .select({ generation: documentModel.generation })
+      .from(documentModel)
+      .where(eq(documentModel.id, id));
     const write = async (text: string) =>
       await repository.saveCollaborationState({
+        generation,
         id,
         initialVersion: null,
         ensureBaseline: true,
@@ -237,6 +242,7 @@ describe("automatic history points", () => {
     // A write for a missing document records nothing and says so.
     expect(
       await repository.saveCollaborationState({
+        generation,
         id: crypto.randomUUID(),
         initialVersion: null,
         ensureBaseline: true,

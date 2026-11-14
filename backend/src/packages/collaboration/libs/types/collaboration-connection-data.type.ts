@@ -11,6 +11,8 @@ type CollaborationConnectionData = {
   accessReadAt: number;
   closeCode: null | number;
   documentId: string;
+  // The generation the connection is bound to (ADR-0017, decision 6).
+  generation: string;
   protocol: string;
   role: DocumentAccessValue;
   sessionTokenHash: string;
