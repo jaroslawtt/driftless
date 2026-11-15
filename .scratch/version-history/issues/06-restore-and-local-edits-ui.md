@@ -1,7 +1,8 @@
 # 06 — Подтверждение восстановления и правки участников (frontend)
 
 Type: task
-Status: open 2026-11-08T18:04Z
+Status: done 2026-11-15T00:05Z
+PR: #105
 Branch: version-history/06
 Blocked by: 05
 Source: запрос владельца 2026-11-08; ../spec.md; принятый ADR тикета 01
@@ -58,22 +59,29 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 
 - [ ] Только разрешённая роль подтверждает восстановление выбранного состояния.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Повтор и сетевой сбой не создают повторную замену; stale confirmation явен.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Живые клиенты получают согласованный результат по ADR и корректный Undo.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Неподтверждённая локальная работа не стирается и не смешивается молча;
   доступен предусмотренный путь сохранения копии.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Отзыв доступа, смена документа и выход не оставляют старый preview/подключение.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Проверены Cancel и подтверждённый Sign out: отмена сохраняет копии,
   подтверждение стирает их во всех вкладках согласно ADR-0014.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 - [ ] Есть проверки нескольких клиентов, интерфейса и регрессий;
   документация и штатные проверки имеют записанные результаты.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
   - evidence: gate pass · `gate fast` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: review pass · PR #105 · - - · 1f6162df94f514faf456cf0f4b8d74abf0a7f92a
 
 ## Результат
 
@@ -104,3 +112,14 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 - `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0 (backend 466 pass), `gate fast` exit 0, `[gate] green (fast)`.
 
 Не проверено: 4411 у простаивающего онлайн-клиента в браузере (покрыто тестами соединения); две вкладки владельца.
+
+Ворота: VERIFIED — PR #105, комментарий 6886317652; gate fast exit 0. Влит 2026-11-15, merge commit 4313953.
+
+К рассмотрению (low):
+
+- 47 backend-тестов совместной работы падают, если в `backend/.env` задан `HISTORY_RESTORE_ENABLED=true`: их клиенты не шлют `protocolVersion`, строгий режим отвечает 426. Тесты читают окружение разработчика; закрепить флаг в тестах — в тикете 07.
+
+Отмечено (low, не блокирует):
+
+- `waitForSavedChanges` считает финальный статус «улаженным» и отвечает `true` (`document-save-provider.tsx:1614-1622`): диалог восстановления может подготовить восстановление после того, как страница стала финальной; неподтверждённые правки остаются локальной копией с поколением.
+- `UNAVAILABLE_STATUSES` не содержит `generation-changed` (`document-version-history.tsx:41-47`): панель истории остаётся открытой рядом со страницей, остановленной 4411; Restore там скрыт.
