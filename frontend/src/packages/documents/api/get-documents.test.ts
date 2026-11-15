@@ -26,6 +26,7 @@ const LIST = {
       owner: { email: "grace@example.com", fullName: "Grace Hopper" },
       access: "owner",
       snippet: null,
+      space: null,
     },
   ],
   total: 9,

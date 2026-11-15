@@ -62,6 +62,7 @@ type DocumentBody = {
   content: unknown;
   createdAt: string;
   id: string;
+  space: null | object;
   title: string;
   trashedAt: null | string;
   updatedAt: string;
@@ -292,6 +293,7 @@ describe("POST /documents", () => {
       archivedAt: null,
       trashedAt: null,
       access: "owner",
+      space: null,
     });
     expect(Object.keys(body)).not.toContain("ownerId");
 
@@ -1058,6 +1060,7 @@ describe("GET /documents", () => {
       owner: { email: await emailOf(author), fullName: "Ada Lovelace" },
       access: "owner",
       snippet: null,
+      space: null,
     });
     expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
       true,
@@ -1223,6 +1226,7 @@ describe("GET /documents", () => {
         "id",
         "ownerEmail",
         "ownerFullName",
+        "space",
         "title",
         "trashedAt",
         "updatedAt",

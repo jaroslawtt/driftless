@@ -35,8 +35,10 @@ const documentSummary = z.object({
   owner: z.object({ email: z.string(), fullName: z.string() }),
   access: z.enum(DocumentAccess),
   // The owner's own place of the document, null for everyone else and for a
-  // document outside every space (ADR-0020, decision 3).
-  space: documentSpace.nullable(),
+  // document outside every space (ADR-0020, decision 3). A missing key reads
+  // as null, so a frontend deployed before the backend still parses. A missing key reads
+  // as null, so a frontend deployed before the backend still parses.
+  space: documentSpace.nullable().default(null),
   // null without `q`, and when `q` matched only the title or the excerpt.
   snippet: documentSnippet.nullable(),
 });
