@@ -9,7 +9,7 @@ import {
   type CollaborationRateLimits,
 } from "../../types/types";
 import { type CollaborationRoomRegistry } from "../room-registry/room-registry";
-import { TokenBucket } from "./token-bucket.package";
+import { TokenBucket } from "~/libs/packages/token-bucket/token-bucket";
 
 type Constructor = {
   rateLimits: CollaborationRateLimits;

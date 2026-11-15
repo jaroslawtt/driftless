@@ -22,7 +22,7 @@ on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
 off by default.
 
-Document comments (comments on selected text, replies, resolve, a panel; not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
+Document comments (comments on selected text, replies, resolve, a panel; the storage and the HTTP API exist, "Comments storage and API" below, the rest is not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
 
 History routes are mounted under `/documents/:id/versions`:
 
@@ -252,6 +252,52 @@ document in the list or the snippet. The app has only a
 light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
+
+Comments storage and API (ADR-0019; ticket comments/02;
+`backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
+migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
+relative positions in `bytea`, each at most 256 bytes, `quote` at most 200
+characters, the document's `generation` at creation, `status` `open` /
+`resolved` by a check, `author_id` / `resolved_by` `ON DELETE SET NULL`,
+`version`, `request_id`; `document_id` cascades, so purge removes them) and
+`document_comments` (`thread_id` cascade, `author_id` set null, `body`,
+`request_id`, `edited_at`); unique `(document_id, author_id, request_id)` and
+`(thread_id, author_id, request_id)` make a retry idempotent. Nothing is
+added to `documents`, content, history or search. Routes under
+`/documents/:id/comments`, all behind `sessionPlugin`, bodies at most 16 KiB
+(413 before the read), a body that fails the `z.strictObject` schema 422:
+`GET /` (`status=open`, the default, answers every open thread; `status=resolved`
+pages of `pageSize` 1-50, default 20, by `(updated_at, id)` descending with the
+opaque `before` / `nextCursor`; the answer carries the document's current
+`generation`), `GET /:threadId`, `POST /` (201, a repeated `requestId` 200 with
+the same thread), `POST /:threadId/comments` (the same), `PATCH
+/:threadId/comments/:commentId` (the comment's author only), `DELETE` of a
+comment (204: the author's own, any for the owner; the first comment is the
+thread: the owner, or its author while no one else replied, else 403),
+`POST /:threadId/resolve` and `/reopen` (owner, editor, the thread's author;
+a repeat into the state reached is 200 with no write). Every member with
+access, viewer included, reads and comments; Trash is 404 for everyone, the
+owner too, archive changes nothing, a thread of another document is 404, a
+user who is not a member any more is 404 on the next request. The access is
+read in the request's transaction without locking the `documents` row (a lock
+would hold the room's writes). Limits are checked under
+`pg_advisory_xact_lock(hashtextextended('document-comments:<documentId>', 0))`
+before any insert, then the thread row `FOR UPDATE` (document first, then
+thread): 200 open and 1000 threads, 100 comments per thread; refusals are 409
+with `code` (`DocumentCommentErrorCode`: `generation-changed`, `thread-limit`,
+`total-limit`, `comment-limit`, `thread-resolved`, `operation-conflict`). The
+anchor positions must decode with `Y.decodeRelativePosition`, encode back to
+the same bytes and point into `"default"` or one of its elements, else 422.
+Writes are limited to 30 a minute per user by an in-process `TokenBucket`
+(`backend/src/libs/packages/token-bucket/`, moved from the collaboration
+websocket package, which re-exports it): 429 `{ message }` with `Retry-After:
+2`; idle buckets are swept after a minute. Each real write raises the thread's
+`version` and `updated_at`; `DocumentCommentService` then calls the optional
+`IDocumentCommentListener.onCommentThreadChanged({ documentId, threadId,
+version, deleted })` after the commit (a no-op until ticket 03 connects the
+room registry with `setChangeListener`; a throwing listener is logged with
+`toSafeLogEntry` and changes no answer). Answers carry `author: { id,
+fullName } | null`, never an email.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
