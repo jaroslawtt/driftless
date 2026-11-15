@@ -31,7 +31,7 @@ type DocumentsTab = (typeof DOCUMENTS_TABS)[number];
 // The filters, the order and the search of the list on screen, as the URL
 // carries them (ADR-0012, decision 5): the same names and values as the
 // query of GET /documents. A key left out is no filter, or the tab's
-// default order.
+// default order (relevance with a `q`).
 type DocumentsQuery = Pick<
   DocumentListQueryDto,
   "edited" | "q" | "sort" | "title"
@@ -46,8 +46,8 @@ type DocumentsSortParts<TSort extends DocumentListSortValue> =
     : never;
 
 // What the list is ordered by: "edited", "created", "title", "deleted" or
-// "relevance" (ADR-0018: one direction, `desc`, and no control for it here
-// until the search screen of the epic's ticket 04).
+// "relevance" (ADR-0018: one direction, `desc`; the sort menu offers it only
+// while a `q` is set, no column has it).
 type DocumentsSortKey = DocumentsSortParts<DocumentListSortValue>["key"];
 
 type DocumentsSortDirection =
@@ -74,7 +74,7 @@ type DocumentListItemTrash = {
 // text ("4 minutes ago", "14 Sep"), drawn on the server.
 type DocumentListItem = Pick<
   DocumentSummaryDto,
-  "excerpt" | "id" | "title" | "version"
+  "excerpt" | "id" | "snippet" | "title" | "version"
 > & {
   href: string;
   editedLabel: string;

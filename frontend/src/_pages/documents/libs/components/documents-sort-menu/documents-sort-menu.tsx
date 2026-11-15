@@ -16,6 +16,7 @@ import {
 } from "../../helpers/helpers";
 import {
   type DocumentsQuery,
+  type DocumentsSortKey,
   type DocumentsTab,
   type DocumentsView,
 } from "../../types/types";
@@ -46,7 +47,7 @@ type Properties = {
 // title, "A–Z" / "Z–A". Another key takes its default direction; the
 // checked key or direction changes nothing. A choice
 // replaces the URL with the first page of the list in that order, the
-// filters and search kept and the tab's default order left out; `scroll:
+// filters and search kept and the default order left out (relevance with a search); `scroll:
 // false` keeps Next from scrolling to and focusing the page segment, so
 // focus goes back to the button, which the page keeps across the change.
 // The button names the order on screen ("Title A–Z"; "Sort by Title A–Z"
@@ -56,7 +57,12 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
   const id = useId();
   const sort = getDocumentsSort(tab, query);
   const { key, direction, label } = DOCUMENTS_SORTS[sort];
-  const keys = DOCUMENTS_TAB_SORT_KEYS[tab];
+  // "Relevance" is a choice only while a search is set, first (ADR-0018,
+  // decision 5); it has one direction, so no "Order" group for it.
+  const keys: readonly DocumentsSortKey[] =
+    query.q === undefined
+      ? DOCUMENTS_TAB_SORT_KEYS[tab]
+      : ["relevance", ...DOCUMENTS_TAB_SORT_KEYS[tab]];
   const keyLabelId = `${id}-key`;
   const directionLabelId = `${id}-direction`;
 
@@ -102,30 +108,34 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel id={directionLabelId}>Order</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          aria-labelledby={directionLabelId}
-          value={direction}
-          onValueChange={(value) => {
-            const option = DOCUMENTS_SORT_KEYS[key].directions.find(
-              ({ direction: optionDirection }) => optionDirection === value,
-            );
+        {key === "relevance" ? null : (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel id={directionLabelId}>Order</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              aria-labelledby={directionLabelId}
+              value={direction}
+              onValueChange={(value) => {
+                const option = DOCUMENTS_SORT_KEYS[key].directions.find(
+                  ({ direction: optionDirection }) => optionDirection === value,
+                );
 
-            if (option !== undefined) {
-              choose(getDocumentsSortValue(key, option.direction));
-            }
-          }}
-        >
-          {DOCUMENTS_SORT_KEYS[key].directions.map((option) => (
-            <DropdownMenuRadioItem
-              key={option.direction}
-              value={option.direction}
+                if (option !== undefined) {
+                  choose(getDocumentsSortValue(key, option.direction));
+                }
+              }}
             >
-              {option.label}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+              {DOCUMENTS_SORT_KEYS[key].directions.map((option) => (
+                <DropdownMenuRadioItem
+                  key={option.direction}
+                  value={option.direction}
+                >
+                  {option.label}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

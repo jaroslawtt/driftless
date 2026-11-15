@@ -114,4 +114,20 @@ describe("getDocumentsQuery", () => {
       ),
     ).toEqual({});
   });
+
+  it("relevance-desc stays only with a q and is the default then, so it is absent; edited-desc stays", () => {
+    expect(
+      getDocumentsQuery({ q: "plan", sort: "relevance-desc" }, "all"),
+    ).toEqual({ q: "plan" });
+    expect(
+      getDocumentsQuery({ q: "plan", sort: "edited-desc" }, "all"),
+    ).toEqual({ q: "plan", sort: "edited-desc" });
+    expect(getDocumentsQuery({ sort: "relevance-desc" }, "all")).toEqual({});
+    expect(
+      getDocumentsQuery({ q: "  ", sort: "relevance-desc" }, "all"),
+    ).toEqual({});
+    expect(
+      getDocumentsQuery({ q: "plan", sort: "deleted-desc" }, "trashed"),
+    ).toEqual({ q: "plan", sort: "deleted-desc" });
+  });
 });

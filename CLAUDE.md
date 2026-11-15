@@ -344,8 +344,10 @@ document-filters/02): `edited` (`today`, `7d`, `30d`), `title`, `q` and
 `sort`, the names and values of `GET /documents`, in the URL's fixed
 order `tab`, `view`, `q`, `edited`, `title`, `sort`, `page`
 (`getDocumentsPath`, which leaves out
-defaults: empty or blank text, the tab's default sort
-`getDefaultDocumentListSort(tab)`, page 1; text trimmed).
+defaults: empty or blank text, the default sort
+`getDefaultDocumentListSort(tab, hasQuery)` — relevance with a `q`, else the
+tab's —, page 1; text trimmed; an explicit `sort=relevance-desc` without a
+`q` is dropped).
 `getDocumentsQuery(searchParams, tab)` reads them key by key through
 `documentListQueryValidationSchema` with the tab as `scope`: an invalid,
 empty, repeated or misplaced key (`sort=deleted-*` off Trash) and the
@@ -389,7 +391,9 @@ on screen — `DOCUMENTS_SORTS[sort].label`, "Last edited", "Created,
 oldest first", "Title A–Z", on Trash "Deleted"; named "Sort by <label>",
 and Radix names the menu by it — and opens two radio groups, "Sort by"
 (Last edited, Created, Title; on Trash Deleted first:
-`DOCUMENTS_TAB_SORT_KEYS`) and "Order" (Newest first / Oldest first, for
+`DOCUMENTS_TAB_SORT_KEYS`; while a `q` is set "Relevance" goes first on
+every tab, is the checked default, has one direction so the "Order" group
+is not drawn, and the button reads "Relevance") and "Order" (Newest first / Oldest first, for
 Title A–Z / Z–A: `DOCUMENTS_SORT_KEYS`). A key takes its default
 direction (A–Z for Title, newest first for the dates), a direction keeps
 the key; the checked key or direction changes nothing (Radix calls
@@ -495,9 +499,9 @@ Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 inside the shared `AppSidebar`; `role="search"`, labelled "Search
 documents", `name="q"`, `maxLength` 200) is a GET form on `/`. It finds
 `q` in the title or the excerpt, i.e. only the first 160 characters of
-text after the title, not a word further down (ADR-0018 decides to
-replace this with full-text search over the whole text, ranking and a
-snippet; not built yet, tickets full-text-search/02–05). On the Documents screen
+text after the title, not a word further down (ADR-0018 replaces this
+with full-text search over the whole text; the backend has it since
+tickets full-text-search/02–03, the screen below since 04). On the Documents screen
 `DocumentsSidebar` hands it `getDocumentsSearchParameters(tab, view,
 query)`: the URL on screen without `page`, as hidden fields around the
 field in the URL's order, so a search keeps the tab, the table view, the
@@ -518,6 +522,25 @@ field. The header shows the search before Filter as "Search: <q>"
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
 "Clear filters" and the tab links drop it too.
+Results (ADR-0018, decisions 5 and 7; ticket full-text-search/04): with a
+`q` the default order is `relevance-desc` on every tab, so the screen sends
+no `sort` and the backend reads the same default
+(`getDefaultDocumentListSort(tab, hasQuery)`); an explicit `sort=edited-desc`
+(or any other order) is written to the URL and sent. `getDocumentsQuery`
+reads `sort` beside the URL's `q` (`sort=relevance-desc` without one is
+absent) and `getDocumentsPath` drops it without a `q`, so "Clear search" and
+"Clear filters" never leave it behind. Ordered by relevance the card view is
+one `section` named "Best matches", no date groups, and no table column has
+`aria-sort`. A card whose document has a `snippet` shows it
+(`SearchSnippet`, `_pages/documents/libs/components/search-snippet/`: plain
+text cut by the `[start, end)` ranges into text nodes and `<mark>`s, never
+HTML; `line-clamp-2`, the tile keeps its 140px and the excerpt's
+`min-h-[37.5px]`; marks `bg-highlight-yellow` under `text-foreground`, and
+`Mark` / `MarkText` in forced colours) in place of the excerpt, and the
+excerpt when it has none (found by the title, the excerpt or `ILIKE` only).
+The table does not show it: a row is 40px (52px on Trash) with a 13.5px
+title, and a second line would not fit, so the table keeps its columns
+(ticket full-text-search/04, its slice 3).
 The "Recent" strip (ADR-0015, decisions 3 and 4; ticket
 documents-redesign/03, its «Решено при согласовании»). Above the groups of
 the card view, a `section` named "Recent" (`RecentStrip`,
@@ -526,7 +549,7 @@ before the `h2`): the first six documents (`DOCUMENTS_RECENT_COUNT`) of the
 same response, so the screen still makes one list request. It shows only
 when `isRecentStripShown` says so: `tab` is `all`, the URL holds no `sort`
 (the default order is left out of it, so `?sort=edited-desc` still shows
-it), no `edited`, `title` or `q`, and `total` is above six (with six or
+it; with a `q` the strip is hidden anyway), no `edited`, `title` or `q`, and `total` is above six (with six or
 fewer it would repeat the first group whole). The page decides on the
 server and hands `RecentDocuments` the flag, so the strip is in the HTML
 and nothing shifts at mount; Archive, Trash, the table view, a filter, a
@@ -785,8 +808,9 @@ literal), all joined with AND; `sort` one of `DocumentListSort`
 (`edited-desc|asc`, `created-desc|asc`, `title-asc|desc`, `deleted-desc|asc`,
 the last two `scope=trashed` only, and `relevance-desc`, only with `q`),
 absent means
-`getDefaultDocumentListSort(scope)` (shared: `deleted-desc` on Trash, else
-`edited-desc`); `id` follows every key in the same direction, a title sorts
+`getDefaultDocumentListSort(scope, hasQuery)` (shared: `relevance-desc` with
+a `q` on every tab, else `deleted-desc` on Trash, `edited-desc` elsewhere;
+the service passes `q !== undefined`); `id` follows every key in the same direction, a title sorts
 `COLLATE "und-x-icu"` (`apple < Eagle < Éclair < Zebra`); anything
 else, `1e1`, `""`, a text of spaces,
 `deleted-*` without `scope=trashed`, `relevance-desc` without `q` and a
@@ -829,9 +853,9 @@ only (runs of Unicode letters and digits, lower case, the first 10, each
 `'word':*`, joined with `&`); no `tsquery` operator can be sent, and a `q`
 with no word (`"++"`) uses the `ILIKE` branches alone. A document matches
 when each word starts some word of the title or the text, so `100%` also
-finds a document with `1000`. `relevance-desc` is an explicit order only
-(the default with `q` stays `edited-desc`; the screen changes it in ticket
-full-text-search/04): `coalesce(ts_rank_cd(search_vector, query), 0) desc,
+finds a document with `1000`. `relevance-desc` is the default with
+`q` (ADR-0018, decision 5; ticket full-text-search/04), an explicit
+`sort=edited-desc` and the like still work: `coalesce(ts_rank_cd(search_vector, query), 0) desc,
 updated_at desc, id desc` — the title (weight A) outranks the text (C), a
 row found only by `ILIKE` or with no vector yet ranks 0. Every item carries
 `snippet: { text, matches } | null`: with `q`, a second query

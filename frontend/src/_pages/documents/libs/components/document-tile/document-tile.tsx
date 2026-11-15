@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import { type DocumentListItem, type DocumentsTab } from "../../types/types";
 import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
+import { SearchSnippet } from "../search-snippet/search-snippet";
 import { SharedBadge } from "../shared-badge/shared-badge";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import { UnsentChangesBadge } from "../unsent-changes-badge/unsent-changes-badge";
@@ -128,12 +129,16 @@ const DocumentTile: FC<Properties> = ({ tab, document, owner }) => {
           {document.title}
         </Link>
       </div>
-      <p
-        data-slot="document-tile-excerpt"
-        className="line-clamp-2 min-h-[37.5px] break-words text-[12.5px] leading-normal text-foreground-600"
-      >
-        {document.excerpt}
-      </p>
+      {document.snippet === null ? (
+        <p
+          data-slot="document-tile-excerpt"
+          className="line-clamp-2 min-h-[37.5px] break-words text-[12.5px] leading-normal text-foreground-600"
+        >
+          {document.excerpt}
+        </p>
+      ) : (
+        <SearchSnippet snippet={document.snippet} className="min-h-[37.5px]" />
+      )}
       <UnsentChangesBadge documentId={document.id} className="self-start" />
       {renderFooter()}
       {isOwn && (

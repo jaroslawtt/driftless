@@ -51,6 +51,7 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     id: `00000000-0000-4000-8000-00000000000${String(index)}`,
     title: `Document ${String(index)}`,
     excerpt: "",
+    snippet: null,
     version: index,
     href: `/documents/${String(index)}`,
     editedLabel: `${String(index)} hours ago`,
@@ -138,6 +139,12 @@ describe("DocumentsTable: сортировка по заголовку (document
       }),
     ).toBeVisible();
     expect(within(getHeader("Versions")).queryByRole("button")).toBeNull();
+  });
+
+  it("с q порядок по умолчанию — релевантность: ни один заголовок не помечен (full-text-search/04)", () => {
+    renderTable("all", { q: "plan" });
+
+    expect(getSorted()).toEqual([]);
   });
 
   it("Trash: по умолчанию aria-sort=descending на Deleted", () => {

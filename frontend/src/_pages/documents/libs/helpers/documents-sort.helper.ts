@@ -14,12 +14,13 @@ import {
 import { getDocumentsPath } from "./get-documents-path.helper";
 
 // The order of the list on screen: the URL's `sort`, else the tab's
-// default (getDocumentsQuery leaves the default out).
+// default, which is relevance while a `q` is set (getDocumentsQuery leaves
+// the default out).
 const getDocumentsSort = (
   tab: DocumentsTab,
-  { sort }: DocumentsQuery,
+  { sort, q }: DocumentsQuery,
 ): DocumentListSortValue => {
-  return sort ?? getDefaultDocumentListSort(tab);
+  return sort ?? getDefaultDocumentListSort(tab, q !== undefined);
 };
 
 const getDocumentsSortValue = (

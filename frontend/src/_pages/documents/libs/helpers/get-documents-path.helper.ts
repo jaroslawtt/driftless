@@ -1,4 +1,8 @@
-import { DocumentListScope, getDefaultDocumentListSort } from "@shared/index";
+import {
+  DocumentListScope,
+  DocumentListSort,
+  getDefaultDocumentListSort,
+} from "@shared/index";
 import {
   type DocumentsQuery,
   type DocumentsTab,
@@ -57,9 +61,14 @@ const getDocumentsPath = ({
 
   setText(search, "title", query.title);
 
+  // The default order is relevance with a search, else the tab's; an
+  // explicit `relevance-desc` without a search is no order and is dropped.
+  const hasQuery = (query.q?.trim() ?? "") !== "";
+
   if (
     query.sort !== undefined &&
-    query.sort !== getDefaultDocumentListSort(tab)
+    query.sort !== getDefaultDocumentListSort(tab, hasQuery) &&
+    (hasQuery || query.sort !== DocumentListSort.RELEVANCE_DESC)
   ) {
     search.set("sort", query.sort);
   }

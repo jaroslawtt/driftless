@@ -83,4 +83,37 @@ describe("getDocumentsPath", () => {
       "a&b #1 100%",
     );
   });
+
+  it("with a q the default is relevance: left out; another order is written", () => {
+    expect(
+      getDocumentsPath({
+        tab: "all",
+        query: { q: "plan", sort: "relevance-desc" },
+      }),
+    ).toBe("/?q=plan");
+    expect(
+      getDocumentsPath({
+        tab: "all",
+        query: { q: "plan", sort: "edited-desc" },
+      }),
+    ).toBe("/?q=plan&sort=edited-desc");
+    expect(
+      getDocumentsPath({
+        tab: "trashed",
+        query: { q: "plan", sort: "deleted-desc" },
+      }),
+    ).toBe("/?tab=trashed&q=plan&sort=deleted-desc");
+  });
+
+  it("relevance-desc without a q (also a blank one) is dropped", () => {
+    expect(
+      getDocumentsPath({ tab: "all", query: { sort: "relevance-desc" } }),
+    ).toBe("/");
+    expect(
+      getDocumentsPath({
+        tab: "all",
+        query: { q: "  ", sort: "relevance-desc" },
+      }),
+    ).toBe("/");
+  });
 });

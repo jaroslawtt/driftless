@@ -177,6 +177,22 @@ describe("getDefaultDocumentListSort", () => {
   });
 });
 
+describe("getDefaultDocumentListSort with a search", () => {
+  it("is relevance-desc on every tab", () => {
+    for (const scope of [
+      undefined,
+      DocumentListScope.ALL,
+      DocumentListScope.ARCHIVED,
+      DocumentListScope.TRASHED,
+    ]) {
+      expect(getDefaultDocumentListSort(scope, true)).toBe("relevance-desc");
+      expect(getDefaultDocumentListSort(scope, false)).toBe(
+        getDefaultDocumentListSort(scope),
+      );
+    }
+  });
+});
+
 describe("unfilteredTotal in list answers", () => {
   it("the list requires a whole number of 0 or more", () => {
     const page = { items: [], total: 0, page: 1, pageSize: 8 };

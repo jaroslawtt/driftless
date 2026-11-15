@@ -2141,8 +2141,14 @@ describe("GET /documents", () => {
         expect(ids(relevance)[0]).toBe(title.id);
         expect(ids(relevance)).toHaveLength(3);
 
-        // The default order with q is still the edit date.
-        const edited = await listBody(author, query({ q: "budget" }));
+        // With q and no sort the default is relevance (ADR-0018, decision 5);
+        // the edit date is an explicit choice.
+        const byDefault = await listBody(author, query({ q: "budget" }));
+        expect(ids(byDefault)).toEqual(ids(relevance));
+        const edited = await listBody(
+          author,
+          query({ q: "budget", sort: "edited-desc" }),
+        );
         expect(ids(edited)).toEqual([text.id, title.id, substring.id]);
 
         const seen: unknown[] = [];
