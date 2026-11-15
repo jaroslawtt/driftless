@@ -1,0 +1,90 @@
+# 04 — Панель комментариев: создание, ответы, resolve, правка и удаление (frontend)
+
+Type: task
+Status: open 2026-11-15T14:33Z
+Branch: comments/04
+Blocked by: 03
+Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
+
+## Суть
+
+Дать в редакторе панель «Comments»: список веток, создание ветки по выделенному
+тексту, ответы, «Resolve» / «Reopen», правку и удаление своих комментариев, живое
+обновление от уведомлений тикета 03. Подсветка якорей в тексте, порядок по месту в
+документе и «Detached» — тикет 05; здесь ветки идут по времени создания, а якорь
+только записывается.
+
+## Срез работ
+
+1. `frontend/src/packages/document-comments/` (образец
+   `frontend/src/packages/document-versions/`): server actions на каждый маршрут
+   тикета 02 через общий `requestDocumentComments` (ids проверены как UUID, ответ —
+   общей схемой, 401 → `/session-expired?next=/documents/<id>`, причины `forbidden`,
+   `not-found`, `limit`, `generation-changed`, `rate-limited`, `invalid`,
+   `unreachable` — исход неизвестен).
+2. Хелпер `getCommentAnchor(editor, ydoc)` (`libs/helpers/`): из текущего
+   непустого выделения — две позиции через `absolutePositionToRelativePosition`
+   (`@tiptap/y-tiptap`, отображение y-tiptap из `ySyncPluginKey`), base64,
+   цитата (текст выделения в одну строку, ≤ 200 code points по графеме с «…»).
+   Пустое выделение или выделение в заголовке-названии документа — `null`
+   (кнопка недоступна, с `title`, почему).
+3. Кнопка «Comment» в `EditorTopBar` (после «Version history») и Mod-Alt-M для
+   всех ролей, включая viewer'а; не на черновике, не в Trash, не после конечного
+   статуса соединения (как `DocumentVersionHistory`). Открывает панель с полем
+   новой ветки и цитатой.
+4. Панель (`libs/components/document-comments-panel/`): `aside` «Comments» справа
+   от текста на широком окне, shadcn `Sheet` на узком; вкладки «Open» / «Resolved»
+   (решённые — страницами «Load older»); ветка — цитата, комментарии (полное имя,
+   «You», «Deleted user», относительное время `getRelativeTimeLabel`, «(edited)»),
+   поле ответа, «Resolve» / «Reopen», меню своего комментария «Edit» / «Delete»
+   (удаление — `AlertDialog`; удаление первого — «Delete thread»). Кнопки
+   показываются по правам ADR, но отказ сервера (403) объясняется в ветке.
+   Текст — `white-space: pre-wrap`, без HTML.
+5. Отправка: поле блокируется (`aria-disabled`) на время запроса, `requestId`
+   создаётся с черновиком и сохраняется для «Try again» после неизвестного исхода;
+   успех показывается только по ответу сервера; ветка добавляется из ответа.
+   `generation-changed` — «This document was restored. Select the text again.»
+   `beforeunload` спрашивает, пока в любом поле есть неотправленный текст.
+6. Живое обновление (хук `useDocumentComments`): подписка из тикета 03; по
+   уведомлению — `GET` ветки, ответ применяется только при большей `version`
+   (ADR); 404 убирает ветку; «перечитать всё» и открытие панели — полный `GET`.
+   Ответы, пришедшие после закрытия панели, смены документа или пользователя,
+   отбрасываются (эпоха, как в `useDocumentVersionHistory`). 404/403 от любого
+   вызова очищает загруженное и показывает «You no longer have access».
+7. Счётчик открытых веток на кнопке «Comment» («Comments, 3 open»).
+8. `CLAUDE.md`: раздел о панели.
+
+## Где в коде
+
+- Новый `frontend/src/packages/document-comments/` (образец
+  `frontend/src/packages/document-versions/libs/helpers/request-document-versions.helper.ts`).
+- `frontend/src/_pages/document-editor/libs/components/editor-top-bar/editor-top-bar.tsx`,
+  новый `libs/components/document-comments-panel/`, новый хук в
+  `libs/hooks/` (образец `use-document-version-history.hook.ts`), новый хелпер в
+  `libs/helpers/`.
+- `frontend/src/_pages/document-editor/libs/components/document-save-provider/document-save-provider.tsx`
+  (подписка, `generation`, `beforeunload`).
+- `frontend/src/_pages/document-editor/libs/components/document-workspace/document-workspace.tsx`
+  (место панели рядом с текстом).
+- `frontend/src/libs/components/ui/` — shadcn `Sheet`, `Tabs`, `Textarea`,
+  `AlertDialog`, `DropdownMenu` (добавить CLI, если нет).
+
+## Тесты
+
+Vitest: действия — каждая причина отказа и `unreachable`; `getCommentAnchor` на
+реальном редакторе с Y.Doc (выделение в абзаце, через два абзаца, в ячейке
+таблицы, пустое, в заголовке-названии); панель — роли (viewer создаёт и отвечает,
+не видит чужих «Edit»/«Delete», editor решает чужую ветку, владелец удаляет
+любую), повтор с тем же `requestId`, `generation-changed`, отказ по пределу
+остаётся в ветке, уведомление с меньшей `version` игнорируется, 404 убирает
+ветку, запоздавший ответ после закрытия панели отброшен, `beforeunload` с
+неотправленным текстом; доступность (имена кнопок, фокус после отправки и
+удаления, `aria-live` строки).
+
+## Критерии приёмки
+
+- [ ] Владелец, editor и viewer создают ветку по выделению и отвечают; права кнопок совпадают с ADR, отказ сервера объяснён.
+- [ ] Второй открытый клиент видит изменения без перезагрузки; после переподключения список полный.
+- [ ] Повтор после неизвестного исхода не создаёт дубля; неотправленный текст не теряется молча.
+- [ ] Отзыв доступа и Trash очищают панель.
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
