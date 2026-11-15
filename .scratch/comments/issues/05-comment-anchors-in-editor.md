@@ -22,9 +22,11 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    `relativePositionToAbsolutePosition` (`@tiptap/y-tiptap`, отображение из
    `ySyncPluginKey`) и строит `DecorationSet` из
    `Decoration.inline(from, to, { class: "comment-anchor", "data-thread-id" })`;
-   активная ветка — `comment-anchor-active`. Ветка с `start >= end`, с якорем, который
-   не находится (`null`: «The commented text is not available»), или с чужим
-   `generation` — «Detached», без декорации. «Detached» обратимо: Undo удаления
+   активная ветка — `comment-anchor-active`. Ветка «Detached» (ADR-0019, решение 2), без
+   декорации, если: `start >= end` («The commented text was deleted»); хотя бы
+   один конец `null` — элемент ещё не пришёл, правка потеряна, **или удалён целый
+   блок или ячейка** (подпись «The commented text was deleted or is not
+   available»); `generation` не текущий («From before a restore»). «Detached» обратимо: Undo удаления
    и пришедшее обновление возвращают ветку к тексту, панель переносит её назад
    в порядок документа (spec, решение 2). Расширение подключается в
    `getDocumentExtensions` только с `collaboration` (и у viewer'а); ни
@@ -35,7 +37,8 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    цифры в комментарии, как у `highlight-*`), forced colours — подчёркивание.
    Подсветка поверх `mark[data-color]` и выделения присутствия остаётся читаемой.
 3. Панель из тикета 04: открытые ветки по месту якоря в документе, затем
-   «Detached» с причиной («The commented text was deleted» / «From before a
+   «Detached» с причиной («The commented text was deleted» /
+   «The commented text was deleted or is not available» / «From before a
    restore») и цитатой; ветка «Detached» остаётся рабочей.
 4. Связь: щелчок по подсветке или каретка внутри якоря делает ветку активной в
    панели (`aria-current`, прокрутка панели); выбор ветки в панели выделяет её

@@ -17,43 +17,42 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 
 1. `shared/src/packages/document-comments/` по чек-листу `.claude/architecture.md`
    §8: `DocumentCommentsApiPath`, `DocumentCommentLimit` (`as const`: длины,
-   число веток и комментариев, размер позиции), коды отказа
-   (`DocumentCommentErrorCode`, `as const`: `limit-open-threads`,
-   `limit-threads`, `limit-comments`, `generation-changed`, `forbidden`, …),
-   DTO и Zod-схемы: тело комментария (trim, 1–2000 code points, без управляющих
-   символов кроме `\n`), цитата (≤ 200 code points), якорь `{ start, end }` в
-   base64, `requestId` (UUID), ответы `{ generation, threads }`, ветка с
-   комментариями, `author: { id, fullName } | null`. Экспорт из `shared/src/index.ts`.
-2. Модели (`backend/src/packages/document-comments/`):
-   `document_comment_threads` (`id`, `document_id` → documents cascade,
-   `author_id` → users set null, `generation uuid`, `anchor_start`/`anchor_end`
-   `bytea` — `customType`, как в `document.model.ts`, `quote`, `status` text с
-   check `open|resolved`, `resolved_by` set null, `resolved_at`, `version`
-   integer, `created_at`, `updated_at`; индекс `(document_id, status, created_at)`)
-   и `document_comments` (`id`, `thread_id` cascade, `document_id` cascade,
-   `author_id` set null, `body`, `request_id uuid`, `created_at`, `edited_at`;
-   частичный уникальный индекс `(author_id, request_id) where request_id is not null`,
-   индекс `(thread_id, created_at)`). Модель импортирует только файлы моделей
-   (правило drizzle-kit). Миграция только из `db:generate`.
+   число веток и комментариев, размер позиции), коды отказа 409
+   (`DocumentCommentErrorCode`, `as const`, значения ровно как в ADR-0019,
+   «API», «Коды ответов»: `generation-changed`, `thread-limit`, `total-limit`,
+   `comment-limit`, `thread-resolved`, `operation-conflict`), DTO и Zod-схемы:
+   тело комментария (trim, 1–2000 code points, без управляющих символов кроме
+   `\n`), цитата (≤ 200 code points), якорь `{ start, end }` в base64,
+   `requestId` (UUID в нижнем регистре), `ThreadSummary` / `ThreadDetail` с
+   полями из ADR («API»: `commentCount`, `firstComment`, `author: { id,
+fullName } | null` и т. д.). Экспорт из `shared/src/index.ts`.
+2. Модели (`backend/src/packages/document-comments/`): `document_comment_threads`
+   и `document_comments` **как в ADR-0019, «Модель данных»** (колонки, типы,
+   check-ограничения, индексы, `request_id`, `version`); здесь только то, что
+   должен сделать тикет: файлы моделей (`customType` для `bytea` — образец
+   `document.model.ts`; модель импортирует только файлы моделей, правило
+   drizzle-kit), каскады из ADR и миграция только из `db:generate`.
 3. Репозиторий, сервис, контроллер под `/documents/:id/comments` (монтирование
    рядом с `documentVersionController` в
    `backend/src/libs/packages/server-application/server-application.ts`), все за
    `sessionPlugin`, тело ≤ 16 KiB (413 до чтения):
-   - `GET /` — открытые ветки целиком: метаданные, якорь, цитата, первый
-     комментарий, `replyCount`, `lastActivityAt`; `?status=resolved&before=` —
-     решённые страницами по 50 с курсором; ответ несёт текущий `generation`.
+   - `GET /` — по ADR («API»): открытые ветки целиком, `?status=resolved&before=`
+     — решённые страницами с курсором (`pageSize` ≤ 50, по умолчанию 20); ответ
+     несёт текущий `generation`; поля `ThreadSummary` — как в ADR.
    - `GET /:threadId` — ветка со всеми комментариями.
    - `POST /` — новая ветка с первым комментарием (201; повтор `requestId` — 200
      с той же); `generation` не текущий — 409 `generation-changed`; позиции
-     декодируются `Y.decodeRelativePosition`, размер ≤ предела, иначе 422.
+     декодируются `Y.decodeRelativePosition`, размер ≤ предела, иначе 422;
+     `requestId` с другим телом — 409 `operation-conflict`.
    - `POST /:threadId/comments` — ответ (201/200 по `requestId`).
    - `PATCH /:threadId/comments/:commentId { body }` — только автор, `edited_at`.
    - `DELETE /:threadId/comments/:commentId` — автор свой, владелец любой;
      первый комментарий удаляет ветку (владелец или автор ветки без чужих
      ответов, иначе 403).
    - `POST /:threadId/resolve`, `POST /:threadId/reopen` — владелец, editor,
-     автор ветки; повтор — 200 без изменения `version`.
-     Каждая запись поднимает `version` ветки и `updated_at`.
+     автор ветки; повтор в уже достигнутое состояние — 200 без записи и без
+     изменения `version` (ADR-0019, решение 5). Каждая реальная запись
+     поднимает `version` ветки и `updated_at` (решение 8).
 4. Доступ: текущий доступ к документу (`findAccessible` / `findAccessibleVersion`
    в `document.repository.ts` или их аналог в транзакции); Trash — 404 всем, владельцу
    тоже; архив не мешает; ветка чужого документа — 404.
@@ -61,8 +60,9 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    кодом до вставки. Частота: корзина токенов на пользователя в памяти
    (30 записей в минуту), сверх — 429 `{ message }`; в `HttpCode`
    (`backend/src/libs/enums/http-code.enum.ts`) добавить `TOO_MANY_REQUESTS: 429`.
-6. Сервис вызывает необязательный слушатель `IDocumentCommentListener.onThreadChanged({
-documentId, threadId, version, isDeleted })` после commit (интерфейс в этом
+6. Сервис вызывает необязательный слушатель
+   `IDocumentCommentListener.onCommentThreadChanged({ documentId, threadId,
+version, deleted })` (ADR-0019, решение 3) после commit (интерфейс в этом
    пакете, вызывающий — в тикете 03; здесь только интерфейс, `set…Listener` и вызов,
    ошибка слушателя логируется `toSafeLogEntry`, ответ не меняется).
 7. `CLAUDE.md`: новые таблицы, маршруты, пределы.
