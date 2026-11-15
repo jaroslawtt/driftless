@@ -1,0 +1,533 @@
+import {
+  type DocumentCommentThreadCreateRequestDto,
+  type DocumentCommentThreadDetailDto,
+  type DocumentCommentThreadSummaryDto,
+} from "@shared/index";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type DocumentCommentListener } from "../components/document-save-provider/document-save-provider";
+import {
+  documentCommentDeleteAction,
+  documentCommentEditAction,
+  documentCommentReopenAction,
+  documentCommentReplyAction,
+  documentCommentResolveAction,
+  documentCommentsListAction,
+  documentCommentThreadCreateAction,
+  documentCommentThreadGetAction,
+  type DocumentCommentsActionResult,
+  type DocumentCommentsFailure,
+} from "~/packages/document-comments/document-comments";
+
+// A thread as the panel holds it: the list's summary (the first comment
+// and the count), or the whole thread once it was read or changed.
+type CommentThread =
+  | DocumentCommentThreadDetailDto
+  | DocumentCommentThreadSummaryDto;
+
+type ResolvedList =
+  | { status: "error"; message: string }
+  | { status: "idle" | "loading" }
+  | {
+      status: "ready";
+      nextCursor: null | string;
+      more:
+        | { status: "error"; message: string }
+        | { status: "idle" | "loading" };
+    };
+
+type OpenList =
+  | { status: "error"; message: string }
+  | { status: "idle" | "loading" | "ready" };
+
+// What a write came to. `dropped`: the panel closed, the document or the
+// user changed while it was out, so the answer was not applied (the server
+// may still have written it: the request id makes a repeat harmless).
+type CommentMutationResult =
+  | { status: "dropped" }
+  | { status: "error"; reason: DocumentCommentsFailure; message: string }
+  // `threadId`: the thread the answer carried (null for a deletion).
+  | { status: "success"; threadId: null | string };
+
+type Properties = {
+  documentId: string;
+  // False while there is nothing to read (a draft, Trash, a connection that
+  // ended for good): everything loaded is dropped, nothing is read.
+  isEnabled: boolean;
+  subscribeToComments: (listener: DocumentCommentListener) => () => void;
+};
+
+const isAccessLost = (reason: DocumentCommentsFailure): boolean => {
+  return reason === "not-found" || reason === "forbidden";
+};
+
+const sortOpen = (threads: CommentThread[]): CommentThread[] => {
+  return threads.toSorted((a, b) => {
+    return a.createdAt === b.createdAt
+      ? a.id.localeCompare(b.id)
+      : a.createdAt.localeCompare(b.createdAt);
+  });
+};
+
+const sortResolved = (threads: CommentThread[]): CommentThread[] => {
+  return threads.toSorted((a, b) => {
+    return a.updatedAt === b.updatedAt
+      ? b.id.localeCompare(a.id)
+      : b.updatedAt.localeCompare(a.updatedAt);
+  });
+};
+
+// A thread replaces the one held only when it is newer (ADR-0019, decision
+// 3: the version is the order of a thread's changes), so a late answer or
+// an old notice never undoes a newer state.
+const withThread = (
+  threads: ReadonlyMap<string, CommentThread>,
+  thread: CommentThread,
+): ReadonlyMap<string, CommentThread> => {
+  const held = threads.get(thread.id);
+
+  if (held !== undefined && held.version >= thread.version) {
+    return threads;
+  }
+
+  return new Map(threads).set(thread.id, thread);
+};
+
+const withoutThread = (
+  threads: ReadonlyMap<string, CommentThread>,
+  threadId: string,
+): ReadonlyMap<string, CommentThread> => {
+  if (!threads.has(threadId)) {
+    return threads;
+  }
+
+  const next = new Map(threads);
+
+  next.delete(threadId);
+
+  return next;
+};
+
+/**
+ * The comment threads of one document for the editor (ADR-0019; ticket
+ * comments/04): the open ones read at once, the resolved ones page by page
+ * when their tab is opened, kept current by the room's COMMENTS notices
+ * and read again whole after every sync.
+ *
+ * Every answer is checked against `epoch`, bumped when the panel closes
+ * (answers still out are dropped) and on unmount, so nothing out when the
+ * panel, the document or the user went away lands anywhere. A 404 or 403
+ * from a read means the caller's access is gone: everything loaded is
+ * dropped and `isGone` stays until the panel is rebuilt. A notice's 404
+ * only removes that thread.
+ */
+const useDocumentComments = ({
+  documentId,
+  isEnabled,
+  subscribeToComments,
+}: Properties) => {
+  const epoch = useRef(0);
+  const inFlight = useRef(0);
+  const [isGone, setIsGone] = useState(false);
+  const [threads, setThreads] = useState<ReadonlyMap<string, CommentThread>>(
+    new Map(),
+  );
+  const [openList, setOpenList] = useState<OpenList>({ status: "idle" });
+  const [resolvedList, setResolvedList] = useState<ResolvedList>({
+    status: "idle",
+  });
+  const resolvedStatus = useRef(resolvedList.status);
+  const isGoneRef = useRef(false);
+  const isEnabledRef = useRef(isEnabled);
+  const threadsRef = useRef(threads);
+
+  useEffect(() => {
+    threadsRef.current = threads;
+  }, [threads]);
+
+  useEffect(() => {
+    resolvedStatus.current = resolvedList.status;
+  }, [resolvedList.status]);
+
+  useEffect(() => {
+    return (): void => {
+      epoch.current += 1;
+    };
+  }, []);
+
+  // Disabled: what is loaded is dropped, and so is every call still out.
+  const [wasEnabled, setWasEnabled] = useState(isEnabled);
+
+  if (wasEnabled !== isEnabled) {
+    setWasEnabled(isEnabled);
+
+    if (!isEnabled) {
+      setThreads(new Map());
+      setOpenList({ status: "idle" });
+      setResolvedList({ status: "idle" });
+      setIsGone(false);
+    }
+  }
+
+  useEffect(() => {
+    epoch.current += 1;
+    inFlight.current = 0;
+    isGoneRef.current = false;
+    isEnabledRef.current = isEnabled;
+  }, [isEnabled]);
+
+  const drop = useCallback((): void => {
+    epoch.current += 1;
+    isGoneRef.current = true;
+    setThreads(new Map());
+    setOpenList({ status: "idle" });
+    setResolvedList({ status: "idle" });
+    setIsGone(true);
+  }, []);
+
+  const loadOpen = useCallback(async (): Promise<void> => {
+    if (isGoneRef.current || !isEnabledRef.current) {
+      return;
+    }
+
+    const current = epoch.current;
+
+    inFlight.current += 1;
+    setOpenList((list) =>
+      list.status === "ready" ? list : { status: "loading" },
+    );
+
+    const result = await documentCommentsListAction(documentId, "open");
+
+    inFlight.current -= 1;
+
+    if (current !== epoch.current) {
+      return;
+    }
+
+    if (result.status === "error") {
+      if (isAccessLost(result.reason)) {
+        drop();
+      } else {
+        setOpenList({ status: "error", message: result.message });
+      }
+
+      return;
+    }
+
+    const answer = new Map(result.data.threads.map((item) => [item.id, item]));
+
+    // Open threads the answer no longer holds were deleted or resolved
+    // elsewhere; the rest follow the version rule.
+    setThreads((held) => {
+      let next = new Map(held);
+
+      for (const [id, thread] of held) {
+        if (thread.status === "open" && !answer.has(id)) {
+          next.delete(id);
+        }
+      }
+
+      for (const thread of answer.values()) {
+        next = new Map(withThread(next, thread));
+      }
+
+      return next;
+    });
+    setOpenList({ status: "ready" });
+  }, [documentId, drop]);
+
+  const loadResolved = useCallback(
+    async (before?: string): Promise<void> => {
+      if (isGoneRef.current || !isEnabledRef.current) {
+        return;
+      }
+
+      const current = epoch.current;
+      const isMore = before !== undefined;
+
+      inFlight.current += 1;
+      setResolvedList((list) => {
+        if (isMore && list.status === "ready") {
+          return { ...list, more: { status: "loading" } };
+        }
+
+        return isMore ? list : { status: "loading" };
+      });
+
+      const result = await documentCommentsListAction(
+        documentId,
+        "resolved",
+        before,
+      );
+
+      inFlight.current -= 1;
+
+      if (current !== epoch.current) {
+        return;
+      }
+
+      if (result.status === "error") {
+        if (isAccessLost(result.reason)) {
+          drop();
+        } else if (isMore) {
+          setResolvedList((list) =>
+            list.status === "ready"
+              ? {
+                  ...list,
+                  more: { status: "error", message: result.message },
+                }
+              : list,
+          );
+        } else {
+          setResolvedList({ status: "error", message: result.message });
+        }
+
+        return;
+      }
+
+      const answer = result.data.threads;
+
+      setThreads((held) => {
+        let next = held;
+
+        for (const thread of answer) {
+          next = withThread(next, thread);
+        }
+
+        return next;
+      });
+      setResolvedList({
+        status: "ready",
+        nextCursor: result.data.nextCursor,
+        more: { status: "idle" },
+      });
+    },
+    [documentId, drop],
+  );
+
+  // One thread read again: after a notice, and after a write whose answer
+  // is not the thread (a deletion).
+  const refreshThread = useCallback(
+    async (threadId: string): Promise<void> => {
+      if (isGoneRef.current || !isEnabledRef.current) {
+        return;
+      }
+
+      const current = epoch.current;
+
+      inFlight.current += 1;
+
+      const result = await documentCommentThreadGetAction(documentId, threadId);
+
+      inFlight.current -= 1;
+
+      if (current !== epoch.current) {
+        return;
+      }
+
+      if (result.status === "success") {
+        setThreads((held) => withThread(held, result.data));
+      } else if (result.reason === "not-found") {
+        setThreads((held) => withoutThread(held, threadId));
+      } else if (result.reason === "forbidden") {
+        drop();
+      }
+    },
+    [documentId, drop],
+  );
+
+  const reloadAll = useCallback((): void => {
+    void loadOpen();
+
+    if (resolvedStatus.current !== "idle") {
+      void loadResolved();
+    }
+  }, [loadOpen, loadResolved]);
+
+  // The room's notices and its syncs.
+  useEffect(() => {
+    if (!isEnabled) {
+      return;
+    }
+
+    return subscribeToComments((event) => {
+      if (event.type === "resync") {
+        reloadAll();
+
+        return;
+      }
+
+      const { threadId, version, deleted } = event.notice;
+
+      if (deleted) {
+        setThreads((held) => withoutThread(held, threadId));
+
+        return;
+      }
+
+      // Nothing newer than what is held: nothing to read.
+      const held = threadsRef.current.get(threadId);
+
+      if (held === undefined || held.version < version) {
+        void refreshThread(threadId);
+      }
+    });
+  }, [isEnabled, subscribeToComments, reloadAll, refreshThread]);
+
+  // The panel opened: read everything again.
+  const open = useCallback((): void => {
+    if (!isGoneRef.current && isEnabledRef.current) {
+      reloadAll();
+    }
+  }, [reloadAll]);
+
+  // The panel closed: answers still out are dropped, and the open threads
+  // (the button's count) are read again if any was.
+  const close = useCallback((): void => {
+    if (inFlight.current > 0) {
+      epoch.current += 1;
+      inFlight.current = 0;
+      void loadOpen();
+    }
+  }, [loadOpen]);
+
+  const run = useCallback(
+    async (
+      call: () => Promise<
+        DocumentCommentsActionResult<DocumentCommentThreadDetailDto | null>
+      >,
+      threadId: null | string,
+    ): Promise<CommentMutationResult> => {
+      const current = epoch.current;
+
+      inFlight.current += 1;
+
+      const result = await call();
+
+      inFlight.current -= 1;
+
+      if (current !== epoch.current) {
+        return { status: "dropped" };
+      }
+
+      if (result.status === "error") {
+        if (result.reason === "not-found" && threadId !== null) {
+          // The thread went (or the document did): read it, which tells.
+          void refreshThread(threadId);
+        } else if (result.reason === "not-found") {
+          drop();
+        }
+
+        return {
+          status: "error",
+          reason: result.reason,
+          message: result.message,
+        };
+      }
+
+      const { data } = result;
+
+      if (data === null) {
+        if (threadId !== null) {
+          void refreshThread(threadId);
+        }
+      } else {
+        setThreads((held) => withThread(held, data));
+      }
+
+      return { status: "success", threadId: data?.id ?? null };
+    },
+    [drop, refreshThread],
+  );
+
+  const createThread = useCallback(
+    (payload: DocumentCommentThreadCreateRequestDto) => {
+      return run(
+        () => documentCommentThreadCreateAction(documentId, payload),
+        null,
+      );
+    },
+    [documentId, run],
+  );
+
+  const reply = useCallback(
+    (threadId: string, requestId: string, body: string) => {
+      return run(
+        () =>
+          documentCommentReplyAction(documentId, threadId, {
+            requestId,
+            body,
+          }),
+        threadId,
+      );
+    },
+    [documentId, run],
+  );
+
+  const edit = useCallback(
+    (threadId: string, commentId: string, body: string) => {
+      return run(
+        () =>
+          documentCommentEditAction(documentId, threadId, commentId, { body }),
+        threadId,
+      );
+    },
+    [documentId, run],
+  );
+
+  const remove = useCallback(
+    (threadId: string, commentId: string) => {
+      return run(
+        () => documentCommentDeleteAction(documentId, threadId, commentId),
+        threadId,
+      );
+    },
+    [documentId, run],
+  );
+
+  const setResolved = useCallback(
+    (threadId: string, isResolved: boolean) => {
+      return run(
+        () =>
+          isResolved
+            ? documentCommentResolveAction(documentId, threadId)
+            : documentCommentReopenAction(documentId, threadId),
+        threadId,
+      );
+    },
+    [documentId, run],
+  );
+
+  const all = [...threads.values()];
+  const openThreads = sortOpen(all.filter((item) => item.status === "open"));
+  const resolvedThreads = sortResolved(
+    all.filter((item) => item.status === "resolved"),
+  );
+
+  return {
+    isGone,
+    openList,
+    resolvedList,
+    openThreads,
+    resolvedThreads,
+    // Known only once the open threads are read.
+    openCount: openList.status === "ready" ? openThreads.length : null,
+    open,
+    close,
+    reloadAll,
+    loadResolved,
+    loadMoreResolved: (): void => {
+      if (resolvedList.status === "ready" && resolvedList.nextCursor !== null) {
+        void loadResolved(resolvedList.nextCursor);
+      }
+    },
+    refreshThread,
+    createThread,
+    reply,
+    edit,
+    remove,
+    setResolved,
+  };
+};
+
+export { type CommentMutationResult, type CommentThread, useDocumentComments };

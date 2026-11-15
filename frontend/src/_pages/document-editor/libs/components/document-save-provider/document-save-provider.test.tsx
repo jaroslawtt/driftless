@@ -607,6 +607,45 @@ describe("DocumentSaveProvider: уведомления о комментария
   });
 });
 
+describe("DocumentSaveProvider: текст комментария и поколение (ADR-0019, тикет comments/04)", () => {
+  it("beforeunload спрашивает, пока в панели есть неотправленный текст, и не спрашивает без него", async () => {
+    await renderSynced(createRoom());
+
+    expect(dispatchBeforeUnload()).toBe(false);
+
+    act(() => {
+      getPage().setHasUnsentCommentText(true);
+    });
+
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    act(() => {
+      getPage().setHasUnsentCommentText(false);
+    });
+
+    expect(dispatchBeforeUnload()).toBe(false);
+  });
+
+  it("Reload без вопроса пропускает один beforeunload и при неотправленном тексте", async () => {
+    await renderSynced(createRoom());
+    act(() => {
+      getPage().setHasUnsentCommentText(true);
+    });
+    act(() => {
+      getPage().reloadWithoutPrompt();
+    });
+
+    expect(dispatchBeforeUnload()).toBe(false);
+    expect(dispatchBeforeUnload()).toBe(true);
+  });
+
+  it("getGeneration отдаёт поколение, названное первым билетом", async () => {
+    await renderSynced(createRoom());
+
+    expect(getPage().getGeneration()).toEqual(expect.any(String));
+  });
+});
+
 describe("DocumentSaveProvider: локальная копия", () => {
   it("правка editor'а без ack создаёт запись с base через секунду; обновление из комнаты дописывается; ack — запись удалена", async () => {
     useFakeTimeouts();

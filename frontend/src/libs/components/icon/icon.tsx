@@ -50,6 +50,8 @@ const ICON_PATHS = {
       <path d="M12 8v4l3 2" />
     </>
   ),
+  // A speech bubble: the editor's Comment button.
+  message: <path d="M5 5h14v10h-8l-4 4v-4H5z" />,
   // The Documents table's property icons and the values of its "Access"
   // column (ADR-0015, decision 5), the design's own paths (`IC`).
   type: <path d="M4 7V5h16v2M9 19h6M12 5v14" />,

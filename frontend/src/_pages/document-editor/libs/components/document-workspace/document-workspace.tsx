@@ -23,6 +23,8 @@ import {
   isDocumentBlank,
 } from "../../helpers/helpers";
 import { DocumentBody } from "../document-body/document-body";
+import { DocumentCommentsPanel } from "../document-comments-panel/document-comments-panel";
+import { useRegisterCommentsEditor } from "../document-comments-panel/document-comments-provider";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
 import { FormattingToolbar } from "../formatting-toolbar/formatting-toolbar";
 import { SlashMenu } from "../slash-menu/slash-menu";
@@ -181,6 +183,9 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
     }) ?? initialSummary;
   const hasEmptyState = renderEmptyState !== undefined && summary.isBlank;
 
+  // The Comment button and its shortcut read the selection of this editor.
+  useRegisterCommentsEditor(editor);
+
   return (
     <>
       {isEditable && (
@@ -189,29 +194,33 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
           isInert={hasEmptyState}
         />
       )}
-      <div
-        ref={scrollAreaRef}
-        className={cn(
-          "flex min-h-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10",
-          className,
-        )}
-      >
-        {/* `relative` keeps absolutely placed children, such as the slash
+      {/* The comments panel sits beside the scroll area, not over it. */}
+      <div className="flex min-h-0 flex-1">
+        <div
+          ref={scrollAreaRef}
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 justify-center overflow-y-auto px-5 pt-11 pb-10",
+            className,
+          )}
+        >
+          {/* `relative` keeps absolutely placed children, such as the slash
             menu's sr-only live region, inside this scroll area: placed
             against <body>, it sat at the text's full height and made the
             window itself scroll, shifting the whole frame up. */}
-        <div className="relative w-full max-w-[640px]">
-          <DocumentBody
-            editor={editor}
-            name={summary.heading ?? title}
-            editedLabel={editedLabel}
-            content={content}
-            extensions={extensions}
-            hasPlaceholders={isEditable}
-          />
-          {isEditable && editor !== null && <SlashMenu editor={editor} />}
-          {hasEmptyState && renderEmptyState(editor)}
+          <div className="relative w-full max-w-[640px]">
+            <DocumentBody
+              editor={editor}
+              name={summary.heading ?? title}
+              editedLabel={editedLabel}
+              content={content}
+              extensions={extensions}
+              hasPlaceholders={isEditable}
+            />
+            {isEditable && editor !== null && <SlashMenu editor={editor} />}
+            {hasEmptyState && renderEmptyState(editor)}
+          </div>
         </div>
+        <DocumentCommentsPanel />
       </div>
       <EditorStatusBar
         wordCount={summary.wordCount}

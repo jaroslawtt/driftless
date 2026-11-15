@@ -82,6 +82,13 @@ type DocumentSave = {
   // reconnect. Returns the unsubscribe. No React state is touched per
   // notice; the listener decides what to read again.
   subscribeToComments: (listener: DocumentCommentListener) => () => void;
+  // The generation of the document this page's Y.Doc belongs to (ADR-0017,
+  // decision 6), null until the first ticket named it. A new comment thread
+  // carries it, so the server refuses an anchor made on a replaced document.
+  getGeneration: () => null | string;
+  // The comments panel has text no request carried yet (a reply being
+  // typed, a thread not sent): closing the tab asks while it does.
+  setHasUnsentCommentText: (hasText: boolean) => void;
   // Where creating the new document stands (/documents/new); idle on a
   // stored document and once the new one exists.
   draftStatus: DraftSaveStatus;
@@ -565,6 +572,8 @@ const DocumentSaveProvider: FC<Properties> = ({
   // on the Y.Doc: later tickets ask for it, local copies are tagged with
   // it, and a copy of another generation is never applied.
   const generationRef = useRef<CollaborationGeneration>({ current: null });
+  const hasUnsentCommentText = useRef(false);
+  const [isCommentTextGuarded, setIsCommentTextGuarded] = useState(false);
   // This page's local copy of its unconfirmed changes (ADR-0014): the key's
   // page id, the writer of the record (one per document id) and the records
   // read when the page opened, applied once to the Y.Doc. Viewers, and a
@@ -1527,7 +1536,10 @@ const DocumentSaveProvider: FC<Properties> = ({
   // After Sign out it never asks: the user chose to delete those changes,
   // and the page writes nothing more.
   const isGuarded =
-    !isSignedOut && (isDraftGuarded || connectionState.hasUnconfirmedChanges);
+    !isSignedOut &&
+    (isDraftGuarded ||
+      connectionState.hasUnconfirmedChanges ||
+      isCommentTextGuarded);
 
   useEffect(() => {
     if (!isGuarded) {
@@ -1546,6 +1558,13 @@ const DocumentSaveProvider: FC<Properties> = ({
       // Signed out: read from the ref, which onSignedOut sets at once, not
       // from the render that removes this listener a moment later.
       if (signedOut.current) {
+        return;
+      }
+
+      // Unsent comment text lives in no local copy: it is lost with the page.
+      if (hasUnsentCommentText.current) {
+        event.preventDefault();
+
         return;
       }
 
@@ -1578,6 +1597,15 @@ const DocumentSaveProvider: FC<Properties> = ({
     [],
   );
 
+  const setHasUnsentCommentText = useCallback((hasText: boolean): void => {
+    hasUnsentCommentText.current = hasText;
+    setIsCommentTextGuarded(hasText);
+  }, []);
+
+  const getGeneration = useCallback((): null | string => {
+    return generationRef.current.current;
+  }, []);
+
   const reloadWithoutPrompt = useCallback((): void => {
     isReloadRequested.current = true;
     reloadPage();
@@ -1586,6 +1614,8 @@ const DocumentSaveProvider: FC<Properties> = ({
   const value = useMemo(
     (): DocumentSave => ({
       subscribeToComments,
+      getGeneration,
+      setHasUnsentCommentText,
       draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
@@ -1718,6 +1748,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       create,
       reloadWithoutPrompt,
       subscribeToComments,
+      getGeneration,
+      setHasUnsentCommentText,
       localCopy.hasCopy,
       hasOutdatedCopy,
       saveAsCopy,
