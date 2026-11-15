@@ -34,6 +34,10 @@ import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
 import {
+  type DocumentSearchFields,
+  getSearchVector,
+} from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
+import {
   type DocumentLifecycleAction,
   type DocumentListFilters,
   type DocumentSummaryObject,
@@ -51,6 +55,14 @@ type AccessedDocument = {
   userId: string;
 };
 
+type CollaborationSearchParameters = DocumentSearchFields & {
+  // Whether the room knows the row already holds this hash (it wrote it
+  // itself): then the search columns are not part of the SET. Otherwise
+  // the UPDATE compares with the row's own hash and keeps the columns when
+  // equal.
+  isWritten: boolean;
+};
+
 type CollaborationStateParameters = {
   content: DocumentContent;
   // Record the baseline of a document with no history from the stored
@@ -61,6 +73,9 @@ type CollaborationStateParameters = {
   // write only lands while the row is still in it.
   generation: string;
   id: string;
+  // Full-text search columns (ADR-0018, decision 3); the room always
+  // passes them, a caller without leaves them as they are.
+  search?: CollaborationSearchParameters;
   // The version the room read, for its first write of a document with no
   // state yet; null for every later write.
   initialVersion: null | number;
@@ -325,15 +340,26 @@ class DocumentRepository implements Pick<
 
   // `collaborationState`: the new document's Y.Doc (ADR-0010, decision 6),
   // written in the same INSERT; null leaves the room to build it from the
-  // content when it first opens the document.
+  // content when it first opens the document. `search`: the text, hash and
+  // vector for full-text search (ADR-0018); POST /documents always passes
+  // it, without it the row waits for `db:backfill-search-text`.
   public async create(
     document: DocumentEntity,
     collaborationState: null | Uint8Array = null,
+    search?: DocumentSearchFields,
   ): Promise<DocumentEntity> {
     return await this.client.transaction(async (executor) => {
+      const { title } = document.toNewObject();
       const [row] = await executor
         .insert(documentModel)
-        .values({ ...document.toNewObject(), collaborationState })
+        .values({
+          ...document.toNewObject(),
+          ...search,
+          collaborationState,
+          ...(search && {
+            searchVector: getSearchVector(title, search.searchText),
+          }),
+        })
         .returning(documentColumns);
 
       if (!row) {
@@ -356,15 +382,24 @@ class DocumentRepository implements Pick<
     collaborationState,
     document,
     draftId,
+    search,
   }: {
     collaborationState: Uint8Array;
     document: DocumentEntity;
     draftId: string;
+    search: DocumentSearchFields;
   }): Promise<{ document: DocumentEntity; isCreated: boolean }> {
     return await this.client.transaction(async (executor) => {
+      const { title } = document.toNewObject();
       const [inserted] = await executor
         .insert(documentModel)
-        .values({ ...document.toNewObject(), collaborationState, draftId })
+        .values({
+          ...document.toNewObject(),
+          ...search,
+          collaborationState,
+          draftId,
+          searchVector: getSearchVector(title, search.searchText),
+        })
         .onConflictDoNothing({
           target: [documentModel.ownerId, documentModel.draftId],
           where: sql`${documentModel.draftId} is not null`,
@@ -524,14 +559,40 @@ class DocumentRepository implements Pick<
       generation,
       id,
       initialVersion,
+      search: searchFields,
       state,
       title,
       updatedAt,
     }: CollaborationStateParameters,
   ): Promise<"conflict" | "missing" | "saved" | "stale"> {
+    // The search columns are part of the SET only when the stored hash of
+    // title and text differs (ADR-0018, decision 3). A room that wrote the
+    // hash itself knows it; a room's first write reads the row's. The read
+    // is not a CASE in the UPDATE: a CASE over `search_text` and
+    // `search_vector` detoasts and stores both again even when it keeps
+    // them (+17 ms on a 955 KB document, measured). Only the room writes
+    // these columns of a live document, one write at a time, and restore
+    // changes the generation this UPDATE is conditional on.
+    let search = {};
+
+    if (searchFields !== undefined && !searchFields.isWritten) {
+      const [stored] = await executor
+        .select({ hash: documentModel.searchTextHash })
+        .from(documentModel)
+        .where(eq(documentModel.id, id));
+
+      if (stored?.hash !== searchFields.searchTextHash) {
+        search = {
+          searchText: searchFields.searchText,
+          searchTextHash: searchFields.searchTextHash,
+          searchVector: getSearchVector(title, searchFields.searchText),
+        };
+      }
+    }
     const rows = await executor
       .update(documentModel)
       .set({
+        ...search,
         collaborationState: state,
         content,
         excerpt,

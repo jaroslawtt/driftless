@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm";
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { documentModel } from "../documents/document.model";
+import { getSearchVector } from "../documents/libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 import { documentVersionReservationModel } from "./document-version-reservation.model";
 import { documentVersionRestoreOperationModel } from "./document-version-restore-operation.model";
 import { DocumentVersionEntity } from "./document-version.entity";
@@ -434,6 +435,8 @@ class DocumentVersionRepository {
     documentId,
     excerpt,
     generation,
+    searchText,
+    searchTextHash,
     state,
     title,
     updatedAt,
@@ -442,6 +445,8 @@ class DocumentVersionRepository {
     documentId: string;
     excerpt: string;
     generation: string;
+    searchText: string;
+    searchTextHash: string;
     state: Uint8Array;
     title: string;
     updatedAt: Date;
@@ -453,6 +458,9 @@ class DocumentVersionRepository {
         content,
         excerpt,
         generation: sql`gen_random_uuid()`,
+        searchText,
+        searchTextHash,
+        searchVector: getSearchVector(title, searchText),
         title,
         updatedAt,
         version: sql`${documentModel.version} + 1`,

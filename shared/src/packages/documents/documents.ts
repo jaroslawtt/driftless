@@ -25,6 +25,7 @@ export {
 export {
   getDefaultDocumentListSort,
   getDocumentExcerpt,
+  getDocumentSearchText,
   getDocumentTitle,
   getLinkHref,
   sanitizeDocumentContent,

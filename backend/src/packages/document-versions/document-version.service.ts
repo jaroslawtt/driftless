@@ -24,6 +24,7 @@ import {
   documentVersionListValidationSchema,
   getDocumentSchemaVersion,
 } from "@shared/index";
+import { getDocumentSearchFields } from "../documents/libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 import { type DocumentVersionRepository } from "./document-version.repository";
 import { DocumentVersionError } from "./libs/exceptions/exceptions";
 import {
@@ -491,16 +492,21 @@ class DocumentVersionService {
                     kind: DocumentVersionKind.BEFORE_RESTORE,
                     checkpointCreatorId: accessed.userId,
                   });
+                  const restoredTitle = getDocumentTitle({
+                    content: restored.content,
+                    fallback: DEFAULT_DOCUMENT_TITLE,
+                  });
                   const generation = await repository.replaceState({
                     content: restored.content,
                     documentId: document.id,
                     excerpt: getDocumentExcerpt(restored.content),
                     generation: document.generation,
-                    state: restored.state,
-                    title: getDocumentTitle({
+                    ...getDocumentSearchFields({
                       content: restored.content,
-                      fallback: DEFAULT_DOCUMENT_TITLE,
+                      title: restoredTitle,
                     }),
+                    state: restored.state,
+                    title: restoredTitle,
                     updatedAt: restoredAt,
                   });
                   const row = await store(

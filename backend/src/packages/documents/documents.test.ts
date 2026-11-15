@@ -30,7 +30,11 @@ import { documentShareLinkModel } from "~/packages/document-sharing/document-sha
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
 import { DocumentService } from "~/packages/documents/document.service";
-import { backfillDocumentExcerpts } from "~/packages/documents/documents";
+import {
+  backfillDocumentExcerpts,
+  backfillDocumentSearchText,
+  getSearchTextHash,
+} from "~/packages/documents/documents";
 import { TrashPurgeRule } from "~/packages/documents/libs/constants/constants";
 import {
   DocumentTrashPurger,
@@ -1967,6 +1971,130 @@ describe("backfillDocumentExcerpts", () => {
     expect((await storedRow(second.id))?.excerpt).toBe("Second text");
     expect((await storedRow(titleOnly.id))?.excerpt).toBe("");
     expect((await storedRow(first.id))?.updatedAt).toEqual(before?.updatedAt);
+  });
+});
+
+const SEARCH_KEYS = ["searchText", "searchTextHash", "searchVector"];
+
+const matchesWord = async (id: string, word: string): Promise<boolean> => {
+  const rows = await database.client
+    .select({ id: documentModel.id })
+    .from(documentModel)
+    .where(
+      sql`${documentModel.id} = ${id} and ${documentModel.searchVector} @@ to_tsquery('simple', ${`${word}:*`})`,
+    );
+
+  return rows.length > 0;
+};
+
+describe("search columns (ADR-0018, ticket full-text-search/02)", () => {
+  const content = doc(heading("Plan"), paragraph("First"), {
+    type: "codeBlock",
+    attrs: { language: "plaintext" },
+    content: [{ type: "text", text: "const ostrich = 1;" }],
+  });
+
+  test("POST /documents stores the text, its hash and a vector that finds a word from the middle", async () => {
+    const author = await signUp();
+    const created = await createDocument(author, content);
+    const row = await storedRow(created.id);
+
+    expect(row?.searchText).toBe("Plan First const ostrich = 1;");
+    expect(row?.searchTextHash).toBe(
+      getSearchTextHash("Plan", "Plan First const ostrich = 1;"),
+    );
+    expect(await matchesWord(created.id, "ostrich")).toBe(true);
+    expect(await matchesWord(created.id, "plan")).toBe(true);
+    expect(await matchesWord(created.id, "absent")).toBe(false);
+  });
+
+  test("a draft's create stores them too; a repeat of the draft changes nothing", async () => {
+    const author = await signUp();
+    const draftId = crypto.randomUUID();
+    const first = await postDocument(author, {
+      draftId,
+      state: stateOf(content),
+    });
+    const created = (await first.json()) as DocumentBody;
+    const before = await storedRow(created.id);
+    const repeat = await postDocument(author, {
+      draftId,
+      state: stateOf(doc(heading("Other"), paragraph("Other text"))),
+    });
+
+    expect(first.status).toBe(201);
+    expect(repeat.status).toBe(200);
+    expect(before?.searchText).toBe("Plan First const ostrich = 1;");
+    expect((await storedRow(created.id))?.searchText).toBe(before?.searchText);
+    expect(await matchesWord(created.id, "ostrich")).toBe(true);
+  });
+
+  test("the document and the list answers carry none of them", async () => {
+    const author = await signUp();
+    const created = await createDocument(author, content);
+    const one = await request({
+      method: "GET",
+      path: `/documents/${created.id}`,
+      token: author.token,
+    });
+    const list = (await (
+      await request({ method: "GET", path: "/documents", token: author.token })
+    ).json()) as { items: Record<string, unknown>[] };
+    const bodies: Record<string, unknown>[] = [
+      created as unknown as Record<string, unknown>,
+      (await one.json()) as Record<string, unknown>,
+      ...list.items,
+    ];
+
+    expect(list.items.length).toBe(1);
+
+    for (const body of bodies) {
+      for (const key of SEARCH_KEYS) {
+        expect(key in body).toBe(false);
+      }
+    }
+  });
+});
+
+describe("backfillDocumentSearchText", () => {
+  test("fills text, hash and vector of old rows, leaves updated_at and version, and a second run changes nothing", async () => {
+    const author = await signUp();
+    const first = await createDocument(
+      author,
+      doc(heading("One"), paragraph("giraffe text")),
+    );
+    const empty = await createDocument(author, doc());
+    // As rows saved before migration 0013 look.
+    await database.client
+      .update(documentModel)
+      .set({ searchText: "", searchTextHash: "", searchVector: null })
+      .where(eq(documentModel.ownerId, author.id));
+    const before = await storedRow(first.id);
+
+    const run = await backfillDocumentSearchText({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+    const rerun = await backfillDocumentSearchText({
+      batchSize: 1,
+      executor: database.client,
+      ownerId: author.id,
+    });
+    const after = await storedRow(first.id);
+
+    expect(run.updated).toBeGreaterThanOrEqual(1);
+    expect(rerun).toEqual({ updated: 0 });
+    expect(after?.searchText).toBe("One giraffe text");
+    expect(after?.searchTextHash).toBe(
+      getSearchTextHash("One", "One giraffe text"),
+    );
+    expect(await matchesWord(first.id, "giraffe")).toBe(true);
+    expect(after?.updatedAt).toEqual(before?.updatedAt);
+    expect(after?.version).toBe(before?.version);
+    expect((await storedRow(empty.id))?.searchTextHash).not.toBe(
+      after?.searchTextHash,
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import {
   documentContentToYXmlFragment,
   documentResponseValidationSchema,
   encodeCollaborationState,
+  getDocumentSearchText,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
@@ -37,6 +38,7 @@ import { documentVersionModel } from "~/packages/document-versions/document-vers
 import { DocumentVersionRepository } from "~/packages/document-versions/document-version.repository";
 import { DocumentVersionService } from "~/packages/document-versions/document-version.service";
 import { documentModel } from "~/packages/documents/document.model";
+import { getSearchTextHash } from "~/packages/documents/documents";
 import { DocumentRepository } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { userModel } from "~/packages/users/user.model";
@@ -345,6 +347,8 @@ describe("restore of a version under a live room", () => {
     const preparation = await prepare();
     expect(JSON.stringify(preparation.content)).toContain("live edit");
     expect((await readRow(documentId)).version).toBe(before.version + 1);
+    // The preparation's flush was a room write: it stored the live text.
+    expect((await readRow(documentId)).searchText).toContain("live edit");
 
     const result = await restore(v1, preparation.token);
     expect(result.outcome).toBe("restored");
@@ -357,6 +361,11 @@ describe("restore of a version under a live room", () => {
     expect(after.ownerId).toBe(owner.id);
     expect(after.id).toBe(accessed.documentId);
     expect(after.title).toBe("Untitled");
+    // Restore writes the search columns with the content (ADR-0018).
+    expect(after.searchText).toBe(getDocumentSearchText(content("initial")));
+    expect(after.searchTextHash).toBe(
+      getSearchTextHash("Untitled", after.searchText),
+    );
     expect(after.updatedAt.getTime()).toBeGreaterThanOrEqual(
       before.updatedAt.getTime(),
     );

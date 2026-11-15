@@ -741,7 +741,31 @@ index `(trashed_at) where trashed_at is not null` and two GIN trigram
 indexes, `(title gin_trgm_ops)` and `(excerpt gin_trgm_ops)` (migrations
 0009, a custom `CREATE EXTENSION IF NOT EXISTS pg_trgm`, and 0010; ADR-0012):
 **the database must provide the `pg_trgm` extension and the ICU collation
-`und-x-icu`** (the local `postgres:18-alpine` has both). All its routes sit behind
+`und-x-icu`** (the local `postgres:18-alpine` has both). Migration `0013` adds the
+storage for full-text search (ADR-0018, decision 3; ticket
+full-text-search/02): `search_text` (`text`, default `''`, the whole text
+of the content, `getDocumentSearchText` in shared: every block in order,
+the title heading, lists, quotes, callouts, table cells and code, joined by
+a space, NFC, without `U+E000`/`U+E001`, cut on a word at
+`DocumentValidationRule.SEARCH_TEXT_MAX_LENGTH` = 200 000 UTF-16 units),
+`search_text_hash` (`text`, default `''`, SHA-256 hex of the title, U+0000
+and the text: `getSearchTextHash`) and `search_vector` (`tsvector`, nullable,
+a plain column with a GIN index `documents_search_vector_index`; value
+`setweight(to_tsvector('simple', title), 'A') || setweight(to_tsvector('simple',
+search_text), 'C')`, built by `getSearchVector`). `POST /documents` (`create`
+and `createForDraft`) and restore always write all three with the content;
+the room's write only when the hash of title and text changed: the room keeps
+the hash it last wrote (`RoomEntry.savedSearchTextHash`), its first write
+reads the row's `search_text_hash` and omits the columns when equal, so an
+unchanged text costs no more than before and the GIN index is not touched. History points write none
+of them. No list or document answer carries them (`documentColumns` and
+`summaryColumns` omit them); rows older than the migration have `''` and no
+vector until `pnpm --filter @driftless/backend db:backfill-search-text`
+(`backfillDocumentSearchText`: batches by id, rows with an empty hash and
+content, repeatable, leaves `updated_at` and `version`) fills them. Cost
+(`pnpm --filter @driftless/backend bench:document-search-write`, ticket
+result): on a 955 KB document an unchanged text adds about 1 ms to a 36 ms
+room write, a changed one about 17 ms. All its routes sit behind
 `sessionPlugin`, `POST /documents` also behind a 2 MiB body limit (413).
 `GET /documents?page=&pageSize=&scope=&edited=&title=&q=&sort=`
 (ADR-0012; page from 1, default 1; pageSize
@@ -1228,26 +1252,28 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 
 ## Commands (run from repo root)
 
-| Command                                                     | What it does                                 |
-| ----------------------------------------------------------- | -------------------------------------------- |
-| `pnpm install`                                              | Install all workspace deps                   |
-| `pnpm lint`                                                 | Root ESLint `--fix`, then frontend lint      |
-| `pnpm prettify`                                             | Prettier `--write` across the repo           |
-| `pnpm --filter @driftless/backend dev`                      | Bun with hot reload → http://localhost:3001  |
-| `pnpm --filter @driftless/frontend dev`                     | Next dev server → http://localhost:3000      |
-| `pnpm --filter @driftless/frontend build`                   | Production Next build                        |
-| `pnpm --filter @driftless/frontend lint`                    | Frontend-only `eslint-config-next` rules     |
-| `pnpm --filter @driftless/shared build`                     | `tsc && tsc-alias` → `shared/build`          |
-| `pnpm test`                                                 | vitest, then `bun test` for backend          |
-| `pnpm typecheck`                                            | `tsc --noEmit` in every package              |
-| `docker compose up -d`                                      | Start PostgreSQL (both databases)            |
-| `pnpm --filter @driftless/backend test`                     | `bun test` against `driftless_test`          |
-| `pnpm --filter @driftless/backend db:generate`              | Generate a migration from `*.model.ts`       |
-| `pnpm --filter @driftless/backend db:migrate`               | Apply migrations to `DATABASE_URL`           |
-| `pnpm --filter @driftless/backend db:backfill-excerpts`     | Fill `documents.excerpt` left `''` by 0004   |
-| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB)       |
-| `pnpm --filter @driftless/backend bench:document-restore`   | History volume and restore time at limits    |
-| `pnpm e2e:history`                                          | Two-browser history/restore run (Playwright) |
+| Command                                                        | What it does                                 |
+| -------------------------------------------------------------- | -------------------------------------------- |
+| `pnpm install`                                                 | Install all workspace deps                   |
+| `pnpm lint`                                                    | Root ESLint `--fix`, then frontend lint      |
+| `pnpm prettify`                                                | Prettier `--write` across the repo           |
+| `pnpm --filter @driftless/backend dev`                         | Bun with hot reload → http://localhost:3001  |
+| `pnpm --filter @driftless/frontend dev`                        | Next dev server → http://localhost:3000      |
+| `pnpm --filter @driftless/frontend build`                      | Production Next build                        |
+| `pnpm --filter @driftless/frontend lint`                       | Frontend-only `eslint-config-next` rules     |
+| `pnpm --filter @driftless/shared build`                        | `tsc && tsc-alias` → `shared/build`          |
+| `pnpm test`                                                    | vitest, then `bun test` for backend          |
+| `pnpm typecheck`                                               | `tsc --noEmit` in every package              |
+| `docker compose up -d`                                         | Start PostgreSQL (both databases)            |
+| `pnpm --filter @driftless/backend test`                        | `bun test` against `driftless_test`          |
+| `pnpm --filter @driftless/backend db:generate`                 | Generate a migration from `*.model.ts`       |
+| `pnpm --filter @driftless/backend db:migrate`                  | Apply migrations to `DATABASE_URL`           |
+| `pnpm --filter @driftless/backend db:backfill-excerpts`        | Fill `documents.excerpt` left `''` by 0004   |
+| `pnpm --filter @driftless/backend db:backfill-search-text`     | Fill the search text, hash and vector (0013) |
+| `pnpm --filter @driftless/backend bench:document-search-write` | Room write cost with the search columns      |
+| `pnpm --filter @driftless/backend bench:collaboration-room`    | Load benchmark of one Yjs room (no DB)       |
+| `pnpm --filter @driftless/backend bench:document-restore`      | History volume and restore time at limits    |
+| `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,

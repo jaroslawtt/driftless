@@ -26,6 +26,10 @@ const DocumentValidationRule = {
   // takes no more changes (4413), and POST /documents refuses a state that
   // grows past it once applied.
   STATE_MAX_BYTES: 4_194_304,
+  // The stored search text of a document (documents.search_text), in UTF-16
+  // units: tsvector holds 1 MiB at most, and the content itself is limited
+  // to 1 MiB (ADR-0018, decision 6). A longer text is cut on a word.
+  SEARCH_TEXT_MAX_LENGTH: 200_000,
   // A table cell's colspan and rowspan: whole numbers from 1 to this
   // (ADR-0009, decision 3). The editor brings a pasted larger span down to it.
   TABLE_CELL_SPAN_MAX: 50,

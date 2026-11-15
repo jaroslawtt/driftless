@@ -24,6 +24,7 @@ import {
   DocumentNotInTrashError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
+import { getDocumentSearchFields } from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
 import {
   type IDocumentLifecycleListener,
@@ -154,11 +155,14 @@ const toStored = ({ state }: DocumentCreateRequestDto) => {
     throw new DocumentStateInvalidError();
   }
 
+  const title = getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE });
+
   return {
     collaborationState: read.state,
     content,
     excerpt: getDocumentExcerpt(content),
-    title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
+    search: getDocumentSearchFields({ content, title }),
+    title,
   };
 };
 
@@ -267,13 +271,17 @@ class DocumentService {
   }): Promise<{ document: DocumentResponseDto; isCreated: boolean }> {
     // Checked first, a repeat too: a request the schema and the state check
     // refuse is refused whether or not its draft has a document.
-    const { collaborationState, ...stored } = toStored(payload);
+    const { collaborationState, search, ...stored } = toStored(payload);
     const document = DocumentEntity.initializeNew({ ...stored, ownerId });
 
     if (payload.draftId === undefined) {
       return {
         document: toDocumentResponse(
-          await this.documentRepository.create(document, collaborationState),
+          await this.documentRepository.create(
+            document,
+            collaborationState,
+            search,
+          ),
           DocumentAccess.OWNER,
         ),
         isCreated: true,
@@ -287,6 +295,7 @@ class DocumentService {
       collaborationState,
       document,
       draftId: payload.draftId,
+      search,
     });
 
     return {
