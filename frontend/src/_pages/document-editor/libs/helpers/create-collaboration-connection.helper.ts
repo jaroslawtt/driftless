@@ -1,4 +1,6 @@
 import {
+  type CollaborationCommentNotice,
+  collaborationCommentNoticeValidationSchema,
   CollaborationCloseCode,
   CollaborationProtocol,
   CollaborationYjsMessageType,
@@ -40,6 +42,13 @@ const MAX_ROLE_CHANGES_WITHOUT_NEW_ROLE = 2;
 const RECONNECT = "reconnect";
 
 type Options = {
+  // A comment thread changed (ADR-0019, decision 3): the server's COMMENTS
+  // message, checked. Absent for a connection that shows no comments
+  // (sendAfterLeaving's).
+  onCommentNotice?: (notice: CollaborationCommentNotice) => void;
+  // The connection synced (the first time and after each reconnect): what
+  // a notice missed meanwhile is read again.
+  onCommentsResync?: () => void;
   documentId: string;
   // The tab's Y.Doc, empty until the first sync fills it.
   document: Y.Doc;
@@ -210,6 +219,8 @@ const createCollaborationConnection = ({
   getTicket,
   onStateChange,
   onAccessChange,
+  onCommentNotice,
+  onCommentsResync,
   WebSocketPolyfill,
 }: Options): CollaborationConnection => {
   const awareness = pageAwareness ?? new Awareness(document);
@@ -540,6 +551,46 @@ const createCollaborationConnection = ({
     emit();
   };
 
+  let hasWarnedOfCommentNotice = false;
+
+  // A short notice and nothing else: which thread, its version, whether it
+  // is gone. A message that cannot be read is skipped, once logged per
+  // connection; it never closes the connection.
+  provider.messageHandlers[CollaborationYjsMessageType.COMMENTS] = (
+    _encoder,
+    decoder,
+  ): void => {
+    let notice: CollaborationCommentNotice | null = null;
+
+    try {
+      const threadId = decoding.readVarString(decoder);
+      const version = decoding.readVarUint(decoder);
+      const flags = decoding.readVarUint(decoder);
+      const parsed = collaborationCommentNoticeValidationSchema.safeParse({
+        threadId,
+        version,
+        deleted: (flags & 1) === 1,
+      });
+
+      notice = parsed.success ? parsed.data : null;
+    } catch {
+      notice = null;
+    }
+
+    if (notice === null) {
+      if (!hasWarnedOfCommentNotice) {
+        hasWarnedOfCommentNotice = true;
+        console.warn("A comment notice could not be read and was skipped.");
+      }
+
+      return;
+    }
+
+    if (!isStopped) {
+      onCommentNotice?.(notice);
+    }
+  };
+
   provider.on("connection-close", (event) => {
     // y-websocket schedules its own attempt after every close; with
     // shouldConnect off it does nothing.
@@ -567,6 +618,7 @@ const createCollaborationConnection = ({
     if (synced) {
       isSynced = true;
       failedAttempts = 0;
+      onCommentsResync?.();
 
       if (firstSyncTimer !== null) {
         clearTimeout(firstSyncTimer);

@@ -270,6 +270,8 @@ const getTicket = vi.fn(
     ),
 );
 const onAccessChange = vi.fn();
+const onCommentNotice = vi.fn();
+const onCommentsResync = vi.fn();
 let states: CollaborationConnectionState[] = [];
 // Свои правки и подтверждения сервера: живут рядом с Y.Doc страницы.
 let pendingChanges = createPendingChanges();
@@ -290,6 +292,7 @@ const start = (
   pageAccess: "editor" | "owner" | "viewer" = "editor",
   changes = pendingChanges,
   presence: "none" | "page" = "page",
+  hasCommentHandlers = true,
 ): CollaborationConnection => {
   pageAwareness ??= new Awareness(clientDoc);
   connection = createCollaborationConnection({
@@ -307,6 +310,7 @@ const start = (
       states.push(state);
     },
     onAccessChange,
+    ...(hasCommentHandlers ? { onCommentNotice, onCommentsResync } : {}),
     WebSocketPolyfill: FakeSocket as unknown as typeof WebSocket,
   });
   connection.connect();
@@ -1412,5 +1416,111 @@ describe("createCollaborationConnection: локальная копия", () => {
       ),
     ).toEqual([]);
     expect(getText(FakeSocket.room.doc)).toBe("<paragraph>Hello</paragraph>");
+  });
+});
+
+describe("createCollaborationConnection: уведомления о комментариях (ADR-0019, тикет comments/03)", () => {
+  const THREAD_ID = "00000000-0000-4000-8000-0000000000aa";
+
+  const noticeMessage = (
+    threadId: string,
+    version: number,
+    flags: number,
+  ): Uint8Array =>
+    encode((encoder) => {
+      encoding.writeVarUint(encoder, CollaborationYjsMessageType.COMMENTS);
+      encoding.writeVarString(encoder, threadId);
+      encoding.writeVarUint(encoder, version);
+      encoding.writeVarUint(encoder, flags);
+    });
+
+  it("тип 5 разобран, проверен схемой и отдан подписчику; бит 0 — ветка удалена", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    socket.queue(noticeMessage(THREAD_ID, 7, 0));
+    socket.queue(noticeMessage(THREAD_ID, 8, 1));
+    socket.deliver();
+
+    expect(onCommentNotice.mock.calls).toEqual([
+      [{ threadId: THREAD_ID, version: 7, deleted: false }],
+      [{ threadId: THREAD_ID, version: 8, deleted: true }],
+    ]);
+    expect(getStatus()).toBe("saved");
+  });
+
+  it("нечитаемое сообщение пропущено с одним предупреждением на соединение, соединение живо и синхронизация идёт", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    start();
+
+    const socket = await openSocket();
+
+    // Не UUID; оборванное сообщение.
+    socket.queue(noticeMessage("not-a-uuid", 1, 0));
+    socket.queue(
+      encode((encoder) => {
+        encoding.writeVarUint(encoder, CollaborationYjsMessageType.COMMENTS);
+        encoding.writeVarString(encoder, THREAD_ID);
+      }),
+    );
+    socket.queue(noticeMessage(THREAD_ID, 2, 0));
+    socket.deliver();
+
+    expect(onCommentNotice.mock.calls).toEqual([
+      [{ threadId: THREAD_ID, version: 2, deleted: false }],
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(socket.readyState).toBe(1);
+
+    typeInClient(" world");
+
+    socket.deliver();
+
+    expect(getText(FakeSocket.room!.doc)).toContain("Hello world");
+    expect(getStatus()).toBe("saved");
+    warn.mockRestore();
+  });
+
+  it("«перечитать всё» — после первой синхронизации и после каждого переподключения", async () => {
+    start();
+
+    const first = await openSocket();
+
+    expect(onCommentsResync).toHaveBeenCalledTimes(1);
+
+    first.serverClose(CollaborationCloseCode.SERVER_RESTART);
+    await vi.advanceTimersByTimeAsync(2500);
+
+    const second = getLastSocket();
+
+    second.open();
+    second.deliver();
+
+    expect(onCommentsResync).toHaveBeenCalledTimes(2);
+  });
+
+  it("соединение без обработчиков уведомление пропускает молча и работает", async () => {
+    start("editor", pendingChanges, "page", false);
+
+    const socket = await openSocket();
+
+    socket.queue(noticeMessage(THREAD_ID, 1, 0));
+    socket.deliver();
+
+    expect(onCommentNotice).not.toHaveBeenCalled();
+    expect(getStatus()).toBe("saved");
+  });
+
+  it("после destroy уведомление не отдаётся", async () => {
+    const current = start();
+    const socket = await openSocket();
+
+    current.destroy();
+    socket.queue(noticeMessage(THREAD_ID, 1, 0));
+    socket.deliver();
+
+    expect(onCommentNotice).not.toHaveBeenCalled();
   });
 });

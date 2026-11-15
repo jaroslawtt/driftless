@@ -1,6 +1,7 @@
 "use client";
 import {
   COLLABORATION_FRAGMENT_NAME,
+  type CollaborationCommentNotice,
   type CollaborationUser,
   DocumentAccess,
   type DocumentAccessValue,
@@ -66,7 +67,21 @@ import {
   documentCreateAction,
 } from "~/packages/documents/documents";
 
+// What the comments panel hears from the page's connection (ADR-0019,
+// decision 3): a thread changed, or the connection synced and everything is
+// to be read again.
+type DocumentCommentEvent =
+  | { type: "notice"; notice: CollaborationCommentNotice }
+  | { type: "resync" };
+
+type DocumentCommentListener = (event: DocumentCommentEvent) => void;
+
 type DocumentSave = {
+  // Calls `listener` with every comment notice of the page's connection and
+  // with a "resync" after every sync, the first and those after a
+  // reconnect. Returns the unsubscribe. No React state is touched per
+  // notice; the listener decides what to read again.
+  subscribeToComments: (listener: DocumentCommentListener) => () => void;
   // Where creating the new document stands (/documents/new); idle on a
   // stored document and once the new one exists.
   draftStatus: DraftSaveStatus;
@@ -216,6 +231,20 @@ const SAVED_CHANGES_TIMEOUT = 10_000;
 // then, which a redirect would move; without a session it just closes. It
 // shares the page's knownClientIds, so a room rebuilt from the stored JSON
 // gets no sync step 2 from it either.
+// A listener that throws must not keep the others from hearing the event.
+const emitCommentEvent = (
+  listeners: ReadonlySet<DocumentCommentListener>,
+  event: DocumentCommentEvent,
+): void => {
+  for (const listener of [...listeners]) {
+    try {
+      listener(event);
+    } catch (error: unknown) {
+      console.error("A comment listener failed", error);
+    }
+  }
+};
+
 const sendAfterLeaving = ({
   access,
   document,
@@ -589,6 +618,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     CONNECTING.status,
   );
   const savedChangesWaiters = useRef(new Set<(isCancelled: boolean) => void>());
+  // The comments panel's subscribers (ADR-0019, decision 3); told by this
+  // page's connection, never through React state.
+  const commentListeners = useRef(new Set<DocumentCommentListener>());
   const editor = useRef<Editor | null>(null);
   const isCreating = useRef(false);
   const isMounted = useRef(false);
@@ -1255,6 +1287,15 @@ const DocumentSaveProvider: FC<Properties> = ({
         access,
         userId,
         getTicket: collaborationTicketAction,
+        onCommentNotice: (notice): void => {
+          emitCommentEvent(commentListeners.current, {
+            type: "notice",
+            notice,
+          });
+        },
+        onCommentsResync: (): void => {
+          emitCommentEvent(commentListeners.current, { type: "resync" });
+        },
         onStateChange: (state) => {
           lastConnectionStatus = state.status;
           lastStatus.current = state.status;
@@ -1524,6 +1565,19 @@ const DocumentSaveProvider: FC<Properties> = ({
     };
   }, [isGuarded]);
 
+  const subscribeToComments = useCallback(
+    (listener: DocumentCommentListener): (() => void) => {
+      const listeners = commentListeners.current;
+
+      listeners.add(listener);
+
+      return (): void => {
+        listeners.delete(listener);
+      };
+    },
+    [],
+  );
+
   const reloadWithoutPrompt = useCallback((): void => {
     isReloadRequested.current = true;
     reloadPage();
@@ -1531,6 +1585,7 @@ const DocumentSaveProvider: FC<Properties> = ({
 
   const value = useMemo(
     (): DocumentSave => ({
+      subscribeToComments,
       draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
@@ -1662,6 +1717,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       connectionState,
       create,
       reloadWithoutPrompt,
+      subscribeToComments,
       localCopy.hasCopy,
       hasOutdatedCopy,
       saveAsCopy,
@@ -1686,4 +1742,9 @@ const useDocumentSave = (): DocumentSave => {
   return save;
 };
 
-export { DocumentSaveProvider, useDocumentSave };
+export {
+  type DocumentCommentEvent,
+  type DocumentCommentListener,
+  DocumentSaveProvider,
+  useDocumentSave,
+};

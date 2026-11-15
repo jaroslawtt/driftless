@@ -23,6 +23,10 @@ import {
 } from "../history-scheduler/history-scheduler";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import {
+  type DocumentCommentChange,
+  type IDocumentCommentListener,
+} from "~/packages/document-comments/document-comments";
+import {
   type DocumentAccessChange,
   type IDocumentAccessListener,
 } from "~/packages/document-sharing/document-sharing";
@@ -157,6 +161,7 @@ const INTERNAL_ERROR_CLOSE_CODE = 1011;
 class CollaborationRoomRegistry
   implements
     IDocumentAccessListener,
+    IDocumentCommentListener,
     IDocumentLifecycleListener,
     ILiveDocumentSource,
     IRestoreCoordinator,
@@ -330,6 +335,30 @@ class CollaborationRoomRegistry
       title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
       updatedAt: entry.changedAt,
     };
+  }
+
+  // A comment thread changed (ADR-0019, decision 3). Only an open, live room
+  // tells its connections: no room, one still opening or closing, one held
+  // by a restore or detached by it says nothing. The clients read the list
+  // again on their next sync, which covers what is skipped here.
+  public onCommentThreadChanged(change: DocumentCommentChange): void {
+    const entry = this.entries.get(change.documentId);
+
+    if (
+      entry === undefined ||
+      entry.room === null ||
+      entry.isClosed ||
+      entry.isFrozen ||
+      entry.isDetached
+    ) {
+      return;
+    }
+
+    entry.room.announceComment({
+      threadId: change.threadId,
+      version: change.version,
+      deleted: change.deleted,
+    });
   }
 
   public async captureCurrent(

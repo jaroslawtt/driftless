@@ -22,7 +22,7 @@ on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
 off by default.
 
-Document comments (comments on selected text, replies, resolve, a panel; the storage and the HTTP API exist, "Comments storage and API" below, the rest is not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
+Document comments (comments on selected text, replies, resolve, a panel; the storage, the HTTP API and the live notice exist, "Comments storage and API" and "Real-time editing" below, the panel is not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
 
 History routes are mounted under `/documents/:id/versions`:
 
@@ -294,8 +294,9 @@ websocket package, which re-exports it): 429 `{ message }` with `Retry-After:
 2`; idle buckets are swept after a minute. Each real write raises the thread's
 `version` and `updated_at`; `DocumentCommentService` then calls the optional
 `IDocumentCommentListener.onCommentThreadChanged({ documentId, threadId,
-version, deleted })` after the commit (a no-op until ticket 03 connects the
-room registry with `setChangeListener`; a throwing listener is logged with
+version, deleted })` after the commit (the collaboration barrel connects the
+room registry with `setChangeListener` since ticket 03, which sends the
+`COMMENTS` room notice, "Real-time editing" below; a throwing listener is logged with
 `toSafeLogEntry` and changes no answer). Answers carry `author: { id,
 fullName } | null`, never an email.
 
@@ -1196,8 +1197,21 @@ opened would otherwise wait for itself.
 The registry closes a user's 21st connection with 4429 and a connection
 that sends more than 4 MiB while its room opens with 4413. The Yjs room
 speaks y-websocket's messages (0 sync, 1 awareness, 3 awareness query) plus
-4, an ack with the server's state vector after each accepted change; it
-sends its sync step 1 on join and answers only the first sync step 1 of a
+4, an ack with the server's state vector after each accepted change, and
+5, `COMMENTS`, server to client only (ADR-0019, decision 3; ticket
+comments/03): `varUint 5`, `varString threadId`, `varUint version`, `varUint
+flags` (bit 0: the thread is deleted), no text and no names, at most
+`maxCommentNoticeBytes` = 64 (a longer one is not sent and is logged once per
+room, lengths only). `announceComment(notice)` sends it to every open member,
+viewers and the author of the change too, never a closed connection; the
+registry (`IDocumentCommentListener`, handed over by
+`documentCommentService.setChangeListener(collaborationRooms)`) passes a
+change to the document's room only while it is open: no room, one still
+opening or closed, held by a restore or detached by one gets nothing (the
+clients read the list again at every sync). A type 5 from a client falls to
+the room's `default` and is ignored; `COLLABORATION_PROTOCOL_VERSION` stays 2,
+and a client without a handler for 5 only logs it (y-websocket) and goes on.
+The room sends its sync step 1 on join and answers only the first sync step 1 of a
 connection. Sync messages past 300 at once or 100 a second close the
 connection with 4429. A viewer's sync step 2 or update that holds
 anything the room lacks (`Y.snapshotContainsUpdate` against the room's
@@ -1887,7 +1901,18 @@ decision 6 instead — "Save as a copy", Reload, "Discard changes" by status
 (see "Local copies" and "Save as a copy"). The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
 `provider.messageHandlers`) goes to the change's author only, once per
-accepted message. "Saving…" while this tab has changes no ack has covered,
+accepted message. The `COMMENTS` notice (type 5, ticket comments/03) has its
+handler beside it: `createCollaborationConnection`'s optional
+`onCommentNotice(notice)` gets it decoded and checked with
+`collaborationCommentNoticeValidationSchema` (shared; the lib0 encoding is the
+backend's and the decoding the connection's, shared holds only the schema), an
+unreadable one is skipped with one `console.warn` per connection and nothing
+closes; `onCommentsResync()` is called at every sync, the first and each after a
+reconnect. `DocumentSaveProvider` hands them to
+`subscribeToComments(listener)` in its context (listeners in a ref `Set`, no
+React state per notice; `{ type: "notice", notice }` or `{ type: "resync" }`,
+the returned function unsubscribes, a throwing listener does not stop the
+others); `sendAfterLeaving`'s connection passes neither. "Saving…" while this tab has changes no ack has covered,
 else "Saved": the page keeps counts next to its Y.Doc
 (`createPendingChanges`: updates made, updates confirmed), the connection
 notes how many were made when each update or sync step 2 left and an ack

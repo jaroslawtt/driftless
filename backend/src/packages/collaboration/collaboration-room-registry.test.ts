@@ -1,4 +1,5 @@
 import {
+  type CollaborationCommentNotice,
   CollaborationCloseCode,
   type DocumentAccessValue,
   type DocumentContent,
@@ -87,6 +88,8 @@ const createProtocol = (
   const created: CreateRoomParameters[] = [];
   // Every setRole the registry called, in order.
   const roleChanges: [ICollaborationConnection, DocumentAccessValue][] = [];
+  // Every comment notice the registry handed a room, in order.
+  const notices: CollaborationCommentNotice[] = [];
   const protocol: ICollaborationProtocol = {
     name,
     createRoom: (parameters): ICollaborationRoom => {
@@ -98,6 +101,9 @@ const createProtocol = (
       let version = 0;
 
       return {
+        announceComment: (notice) => {
+          notices.push(notice);
+        },
         destroy: () => {},
         getContent: () => {
           if (failuresLeft > 0) {
@@ -130,7 +136,7 @@ const createProtocol = (
     },
   };
 
-  return { created, protocol, roleChanges };
+  return { created, notices, protocol, roleChanges };
 };
 
 const createRepository = () => {
@@ -1155,6 +1161,101 @@ describe("CollaborationRoomRegistry: documents moved to Trash (ticket archive-an
     await Bun.sleep(30);
 
     expect(late.closes).toEqual([CollaborationCloseCode.DOCUMENT_DELETED]);
+  });
+});
+
+describe("CollaborationRoomRegistry: comment notices (ticket comments/03)", () => {
+  const THREAD_ID = "00000000-0000-4000-8000-0000000000aa";
+  const change = {
+    deleted: false,
+    documentId: DOCUMENT_ID,
+    threadId: THREAD_ID,
+    version: 3,
+  };
+
+  test("an open room is handed the notice: thread, version and flag, nothing else", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+    connect();
+    await Bun.sleep(30);
+
+    registry.onCommentThreadChanged(change);
+    registry.onCommentThreadChanged({ ...change, deleted: true, version: 4 });
+
+    expect(yjs.notices).toEqual([
+      { deleted: false, threadId: THREAD_ID, version: 3 },
+      { deleted: true, threadId: THREAD_ID, version: 4 },
+    ]);
+  });
+
+  test("a document with no room, another document's room and a room still opening get nothing, and nothing throws", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+
+    expect(() => registry.onCommentThreadChanged(change)).not.toThrow();
+
+    connect();
+    // The room is still being read from the database.
+    registry.onCommentThreadChanged(change);
+    await Bun.sleep(30);
+    registry.onCommentThreadChanged({
+      ...change,
+      documentId: "00000000-0000-4000-8000-000000000002",
+    });
+
+    expect(yjs.notices).toEqual([]);
+  });
+
+  test("a room moved to Trash or closed gets nothing", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+    connect();
+    await Bun.sleep(30);
+
+    const closing = registry.closeAll();
+    registry.onCommentThreadChanged(change);
+    await closing;
+    registry.onCommentThreadChanged(change);
+
+    expect(yjs.notices).toEqual([]);
+  });
+
+  test("a room held by a restore says nothing meanwhile, and again once it is released", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+    connect();
+    await Bun.sleep(30);
+
+    await registry.exclusive(DOCUMENT_ID, async (access) => {
+      await access.replace(access.state(), async () => {
+        registry.onCommentThreadChanged(change);
+
+        return { replaced: false, value: null };
+      });
+    });
+
+    expect(yjs.notices).toEqual([]);
+
+    registry.onCommentThreadChanged(change);
+
+    expect(yjs.notices).toHaveLength(1);
+  });
+
+  test("a room a restore detached says nothing", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+    connect();
+    await Bun.sleep(30);
+
+    await registry.exclusive(DOCUMENT_ID, async (access) => {
+      await access.replace(access.state(), async () => ({
+        replaced: true,
+        value: null,
+      }));
+    });
+    registry.onCommentThreadChanged(change);
+
+    expect(yjs.notices).toEqual([]);
   });
 });
 

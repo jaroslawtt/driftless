@@ -23,12 +23,14 @@ export {
   yXmlFragmentToDocumentContent,
 } from "./libs/helpers/helpers";
 export {
+  type CollaborationCommentNotice,
   type CollaborationTicketRequestDto,
   type CollaborationUser,
   type CollaborationTicketResponseDto,
   type DocumentContentRepair,
 } from "./libs/types/types";
 export {
+  collaborationCommentNoticeValidationSchema,
   collaborationTicketRequestValidationSchema,
   collaborationTicketResponseValidationSchema,
   collaborationUserValidationSchema,

@@ -76,3 +76,40 @@ y-websocket-клиентом (`collaboration.test.ts`): `POST` ответа → 
 - [ ] `COLLABORATION_PROTOCOL_VERSION` не изменён; строгий режим restore работает как прежде.
 - [ ] Провайдер страницы отдаёт подписку на уведомления и на «перечитать всё».
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
+
+## Результат
+
+- `shared`: `CollaborationYjsMessageType.COMMENTS = 5`, схема
+  `collaborationCommentNoticeValidationSchema` (`{ threadId: uuid, version, deleted }`,
+  `z.strictObject`) и тип `CollaborationCommentNotice`. Выбрано: `lib0` в `shared` не
+  добавлен (ни `package.json`, ни lockfile не менялись) — кодирует backend, разбирает
+  соединение на frontend, в `shared` только схема, по которой проверяется разобранное.
+- backend: `ICollaborationRoom.announceComment`; `YjsRoom` пишет `varUint 5`,
+  `varString threadId`, `varUint version`, `varUint flags` и шлёт каждому открытому
+  члену комнаты, viewer'ам тоже, закрытым — нет. Тип 5 от клиента по-прежнему уходит
+  в ветку `default` (тест: ни закрытия, ни рассылки, ни изменения).
+  `CollaborationRoomRegistry` реализует `IDocumentCommentListener`: нет комнаты, комната
+  ещё открывается (`room === null`), закрыта, удержана restore (`isFrozen`) или
+  отсоединена (`isDetached`) — ничего и без ошибки. Barrel подключает
+  `documentCommentService.setChangeListener(collaborationRooms)`.
+- Предел размера (решено без владельца, подтвердить): ADR говорит «~60 байт»; уведомление
+  длиннее `maxCommentNoticeBytes` = 64 (`YJS_ROOM_LIMITS`, `collaboration-rule.constant.ts`)
+  не отправляется, один раз на комнату в лог идут только длины. Реальное уведомление
+  занимает не более 48 байт.
+- frontend: `createCollaborationConnection` принимает `onCommentNotice` и
+  `onCommentsResync`; обработчик типа 5 разбирает и проверяет схемой, нечитаемое
+  пропускает с одним `console.warn` на соединение, без разрыва; «перечитать всё» —
+  на каждую синхронизацию, в том числе после переподключения. `DocumentSaveProvider`
+  отдаёт `subscribeToComments(listener)` (слушатели в `useRef<Set>`, события
+  `{ type: "notice" | "resync" }`, без состояния React); `sendAfterLeaving` обработчиков не
+  передаёт.
+- Гонки: уведомление во время удержания restore, закрытия или после отсоединения
+  отбрасывается; пропущенное покрывает «перечитать всё» при следующей синхронизации
+  (клиенты после restore переподключаются).
+- `COLLABORATION_PROTOCOL_VERSION` не менялась; строгий режим restore как прежде.
+- Тесты: `collaboration-yjs-room.test.ts`, `collaboration-room-registry.test.ts`,
+  `collaboration.test.ts` (реальный `Bun.serve`: создание, ответ и удаление ветки доходят до
+  владельца и viewer'а, не доходят до другого документа; клиент без обработчика типа 5
+  синхронизируется и получает ack), `comment-notice.test.ts` в `shared`,
+  `create-collaboration-connection.helper.test.ts`, `document-save-provider.test.tsx`.
+- Проверка: `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода в отчёте implementer'а.

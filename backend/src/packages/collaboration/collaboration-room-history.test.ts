@@ -36,6 +36,7 @@ const setUp = ({ captureFails = 0 } = {}) => {
   const protocol: ICollaborationProtocol = {
     name: "yjs",
     createRoom: ({ onChange }) => ({
+      announceComment: () => {},
       destroy: () => {},
       getContent: () => CONTENT,
       getState: () => new Uint8Array([version]),

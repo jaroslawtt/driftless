@@ -63,6 +63,9 @@ const YJS_ROOM_LIMITS: YjsRoomLimits = {
   keepAliveInterval: 10_000,
   // A cursor, a selection and a name take well under a kilobyte.
   maxAwarenessBytes: 64 * 1024,
+  // ADR-0019, decision 3 says "about 60 bytes": a UUID, a version and two
+  // varuints take 48 at most, so 64 never refuses a real notice.
+  maxCommentNoticeBytes: 64,
   maxQueuedBytes: 4 * MEBIBYTE,
   maxStateBytes: MAX_STATE_BYTES,
   queryAwarenessInterval: 5000,
