@@ -25,9 +25,8 @@ const ANSWER = {
   expiresAt: "2026-10-06T10:00:30.000Z",
   access: "editor",
   userId: USER_ID,
-  // ADR-0017, decision 6: the backend's answer carries the generation and
-  // the protocol version; the browser's answer does not need them yet
-  // (ticket version-history/06).
+  // ADR-0017, decision 6: the backend's answer carries the generation, which
+  // the page compares and echoes back, and the protocol version.
   generation: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
   protocolVersion: 2,
 };
@@ -79,6 +78,7 @@ describe("collaborationTicketAction", () => {
         url: "ws://localhost:3001/collaboration",
         access: "editor",
         userId: USER_ID,
+        generation: ANSWER.generation,
       },
     });
 
@@ -86,12 +86,68 @@ describe("collaborationTicketAction", () => {
 
     expect(url).toBe(`${API}/documents/${DOCUMENT_ID}/collaboration-ticket`);
     expect(init.method).toBe("POST");
+    // The generation-aware protocol is named on every ticket; no expected
+    // generation until the page knows one.
     expect(JSON.parse(init.body as string)).toEqual({
       schemaVersion: SCHEMA_VERSION,
+      protocolVersion: 2,
     });
     expect(init.headers).toMatchObject({
       authorization: `Bearer ${SESSION_TOKEN}`,
     });
+  });
+
+  it("sends the page's generation as expectedGeneration", async () => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    await collaborationTicketAction(
+      DOCUMENT_ID,
+      SCHEMA_VERSION,
+      ANSWER.generation,
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+
+    expect(JSON.parse(init.body as string)).toEqual({
+      schemaVersion: SCHEMA_VERSION,
+      protocolVersion: 2,
+      expectedGeneration: ANSWER.generation,
+    });
+  });
+
+  it("a malformed expected generation is refused before any request", async () => {
+    const fetchMock = stubFetch(200, ANSWER);
+
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION, "nope"),
+    ).toEqual({ status: "error", message: GENERIC });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("409 is generation-changed and 426 update-required, for both actions", async () => {
+    stubFetch(409, { code: "generation-changed", message: "restored" });
+    expect(
+      await collaborationTicketAction(
+        DOCUMENT_ID,
+        SCHEMA_VERSION,
+        ANSWER.generation,
+      ),
+    ).toEqual({ status: "generation-changed" });
+    expect(
+      await collaborationTicketAfterLeavingAction(
+        DOCUMENT_ID,
+        SCHEMA_VERSION,
+        ANSWER.generation,
+      ),
+    ).toEqual({ status: "generation-changed" });
+
+    stubFetch(426, { code: "client-update-required", message: "update" });
+    expect(
+      await collaborationTicketAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "update-required" });
+    expect(
+      await collaborationTicketAfterLeavingAction(DOCUMENT_ID, SCHEMA_VERSION),
+    ).toEqual({ status: "update-required" });
   });
 
   it("адрес — из COLLABORATION_URL: только origin ws: или wss:", async () => {
@@ -234,6 +290,7 @@ describe("collaborationTicketAfterLeavingAction", () => {
         url: "ws://localhost:3001/collaboration",
         access: "editor",
         userId: USER_ID,
+        generation: ANSWER.generation,
       },
     });
   });

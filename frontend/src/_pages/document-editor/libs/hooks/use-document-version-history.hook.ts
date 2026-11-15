@@ -1,12 +1,15 @@
 import {
   type DocumentVersionDetailResponseDto,
   type DocumentVersionMetadataDto,
+  getDocumentTitle,
 } from "@shared/index";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   documentVersionCreateAction,
   documentVersionDeleteAction,
   documentVersionGetAction,
+  documentVersionRestoreAction,
+  documentVersionRestorePrepareAction,
   documentVersionsListAction,
   type DocumentVersionsFailure,
 } from "~/packages/document-versions/document-versions";
@@ -20,6 +23,9 @@ type Timeline =
       status: "ready";
       items: DocumentVersionMetadataDto[];
       nextCursor: null | string;
+      // The server runs strict mode (HISTORY_RESTORE_ENABLED): restore is
+      // offered only then (ADR-0017, decision 6).
+      restoreEnabled: boolean;
       more:
         | { status: "error"; message: string }
         | { status: "idle" | "loading" };
@@ -37,6 +43,23 @@ type VersionView =
 type MutationResult =
   | { status: "error"; reason: DocumentVersionsFailure; message: string }
   | { status: "success"; freedBytes: number };
+
+// A restore's step 1 as the dialog sees it: the token to confirm with and
+// the current document's title (read from the content the server sent), or
+// a reason. `unsaved` is the page's own: its latest changes are not
+// acknowledged yet, so nothing was asked of the server.
+type RestorePreparation =
+  | {
+      status: "error";
+      reason: DocumentVersionsFailure | "unsaved";
+      message: string;
+    }
+  | { status: "ready"; token: string; title: string };
+
+type RestoreOutcome =
+  | { status: "already-current" }
+  | { status: "error"; reason: DocumentVersionsFailure; message: string }
+  | { status: "restored" };
 
 type Properties = {
   documentId: string;
@@ -143,6 +166,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
       status: "ready",
       items: sortNewestFirst(result.data.items),
       nextCursor: result.data.nextCursor,
+      restoreEnabled: result.data.restoreEnabled,
       more: { status: "idle" },
     });
   }, [documentId, drop]);
@@ -218,6 +242,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
             status: "ready",
             items: mergeItems(latest.items, data.items),
             nextCursor: data.nextCursor,
+            restoreEnabled: data.restoreEnabled,
             more: { status: "idle" },
           }
         : latest;
@@ -358,6 +383,96 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     [documentId, drop],
   );
 
+  // The server says restore is off (strict mode is not on): the panel stops
+  // offering it until its list is read again.
+  const markRestoreDisabled = useCallback((): void => {
+    setTimeline((latest) => {
+      return latest.status === "ready"
+        ? { ...latest, restoreEnabled: false }
+        : latest;
+    });
+  }, []);
+
+  // What the server's refusal means for the panel (the same for both
+  // steps): a lost access drops everything loaded; restore switched off
+  // hides the button; a version that vanished closes its preview and reads
+  // the list again (the document itself gone then drops the panel).
+  const reactToRestoreFailure = useCallback(
+    (reason: DocumentVersionsFailure, current: number): void => {
+      if (current !== epoch.current) {
+        return;
+      }
+
+      if (reason === "forbidden") {
+        drop();
+      } else if (reason === "disabled") {
+        markRestoreDisabled();
+      } else if (reason === "not-found") {
+        previewToken.current += 1;
+        compareToken.current += 1;
+        setPreview(null);
+        setCompare(null);
+        void load();
+      }
+    },
+    [drop, load, markRestoreDisabled],
+  );
+
+  const prepareRestore = useCallback(async (): Promise<RestorePreparation> => {
+    const current = epoch.current;
+    const result = await documentVersionRestorePrepareAction(documentId);
+
+    if (current !== epoch.current) {
+      return { status: "error", reason: "error", message: "" };
+    }
+
+    if (result.status === "error") {
+      reactToRestoreFailure(result.reason, current);
+
+      return result;
+    }
+
+    return {
+      status: "ready",
+      token: result.data.token,
+      title: getDocumentTitle({
+        // Checked against the shared content schema when it was read; only
+        // exactOptionalPropertyTypes keeps the two types apart.
+        content: result.data.content as unknown as Parameters<
+          typeof getDocumentTitle
+        >[0]["content"],
+        fallback: "",
+      }),
+    };
+  }, [documentId, reactToRestoreFailure]);
+
+  const restoreVersion = useCallback(
+    async (
+      versionId: string,
+      confirmation: { token: string; operationId: string },
+    ): Promise<RestoreOutcome> => {
+      const current = epoch.current;
+      const result = await documentVersionRestoreAction(
+        documentId,
+        versionId,
+        confirmation,
+      );
+
+      if (current !== epoch.current) {
+        return { status: "error", reason: "error", message: "" };
+      }
+
+      if (result.status === "error") {
+        reactToRestoreFailure(result.reason, current);
+
+        return result;
+      }
+
+      return { status: result.data.outcome };
+    },
+    [documentId, reactToRestoreFailure],
+  );
+
   return {
     timeline,
     preview,
@@ -373,11 +488,15 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     compareWith,
     createCheckpoint,
     deleteVersion,
+    prepareRestore,
+    restoreVersion,
   };
 };
 
 export {
   type MutationResult,
+  type RestoreOutcome,
+  type RestorePreparation,
   type Timeline,
   useDocumentVersionHistory,
   type VersionView,

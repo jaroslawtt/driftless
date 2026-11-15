@@ -5,6 +5,8 @@ export {
   documentVersionCreateAction,
   documentVersionDeleteAction,
   documentVersionGetAction,
+  documentVersionRestoreAction,
+  documentVersionRestorePrepareAction,
   documentVersionsListAction,
 } from "./libs/actions/actions";
 export {

@@ -16,6 +16,7 @@ const isCollaborationFinal = (status: CollaborationStatus): boolean => {
     case "closed":
     case "content-error":
     case "deleted":
+    case "generation-changed":
     case "invalid-change":
     case "protocol-conflict":
     case "rate-limited":
@@ -25,7 +26,8 @@ const isCollaborationFinal = (status: CollaborationStatus): boolean => {
     case "signed-out":
     case "too-large":
     case "trashed":
-    case "unavailable": {
+    case "unavailable":
+    case "update-required": {
       return true;
     }
     default: {

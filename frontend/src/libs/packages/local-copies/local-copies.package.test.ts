@@ -15,6 +15,7 @@ import {
   read,
   readPages,
   setUpWriterTestEnvironment,
+  writers,
 } from "./local-copies.test-helpers";
 
 // Запись страницы (ADR-0014 и его «Уточнение 2026-10-27»): запись заводится
@@ -433,5 +434,38 @@ describe("local-copies: копия для «Save as a copy»", () => {
     expect(await writer.collect()).toEqual({ status: "none" });
     expect(writer.hasCopy()).toBe(false);
     expect(states).toEqual([true, false]);
+  });
+});
+
+describe("local-copies: generation of the writer's record (ADR-0017)", () => {
+  const GENERATION = "11111111-2222-4333-8444-555555555555";
+
+  it("the record is made with the generation the page knows at that moment; none while it does not know one", async () => {
+    let generation: null | string = null;
+    const writer = createLocalCopyWriter({
+      key: getKey("page-1"),
+      document: new Y.Doc(),
+      knownClientIds: new Set([7]),
+      schemaVersion: "v1",
+      getGeneration: () => generation,
+      onStateChange: () => undefined,
+    });
+
+    writer.attach();
+    writers.push(writer);
+    writer.save(null);
+    writer.createNow();
+    await flush();
+
+    expect((await read())[0]).not.toHaveProperty("generation");
+
+    writer.remove();
+    await flush();
+    generation = GENERATION;
+    writer.save(null);
+    writer.createNow();
+    await flush();
+
+    expect((await read())[0]?.generation).toBe(GENERATION);
   });
 });

@@ -140,10 +140,12 @@ type FakeConnection = Omit<CollaborationConnection, "provider"> & {
   options: Parameters<
     typeof import("../../helpers/create-collaboration-connection.helper").createCollaborationConnection
   >[0];
-  // Что было на момент создания соединения.
-  madeAtCreation: number;
-  textAtCreation: string;
-  knownClientIdsAtCreation: number[];
+  // Что было, когда соединение собралось открыть сокет: после первого
+  // ticket и onGeneration (ADR-0017, решение 6), то есть то, что уйдёт
+  // в комнату с sync step 2.
+  madeAtOpen: number;
+  textAtOpen: string;
+  knownClientIdsAtOpen: number[];
   sync: (room: Y.Doc) => void;
   // Как настоящее соединение: комната, в чьём sync step 1 нет клиента из
   // knownClientIds, пересобрана — reloaded-elsewhere, ничего не слито.
@@ -156,6 +158,8 @@ type FakeConnection = Omit<CollaborationConnection, "provider"> & {
 const fake = vi.hoisted(() => ({
   connections: [] as unknown[],
   ROOM: Symbol("room"),
+  // Поколение, на которое backend выдаёт ticket (ADR-0017, решение 6).
+  generation: "11111111-2222-4333-8444-555555555555",
 }));
 
 vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
@@ -205,11 +209,23 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
 
         const connection: FakeConnection = {
           options,
-          madeAtCreation: pendingChanges.made,
-          textAtCreation: document.getText("t").toString(),
-          knownClientIdsAtCreation: [...options.knownClientIds],
+          madeAtOpen: pendingChanges.made,
+          textAtOpen: document.getText("t").toString(),
+          knownClientIdsAtOpen: [...options.knownClientIds],
           awareness: options.awareness ?? new PageAwareness(document),
-          connect: vi.fn(emit),
+          // Первая попытка: ticket называет поколение, страница узнаёт его
+          // до открытия сокета (как настоящее соединение).
+          connect: vi.fn(() => {
+            if (options.generation.current === null) {
+              options.generation.current = fake.generation;
+              options.onGeneration?.(fake.generation);
+            }
+
+            connection.madeAtOpen = pendingChanges.made;
+            connection.textAtOpen = document.getText("t").toString();
+            connection.knownClientIdsAtOpen = [...options.knownClientIds];
+            emit();
+          }),
           sync: (room): void => {
             yjs.applyUpdate(document, yjs.encodeStateAsUpdate(room), fake.ROOM);
             isSynced = true;
@@ -324,6 +340,7 @@ const seedCopy = async (
   room: Y.Doc,
   typed: string,
   schemaVersion?: string,
+  generation?: string,
 ): Promise<LocalCopyKey> => {
   const previous = new Y.Doc();
 
@@ -339,6 +356,7 @@ const seedCopy = async (
     schemaVersion:
       schemaVersion ??
       (await import("@shared/index")).getDocumentSchemaVersion(),
+    ...(generation === undefined ? {} : { generation }),
   });
 
   return key;
@@ -578,8 +596,8 @@ describe("DocumentSaveProvider: локальная копия", () => {
 
     // Копия не применяется: соединение создано сразу, Y.Doc пуст, правок нет.
     expect(getConnections()).toHaveLength(1);
-    expect(getLastConnection().textAtCreation).toBe("");
-    expect(getLastConnection().madeAtCreation).toBe(0);
+    expect(getLastConnection().textAtOpen).toBe("");
+    expect(getLastConnection().madeAtOpen).toBe(0);
 
     await waitFor(() => {
       expect(getPage().hasLocalCopy).toBe(true);
@@ -609,8 +627,8 @@ describe("DocumentSaveProvider: локальная копия", () => {
 
     const connection = getLastConnection();
 
-    expect(connection.textAtCreation).toBe("Hello world");
-    expect(connection.madeAtCreation).toBe(1);
+    expect(connection.textAtOpen).toBe("Hello world");
+    expect(connection.madeAtOpen).toBe(1);
 
     act(() => {
       connection.sync(room);
@@ -653,7 +671,7 @@ describe("DocumentSaveProvider: локальная копия", () => {
       expect(getConnections()).toHaveLength(1);
     });
 
-    expect(getLastConnection().knownClientIdsAtCreation).toEqual(
+    expect(getLastConnection().knownClientIdsAtOpen).toEqual(
       expect.arrayContaining(copy?.knownClientIds ?? [-1]),
     );
   });
@@ -721,8 +739,8 @@ describe("DocumentSaveProvider: локальная копия", () => {
 
     expect(getConnections()).toHaveLength(3);
 
-    expect(getLastConnection().textAtCreation).toBe("Two Hello one");
-    expect(getLastConnection().madeAtCreation).toBe(2);
+    expect(getLastConnection().textAtOpen).toBe("Two Hello one");
+    expect(getLastConnection().madeAtOpen).toBe(2);
 
     await settle();
 
@@ -1018,8 +1036,8 @@ describe("DocumentSaveProvider: локальная копия", () => {
 
     expect(getConnections()).toHaveLength(1);
 
-    expect(getLastConnection().textAtCreation).toBe("");
-    expect(getLastConnection().madeAtCreation).toBe(0);
+    expect(getLastConnection().textAtOpen).toBe("");
+    expect(getLastConnection().madeAtOpen).toBe(0);
 
     release();
     await settle();
@@ -1081,6 +1099,284 @@ describe("DocumentSaveProvider: локальная копия", () => {
 
     expect(left.map(({ pageId }) => pageId)).toEqual([firstCopy?.pageId]);
     expect(getCopyText(left[0])).toBe("Hello world");
+  });
+});
+
+describe("DocumentSaveProvider: generation of the document (ADR-0017, decision 6)", () => {
+  const OTHER_GENERATION = "99999999-8888-4777-8666-555555555555";
+  const RESTORE_NOTICE =
+    "Unsaved changes you made before this document was restored to an earlier version.";
+
+  it("a record of another generation is not applied or counted; the page connects without it and holds it for Save as a copy and Discard", async () => {
+    const room = createRoom();
+
+    await seedCopy(
+      "before-restore",
+      room,
+      " lost",
+      undefined,
+      OTHER_GENERATION,
+    );
+
+    const [before] = await readCopies();
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    const connection = getLastConnection();
+
+    // Nothing of the old generation is in the Y.Doc the socket opens with.
+    expect(connection.textAtOpen).toBe("");
+    expect(connection.madeAtOpen).toBe(0);
+    expect(connection.knownClientIdsAtOpen).toEqual([]);
+
+    await waitFor(() => {
+      expect(screen.getByText(RESTORE_NOTICE)).toBeVisible();
+    });
+    expect(getPage().abandonedCopyKind).toBe("restore");
+    expect(getPage().hasAbandonedDraftCopy).toBe(true);
+    expect(
+      screen.getByRole("button", {
+        name: "Save as a copy of changes from before the restore",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("group", { name: "Changes from before the restore" }),
+    ).toBeVisible();
+
+    act(() => {
+      connection.sync(room);
+    });
+    // The room's state is what the page has; the record is untouched.
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello");
+    expect(connection.options.pendingChanges.made).toBe(0);
+
+    const copies = await readCopies();
+
+    expect(copies.map(({ pageId }) => pageId)).toEqual(["before-restore"]);
+    expect(copies[0]?.revision).toBe(before?.revision);
+    expect(copies[0]?.generation).toBe(OTHER_GENERATION);
+  });
+
+  it("Discard changes of the held record deletes it and the live page goes on, no reload", async () => {
+    const room = createRoom();
+
+    await seedCopy(
+      "before-restore",
+      room,
+      " lost",
+      undefined,
+      OTHER_GENERATION,
+    );
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText(RESTORE_NOTICE)).toBeVisible();
+    });
+
+    act(() => {
+      getLastConnection().sync(room);
+    });
+    act(() => {
+      screen
+        .getByRole("button", {
+          name: "Discard changes from before the restore",
+        })
+        .click();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(RESTORE_NOTICE)).toBeNull();
+    });
+    expect(await readCopies()).toEqual([]);
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(getPage().yDocument.getText("t").toString()).toBe("Hello");
+  });
+
+  it("a record of the room's own generation and a legacy record without one are applied; only the other generation's is held", async () => {
+    const room = createRoom();
+
+    await seedCopy("same", room, " same", undefined, fake.generation);
+    await seedCopy("legacy", room, " legacy");
+    await seedCopy("stale", room, " stale", undefined, OTHER_GENERATION);
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    const { textAtOpen, madeAtOpen } = getLastConnection();
+
+    expect(textAtOpen).toContain("same");
+    expect(textAtOpen).toContain("legacy");
+    expect(textAtOpen).not.toContain("stale");
+    expect(madeAtOpen).toBe(2);
+    await waitFor(() => {
+      expect(screen.getByText(RESTORE_NOTICE)).toBeVisible();
+    });
+  });
+
+  it("Save as a copy of the held record makes a new document from it alone, not from what the restored page shows, and opens it", async () => {
+    const COPY_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b";
+    const doc = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      documentContentValidationSchema.parse({
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 1 },
+            content: [{ type: "text", text: "Lost title" }],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Lost text" }],
+          },
+        ],
+      }),
+      doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+    await createLocalCopy({
+      userId: USER.id,
+      documentKey: DOCUMENT_KEY,
+      pageId: "before-restore",
+      base: Y.encodeStateAsUpdate(doc),
+      knownClientIds: [doc.clientID],
+      schemaVersion: getDocumentSchemaVersion(),
+      generation: OTHER_GENERATION,
+    });
+    vi.mocked(documentCreateAction).mockReset();
+    vi.mocked(documentCreateAction).mockResolvedValue({
+      status: "success",
+      data: {
+        id: COPY_ID,
+        version: 1,
+        createdAt: "2026-11-15T00:00:00.000Z",
+        updatedAt: "2026-11-15T00:00:00.000Z",
+      },
+      created: true,
+    });
+    renderPage();
+    await waitFor(() => {
+      expect(screen.getByText(RESTORE_NOTICE)).toBeVisible();
+    });
+    act(() => {
+      getLastConnection().sync(createRoom());
+    });
+    act(() => {
+      screen
+        .getByRole("button", {
+          name: "Save as a copy of changes from before the restore",
+        })
+        .click();
+    });
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(`/documents/${COPY_ID}`);
+    });
+
+    const [payload] = vi.mocked(documentCreateAction).mock.calls[0] ?? [];
+    const sent = new Y.Doc();
+
+    Y.applyUpdate(sent, decodeCollaborationState(payload?.state ?? ""));
+
+    const json = JSON.stringify(
+      yXmlFragmentToDocumentContent(
+        sent.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      ),
+    );
+
+    expect(json).toContain("Copy of Lost title");
+    expect(json).toContain("Lost text");
+    expect(json).not.toContain("Hello");
+    router.push.mockReset();
+    vi.mocked(documentCreateAction).mockReset();
+  });
+
+  it("generation-changed without a copy: its own message and Reload only; no Saved", async () => {
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+    act(() => {
+      getLastConnection().sync(createRoom());
+      getLastConnection().fail("generation-changed");
+    });
+
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Discard changes" }),
+    ).toBeNull();
+  });
+
+  it("generation-changed with unconfirmed edits: Save as a copy and Discard changes, never a Reload that would send the Y.Doc on", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await renderSynced(room);
+    typeInPage(" mine");
+    await advance(1000);
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Save as a copy" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    // The record is tagged with the generation the edits were made in.
+    expect((await readCopies())[0]?.generation).toBe(fake.generation);
+  });
+
+  it("update-required: Reload, and Discard changes beside a copy; no Save as a copy", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await renderSynced(room);
+    typeInPage(" mine");
+    await advance(1000);
+    act(() => {
+      getLastConnection().fail("update-required");
+    });
+    await settle();
+
+    expect(
+      screen.getByText("This page is out of date. Reload to get the new app."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Discard changes" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
+  });
+
+  it("the page's own record carries the generation the first ticket named", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+
+    await renderSynced(room);
+    typeInPage(" world");
+    await advance(1000);
+
+    const [copy] = await readCopies();
+
+    expect(copy?.generation).toBe(fake.generation);
   });
 });
 
@@ -1216,7 +1512,7 @@ describe("DocumentSaveProvider: локальная копия — края", () 
     await advance(0);
 
     expect(getConnections()).toHaveLength(1);
-    expect(getLastConnection().textAtCreation).toBe("New");
+    expect(getLastConnection().textAtOpen).toBe("New");
 
     // Запись прошлой страницы не тронута; рядом может лежать своя запись
     // черновика, перенесённая под id документа.
@@ -1303,8 +1599,8 @@ describe("DocumentSaveProvider: локальная копия — края", () 
 
     const document = getPage().yDocument;
 
-    expect(connection.textAtCreation).toBe("Hello world");
-    expect(connection.madeAtCreation).toBe(1);
+    expect(connection.textAtOpen).toBe("Hello world");
+    expect(connection.madeAtOpen).toBe(1);
     expect(document.store.pendingStructs).toBeNull();
     expect(document.store.pendingDs).toBeNull();
 
@@ -1548,7 +1844,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     expect(getCreateCalls()).toEqual([DRAFT_ID]);
     expect(getLastConnection().options.documentId).toBe(DOCUMENT.id);
-    expect(getLastConnection().textAtCreation).toBe("Hello");
+    expect(getLastConnection().textAtOpen).toBe("Hello");
   });
 
   it("ответ 200 пришёл после ухода со страницы, новых правок нет: запись черновика остаётся", async () => {
@@ -1626,7 +1922,7 @@ describe("DocumentSaveProvider: копия черновика", () => {
     renderDraft();
     await waitForConnection();
 
-    const known = getLastConnection().knownClientIdsAtCreation;
+    const known = getLastConnection().knownClientIdsAtOpen;
 
     expect(known).toContain(draftClientId);
     expect(known).not.toContain(getPage().yDocument.clientID);

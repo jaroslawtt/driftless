@@ -123,6 +123,36 @@ describe("local-copies: Sign out", () => {
     expect(await countLocalCopiesOfUser(OTHER_USER_ID)).toBe(1);
   });
 
+  it("records tagged with a generation (ADR-0017) are counted and deleted like any other: Sign out wipes a copy of an earlier generation too, another user's stays", async () => {
+    const GENERATION = "11111111-2222-4333-8444-555555555555";
+    const OTHER_GENERATION = "99999999-8888-4777-8666-555555555555";
+    const seedTagged = (
+      userId: string,
+      pageId: string,
+      generation: string,
+    ): Promise<boolean> => {
+      return createLocalCopy({
+        userId,
+        documentKey: DOCUMENT_KEY,
+        pageId,
+        base: new Uint8Array([0, 0]),
+        knownClientIds: [7],
+        schemaVersion: "v1",
+        generation,
+      });
+    };
+
+    await seedTagged(USER_ID, "page-now", GENERATION);
+    await seedTagged(USER_ID, "page-before-restore", OTHER_GENERATION);
+    await seedTagged(OTHER_USER_ID, "page-other", GENERATION);
+
+    expect(await countLocalCopiesOfUser(USER_ID)).toBe(1);
+    expect(await deleteLocalCopiesOfUser(USER_ID)).toBe(true);
+    expect(getUserIds(await readRaw("copies"))).toEqual([OTHER_USER_ID]);
+    expect(getUserIds(await readRaw("updates"))).toEqual([OTHER_USER_ID]);
+    expect(await countLocalCopiesOfUser(USER_ID)).toBe(0);
+  });
+
   it("deleteLocalCopiesOfUser: головы и обновления этого пользователя удалены, другого — на месте", async () => {
     const writer = await createWritten();
 

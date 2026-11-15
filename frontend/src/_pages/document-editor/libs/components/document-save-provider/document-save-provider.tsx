@@ -31,6 +31,7 @@ import {
 } from "../../constants/constants";
 import {
   type CollaborationConnection,
+  type CollaborationGeneration,
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
@@ -135,7 +136,11 @@ type DocumentSave = {
   // held by a writer of their own, never the draft's: its collect and
   // discard would reach the draft's record. The status offers the same
   // choice as for a document's copy, apart from the draft's own state.
+  // On a stored document the same slot holds the records made for an
+  // earlier generation than the room's, after a restore (ADR-0017,
+  // decision 6); `abandonedCopyKind` says which.
   hasAbandonedDraftCopy: boolean;
+  abandonedCopyKind: "draft" | "restore";
   // Where "Save as a copy" of the abandoned records stands.
   abandonedCopyStatus: DocumentCopyStatus;
   // Makes the abandoned records one new document of the user and opens it.
@@ -215,6 +220,7 @@ const sendAfterLeaving = ({
   access,
   document,
   documentId,
+  generation,
   knownClientIds,
   pendingChanges,
   userId,
@@ -224,6 +230,7 @@ const sendAfterLeaving = ({
   | "access"
   | "document"
   | "documentId"
+  | "generation"
   | "knownClientIds"
   | "pendingChanges"
   | "userId"
@@ -254,6 +261,7 @@ const sendAfterLeaving = ({
     pendingChanges,
     awareness: null,
     knownClientIds,
+    generation,
     access,
     userId,
     getTicket: collaborationTicketAfterLeavingAction,
@@ -323,6 +331,16 @@ const isLocalCopyReadable = (copy: LocalCopy): boolean => {
   } finally {
     trial.destroy();
   }
+};
+
+// A record made for another generation of the document than the room's is
+// a copy of changes the restore replaced (ADR-0017, decision 6): it is never
+// applied, so none of it reaches the new generation, and the page holds it
+// for Save as a copy and Discard changes. A record with no generation was
+// made before the page knew it (or before restore existed) and is applied as
+// before.
+const isOfOtherGeneration = (copy: LocalCopy, generation: string): boolean => {
+  return copy.generation !== undefined && copy.generation !== generation;
 };
 
 const applyLocalCopies = (
@@ -513,6 +531,11 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Y.Doc for the same reason: every connection on this Y.Doc refuses a
   // room rebuilt from the stored JSON (createCollaborationConnection).
   const knownClientIdsRef = useRef(new Set<number>());
+  // The generation of the document this page's Y.Doc belongs to (ADR-0017,
+  // decision 6), named by the first ticket and shared by every connection
+  // on the Y.Doc: later tickets ask for it, local copies are tagged with
+  // it, and a copy of another generation is never applied.
+  const generationRef = useRef<CollaborationGeneration>({ current: null });
   // This page's local copy of its unconfirmed changes (ADR-0014): the key's
   // page id, the writer of the record (one per document id) and the records
   // read when the page opened, applied once to the Y.Doc. Viewers, and a
@@ -536,6 +559,13 @@ const DocumentSaveProvider: FC<Properties> = ({
     hasCopy: false,
   });
   const [hasOutdatedCopy, setHasOutdatedCopy] = useState(false);
+  // What the abandoned records are (abandonedWriter): a draft's records this
+  // page does not use, or a stored document's records made for an earlier
+  // generation than the room's, which a restore replaced (ADR-0017,
+  // decision 6) and which the page never applies or sends.
+  const [abandonedKind, setAbandonedKind] = useState<"draft" | "restore">(
+    "draft",
+  );
   const isDiscarding = useRef(false);
   // This tab's presence, next to its Y.Doc for the same reason: every
   // connection of the page sends it (createCollaborationConnection), and
@@ -597,6 +627,7 @@ const DocumentSaveProvider: FC<Properties> = ({
               document: yDocument,
               knownClientIds: knownClientIdsRef.current,
               schemaVersion: getDocumentSchemaVersion(),
+              getGeneration: () => generationRef.current.current,
               onStateChange: setLocalCopy,
               onSignedOut,
             });
@@ -811,6 +842,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             access: DocumentAccess.OWNER,
             document: yDocument,
             documentId: created.id,
+            generation: generationRef.current,
             knownClientIds,
             pendingChanges,
             userId,
@@ -1060,6 +1092,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             document: yDocument,
             knownClientIds: knownClientIdsRef.current,
             schemaVersion: getDocumentSchemaVersion(),
+            getGeneration: () => generationRef.current.current,
             onStateChange: setLocalCopy,
             onSignedOut,
           }),
@@ -1165,6 +1198,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     const pendingChanges = pendingChangesRef.current;
     const knownClientIds = knownClientIdsRef.current;
     const waiters = savedChangesWaiters.current;
+    const generation = generationRef.current;
     // A viewer's connection writes no copy (ADR-0014, decision 3): its
     // changes are never acknowledged, and it makes none of its own. Its
     // page reads the records and only holds them (the effect above).
@@ -1202,7 +1236,9 @@ const DocumentSaveProvider: FC<Properties> = ({
       }
     };
 
-    const open = (): void => {
+    // `onGeneration` runs once, when the first ticket names the document's
+    // generation and before the socket opens.
+    const open = (onGeneration?: (generation: string) => void): void => {
       // Signed out while the copies were read: no connection is made.
       if (signedOut.current) {
         return;
@@ -1214,6 +1250,8 @@ const DocumentSaveProvider: FC<Properties> = ({
         pendingChanges,
         awareness,
         knownClientIds,
+        generation,
+        ...(onGeneration === undefined ? {} : { onGeneration }),
         access,
         userId,
         getTicket: collaborationTicketAction,
@@ -1279,13 +1317,18 @@ const DocumentSaveProvider: FC<Properties> = ({
     };
 
     // The copies of this document's earlier pages are read once, before the
-    // first connection, and applied to the Y.Doc while the page still shows
-    // the static text: the connection's sync step 2 then sends them to the
-    // room. Applied before the connection exists, so its listener does not
-    // count them again; counted here, one change a record, so the page says
-    // "Saving…" and keeps the copy until the room acknowledges them. The
-    // page that created the document reads nothing: no earlier page had its
-    // id. Without IndexedDB the page connects at once, as it did before.
+    // first connection. They are applied to the Y.Doc while the page still
+    // shows the static text, but only once the first ticket has named the
+    // document's generation (ADR-0017, decision 6) and before the socket
+    // opens: the connection's sync step 2 then sends them to the room. A
+    // record made for another generation (a restore replaced the document
+    // since) is not applied; the page connects without it and holds it for
+    // Save as a copy and Discard changes. The connection's listener counts
+    // an applied record's update; counted here, one change a record, so the
+    // page says "Saving…" and keeps the copy until the room acknowledges
+    // them. The page that created the document reads nothing: no earlier
+    // page had its id. Without IndexedDB the page connects at once, as it
+    // did before.
     // A record of another schema version may not fit this editor: then
     // none is applied, all are held, and the page does not connect; it
     // offers Save as a copy and Discard changes at once (hasOutdatedCopy).
@@ -1319,12 +1362,32 @@ const DocumentSaveProvider: FC<Properties> = ({
         // null: the read took too long (an IndexedDB that never answers);
         // the page connects without the copy, which stays in the store, and
         // a result that comes later is not applied (the race has settled).
-        if (!read.isApplied && copies !== null) {
+        if (read.isApplied || copies === null || copies.length === 0) {
+          open();
+
+          return;
+        }
+
+        open((generation) => {
+          if (read.isApplied) {
+            return;
+          }
+
           read.isApplied = true;
 
-          const { applied, rejected } = applyLocalCopies(yDocument, copies);
+          const stale = copies.filter((copy) =>
+            isOfOtherGeneration(copy, generation),
+          );
+          const current = copies.filter((copy) => !stale.includes(copy));
+          const before = pendingChanges.made;
+          const { applied, rejected } = applyLocalCopies(yDocument, current);
+          // The connection counted each applied record's update; a record
+          // that added nothing fired none, and still waits for an ack.
+          const counted = pendingChanges.made - before;
 
-          pendingChanges.made += applied.length;
+          if (counted < applied.length) {
+            pendingChanges.made += applied.length - counted;
+          }
 
           for (const copy of applied) {
             for (const client of copy.knownClientIds) {
@@ -1333,9 +1396,23 @@ const DocumentSaveProvider: FC<Properties> = ({
           }
 
           writer.adopt({ applied, rejected });
-        }
 
-        open();
+          if (stale.length > 0 && abandonedWriter.current === null) {
+            abandonedWriter.current = createLocalCopyWriter({
+              key: {
+                userId,
+                documentKey: `document:${documentId}`,
+                pageId: createDraftKey(),
+              },
+              document: yDocument,
+              knownClientIds: new Set<number>(),
+              schemaVersion: getDocumentSchemaVersion(),
+              onStateChange: setAbandonedCopy,
+            });
+            abandonedWriter.current.keep(stale);
+            setAbandonedKind("restore");
+          }
+        });
       });
     }
 
@@ -1377,6 +1454,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           access,
           document: yDocument,
           documentId,
+          generation,
           knownClientIds,
           pendingChanges,
           userId,
@@ -1493,6 +1571,7 @@ const DocumentSaveProvider: FC<Properties> = ({
         !isSignedOut &&
         draftStatus !== "session-changed" &&
         connectionState.status !== "session-changed",
+      abandonedCopyKind: abandonedKind,
       abandonedCopyStatus,
       saveAbandonedCopy,
       discardAbandonedCopy: (): void => {
@@ -1588,6 +1667,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       saveAsCopy,
       copyStatus,
       abandonedCopy.hasCopy,
+      abandonedKind,
       abandonedCopyStatus,
       saveAbandonedCopy,
     ],

@@ -253,6 +253,7 @@ const putRecord = (stores: Stores, input: LocalCopyInput): void => {
     knownClientIds: input.knownClientIds,
     revision: getNextRevision(),
     schemaVersion: input.schemaVersion,
+    ...(input.generation === undefined ? {} : { generation: input.generation }),
     updatedAt: Date.now(),
     nextSequence: 1,
     entries: 1,
@@ -451,6 +452,9 @@ const readLocalCopiesOrNull = (
                   knownClientIds: head.knownClientIds,
                   revision: head.revision,
                   schemaVersion: head.schemaVersion,
+                  ...(head.generation === undefined
+                    ? {}
+                    : { generation: head.generation }),
                   updatedAt: head.updatedAt,
                   ...(head.draft === undefined ? {} : { draft: head.draft }),
                 },
@@ -594,6 +598,9 @@ const moveLocalCopy = ({
             knownClientIds: stored.knownClientIds,
             revision: getNextRevision(),
             schemaVersion: stored.schemaVersion,
+            ...(stored.generation === undefined
+              ? {}
+              : { generation: stored.generation }),
             updatedAt: Date.now(),
             nextSequence: stored.nextSequence,
             entries: stored.entries,

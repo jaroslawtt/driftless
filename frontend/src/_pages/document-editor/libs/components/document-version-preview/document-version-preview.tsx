@@ -120,6 +120,10 @@ type Properties = {
   // The owner's delete of a protected version (the panel asks first), or
   // null where the caller may not delete this one.
   onDelete: null | ((versionId: string) => void);
+  // The owner's restore of the selected version (ADR-0017, decision 6), or
+  // null where it is not offered: not the owner, restore is off on the
+  // server, the document is archived, or the version can't be shown.
+  onRestore: null | ((versionId: string) => void);
   onBack: () => void;
   onCompareWith: (versionId: null | string) => void;
   onRetry: (versionId: string) => void;
@@ -137,6 +141,7 @@ const DocumentVersionPreview: FC<Properties> = ({
   userId,
   memberEmails,
   onDelete,
+  onRestore,
   onBack,
   onCompareWith,
   onRetry,
@@ -181,12 +186,30 @@ const DocumentVersionPreview: FC<Properties> = ({
             </Select>
           </div>
         )}
+        {onRestore !== null &&
+          view.status === "ready" &&
+          view.detail.compatible && (
+            <Button
+              type="button"
+              size="sm"
+              className="ml-auto"
+              onClick={() => {
+                onRestore(view.versionId);
+              }}
+            >
+              Restore this version
+            </Button>
+          )}
         {onDelete !== null && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="ml-auto text-destructive"
+            className={
+              onRestore === null
+                ? "ml-auto text-destructive"
+                : "text-destructive"
+            }
             onClick={() => {
               onDelete(view.versionId);
             }}

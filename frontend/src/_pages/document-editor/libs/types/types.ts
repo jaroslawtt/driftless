@@ -74,7 +74,14 @@ type StoredDocument = {
 // ticket offline-resilience/04): the connection stops too, since its next
 // ticket has no session. Each has its message,
 // and Reload — but trashed only for the owner, whose reload shows the
-// document in Trash; a member's would be a 404. None reconnects by itself.
+// document in Trash; a member's would be a 404. generation-changed: the
+// owner restored an earlier version (ADR-0017, decisions 5 and 6): the
+// room of the old generation closed this page (4411), or the ticket was
+// refused with a 409 because the document is in another generation than
+// the page's Y.Doc — none of that Y.Doc may reach the new one.
+// update-required: the server runs the strict protocol and this page is
+// older than it (4427, or a 426 at the ticket): only a reload brings the
+// updated app. None reconnects by itself.
 type CollaborationFinalStatus =
   | "access-changed"
   | "access-revoked"
@@ -82,6 +89,7 @@ type CollaborationFinalStatus =
   | "closed"
   | "content-error"
   | "deleted"
+  | "generation-changed"
   | "invalid-change"
   | "protocol-conflict"
   | "rate-limited"
@@ -91,7 +99,8 @@ type CollaborationFinalStatus =
   | "signed-out"
   | "too-large"
   | "trashed"
-  | "unavailable";
+  | "unavailable"
+  | "update-required";
 
 // Where a collaborative document's connection stands (ADR-0010, decision
 // 11). connecting: not synced with the room yet since the page opened;

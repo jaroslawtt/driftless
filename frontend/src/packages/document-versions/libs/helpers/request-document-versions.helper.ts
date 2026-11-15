@@ -1,3 +1,4 @@
+import { DocumentVersionRestoreErrorCode } from "@shared/index";
 import { z } from "zod";
 import { type DocumentVersionsFailure } from "../types/types";
 import { type DocumentVersionsActionResult } from "../types/types";
@@ -19,6 +20,17 @@ const FAILURE_BY_STATUS_CODE: Partial<Record<number, DocumentVersionsFailure>> =
     413: "invalid",
     422: "invalid",
   };
+
+// The restore routes' 409 and 422 carry a machine-readable `code` next to
+// the message (ADR-0017, decision 5); it wins over the message.
+const FAILURE_BY_CODE: Partial<Record<string, DocumentVersionsFailure>> = {
+  [DocumentVersionRestoreErrorCode.DISABLED]: "disabled",
+  [DocumentVersionRestoreErrorCode.INACTIVE]: "inactive",
+  [DocumentVersionRestoreErrorCode.INCOMPATIBLE]: "incompatible",
+  [DocumentVersionRestoreErrorCode.LIMIT]: "limit",
+  [DocumentVersionRestoreErrorCode.OPERATION_CONFLICT]: "operation-conflict",
+  [DocumentVersionRestoreErrorCode.STALE]: "stale",
+};
 
 // A 409 of the history routes carries only the backend's message (the
 // service's DocumentVersionError texts), so the reason is read from it.
@@ -81,12 +93,15 @@ const requestDocumentVersions = async <T>({
   );
 
   if (result.status === "error") {
+    const codeFailure =
+      result.code === undefined ? undefined : FAILURE_BY_CODE[result.code];
     const reason =
-      result.statusCode === 409
-        ? getConflictFailure(result.message)
-        : ((result.statusCode === null
-            ? undefined
-            : FAILURE_BY_STATUS_CODE[result.statusCode]) ?? "error");
+      codeFailure ??
+      (result.statusCode === null
+        ? "unreachable"
+        : result.statusCode === 409
+          ? getConflictFailure(result.message)
+          : (FAILURE_BY_STATUS_CODE[result.statusCode] ?? "error"));
 
     return { status: "error", reason, message: result.message };
   }

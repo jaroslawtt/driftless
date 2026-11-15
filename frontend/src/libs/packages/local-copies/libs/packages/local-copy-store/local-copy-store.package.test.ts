@@ -620,3 +620,84 @@ describe("local-copies: черновик", () => {
     ).toEqual([]);
   });
 });
+
+describe("local-copies: generation of the record (ADR-0017, decision 6)", () => {
+  const GENERATION = "11111111-2222-4333-8444-555555555555";
+
+  const makeDoc = (): { base: Uint8Array; doc: Y.Doc } => {
+    const doc = new Y.Doc();
+
+    doc.getText("t").insert(0, "a");
+
+    return { base: Y.encodeStateAsUpdate(doc), doc };
+  };
+
+  it("the generation is stored with the record, read back, kept by an append and by a move; a record without one reads as none", async () => {
+    const { base, doc } = makeDoc();
+    const key = getKey("tagged");
+
+    await createLocalCopy({
+      ...key,
+      base,
+      knownClientIds: [7],
+      schemaVersion: "v1",
+      generation: GENERATION,
+    });
+    await createCopy(getKey("legacy"), base);
+
+    const updates: Uint8Array[] = [];
+
+    doc.on("update", (update: Uint8Array) => {
+      updates.push(update);
+    });
+    doc.getText("t").insert(1, "b");
+    await appendLocalUpdates({ key, updates, knownClientIds: [7, 8] });
+
+    const copies = await readLocalCopies({
+      userId: USER_ID,
+      documentKey: DOCUMENT_KEY,
+    });
+    const byPage = new Map(copies.map((copy) => [copy.pageId, copy]));
+
+    expect(byPage.get("tagged")?.generation).toBe(GENERATION);
+    expect(byPage.get("legacy")?.generation).toBeUndefined();
+    expect(byPage.get("legacy")).not.toHaveProperty("generation");
+
+    const draftKey = {
+      userId: USER_ID,
+      documentKey: "draft:7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      pageId: "moving",
+    } as const;
+
+    await createLocalCopy({
+      ...draftKey,
+      base,
+      knownClientIds: [7],
+      schemaVersion: "v1",
+      generation: GENERATION,
+    });
+    await moveLocalCopy({ key: draftKey, documentKey: DOCUMENT_KEY });
+
+    const moved = (
+      await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY })
+    ).find(({ pageId }) => pageId === "moving");
+
+    expect(moved?.generation).toBe(GENERATION);
+  });
+
+  it("a stored generation that is not a UUID makes the head no record", async () => {
+    const { base } = makeDoc();
+
+    await createLocalCopy({
+      ...getKey("bad"),
+      base,
+      knownClientIds: [7],
+      schemaVersion: "v1",
+      generation: "not-a-uuid",
+    });
+
+    expect(
+      await readLocalCopies({ userId: USER_ID, documentKey: DOCUMENT_KEY }),
+    ).toEqual([]);
+  });
+});

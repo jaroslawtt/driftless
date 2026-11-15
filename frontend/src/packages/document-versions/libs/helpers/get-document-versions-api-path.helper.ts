@@ -2,6 +2,8 @@ import { ApiPath, type DocumentVersionsApiPath } from "@shared/index";
 
 type VersionsPath =
   | typeof DocumentVersionsApiPath.$VERSION_ID
+  | typeof DocumentVersionsApiPath.$VERSION_ID_RESTORE
+  | typeof DocumentVersionsApiPath.RESTORE_PREPARATION
   | typeof DocumentVersionsApiPath.ROOT;
 
 // The backend path of a history route with the document's id and, for a
