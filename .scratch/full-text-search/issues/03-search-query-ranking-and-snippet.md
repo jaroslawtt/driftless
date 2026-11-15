@@ -9,7 +9,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Суть
 
 Переписать условие `q` в `GET /documents` на полный текст, добавить порядок
-`relevance-desc` и `snippet` в элементы списка. Общие контракты (`shared`)
+`relevance-desc` (только явный порядок) и `snippet` в элементы списка. Общие контракты (`shared`)
 меняются в этом же тикете.
 
 ## Срез работ
@@ -17,9 +17,9 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 1. `shared`: `DocumentListSort.RELEVANCE_DESC = "relevance-desc"`
    (`DocumentListSortValue` выводится из enum; комментарий «восемь порядков»
    обновить); схема запроса: `relevance-desc` допустим только при `q`
-   (`superRefine`, как `deleted-*` вне Trash); `getDefaultDocumentListSort`
-   получает второй параметр «задан ли `q`» и возвращает `relevance-desc`;
-   схема ответа: `snippet: { text: string, matches: [start, end][] } | null`
+   (`superRefine`, как `deleted-*` вне Trash). `getDefaultDocumentListSort` и
+   умолчание при `q` НЕ меняются (это тикет 04: до него `q` без `sort` остаётся
+   в порядке по дате правки, как сегодня); схема ответа: `snippet: { text: string, matches: [start, end][] } | null`
    в элементе списка (целые, `0 ≤ start < end ≤ text.length`, проверка в схеме).
 2. Backend: разбор `q` в `tsquery` (`libs/helpers/`, чистая функция): слова
    Unicode (`\p{L}\p{N}`), максимум 10, каждое как `'слово':*`, соединение `&`;
@@ -37,14 +37,13 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    Список без `q` второго запроса не делает.
 5. Второй запрос берёт только `id` уже отобранной по доступу страницы; в
    `scope=trashed` и `archived` правила прежние, участник Trash не видит.
-6. Обновить CLAUDE.md: `relevance-desc`, умолчание, `snippet`, пределы;
+6. Обновить CLAUDE.md: `relevance-desc` (явный, умолчание прежнее), `snippet`, пределы;
    комментарий в `listFiltersOf` о триграммных индексах.
 
 ## Где в коде
 
 - `shared/src/packages/documents/libs/enums/` (`DocumentListSort`),
   `libs/types/document-list-sort-value.type.ts`,
-  `libs/helpers/get-default-document-list-sort/`,
   `libs/validation-schemas/document-list-query.validation-schema.ts` и
   `document-list-response.validation-schema.ts`, `documents.ts` (экспорты).
 - `backend/src/packages/documents/document.repository.ts` (`listFiltersOf`,
@@ -56,7 +55,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 
 ## Тесты
 
-`shared`: схема запроса (relevance без `q` — 422, с `q` ок), умолчание, схема
+`shared`: схема запроса (relevance без `q` — 422, с `q` ок), умолчание без `sort` прежнее (`edited-desc`) и при `q`, схема
 ответа (диапазоны вне текста отклоняются). Backend на `driftless_test`: слово из
 середины документа; префикс; подстрока по старому `ILIKE`; символы `%`, `_`,
 `'`, `&`, `:`, `|`, `!`, `(` в `q` не дают 500; заголовок выше текста;
@@ -68,7 +67,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] `q` находит слова по всему тексту; прежние совпадения не пропали.
-- [ ] `relevance-desc` — умолчание при `q`; 422 без `q`; порядок и страницы стабильны.
+- [ ] `relevance-desc` доступен явным `sort` при `q`, 422 без `q`; умолчание при `q` не изменилось; порядок и страницы стабильны.
 - [ ] `snippet` верен для Юникода, без HTML и меток, считается только для страницы.
 - [ ] Ответ не раскрывает текст недоступных документов.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
