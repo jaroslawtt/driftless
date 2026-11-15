@@ -26,7 +26,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as decoding from "lib0/decoding";
 import { WebsocketProvider } from "y-websocket";
@@ -42,6 +42,7 @@ import { documentModel } from "~/packages/documents/document.model";
 import {
   DocumentEntity,
   DocumentRepository,
+  getSearchTextHash,
 } from "~/packages/documents/documents";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { userModel } from "~/packages/users/user.model";
@@ -897,6 +898,104 @@ describe("a document created from a Y.Doc state", () => {
     expect(storedContent).toEqual(expected);
     expect(row.excerpt).toBe("First While creating");
   });
+});
+
+describe("a room's search columns (ADR-0018, ticket full-text-search/02)", () => {
+  const matches = async (id: string, word: string): Promise<boolean> => {
+    const rows = await database.client
+      .select({ id: documentModel.id })
+      .from(documentModel)
+      .where(
+        and(
+          eq(documentModel.id, id),
+          sql`${documentModel.searchVector} @@ to_tsquery('simple', ${`${word}:*`})`,
+        ),
+      );
+
+    return rows.length > 0;
+  };
+
+  test("a write with a changed text stores text, hash and a vector that finds a word; an unchanged text leaves them, also in a room's first write", async () => {
+    const owner = await signUp();
+    const doc = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      { type: "doc", content: [heading("Plan"), paragraph("First")] } as never,
+      fragmentOf(doc),
+    );
+
+    const documentId = await postDocument(owner, doc);
+    const created = await readRow(documentId);
+
+    // POST /documents wrote them with the content.
+    expect(created.searchText).toBe("Plan First");
+    expect(created.searchTextHash).toBe(
+      getSearchTextHash("Plan", "Plan First"),
+    );
+    expect(await matches(documentId, "first")).toBe(true);
+
+    const a = await connect({ documentId, user: owner });
+
+    appendParagraph(a.doc, "zebrafinch");
+    await waitFor(async () => (await readRow(documentId)).version === 2);
+
+    const changed = await readRow(documentId);
+
+    expect(changed.searchText).toBe("Plan First zebrafinch");
+    expect(changed.searchTextHash).toBe(
+      getSearchTextHash("Plan", "Plan First zebrafinch"),
+    );
+    expect(await matches(documentId, "zebra")).toBe(true);
+
+    // Plant a marker the room would overwrite if it wrote the columns.
+    await database.client
+      .update(documentModel)
+      .set({ searchText: "MARKER", searchVector: null })
+      .where(eq(documentModel.id, documentId));
+
+    // An alignment changes the content, not the text: the room knows the
+    // hash it wrote and leaves the columns alone.
+    const paragraphElement = fragmentOf(a.doc).get(1) as Y.XmlElement;
+
+    paragraphElement.setAttribute("textAlign", "center");
+    await waitFor(async () => (await readRow(documentId)).version === 3);
+
+    const unchanged = await readRow(documentId);
+
+    expect(unchanged.searchText).toBe("MARKER");
+    expect(unchanged.searchVector).toBeNull();
+    expect(unchanged.searchTextHash).toBe(changed.searchTextHash);
+
+    // A new room has no hash of its own: it compares with the row's.
+    a.provider.destroy();
+    await collaborationRooms.closeAll();
+
+    const b = await connect({ documentId, user: owner });
+
+    (fragmentOf(b.doc).get(1) as Y.XmlElement).setAttribute(
+      "textAlign",
+      "right",
+    );
+    await waitFor(async () => (await readRow(documentId)).version === 4);
+
+    const firstWrite = await readRow(documentId);
+
+    expect(firstWrite.searchText).toBe("MARKER");
+    expect(firstWrite.searchVector).toBeNull();
+
+    // A new word changes the hash: everything is written again, the title's
+    // word included, so the vector finds it.
+    const heading0 = fragmentOf(b.doc).get(0) as Y.XmlElement;
+
+    (heading0.get(0) as Y.XmlText).insert(0, "Quokka");
+    await waitFor(async () => (await readRow(documentId)).version === 5);
+
+    const retitled = await readRow(documentId);
+
+    expect(retitled.title).toBe("QuokkaPlan");
+    expect(retitled.searchText).toBe("QuokkaPlan First zebrafinch");
+    expect(await matches(documentId, "quokkaplan")).toBe(true);
+  }, 30_000);
 });
 
 describe("the documents routes and an open room", () => {

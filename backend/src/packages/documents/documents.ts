@@ -30,7 +30,14 @@ export {
 } from "./libs/interfaces/interfaces";
 export { DocumentRepository } from "./document.repository";
 export { DocumentEntity } from "./document.entity";
+export {
+  type DocumentSearchFields,
+  getDocumentSearchFields,
+  getSearchTextHash,
+  getSearchVector,
+} from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 export { backfillDocumentExcerpts } from "./libs/helpers/backfill-document-excerpts/backfill-document-excerpts.helper";
+export { backfillDocumentSearchText } from "./libs/helpers/backfill-document-search-text/backfill-document-search-text.helper";
 export { type DocumentService } from "./document.service";
 export {
   type DocumentNewObject,

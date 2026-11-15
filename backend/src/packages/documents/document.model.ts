@@ -26,6 +26,12 @@ const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
   fromDriver: (value) => new Uint8Array(value),
 });
 
+// drizzle-orm 0.45 has no tsvector column. The vector is only ever written
+// through SQL (to_tsvector) and never read back.
+const tsvector = customType<{ data: string }>({
+  dataType: () => "tsvector",
+});
+
 const documentModel = pgTable(
   "documents",
   {
@@ -41,6 +47,16 @@ const documentModel = pgTable(
     // the JSON nor computes it. Rows older than the column hold '' until
     // `db:backfill-excerpts` fills them.
     excerpt: text("excerpt").notNull().default(""),
+    // The whole text of the content for full-text search
+    // (getDocumentSearchText), its hash and the vector of title and text
+    // (ADR-0018, decision 3). Plain columns, not generated: the vector holds
+    // the title, which the room writes every time. `search_text_hash` is the
+    // SHA-256 hex of the title, U+0000 and the text, '' before the first
+    // write or `db:backfill-search-text`. Never read for a list or a
+    // document answer.
+    searchText: text("search_text").notNull().default(""),
+    searchTextHash: text("search_text_hash").notNull().default(""),
+    searchVector: tsvector("search_vector"),
     // Tiptap JSON after sanitizeDocumentContent; DocumentRepository is the
     // only writer.
     content: jsonb("content").$type<DocumentContent>().notNull(),
@@ -103,6 +119,8 @@ const documentModel = pgTable(
       "gin",
       table.excerpt.op("gin_trgm_ops"),
     ),
+    // Full-text search over the title and the whole text (ADR-0018).
+    index("documents_search_vector_index").using("gin", table.searchVector),
     // For the purge of documents past their 30 days in Trash (ADR-0011,
     // decisions 4 and 7); only rows in Trash.
     index("documents_trashed_at_index")

@@ -106,6 +106,7 @@ export {
   DocumentValidationRule,
   getDefaultDocumentListSort,
   getDocumentExcerpt,
+  getDocumentSearchText,
   getDocumentTitle,
   getLinkHref,
   HIGHLIGHT_COLORS,

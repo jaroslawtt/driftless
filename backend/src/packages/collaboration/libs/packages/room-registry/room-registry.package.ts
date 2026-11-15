@@ -34,6 +34,7 @@ import {
 } from "~/packages/document-versions/document-versions";
 import {
   type DocumentRepository,
+  getDocumentSearchFields,
   type IDocumentLifecycleListener,
   type ILiveDocumentSource,
   type LiveDocumentObject,
@@ -116,6 +117,9 @@ type RoomEntry = {
   pending: Map<ICollaborationConnection, Pending>;
   protocol: ICollaborationProtocol;
   room: ICollaborationRoom | null;
+  // The hash of title and search text this room last wrote (ADR-0018,
+  // decision 3); null until its first write, which compares with the row.
+  savedSearchTextHash: null | string;
   saveTimer: null | Timer;
   savedChangeAt: Date | null;
   // Writes of one room run one after another.
@@ -1131,6 +1135,7 @@ class CollaborationRoomRegistry
       isDirty: false,
       isFrozen: false,
       isHistoryReady: false,
+      savedSearchTextHash: null,
       opening: Promise.resolve(),
       pending: new Map(),
       protocol,
@@ -1290,6 +1295,14 @@ class CollaborationRoomRegistry
         return;
       }
 
+      const title = getDocumentTitle({
+        content,
+        fallback: DEFAULT_DOCUMENT_TITLE,
+      });
+      const { searchText, searchTextHash } = getDocumentSearchFields({
+        content,
+        title,
+      });
       const result = await this.documentRepository.saveCollaborationState({
         id: entry.documentId,
         initialVersion,
@@ -1298,7 +1311,12 @@ class CollaborationRoomRegistry
         state,
         content,
         excerpt: getDocumentExcerpt(content),
-        title: getDocumentTitle({ content, fallback: DEFAULT_DOCUMENT_TITLE }),
+        search: {
+          isWritten: entry.savedSearchTextHash === searchTextHash,
+          searchText,
+          searchTextHash,
+        },
+        title,
         updatedAt: changedAt,
       });
 
@@ -1332,6 +1350,7 @@ class CollaborationRoomRegistry
 
       entry.initialVersion = null;
       entry.isHistoryReady = true;
+      entry.savedSearchTextHash = searchTextHash;
       entry.savedChangeAt = changedAt;
     } catch (error: unknown) {
       // The log line carries no document text (toSafeLogEntry). The changes
