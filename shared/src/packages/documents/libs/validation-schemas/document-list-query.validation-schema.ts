@@ -51,7 +51,7 @@ const documentListQuery = z
     scope: z.enum(DocumentListScope).optional(),
     // The filters and the order (ADR-0012, decisions 1 and 3). No default:
     // a missing filter filters nothing, a missing sort is
-    // getDefaultDocumentListSort(scope). The `owner` filter went with the
+    // getDefaultDocumentListSort(scope, hasQuery). The `owner` filter went with the
     // shared-only list (ADR-0013, decision 6): like any key not listed
     // here, it is dropped.
     edited: z.enum(DocumentEditedWithin).optional(),

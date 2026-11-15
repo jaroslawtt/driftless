@@ -32,6 +32,20 @@ describe("getDocumentListItems", () => {
     });
   });
 
+  it("snippet переходит в строку как есть, null остаётся null", () => {
+    const snippet = {
+      text: "the budget",
+      matches: [[4, 10]] as [number, number][],
+    };
+    const [withSnippet, without] = getDocumentListItems(
+      [{ ...DOCUMENT, snippet }, DOCUMENT],
+      NOW,
+    );
+
+    expect(withSnippet?.snippet).toEqual(snippet);
+    expect(without?.snippet).toBeNull();
+  });
+
   it("чужая строка — email и имя владельца, роль пользователя", () => {
     const items = getDocumentListItems(
       [

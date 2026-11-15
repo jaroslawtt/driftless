@@ -72,13 +72,22 @@ const toDocumentListItem = (
   document: DocumentSummaryDto,
   now: Date,
 ): DocumentListItem => {
-  const { id, title, excerpt, version, createdAt, updatedAt, trashedAt } =
-    document;
+  const {
+    id,
+    title,
+    excerpt,
+    snippet,
+    version,
+    createdAt,
+    updatedAt,
+    trashedAt,
+  } = document;
 
   return {
     id,
     title,
     excerpt,
+    snippet,
     version,
     href: getDocumentPath(id),
     editedLabel: capitalize(getRelativeTimeLabel(updatedAt, now)),

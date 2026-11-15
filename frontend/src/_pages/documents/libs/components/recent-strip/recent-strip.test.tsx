@@ -26,6 +26,7 @@ const makeDocument = (id: string): DocumentListItem => ({
   id,
   title: "Plan",
   excerpt: "",
+  snippet: null,
   version: 1,
   href: `/documents/${id}`,
   editedLabel: "just now",

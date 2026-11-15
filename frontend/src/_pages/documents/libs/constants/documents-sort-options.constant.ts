@@ -31,7 +31,7 @@ const NEWEST_FIRST = [
   { direction: "asc", label: "Oldest first" },
 ] as const;
 
-// The four keys of the list order (ADR-0012, decisions 3 and 8).
+// The keys of the list order (ADR-0012, decisions 3 and 8).
 const DOCUMENTS_SORT_KEYS = {
   edited: {
     label: "Last edited",
@@ -56,11 +56,13 @@ const DOCUMENTS_SORT_KEYS = {
     heading: "Recently deleted",
     directions: NEWEST_FIRST,
   },
-  // Not offered by any menu or column yet; the other direction does not
-  // exist (getDocumentsSortValue never builds it).
+  // Offered by the sort menu only while a `q` is set (ADR-0018, decision 5),
+  // never by a column. The other direction does not exist
+  // (getDocumentsSortValue never builds it) and the menu has no "Order" for
+  // it.
   relevance: {
     label: "Relevance",
-    heading: "Best match",
+    heading: "Best matches",
     directions: NEWEST_FIRST,
   },
 } as const satisfies Record<DocumentsSortKey, SortKeyOption>;
@@ -68,6 +70,7 @@ const DOCUMENTS_SORT_KEYS = {
 // The keys the sort menu offers on each tab, in its order: Trash puts
 // "Deleted", its default, first; the other tabs have no `deleted-*`
 // (their documents have no `trashed_at`).
+// With a search `q` "Relevance" goes first, on every tab (the menu adds it).
 const DOCUMENTS_TAB_SORT_KEYS = {
   [DocumentListScope.ALL]: ["edited", "created", "title"],
   [DocumentListScope.ARCHIVED]: ["edited", "created", "title"],

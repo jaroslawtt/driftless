@@ -285,4 +285,71 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
     });
     expect(router.replace).not.toHaveBeenCalled();
   });
+
+  it("with q: Relevance first and checked by default, no Order group; without q it is not offered", async () => {
+    const trigger = renderMenu({ query: { q: "plan" } });
+
+    expect(trigger).toHaveTextContent("Relevance");
+    expect(trigger).toHaveAccessibleName("Sort by Relevance");
+
+    const menu = await openMenu(trigger);
+
+    expect(getItems(menu, "Sort by")).toEqual([
+      "Relevance",
+      "Last edited",
+      "Created",
+      "Title",
+    ]);
+    expect(getChecked(menu)).toEqual(["Relevance"]);
+    expect(
+      within(menu).queryByRole("group", { name: "Order" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("with q on Trash: Relevance, then Deleted", async () => {
+    const menu = await openMenu(
+      renderMenu({ tab: "trashed", query: { q: "plan" } }),
+    );
+
+    expect(getItems(menu, "Sort by")).toEqual([
+      "Relevance",
+      "Deleted",
+      "Last edited",
+      "Created",
+      "Title",
+    ]);
+  });
+
+  it("with q, choosing Last edited writes sort=edited-desc; choosing Relevance again drops it", async () => {
+    const menu = await openMenu(renderMenu({ query: { q: "plan" } }));
+
+    fireEvent.click(
+      within(menu).getByRole("menuitemradio", { name: "Last edited" }),
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?q=plan&sort=edited-desc",
+        { scroll: false },
+      );
+    });
+
+    cleanup();
+    vi.clearAllMocks();
+
+    const next = await openMenu(
+      renderMenu({ query: { q: "plan", sort: "edited-desc" } }),
+    );
+
+    expect(getChecked(next)).toEqual(["Last edited", "Newest first"]);
+    fireEvent.click(
+      within(next).getByRole("menuitemradio", { name: "Relevance" }),
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?q=plan", {
+        scroll: false,
+      });
+    });
+  });
 });

@@ -330,7 +330,7 @@ class DocumentService {
     const window = {
       limit: pageSize,
       offset: (page - 1) * pageSize,
-      sort: sort ?? getDefaultDocumentListSort(scope),
+      sort: sort ?? getDefaultDocumentListSort(scope, filters.q !== undefined),
     };
     const isFiltered = Object.values(filters).some(
       (value) => value !== undefined,

@@ -140,7 +140,7 @@ type SummaryDocument = {
   trashedAt: string | null;
   owner: { email: string; fullName: string };
   access: "editor" | "owner" | "viewer";
-  snippet: null;
+  snippet: { text: string; matches: [number, number][] } | null;
 };
 
 // Свой документ: владелец — сам пользователь (ADR-0013, решение 2).
@@ -3756,6 +3756,65 @@ describe("поиск в боковой панели (document-filters/04)", () =
     expect(getSearchForm()).toHaveAttribute("action", "/");
     expect(getSearchForm()).toHaveAttribute("method", "get");
     expect(screen.getByText("3 of 12 documents")).toBeVisible();
+  });
+
+  it("с q и без sort: порядок по релевантности, один раздел «Best matches» без дат, кнопка «Relevance», Recent нет (full-text-search/04)", async () => {
+    const fetchMock = await renderSearched(
+      { q: "plan" },
+      { total: 12, unfilteredTotal: 30 },
+    );
+
+    // Умолчание в запрос не пишется: его знает и бэкенд.
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=24&q=plan",
+    ]);
+    expect(
+      screen.getByRole("region", { name: "Best matches" }),
+    ).toBeInTheDocument();
+
+    for (const name of [
+      "Today",
+      "Previous 7 days",
+      "Earlier",
+      "Recent",
+      "Recently edited",
+    ]) {
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
+
+    expect(
+      screen.getByRole("button", { name: "Sort by Relevance" }),
+    ).toHaveTextContent("Relevance");
+  });
+
+  it("с q и явным sort=edited-desc: запрос несёт sort, группы по дате", async () => {
+    const fetchMock = await renderSearched(
+      { q: "plan", sort: "edited-desc" },
+      { total: 12, unfilteredTotal: 30 },
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=24&q=plan&sort=edited-desc",
+    ]);
+    expect(screen.getByRole("region", { name: "Today" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Sort by Last edited" }),
+    ).toBeInTheDocument();
+  });
+
+  it("sort=relevance-desc без q отбрасывается: прежний порядок, группы по дате", async () => {
+    const fetchMock = await renderSearched(
+      { sort: "relevance-desc" },
+      { total: 12, unfilteredTotal: 12 },
+    );
+
+    expect(getListRequestUrls(fetchMock)).toEqual([
+      "http://localhost:3001/documents?page=1&pageSize=24",
+    ]);
+    expect(screen.getByRole("region", { name: "Today" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Sort by Relevance" }),
+    ).not.toBeInTheDocument();
   });
 
   it("форма ищет в текущей вкладке и виде, с фильтрами и sort; page сбрасывается", async () => {
