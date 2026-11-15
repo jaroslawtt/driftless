@@ -1,0 +1,352 @@
+import { join } from "node:path";
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type DocumentContent,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
+  encodeCollaborationState,
+  sanitizeDocumentContent,
+} from "@shared/index";
+import * as Y from "yjs";
+
+// Ticket version-history/07, item 1: the whole history and restore scenario
+// with two real browser contexts (the owner and an editor who joined by a
+// share link) against a real backend in the strict history mode. Servers and
+// database come from playwright.config.ts. The app has only a light theme,
+// so the screenshots are light plus one narrow window.
+//
+// Event order, each step waits for what it needs:
+//   both edit -> the owner names a version -> the owner edits on ->
+//   preview and compare -> the editor goes offline and types ->
+//   the owner restores -> the owner's page reopens on the restored text,
+//   a "Before restore" version holds the old text -> the editor comes back,
+//   is told the document was restored, keeps its unsent text only through
+//   "Save as a copy" and never merges it.
+
+const BACKEND = process.env["E2E_BACKEND_ORIGIN"] ?? "";
+const FRONTEND = process.env["E2E_FRONTEND_ORIGIN"] ?? "";
+const TAG = process.env["E2E_RUN_TAG"] ?? "";
+const SCREENSHOTS = join(import.meta.dirname, "results/screenshots");
+
+type User = { id: string; token: string };
+
+const api = async (
+  method: string,
+  path: string,
+  token?: string,
+  body?: unknown,
+): Promise<Response> =>
+  await fetch(`${BACKEND}${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const signUp = async (fullName: string): Promise<User> => {
+  const response = await api("POST", "/auth/sign-up", undefined, {
+    fullName,
+    email: `e2e-history-${TAG}-${crypto.randomUUID()}@example.com`,
+    password: "lovelace1",
+    hasAcceptedTerms: true,
+  });
+  const body = (await response.json()) as {
+    session: { token: string };
+    user: { id: string };
+  };
+
+  return { id: body.user.id, token: body.session.token };
+};
+
+const text = (value: string) => ({ type: "text", text: value });
+
+const paragraph = (value: string) => ({
+  type: "paragraph",
+  content: [text(value)],
+});
+
+const cell = (type: "tableCell" | "tableHeader", value: string) => ({
+  type,
+  attrs: { colspan: 1, rowspan: 1, colwidth: null },
+  content: [paragraph(value)],
+});
+
+// Rich text and a table, so what a restore brings back is more than text.
+const plan = (): DocumentContent =>
+  sanitizeDocumentContent(
+    documentContentValidationSchema.parse({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1 }, content: [text("Plan")] },
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                cell("tableHeader", "Item"),
+                cell("tableHeader", "Qty"),
+              ],
+            },
+            {
+              type: "tableRow",
+              content: [cell("tableCell", "apples"), cell("tableCell", "3")],
+            },
+          ],
+        },
+        {
+          type: "paragraph",
+          content: [{ ...text("alpha"), marks: [{ type: "bold" }] }],
+        },
+      ],
+    }),
+  );
+
+const createDocument = async (owner: User): Promise<string> => {
+  const doc = new Y.Doc();
+
+  documentContentToYXmlFragment(
+    plan(),
+    doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+  const response = await api("POST", "/documents", owner.token, {
+    state: encodeCollaborationState(Y.encodeStateAsUpdate(doc)),
+  });
+
+  return ((await response.json()) as { id: string }).id;
+};
+
+const openContext = async (
+  browser: Browser,
+  user: User,
+  viewport = { width: 1280, height: 800 },
+): Promise<{ context: BrowserContext; page: Page }> => {
+  const context = await browser.newContext({ viewport });
+
+  await context.addCookies([
+    { name: "session", value: user.token, url: FRONTEND },
+  ]);
+
+  return { context, page: await context.newPage() };
+};
+
+const editorOf = (page: Page) => page.locator(".ProseMirror").first();
+
+const typeAtEnd = async (page: Page, value: string): Promise<void> => {
+  await editorOf(page).locator("p").last().click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(value);
+};
+
+const openHistory = async (page: Page): Promise<void> => {
+  await page.getByRole("button", { name: "Version history" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Version history" }),
+  ).toBeVisible();
+};
+
+const shot = async (page: Page, name: string): Promise<void> => {
+  // Let a sheet or dialog finish its animation before the picture.
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: join(SCREENSHOTS, `${name}.png`) });
+};
+
+test("two clients: versions, preview, restore, and an unsent edit kept only as a copy", async ({
+  browser,
+}) => {
+  const owner = await signUp("Ada Owner");
+  const editor = await signUp("Eve Editor");
+  const documentId = await createDocument(owner);
+  const documentUrl = `${FRONTEND}/documents/${documentId}`;
+
+  // The editor joins through the share link, as a person would.
+  const link = (await (
+    await api("PUT", `/documents/${documentId}/share-link`, owner.token, {
+      role: "editor",
+    })
+  ).json()) as { token: string };
+
+  const ownerSide = await openContext(browser, owner);
+  const editorSide = await openContext(browser, editor);
+  const ownerPage = ownerSide.page;
+  const editorPage = editorSide.page;
+
+  await ownerPage.goto(documentUrl);
+  await editorPage.goto(`${FRONTEND}/share/${link.token}`);
+  await editorPage.waitForURL(documentUrl);
+  for (const page of [ownerPage, editorPage]) {
+    await expect(editorOf(page)).toContainText("alpha");
+    await expect(
+      page.getByText("Saved", { exact: true }).first(),
+    ).toBeVisible();
+  }
+
+  // 1. Both edit; each sees the other's text.
+  await typeAtEnd(ownerPage, "owner-edit");
+  await expect(editorOf(ownerPage)).toContainText("owner-edit");
+  await expect(editorOf(editorPage)).toContainText("owner-edit");
+  await typeAtEnd(editorPage, "editor-edit");
+  await expect(editorOf(ownerPage)).toContainText("editor-edit");
+
+  // 2. The owner names this state.
+  await openHistory(ownerPage);
+  await ownerPage.getByRole("button", { name: "Name this version" }).click();
+  await ownerPage.getByLabel("Version name").fill("Before the rewrite");
+  await ownerPage.getByRole("button", { name: "Save version" }).click();
+  const versions = ownerPage.getByRole("list", {
+    name: "Versions, newest first",
+  });
+
+  await expect(versions).toContainText("Before the rewrite");
+  await expect(versions).toContainText("Kept");
+  await ownerPage.getByRole("button", { name: "Close" }).click();
+
+  // 3. The work goes on after the named version.
+  await typeAtEnd(ownerPage, "late-owner-edit");
+  await expect(editorOf(editorPage)).toContainText("late-owner-edit");
+
+  // 4. Preview and compare; the document itself does not change.
+  await openHistory(ownerPage);
+  await versions.getByRole("button", { name: /^Before the rewrite/ }).click();
+  const article = ownerPage.getByRole("article");
+
+  await expect(article.first()).toContainText("owner-edit");
+  await expect(article.first()).toContainText("apples");
+  await expect(article.first()).not.toContainText("late-owner-edit");
+  await ownerPage.getByRole("combobox", { name: "Compare with" }).click();
+  await ownerPage.getByRole("option", { name: /Starting version/ }).click();
+  await expect(article).toHaveCount(2);
+  await shot(ownerPage, "01-preview-and-compare");
+  await ownerPage.getByRole("combobox", { name: "Compare with" }).click();
+  await ownerPage.getByRole("option", { name: "No comparison" }).click();
+  await expect(editorOf(ownerPage)).toContainText("late-owner-edit");
+
+  // 5. The editor loses the network and types text no server ever sees.
+  await editorSide.context.setOffline(true);
+  await expect(
+    editorPage.getByText("Offline — changes will sync when you reconnect"),
+  ).toBeVisible({ timeout: 60_000 });
+  await typeAtEnd(editorPage, "unsent-editor-edit");
+  await expect(editorOf(editorPage)).toContainText("unsent-editor-edit");
+
+  // 6. The owner restores the named version.
+  // (the preview of "Before the rewrite" is still open)
+  await ownerPage.getByRole("button", { name: "Restore this version" }).click();
+  const confirmation = ownerPage.getByRole("alertdialog");
+
+  await expect(confirmation).toContainText("Restore this version?");
+  await expect(
+    confirmation.getByRole("button", { name: "Restore this version" }),
+  ).toBeEnabled();
+  await shot(ownerPage, "02-restore-confirmation");
+  await confirmation
+    .getByRole("button", { name: "Restore this version" })
+    .click();
+
+  // 7. The owner's page reopens on the restored text: the named state is
+  // back, the later edit is gone from the document...
+  await expect(ownerPage.getByRole("alertdialog")).toHaveCount(0, {
+    timeout: 60_000,
+  });
+  await expect(editorOf(ownerPage)).toContainText("editor-edit");
+  await expect(editorOf(ownerPage)).toContainText("apples");
+  await expect(editorOf(ownerPage)).not.toContainText("late-owner-edit");
+  await expect(editorOf(ownerPage)).not.toContainText("unsent-editor-edit");
+
+  // ...and kept as a "Before restore" version that still has it.
+  await openHistory(ownerPage);
+  await expect(versions).toContainText("Before restore");
+  await expect(versions).toContainText("Before the rewrite");
+  await versions
+    .getByRole("button", { name: /^Before restore/ })
+    .first()
+    .click();
+  await expect(ownerPage.getByRole("article").first()).toContainText(
+    "late-owner-edit",
+  );
+  await shot(ownerPage, "03-owner-after-restore");
+  await ownerPage.getByRole("button", { name: "Back to history" }).click();
+  await ownerPage.getByRole("button", { name: "Close" }).click();
+
+  // 8. The editor comes back: told what happened, offered the copy.
+  await editorSide.context.setOffline(false);
+  await expect(
+    editorPage.getByText("This document was restored to an earlier version."),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(
+    editorPage.getByRole("button", { name: "Save as a copy" }),
+  ).toBeVisible();
+  await expect(
+    editorPage.getByRole("button", { name: "Discard changes" }),
+  ).toBeVisible();
+  await shot(editorPage, "04-editor-restored-status");
+
+  // The unsent text never reached the shared document.
+  const stored = (await (
+    await api("GET", `/documents/${documentId}`, owner.token)
+  ).json()) as { content: unknown };
+
+  expect(JSON.stringify(stored.content)).not.toContain("unsent-editor-edit");
+  expect(JSON.stringify(stored.content)).not.toContain("late-owner-edit");
+
+  // 9. A tab opened later keeps the copy held and offered, not merged.
+  const reopened = await editorSide.context.newPage();
+
+  await reopened.goto(documentUrl);
+  await expect(editorOf(reopened)).toContainText("editor-edit");
+  await expect(editorOf(reopened)).not.toContainText("unsent-editor-edit");
+  // The held copy belongs to the earlier generation: this tab neither
+  // applies it to the document nor sends it, and offers it to the user.
+  await expect(
+    reopened.getByRole("button", { name: "Save as a copy" }),
+  ).toBeVisible();
+  await expect(
+    reopened.getByRole("button", { name: "Discard changes" }),
+  ).toBeVisible();
+  await shot(reopened, "05-reopened-tab-holds-the-copy");
+  await reopened.close();
+
+  // 10. "Save as a copy" makes a new document with the unsent text.
+  await editorPage.getByRole("button", { name: "Save as a copy" }).click();
+  await editorPage.waitForURL((url) => !url.pathname.endsWith(documentId), {
+    timeout: 60_000,
+  });
+  await expect(editorOf(editorPage)).toContainText("unsent-editor-edit");
+  await expect(editorOf(editorPage)).toContainText("Copy of Plan");
+  const afterCopy = (await (
+    await api("GET", `/documents/${documentId}`, owner.token)
+  ).json()) as { content: unknown };
+
+  expect(JSON.stringify(afterCopy.content)).not.toContain("unsent-editor-edit");
+
+  // 11. Both replicas converge on the restored document and keep editing.
+  await editorPage.goto(documentUrl);
+  await expect(editorOf(editorPage)).toContainText("editor-edit");
+  await typeAtEnd(editorPage, "after-restore-edit");
+  await expect(editorOf(ownerPage)).toContainText("after-restore-edit");
+
+  // 12. A narrow window.
+  const narrow = await openContext(browser, owner, { width: 400, height: 760 });
+
+  await narrow.page.goto(documentUrl);
+  await expect(editorOf(narrow.page)).toContainText("after-restore-edit");
+  await openHistory(narrow.page);
+  await expect(
+    narrow.page.getByRole("list", { name: "Versions, newest first" }),
+  ).toContainText("Before restore");
+  await shot(narrow.page, "06-narrow-history");
+
+  await narrow.context.close();
+  await ownerSide.context.close();
+  await editorSide.context.close();
+});

@@ -221,6 +221,25 @@ after the dialog, the panel or the document went away are dropped (the
 dialog's attempt counter and the hook's epoch), so a late result reloads
 nothing.
 
+Verification of history and restore (ticket version-history/07). Backend tests
+run with `HISTORY_RESTORE_ENABLED` pinned to `false` by the preload
+(`bun-test.setup.ts`), whatever `backend/.env` says; a test that needs strict
+mode builds its own service, or its own process. `collaboration-history-process.test.ts`
+starts a separate backend process in strict mode on `driftless_test` and drives it
+with HTTP and y-websocket clients (a TCP relay cuts the connection or holds
+bytes): two participants, named versions, restore, 4411, `before-restore`, a
+restart that drops restore tokens, operation retry, late messages, the role
+matrix, revocation, archive, Trash, purge, an unsupported schema, and an automatic
+point on the real 30 s timer. `pnpm e2e:history` (Playwright, `e2e/history/`,
+not part of `pnpm test`, the gate or CI) runs the browser scenario with an owner
+and an editor on its own ports (3100 frontend with `next dev`, 3101 backend in
+strict mode; `E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`), migrates `driftless_test`
+first and deletes only its own throwaway users (`backend/src/scripts/e2e-history-database.ts`);
+the screenshots go to `e2e/history/results/` (git-ignored). The app has only a
+light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
+history volume and restore time at the ADR-0017 limits (the ticket's result
+records the numbers: none contradicts the limits).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1207,24 +1226,26 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 
 ## Commands (run from repo root)
 
-| Command                                                     | What it does                                |
-| ----------------------------------------------------------- | ------------------------------------------- |
-| `pnpm install`                                              | Install all workspace deps                  |
-| `pnpm lint`                                                 | Root ESLint `--fix`, then frontend lint     |
-| `pnpm prettify`                                             | Prettier `--write` across the repo          |
-| `pnpm --filter @driftless/backend dev`                      | Bun with hot reload → http://localhost:3001 |
-| `pnpm --filter @driftless/frontend dev`                     | Next dev server → http://localhost:3000     |
-| `pnpm --filter @driftless/frontend build`                   | Production Next build                       |
-| `pnpm --filter @driftless/frontend lint`                    | Frontend-only `eslint-config-next` rules    |
-| `pnpm --filter @driftless/shared build`                     | `tsc && tsc-alias` → `shared/build`         |
-| `pnpm test`                                                 | vitest, then `bun test` for backend         |
-| `pnpm typecheck`                                            | `tsc --noEmit` in every package             |
-| `docker compose up -d`                                      | Start PostgreSQL (both databases)           |
-| `pnpm --filter @driftless/backend test`                     | `bun test` against `driftless_test`         |
-| `pnpm --filter @driftless/backend db:generate`              | Generate a migration from `*.model.ts`      |
-| `pnpm --filter @driftless/backend db:migrate`               | Apply migrations to `DATABASE_URL`          |
-| `pnpm --filter @driftless/backend db:backfill-excerpts`     | Fill `documents.excerpt` left `''` by 0004  |
-| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB)      |
+| Command                                                     | What it does                                 |
+| ----------------------------------------------------------- | -------------------------------------------- |
+| `pnpm install`                                              | Install all workspace deps                   |
+| `pnpm lint`                                                 | Root ESLint `--fix`, then frontend lint      |
+| `pnpm prettify`                                             | Prettier `--write` across the repo           |
+| `pnpm --filter @driftless/backend dev`                      | Bun with hot reload → http://localhost:3001  |
+| `pnpm --filter @driftless/frontend dev`                     | Next dev server → http://localhost:3000      |
+| `pnpm --filter @driftless/frontend build`                   | Production Next build                        |
+| `pnpm --filter @driftless/frontend lint`                    | Frontend-only `eslint-config-next` rules     |
+| `pnpm --filter @driftless/shared build`                     | `tsc && tsc-alias` → `shared/build`          |
+| `pnpm test`                                                 | vitest, then `bun test` for backend          |
+| `pnpm typecheck`                                            | `tsc --noEmit` in every package              |
+| `docker compose up -d`                                      | Start PostgreSQL (both databases)            |
+| `pnpm --filter @driftless/backend test`                     | `bun test` against `driftless_test`          |
+| `pnpm --filter @driftless/backend db:generate`              | Generate a migration from `*.model.ts`       |
+| `pnpm --filter @driftless/backend db:migrate`               | Apply migrations to `DATABASE_URL`           |
+| `pnpm --filter @driftless/backend db:backfill-excerpts`     | Fill `documents.excerpt` left `''` by 0004   |
+| `pnpm --filter @driftless/backend bench:collaboration-room` | Load benchmark of one Yjs room (no DB)       |
+| `pnpm --filter @driftless/backend bench:document-restore`   | History volume and restore time at limits    |
+| `pnpm e2e:history`                                          | Two-browser history/restore run (Playwright) |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
