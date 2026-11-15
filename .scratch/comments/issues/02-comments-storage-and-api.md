@@ -1,7 +1,8 @@
 # 02 — Таблицы комментариев, контракты и REST API (backend)
 
 Type: task
-Status: done 2026-11-15
+Status: done 2026-11-15T15:43Z
+PR: #123
 Branch: comments/02
 Blocked by: 01
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -134,3 +135,19 @@ version, deleted })` (ADR-0019, решение 3) после commit (интер�
   байты и указывают в `"default"` или его элемент.
 - Проверка: `pnpm typecheck`, `pnpm lint`, `pnpm test` — код выхода 0 (vitest 2181,
   `bun test` 538 тестов, из них 20 новых в `document-comments.test.ts`).
+
+### Долги после проверки (PR #123, VERIFIED)
+
+- Рассмотреть [low]: токен частоты берётся до проверки доступа
+  (`document-comment.service.ts`, `takeWriteToken` в `createThread`, `reply`, `edit`,
+  `deleteComment`, `changeStatus`): 404 по недоступному документу или документу в
+  Trash и повтор без записи тратят 30 записей в минуту пользователя. ADR-0019 момент
+  не задаёт.
+- Отмечено [low]: у очистки простаивающих корзин частоты нет своего теста.
+- Решено без владельца, подтвердить: `TokenBucket` перенесён из пакета collaboration в
+  `backend/src/libs/packages/token-bucket/` (ADR-0019 запрещает пакету комментариев
+  импортировать collaboration).
+- Известное ограничение: доступ читается без блокировки строки `documents`
+  (решение 8); Trash, закоммиченный между чтением и вставкой, оставит невидимый
+  комментарий, который вернётся после Restore. Повтор `requestId` после правки
+  первого комментария автором — 409 `operation-conflict`, а не 200.
