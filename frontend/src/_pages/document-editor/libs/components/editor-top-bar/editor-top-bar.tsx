@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type FC, type ReactNode } from "react";
 import { ArchivedBadge } from "../archived-badge/archived-badge";
 import { CollaboratorPresence } from "../collaborator-presence/collaborator-presence";
+import { DocumentCommentsButton } from "../document-comments-panel/document-comments-button";
 import { DocumentOptionsMenu } from "../document-options-menu/document-options-menu";
 import { DocumentVersionHistory } from "../document-version-history/document-version-history";
 import { DraftBadge } from "../draft-badge/draft-badge";
@@ -23,7 +24,8 @@ type Properties = {
 // DocumentSaveProvider, which the page puts around the top bar), who has the
 // document open now (CollaboratorPresence, from the room's presence), Share
 // with its dialog (the owner's, once the document exists), the version
-// history panel (DocumentVersionHistory, a stored document's) and More options
+// history panel (DocumentVersionHistory, a stored document's), the Comment
+// button (DocumentCommentsButton, whose panel sits beside the text) and More options
 // (DocumentOptionsMenu: the owner's Archive or Unarchive and Move to Trash).
 // An archived document shows "Archived" after the breadcrumb. A document
 // in Trash has no connection, so no save state, presence, Share or menu:
@@ -69,6 +71,7 @@ const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
           <CollaboratorPresence />
           <ShareDialog />
           <DocumentVersionHistory />
+          <DocumentCommentsButton />
           <DocumentOptionsMenu />
         </div>
       )}

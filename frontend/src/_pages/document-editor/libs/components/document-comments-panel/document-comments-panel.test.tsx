@@ -1,0 +1,1011 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { type Editor } from "@tiptap/react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { type DocumentCommentListener } from "../document-save-provider/document-save-provider";
+import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import { DocumentCommentsButton } from "./document-comments-button";
+import { DocumentCommentsPanel } from "./document-comments-panel";
+import {
+  DocumentCommentsProvider,
+  useRegisterCommentsEditor,
+} from "./document-comments-provider";
+import {
+  documentCommentDeleteAction,
+  documentCommentEditAction,
+  documentCommentReopenAction,
+  documentCommentReplyAction,
+  documentCommentResolveAction,
+  documentCommentsListAction,
+  documentCommentThreadCreateAction,
+  documentCommentThreadGetAction,
+  type DocumentCommentsFailure,
+} from "~/packages/document-comments/document-comments";
+
+vi.mock("../document-save-provider/document-save-provider", () => ({
+  useDocumentSave: vi.fn(),
+}));
+vi.mock("~/packages/document-comments/document-comments", () => ({
+  documentCommentDeleteAction: vi.fn(),
+  documentCommentEditAction: vi.fn(),
+  documentCommentReopenAction: vi.fn(),
+  documentCommentReplyAction: vi.fn(),
+  documentCommentResolveAction: vi.fn(),
+  documentCommentsListAction: vi.fn(),
+  documentCommentThreadCreateAction: vi.fn(),
+  documentCommentThreadGetAction: vi.fn(),
+}));
+// The selection is the editor's business (get-comment-anchor.helper.test.ts
+// runs a real one): here it is a value.
+const anchor = vi.hoisted(() => ({
+  current: null as null | {
+    anchor: { start: string; end: string };
+    quote: string;
+  },
+}));
+
+vi.mock("../../helpers/get-comment-anchor.helper", () => ({
+  getCommentAnchor: () => anchor.current,
+}));
+vi.mock("@tiptap/react", () => ({
+  useEditorState: ({
+    editor,
+    selector,
+  }: {
+    editor: null | object;
+    selector: (context: { editor: null | object }) => unknown;
+  }) => selector({ editor }),
+}));
+
+const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_ID = "22222222-2222-4222-8222-222222222222";
+const GENERATION = "7a1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b";
+const SELECTION = {
+  anchor: { start: "AAAA", end: "AAAA" },
+  quote: "selected words",
+};
+
+const id = (value: number): string => {
+  return `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
+};
+
+type Author = { id: string; fullName: string } | null;
+
+const ADA: Author = { id: USER_ID, fullName: "Ada Lovelace" };
+const ALAN: Author = { id: OTHER_ID, fullName: "Alan Turing" };
+
+const makeComment = (
+  value: number,
+  body: string,
+  author: Author,
+  editedAt: null | string = null,
+) => {
+  return {
+    id: id(value),
+    author,
+    body,
+    createdAt: "2026-11-01T10:00:00.000Z",
+    editedAt,
+  };
+};
+
+const makeThread = (
+  value: number,
+  {
+    author = ALAN,
+    status = "open",
+    version = 1,
+    replies = [],
+    body = "First comment",
+  }: {
+    author?: Author;
+    status?: "open" | "resolved";
+    version?: number;
+    replies?: ReturnType<typeof makeComment>[];
+    body?: string;
+  } = {},
+) => {
+  const first = makeComment(value * 100, body, author);
+
+  return {
+    id: id(value),
+    generation: GENERATION,
+    anchor: SELECTION.anchor,
+    quote: `Quote ${value}`,
+    status,
+    author,
+    version,
+    createdAt: `2026-11-0${value}T10:00:00.000Z`,
+    updatedAt: `2026-11-0${value}T10:00:00.000Z`,
+    resolvedAt: null,
+    resolvedBy: null,
+    commentCount: 1 + replies.length,
+    firstComment: first,
+    comments: [first, ...replies],
+  };
+};
+
+const summary = (thread: ReturnType<typeof makeThread>) => {
+  return {
+    id: thread.id,
+    generation: thread.generation,
+    anchor: thread.anchor,
+    quote: thread.quote,
+    status: thread.status,
+    author: thread.author,
+    version: thread.version,
+    createdAt: thread.createdAt,
+    updatedAt: thread.updatedAt,
+    resolvedAt: thread.resolvedAt,
+    resolvedBy: thread.resolvedBy,
+    commentCount: thread.commentCount,
+    firstComment: thread.firstComment,
+  };
+};
+
+const listOf = (
+  threads: ReturnType<typeof makeThread>[],
+  nextCursor = null,
+) => {
+  return {
+    status: "success" as const,
+    data: { generation: GENERATION, threads: threads.map(summary), nextCursor },
+  };
+};
+
+const success = (thread: ReturnType<typeof makeThread>) => {
+  return { status: "success" as const, data: thread };
+};
+
+const failure = (reason: DocumentCommentsFailure, message = "Refused") => {
+  return { status: "error" as const, reason, message };
+};
+
+type Access = "editor" | "owner" | "viewer";
+
+let listener: DocumentCommentListener = () => undefined;
+const setHasUnsentCommentText = vi.fn();
+let generation: null | string = GENERATION;
+
+const mockSave = (
+  access: Access,
+  status: string | undefined = undefined,
+): void => {
+  vi.mocked(useDocumentSave).mockReturnValue({
+    access,
+    document: { id: DOCUMENT_ID, version: 1 },
+    user: { id: USER_ID, name: "Ada" },
+    collaboration: status === undefined ? null : { status },
+    subscribeToComments: (next: DocumentCommentListener) => {
+      listener = next;
+
+      return (): void => undefined;
+    },
+    getGeneration: () => generation,
+    setHasUnsentCommentText,
+  } as unknown as ReturnType<typeof useDocumentSave>);
+};
+
+const FAKE_EDITOR = {} as Editor;
+
+const Registered = () => {
+  useRegisterCommentsEditor(FAKE_EDITOR);
+
+  return null;
+};
+
+const Harness = () => {
+  return (
+    <DocumentCommentsProvider>
+      <Registered />
+      <DocumentCommentsButton />
+      <DocumentCommentsPanel />
+    </DocumentCommentsProvider>
+  );
+};
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = (): boolean => false;
+  Element.prototype.releasePointerCapture = (): void => undefined;
+  Element.prototype.scrollIntoView = (): void => undefined;
+});
+
+beforeEach(() => {
+  anchor.current = null;
+  generation = GENERATION;
+  vi.mocked(documentCommentsListAction).mockResolvedValue(listOf([]));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+const flush = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+
+type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
+
+const createDeferred = <T,>(): Deferred<T> => {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+
+  return { promise, resolve };
+};
+
+const openPanel = async (): Promise<HTMLElement> => {
+  fireEvent.click(screen.getByRole("button", { name: /^Comments/u }));
+  await flush();
+
+  return screen.getByRole("complementary", { name: "Comments" });
+};
+
+const type = (name: string | RegExp, text: string): void => {
+  fireEvent.change(screen.getByRole("textbox", { name }), {
+    target: { value: text },
+  });
+};
+
+const click = async (name: string | RegExp): Promise<void> => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await flush();
+};
+
+const mockAllThreads = (threads: ReturnType<typeof makeThread>[]): void => {
+  vi.mocked(documentCommentsListAction).mockImplementation(
+    (_document, status) => {
+      return Promise.resolve(
+        listOf(threads.filter((thread) => thread.status === status)),
+      );
+    },
+  );
+  vi.mocked(documentCommentThreadGetAction).mockImplementation(
+    (_document, threadId) => {
+      const found = threads.find((thread) => thread.id === threadId);
+
+      return Promise.resolve(
+        found === undefined ? failure("not-found") : success(found),
+      );
+    },
+  );
+};
+
+describe("the Comment button", () => {
+  it("is not there on a draft, in Trash or after the connection ended", () => {
+    vi.mocked(useDocumentSave).mockReturnValue({
+      access: "owner",
+      document: null,
+      user: { id: USER_ID, name: "Ada" },
+      collaboration: null,
+      subscribeToComments: () => (): void => undefined,
+      getGeneration: () => null,
+      setHasUnsentCommentText,
+    } as unknown as ReturnType<typeof useDocumentSave>);
+    render(<Harness />);
+    expect(screen.queryByRole("button", { name: /Comments/u })).toBeNull();
+    cleanup();
+
+    for (const status of [
+      "access-revoked",
+      "deleted",
+      "session-changed",
+      "signed-out",
+      "trashed",
+    ]) {
+      mockSave("viewer", status);
+      render(<Harness />);
+      expect(screen.queryByRole("button", { name: /Comments/u })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("is there for every role, with the open count in its name", async () => {
+    mockAllThreads([makeThread(1), makeThread(2), makeThread(3)]);
+
+    for (const access of ["viewer", "editor", "owner"] as const) {
+      mockSave(access);
+      render(<Harness />);
+      expect(screen.getByRole("button", { name: "Comments" })).toBeVisible();
+
+      // The count is known once the open threads were read: a sync does it.
+      await act(async () => {
+        listener({ type: "resync" });
+        await Promise.resolve();
+      });
+      await flush();
+
+      expect(
+        screen.getByRole("button", { name: "Comments, 3 open" }),
+      ).toBeVisible();
+      cleanup();
+    }
+  });
+
+  it("says in its title why no thread starts without a selection", () => {
+    mockSave("viewer");
+    render(<Harness />);
+
+    expect(screen.getByRole("button", { name: "Comments" })).toHaveAttribute(
+      "title",
+      expect.stringContaining("Select text"),
+    );
+  });
+});
+
+describe("starting a thread", () => {
+  it("a viewer comments on the selection, and the thread comes from the server's answer", async () => {
+    mockSave("viewer");
+    anchor.current = SELECTION;
+
+    const created = makeThread(1, { author: ADA, body: "Looks good" });
+    const pending = createDeferred<ReturnType<typeof success>>();
+
+    vi.mocked(documentCommentThreadCreateAction).mockReturnValue(
+      pending.promise as never,
+    );
+    render(<Harness />);
+    await openPanel();
+
+    expect(screen.getByText("selected words")).toBeVisible();
+    type("New comment", "  Looks good  ");
+    expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(true);
+
+    await click("Comment");
+
+    // A call is out: the field and the button are aria-disabled, and
+    // nothing is shown as sent yet.
+    expect(
+      screen.getByRole("textbox", { name: "New comment" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("Thread added.")).toBeNull();
+    expect(documentCommentThreadCreateAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      expect.objectContaining({
+        generation: GENERATION,
+        anchor: SELECTION.anchor,
+        quote: SELECTION.quote,
+        body: "Looks good",
+      }),
+    );
+
+    await act(async () => {
+      pending.resolve(success(created));
+      await pending.promise;
+    });
+    await flush();
+
+    expect(screen.queryByRole("textbox", { name: "New comment" })).toBeNull();
+    expect(screen.getByText("Looks good")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Thread added.");
+    expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(false);
+    // Focus goes to the thread that was made.
+    expect(document.activeElement).toBe(
+      document.getElementById(`comment-thread-${created.id}`),
+    );
+  });
+
+  it("opens by Mod-Alt-M for a viewer too", async () => {
+    mockSave("viewer");
+    anchor.current = SELECTION;
+    render(<Harness />);
+
+    fireEvent.keyDown(window, { code: "KeyM", altKey: true, metaKey: true });
+    await flush();
+
+    expect(screen.getByRole("textbox", { name: "New comment" })).toBeVisible();
+  });
+
+  it("without a selection it only opens the panel", async () => {
+    mockSave("viewer");
+    render(<Harness />);
+    await openPanel();
+
+    expect(screen.queryByRole("textbox", { name: "New comment" })).toBeNull();
+    expect(screen.getByText(/Select text in the document/u)).toBeVisible();
+  });
+
+  it("repeats the same request id after an unknown outcome, and makes one thread", async () => {
+    mockSave("editor");
+    anchor.current = SELECTION;
+    vi.mocked(documentCommentThreadCreateAction)
+      .mockResolvedValueOnce(failure("unreachable", "down") as never)
+      .mockResolvedValueOnce(
+        success(makeThread(1, { author: ADA, body: "Hello" })) as never,
+      );
+    render(<Harness />);
+    await openPanel();
+    type("New comment", "Hello");
+    await click("Comment");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /may not have been sent/u,
+    );
+
+    await click("Try again");
+
+    const [first, second] = vi
+      .mocked(documentCommentThreadCreateAction)
+      .mock.calls.map(([, payload]) => payload);
+
+    expect(first?.requestId).toBe(second?.requestId);
+    expect(screen.getByText("Hello")).toBeVisible();
+  });
+
+  it("explains a restored document and keeps the text", async () => {
+    mockSave("editor");
+    anchor.current = SELECTION;
+    vi.mocked(documentCommentThreadCreateAction).mockResolvedValue(
+      failure("generation-changed", "Document was restored") as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    type("New comment", "Hello");
+    await click("Comment");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This document was restored. Select the text again.",
+    );
+    expect(screen.getByRole("textbox", { name: "New comment" })).toHaveValue(
+      "Hello",
+    );
+  });
+
+  it("does not send before the page knows its generation", async () => {
+    mockSave("editor");
+    generation = null;
+    anchor.current = SELECTION;
+    render(<Harness />);
+    await openPanel();
+    type("New comment", "Hello");
+    await click("Comment");
+
+    expect(documentCommentThreadCreateAction).not.toHaveBeenCalled();
+    expect(screen.getByText(/Still connecting/u)).toBeVisible();
+  });
+
+  it("refuses an empty body without a request", async () => {
+    mockSave("editor");
+    anchor.current = SELECTION;
+    render(<Harness />);
+    await openPanel();
+    type("New comment", "   ");
+    await click("Comment");
+
+    expect(documentCommentThreadCreateAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeVisible();
+  });
+});
+
+describe("the buttons follow the roles", () => {
+  const mine = makeThread(1, { author: ADA, body: "My thread" });
+  const theirs = makeThread(2, { author: ALAN, body: "Their thread" });
+
+  const threadOf = (name: RegExp): HTMLElement => {
+    return screen.getByRole("article", { name });
+  };
+
+  it("a viewer replies and comments but sees no Edit or Delete on another's comment and cannot resolve it", async () => {
+    mockSave("viewer");
+    mockAllThreads([theirs]);
+    render(<Harness />);
+    await openPanel();
+
+    const thread = threadOf(/Quote 2/u);
+
+    expect(within(thread).getByRole("textbox")).toBeVisible();
+    expect(
+      within(thread).queryByRole("button", { name: /Options for/u }),
+    ).toBeNull();
+    expect(
+      within(thread).queryByRole("button", { name: "Resolve" }),
+    ).toBeNull();
+  });
+
+  it("a viewer edits, deletes and resolves a thread of their own", async () => {
+    mockSave("viewer");
+    mockAllThreads([mine]);
+    render(<Harness />);
+    await openPanel();
+
+    const thread = threadOf(/Quote 1/u);
+
+    expect(
+      within(thread).getByRole("button", { name: "Options for You's comment" }),
+    ).toBeVisible();
+    expect(
+      within(thread).getByRole("button", { name: "Resolve" }),
+    ).toBeVisible();
+  });
+
+  it("an editor resolves another's thread but cannot delete or edit it", async () => {
+    mockSave("editor");
+    mockAllThreads([theirs]);
+    vi.mocked(documentCommentResolveAction).mockResolvedValue(
+      success({ ...theirs, status: "resolved", version: 2 }) as never,
+    );
+    render(<Harness />);
+    await openPanel();
+
+    const thread = threadOf(/Quote 2/u);
+
+    expect(
+      within(thread).queryByRole("button", { name: /Options for/u }),
+    ).toBeNull();
+
+    await click("Resolve");
+
+    expect(documentCommentResolveAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      theirs.id,
+    );
+    expect(screen.queryByRole("article", { name: /Quote 2/u })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Thread resolved.");
+  });
+
+  it("the owner may delete any comment, and the first one is the thread", async () => {
+    mockSave("owner");
+    mockAllThreads([theirs]);
+    vi.mocked(documentCommentDeleteAction).mockResolvedValue({
+      status: "success",
+      data: null,
+    });
+    render(<Harness />);
+    await openPanel();
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Options for Alan Turing's comment" }),
+      { button: 0, ctrlKey: false },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete thread" }),
+    );
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    expect(dialog).toHaveTextContent("The thread and all its replies");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete thread" }),
+    );
+    await flush();
+
+    expect(documentCommentDeleteAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      theirs.id,
+      theirs.firstComment.id,
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("the author deletes their first comment only while nobody replied", async () => {
+    const replied = makeThread(1, {
+      author: ADA,
+      replies: [makeComment(150, "Reply", ALAN)],
+    });
+
+    mockSave("viewer");
+    mockAllThreads([replied]);
+    render(<Harness />);
+    await openPanel();
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Options for You's comment" }),
+      { button: 0, ctrlKey: false },
+    );
+
+    expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: /Delete/u })).toBeNull();
+  });
+
+  it("shows 'Deleted user', '(edited)' and keeps the text as plain pre-wrapped text", async () => {
+    const plain = makeThread(1, {
+      author: null,
+      body: "<b>not html</b>\nsecond line",
+    });
+    const odd = {
+      ...plain,
+      firstComment: {
+        ...plain.firstComment,
+        editedAt: "2026-11-02T10:00:00.000Z",
+      },
+    };
+
+    mockSave("viewer");
+    mockAllThreads([odd]);
+    render(<Harness />);
+    await openPanel();
+
+    expect(screen.getByText("Deleted user")).toBeVisible();
+
+    const body = screen.getByText(/not html/u);
+
+    expect(body.tagName).toBe("P");
+    expect(body.className).toContain("whitespace-pre-wrap");
+    expect(body.querySelector("b")).toBeNull();
+    expect(screen.getByText(/\(edited\)/u)).toBeVisible();
+  });
+
+  it("explains a server refusal in the thread", async () => {
+    mockSave("editor");
+    mockAllThreads([theirs]);
+    vi.mocked(documentCommentResolveAction).mockResolvedValue(
+      failure("forbidden", "You cannot resolve this thread") as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    await click("Resolve");
+
+    expect(
+      within(threadOf(/Quote 2/u)).getByText("You cannot resolve this thread"),
+    ).toBeVisible();
+    // The thread stays: a 403 of a write is not lost access.
+    expect(threadOf(/Quote 2/u)).toBeVisible();
+  });
+
+  it("reopens from the resolved tab", async () => {
+    const resolved = makeThread(3, { status: "resolved" });
+
+    mockSave("owner");
+    mockAllThreads([resolved]);
+    vi.mocked(documentCommentReopenAction).mockResolvedValue(
+      success({ ...resolved, status: "open", version: 2 }) as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Resolved" }), {
+      button: 0,
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Resolved" }));
+    await flush();
+
+    expect(documentCommentsListAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      "resolved",
+      undefined,
+    );
+    expect(screen.getByText(/Reopen the thread to reply/u)).toBeVisible();
+
+    await click("Reopen");
+
+    expect(documentCommentReopenAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      resolved.id,
+    );
+  });
+});
+
+describe("replies and edits", () => {
+  const thread = makeThread(1, { author: ALAN });
+
+  it("a refusal for a limit stays in the thread with the text kept", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+    vi.mocked(documentCommentReplyAction).mockResolvedValue(
+      failure("comment-limit", "This thread has 100 comments") as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    type(/Reply to the thread/u, "One more");
+    await click("Reply");
+
+    expect(screen.getByText("This thread has 100 comments")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: /Reply to the thread/u }),
+    ).toHaveValue("One more");
+  });
+
+  it("adds the reply from the answer and keeps focus in the field", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+
+    const answered = {
+      ...thread,
+      version: 2,
+      commentCount: 2,
+      comments: [thread.firstComment, makeComment(150, "Thanks", ADA)],
+    };
+
+    vi.mocked(documentCommentReplyAction).mockResolvedValue(
+      success(answered) as never,
+    );
+    render(<Harness />);
+    await openPanel();
+
+    const field = screen.getByRole("textbox", { name: /Reply to the thread/u });
+
+    field.focus();
+    type(/Reply to the thread/u, "Thanks");
+    await click("Reply");
+
+    expect(screen.getByText("Thanks")).toBeVisible();
+    expect(field).toHaveValue("");
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("edits one's own comment", async () => {
+    const mineThread = makeThread(1, { author: ADA, body: "Typo" });
+
+    mockSave("viewer");
+    mockAllThreads([mineThread]);
+    vi.mocked(documentCommentEditAction).mockResolvedValue(
+      success({
+        ...mineThread,
+        version: 2,
+        firstComment: { ...mineThread.firstComment, body: "Fixed" },
+        comments: [{ ...mineThread.firstComment, body: "Fixed" }],
+      }) as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Options for You's comment" }),
+      { button: 0, ctrlKey: false },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+
+    expect(screen.getByRole("textbox", { name: "Edit comment" })).toHaveValue(
+      "Typo",
+    );
+    // An edit left as it began is no unsent text.
+    expect(setHasUnsentCommentText).not.toHaveBeenCalledWith(true);
+
+    type("Edit comment", "Fixed");
+    expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(true);
+    await click("Save");
+
+    expect(documentCommentEditAction).toHaveBeenCalledWith(
+      DOCUMENT_ID,
+      mineThread.id,
+      mineThread.firstComment.id,
+      { body: "Fixed" },
+    );
+    expect(screen.getByText("Fixed")).toBeVisible();
+    expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(false);
+  });
+
+  it("keeps unsent text when the panel is closed and opened again", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+    render(<Harness />);
+    await openPanel();
+    type(/Reply to the thread/u, "Draft reply");
+    await click("Close");
+
+    expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(true);
+
+    await openPanel();
+
+    expect(
+      screen.getByRole("textbox", { name: /Reply to the thread/u }),
+    ).toHaveValue("Draft reply");
+  });
+
+  it("loads the hidden comments of a long thread on request", async () => {
+    const long = makeThread(1, {
+      replies: [
+        makeComment(150, "Second", ADA),
+        makeComment(160, "Third", ADA),
+      ],
+    });
+
+    mockSave("viewer");
+    vi.mocked(documentCommentsListAction).mockResolvedValue(listOf([long]));
+    vi.mocked(documentCommentThreadGetAction).mockResolvedValue(
+      success({ ...long, version: 1 }) as never,
+    );
+    render(<Harness />);
+    await openPanel();
+
+    expect(screen.queryByText("Second")).toBeNull();
+
+    // Same version, so the summary is replaced only when the answer is newer:
+    // the detail of the same version is not applied over a summary of it.
+    vi.mocked(documentCommentThreadGetAction).mockResolvedValue(
+      success({ ...long, version: 2 }) as never,
+    );
+    await click("Show 2 more comments");
+
+    expect(screen.getByText("Second")).toBeVisible();
+    expect(screen.getByText("Third")).toBeVisible();
+  });
+});
+
+describe("live updates", () => {
+  const thread = makeThread(1, { author: ALAN, version: 3 });
+
+  it("ignores a notice that is not newer and reads a newer one", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+    render(<Harness />);
+    await openPanel();
+
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: thread.id, version: 3, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(documentCommentThreadGetAction).not.toHaveBeenCalled();
+
+    // The answer is older than what is held: not applied.
+    vi.mocked(documentCommentThreadGetAction).mockResolvedValue(
+      success({
+        ...thread,
+        version: 2,
+        firstComment: { ...thread.firstComment, body: "Old" },
+        comments: [{ ...thread.firstComment, body: "Old" }],
+      }) as never,
+    );
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: thread.id, version: 4, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(documentCommentThreadGetAction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Old")).toBeNull();
+    expect(screen.getByText("First comment")).toBeVisible();
+
+    vi.mocked(documentCommentThreadGetAction).mockResolvedValue(
+      success({
+        ...thread,
+        version: 4,
+        firstComment: { ...thread.firstComment, body: "Newer" },
+        comments: [{ ...thread.firstComment, body: "Newer" }],
+      }) as never,
+    );
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: thread.id, version: 5, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(screen.getByText("Newer")).toBeVisible();
+  });
+
+  it("removes a thread whose notice says deleted, or whose read is a 404", async () => {
+    const other = makeThread(2, { author: ALAN });
+
+    mockSave("viewer");
+    vi.mocked(documentCommentsListAction).mockResolvedValue(
+      listOf([thread, other]),
+    );
+    render(<Harness />);
+    await openPanel();
+
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: thread.id, version: 4, deleted: true },
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole("article", { name: /Quote 1/u })).toBeNull();
+
+    vi.mocked(documentCommentThreadGetAction).mockResolvedValue(
+      failure("not-found") as never,
+    );
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: other.id, version: 9, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(screen.queryByRole("article", { name: /Quote 2/u })).toBeNull();
+    expect(screen.getByText("No open comments.")).toBeVisible();
+  });
+
+  it("reads everything again after a sync", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+    render(<Harness />);
+    await openPanel();
+    expect(screen.getByRole("article", { name: /Quote 1/u })).toBeVisible();
+
+    const added = makeThread(2, { author: ALAN });
+
+    mockAllThreads([thread, added]);
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(screen.getByRole("article", { name: /Quote 2/u })).toBeVisible();
+  });
+
+  it("drops an answer that comes back after the panel closed", async () => {
+    mockSave("viewer");
+
+    const late = createDeferred<ReturnType<typeof listOf>>();
+
+    vi.mocked(documentCommentsListAction).mockReturnValueOnce(
+      late.promise as never,
+    );
+    render(<Harness />);
+    await openPanel();
+    await click("Close");
+
+    mockAllThreads([]);
+    await openPanel();
+
+    await act(async () => {
+      late.resolve(listOf([makeThread(7, { author: ALAN })]));
+      await late.promise;
+    });
+    await flush();
+
+    expect(screen.queryByRole("article", { name: /Quote 7/u })).toBeNull();
+  });
+
+  it("shows 'You no longer have access' and clears what was loaded on a 404 or 403", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+    render(<Harness />);
+    await openPanel();
+    expect(screen.getByRole("article", { name: /Quote 1/u })).toBeVisible();
+
+    vi.mocked(documentCommentsListAction).mockResolvedValue(
+      failure("forbidden") as never,
+    );
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You no longer have access",
+    );
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+
+  it("clears the panel when the connection ends for good", async () => {
+    mockSave("viewer");
+    mockAllThreads([thread]);
+
+    const view = render(<Harness />);
+
+    await openPanel();
+    expect(screen.getByRole("article", { name: /Quote 1/u })).toBeVisible();
+
+    mockSave("viewer", "access-revoked");
+    view.rerender(<Harness />);
+
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Comments/u })).toBeNull();
+  });
+});

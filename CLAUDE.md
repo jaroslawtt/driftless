@@ -22,7 +22,7 @@ on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
 off by default.
 
-Document comments (comments on selected text, replies, resolve, a panel; the storage, the HTTP API and the live notice exist, "Comments storage and API" and "Real-time editing" below, the panel is not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
+Document comments (comments on selected text, replies, resolve, a panel; the storage, the HTTP API, the live notice and the panel exist, "Comments storage and API", "Real-time editing" and "Comments panel" below; the highlights of the anchors in the text, ordering by position and "Detached" are ticket comments/05) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
 
 History routes are mounted under `/documents/:id/versions`:
 
@@ -299,6 +299,82 @@ room registry with `setChangeListener` since ticket 03, which sends the
 `COMMENTS` room notice, "Real-time editing" below; a throwing listener is logged with
 `toSafeLogEntry` and changes no answer). Answers carry `author: { id,
 fullName } | null`, never an email.
+
+Comments panel (ADR-0019; ticket comments/04;
+`frontend/src/_pages/document-editor/libs/components/document-comments-panel/`,
+`frontend/src/packages/document-comments/`). The top bar has a "Comments"
+button (`DocumentCommentsButton`, after "Version history", a speech-bubble
+icon, named "Comments, 3 open" once the open threads were read; `title`
+names the shortcut, Ctrl/Cmd-Alt-M, and says why no thread starts without a
+selection). It is for every role, a viewer included, and absent on a draft, in
+Trash and once the connection ended for good (`signed-out`,
+`session-changed`, `access-revoked`, `deleted`, `trashed`). The state lives in
+`DocumentCommentsProvider`, inside `DocumentSaveProvider` on a stored
+document's page: the threads (`useDocumentComments`), whether the panel is
+open, the thread being started and every text typed and not sent. It never
+unmounts on a status change (the editor below would remount); it only turns
+its context to null and drops everything, and an answer still out lands
+nowhere (an epoch, as in the history panel). The workspace gives it its
+editor (`useRegisterCommentsEditor`). A click or the shortcut opens the panel
+and, when the selection can carry a thread, starts one: `getCommentAnchor`
+(`libs/helpers/`, imported from its own file, not the barrel: it loads
+y-tiptap) turns the selection into two Yjs relative positions
+(`absolutePositionToRelativePosition` over y-tiptap's `ySyncPluginKey` state,
+`encodeRelativePosition`, standard base64) and the quote (the text on one
+line, control characters dropped, at most 200 code points cut on a grapheme
+with an ellipsis); an empty selection, one in or reaching the document's
+title, one with no text and an editor without the Yjs binding give `null`.
+Without a selection the button only opens the panel to read. The panel is an
+`aside` "Comments" beside the text from 1024px (the workspace's scroll area
+and the panel share a row) and a shadcn `Sheet` below it. Tabs "Open" (every
+open thread, oldest first: ordering by position is ticket 05) and
+"Resolved" (pages of the server's size, "Load older", read when the tab is
+first opened). A thread shows the quote, its comments (full name, "You",
+"Deleted user", `getRelativeTimeLabel`, "(edited)"), `white-space:
+pre-wrap` text (never HTML), "Show N more comments" for a summary whose
+other comments are not loaded (the list carries only the first one, the
+thread is read on demand), a reply box, "Resolve" / "Reopen" (owner, editor,
+the thread's author), and for a comment's author "Edit" and "Delete" (the
+owner may delete any; the first comment is the thread: "Delete thread",
+the owner's, or its author's while nobody replied) behind an `AlertDialog`.
+The buttons follow ADR-0019's rules, and a refusal the server still makes
+(403 on a write, a limit, `thread-resolved`) is shown in the thread or the
+field, with the text kept; a 404 of a thread removes it. A field is
+`aria-disabled` and read-only while its call is out; success is shown only
+from the server's answer (the thread is added from it, version rule below)
+and spoken in a polite `role="status"` line; focus goes to the new thread, to
+the field after a reply, to the thread after an edit and to the panel's
+heading after a deletion or a resolve. The text of every field lives in the
+provider, so closing the panel loses nothing, and `beforeunload` asks while
+any holds text nobody sent (`DocumentSave.setHasUnsentCommentText`; an edit
+left as it began is not text; the Reload without a prompt still goes
+through). The `requestId` of a new thread or a reply is made with its draft
+and kept until the call is answered for good, so "Try again" after an
+unknown outcome (`unreachable`) repeats the same request and makes at most
+one comment; `operation-conflict` makes a new one. A new thread carries the
+page's `generation` (`DocumentSave.getGeneration`, the one the Y.Doc
+belongs to); before the first ticket named it nothing is sent, and
+`generation-changed` says "This document was restored. Select the text
+again." Live updates: the hook subscribes with `subscribeToComments`; a
+notice reads that thread (`GET`) unless the held version is not older, a
+thread is applied only when its `version` is greater than the held one (so
+a late answer or an old notice never undoes a newer state), a deleted
+notice or a 404 removes it, every sync (the first and after a reconnect)
+and the opening of the panel read the open threads whole (and the resolved
+ones if their tab was opened), and what the answer no longer holds is
+removed. The button's count therefore needs no open panel; closing the
+panel drops answers still out and reads the open threads again. A 404 or 403
+of a read drops everything and the panel says "You no longer have access to
+this document's comments." The actions
+(`documentCommentsListAction`, `…ThreadGetAction`, `…ThreadCreateAction`,
+`…ReplyAction`, `…EditAction`, `…DeleteAction`, `…ResolveAction`,
+`…ReopenAction`) go through `requestDocumentComments`, which checks the ids
+as UUIDs, the body with the shared schemas and the answer with the shared
+response schema, and maps 403, 404, 413/422, 429 and the `code` of a 409 to
+`DocumentCommentsFailure` (`forbidden`, `not-found`, `invalid`,
+`rate-limited`, `generation-changed`, `thread-limit`, `total-limit`,
+`comment-limit`, `thread-resolved`, `operation-conflict`); a call that never
+reached the backend is `unreachable`, whose outcome is unknown.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

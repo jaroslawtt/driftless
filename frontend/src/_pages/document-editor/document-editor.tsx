@@ -6,6 +6,7 @@ import { type FC } from "react";
 import {
   AbandonedLocalCopy,
   CollaborativeDocumentWorkspace,
+  DocumentCommentsProvider,
   DocumentSaveProvider,
   DraftDocumentProvider,
   DraftDocumentTitle,
@@ -125,52 +126,54 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       isTrashed={isTrashed}
       isArchived={document.archivedAt !== null}
     >
-      <div className="flex h-svh overflow-hidden bg-background">
-        <AppSidebar
-          userId={userId}
-          fullName={fullName}
-          email={email}
-          signOutAction={userSignOutAction}
-          sessionUserAction={userSessionAction}
-        >
-          <RecentDocumentsNav
-            current={{
-              kind: "document",
-              id: document.id,
-              href: getDocumentPath(document.id),
-              title: document.title,
-              editedLabel: recentLabel,
-            }}
-            documents={recentDocuments}
-          />
-        </AppSidebar>
-        <main className="flex min-w-0 flex-1 flex-col">
-          <EditorTopBar title={document.title} isTrashed={isTrashed} />
-          {document.trashedAt === null ? (
-            <CollaborativeDocumentWorkspace
-              title={document.title}
-              editedLabel={editedLabel}
-              createdLabel={createdLabel}
-              content={document.content}
+      <DocumentCommentsProvider isDisabled={isTrashed}>
+        <div className="flex h-svh overflow-hidden bg-background">
+          <AppSidebar
+            userId={userId}
+            fullName={fullName}
+            email={email}
+            signOutAction={userSignOutAction}
+            sessionUserAction={userSessionAction}
+          >
+            <RecentDocumentsNav
+              current={{
+                kind: "document",
+                id: document.id,
+                href: getDocumentPath(document.id),
+                title: document.title,
+                editedLabel: recentLabel,
+              }}
+              documents={recentDocuments}
             />
-          ) : (
-            <>
-              <TrashedDocumentBanner
-                documentId={document.id}
-                title={document.title}
-                deletionLabel={getTrashDeletionLabel(document.trashedAt, now)}
-              />
-              <PendingDocumentWorkspace
+          </AppSidebar>
+          <main className="flex min-w-0 flex-1 flex-col">
+            <EditorTopBar title={document.title} isTrashed={isTrashed} />
+            {document.trashedAt === null ? (
+              <CollaborativeDocumentWorkspace
                 title={document.title}
                 editedLabel={editedLabel}
                 createdLabel={createdLabel}
                 content={document.content}
-                isEditable={false}
               />
-            </>
-          )}
-        </main>
-      </div>
+            ) : (
+              <>
+                <TrashedDocumentBanner
+                  documentId={document.id}
+                  title={document.title}
+                  deletionLabel={getTrashDeletionLabel(document.trashedAt, now)}
+                />
+                <PendingDocumentWorkspace
+                  title={document.title}
+                  editedLabel={editedLabel}
+                  createdLabel={createdLabel}
+                  content={document.content}
+                  isEditable={false}
+                />
+              </>
+            )}
+          </main>
+        </div>
+      </DocumentCommentsProvider>
     </DocumentSaveProvider>
   );
 };

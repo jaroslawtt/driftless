@@ -1,5 +1,6 @@
 export { AbandonedLocalCopy } from "./abandoned-local-copy/abandoned-local-copy";
 export { CollaborativeDocumentWorkspace } from "./collaborative-document-workspace/collaborative-document-workspace";
+export { DocumentCommentsProvider } from "./document-comments-panel/document-comments-provider";
 export { DocumentSaveProvider } from "./document-save-provider/document-save-provider";
 export {
   DocumentWorkspace,
