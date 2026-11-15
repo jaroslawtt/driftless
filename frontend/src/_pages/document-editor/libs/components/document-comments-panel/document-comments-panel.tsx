@@ -416,7 +416,10 @@ const DocumentCommentsPanel: FC = () => {
         comments.setOpen(next);
       }}
     >
-      <SheetContent className="w-full gap-0 p-0 sm:max-w-[420px]">
+      <SheetContent
+        aria-labelledby={PANEL_HEADING_ID}
+        className="w-full gap-0 p-0 sm:max-w-[420px]"
+      >
         <CommentsPanelContent comments={comments} isSheet />
       </SheetContent>
     </Sheet>
