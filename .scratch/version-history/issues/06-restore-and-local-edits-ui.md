@@ -57,15 +57,23 @@ Source: запрос владельца 2026-11-08; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] Только разрешённая роль подтверждает восстановление выбранного состояния.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Повтор и сетевой сбой не создают повторную замену; stale confirmation явен.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Живые клиенты получают согласованный результат по ADR и корректный Undo.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Неподтверждённая локальная работа не стирается и не смешивается молча;
   доступен предусмотренный путь сохранения копии.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Отзыв доступа, смена документа и выход не оставляют старый preview/подключение.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Проверены Cancel и подтверждённый Sign out: отмена сохраняет копии,
   подтверждение стирает их во всех вкладках согласно ADR-0014.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 - [ ] Есть проверки нескольких клиентов, интерфейса и регрессий;
   документация и штатные проверки имеют записанные результаты.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e1b396be19a97b40a0630f144a29feb621c900fe
 
 ## Результат
 
