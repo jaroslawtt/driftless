@@ -2,6 +2,7 @@
 
 Type: task
 Status: ready-for-review 2026-11-15T21:30Z
+PR: #136
 Branch: spaces/02
 Blocked by: 01
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
