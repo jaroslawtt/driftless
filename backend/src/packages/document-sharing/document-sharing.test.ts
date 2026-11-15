@@ -1043,6 +1043,8 @@ describe("DocumentSharingService and its access listener (ticket collaboration/0
         deleteLink: async () => {},
         deleteMember: async (member) => {
           deleted.push(member);
+
+          return null;
         },
         findLink: async () => null,
         findLinkDocument: async () => null,

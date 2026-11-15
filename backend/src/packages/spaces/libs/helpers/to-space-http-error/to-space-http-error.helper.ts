@@ -7,7 +7,8 @@ import { HttpError } from "~/libs/exceptions/exceptions";
 const CODES = new Set<string>(Object.values(SpaceErrorCode));
 
 // The answer of ADR-0020, decision 6, for a SpaceError: 404 `{ message }` for
-// a space or folder the caller does not own, 409 `{ code, message }` for a
+// a space or folder the caller has no access to (403 for a member who tries
+// the owner's action), 409 `{ code, message }` for a
 // limit or a space that is not empty. HttpError answers `{ message }` only, so
 // the 409 goes through Hono's HTTPException, which the server application
 // lets through as it is. Any other error is returned unchanged.
@@ -29,7 +30,8 @@ const toSpaceHttpError = (error: unknown): unknown => {
   return new HttpError({
     cause: error,
     message: error.message,
-    status: HttpCode.NOT_FOUND,
+    status:
+      error.code === "forbidden" ? HttpCode.FORBIDDEN : HttpCode.NOT_FOUND,
   });
 };
 

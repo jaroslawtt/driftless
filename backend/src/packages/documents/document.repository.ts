@@ -33,6 +33,7 @@ import {
   ensureDocumentBaseline,
 } from "../document-versions/document-versions";
 import { spaceFolderModel } from "../spaces/space-folder.model";
+import { spaceMemberModel } from "../spaces/space-member.model";
 import { spaceModel } from "../spaces/space.model";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
@@ -165,11 +166,16 @@ const spaceOf = ({
 };
 
 // The joins that bring `spaceColumns`: the caller's space of the row, then
-// its folder.
+// its folder. The caller's: one they own or are a member of (ADR-0020,
+// "Что видит кто"). A user who is only a member of the document has no
+// `space_members` row and sees `null`.
 const ownSpaceOf = (userId: string): SQL | undefined => {
   return and(
     eq(spaceModel.id, documentModel.spaceId),
-    eq(spaceModel.ownerId, userId),
+    or(
+      eq(spaceModel.ownerId, userId),
+      sql`exists (select 1 from ${spaceMemberModel} where ${spaceMemberModel.spaceId} = ${spaceModel.id} and ${spaceMemberModel.userId} = ${userId})`,
+    ),
   );
 };
 
@@ -285,20 +291,20 @@ const containing = (text: string): string => {
 // `50%`, and the rows with no vector before the backfill. The trigram
 // indexes serve the `ILIKE` branch for the patterns they served; no new one
 // is added.
-const listFiltersOf = (
-  { edited, folder, q, space, title }: DocumentListFilters,
-  userId: string,
-): SQL[] => {
+const listFiltersOf = ({
+  edited,
+  folder,
+  q,
+  space,
+  title,
+}: DocumentListFilters): SQL[] => {
   const conditions: SQL[] = [];
 
-  // The place filter (ADR-0020, decision 3): the caller's own documents
-  // there. A space of someone else matches nothing of the caller's, so a
-  // member learns nothing of the space their document stands in.
+  // The place filter (ADR-0020, decision 3): the documents of the space the
+  // caller may list, which the service checked (owner or member). The list's
+  // access condition still decides which of them are theirs to see.
   if (space !== undefined) {
-    conditions.push(
-      eq(documentModel.spaceId, space),
-      eq(documentModel.ownerId, userId),
-    );
+    conditions.push(eq(documentModel.spaceId, space));
   }
 
   if (folder !== undefined) {
@@ -822,7 +828,7 @@ class DocumentRepository implements Pick<
         and(
           listedFor(scope, userId),
           LIST_STATE[scope],
-          ...listFiltersOf(filters, userId),
+          ...listFiltersOf(filters),
         ),
       )
       .orderBy(...listOrderOf(sort, filters.q))
@@ -886,7 +892,7 @@ class DocumentRepository implements Pick<
         and(
           listedFor(scope, userId),
           LIST_STATE[scope],
-          ...listFiltersOf(filters, userId),
+          ...listFiltersOf(filters),
         ),
       );
 
@@ -979,6 +985,23 @@ class DocumentRepository implements Pick<
           inArray(documentModel.id, [...ids]),
           eq(documentModel.ownerId, ownerId),
           pending,
+        ),
+      );
+  }
+
+  // The owner's documents among `ids` with the space each stands in, read
+  // with no lock: a move uses it to choose the spaces it locks first.
+  public async findOwnedPlaces(
+    { ids, ownerId }: { ids: readonly string[]; ownerId: string },
+    executor: DatabaseExecutor,
+  ): Promise<{ id: string; spaceId: null | string }[]> {
+    return await executor
+      .select({ id: documentModel.id, spaceId: documentModel.spaceId })
+      .from(documentModel)
+      .where(
+        and(
+          inArray(documentModel.id, [...ids]),
+          eq(documentModel.ownerId, ownerId),
         ),
       );
   }

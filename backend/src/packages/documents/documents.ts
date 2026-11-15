@@ -5,12 +5,13 @@ import { TrashPurgeRule } from "./libs/constants/constants";
 import { DocumentTrashPurger } from "./libs/packages/trash-purger/trash-purger";
 import { database } from "~/libs/packages/database/database";
 import { sessionPlugin } from "~/packages/auth/auth";
-import { spaceRepository } from "~/packages/spaces/spaces";
+import { spaceAccessService, spaceRepository } from "~/packages/spaces/spaces";
 
 const documentRepository = new DocumentRepository(database.client);
 const documentService = new DocumentService({
   database,
   documentRepository,
+  spaceAccessService,
   spaceRepository,
 });
 const documentController = new DocumentController({

@@ -1,11 +1,19 @@
 import { SpaceErrorCode } from "@shared/index";
 
-type SpaceErrorKind = "folder-not-found" | "not-found";
+type SpaceErrorKind =
+  | "folder-not-found"
+  | "forbidden"
+  | "link-not-found"
+  | "member-not-found"
+  | "not-found";
 
 type SpaceRefusal = (typeof SpaceErrorCode)[keyof typeof SpaceErrorCode];
 
 const messages = {
   "folder-not-found": "Folder not found",
+  forbidden: "You do not have permission to do this with the space",
+  "link-not-found": "Share link not found",
+  "member-not-found": "Member not found",
   "not-found": "Space not found",
   [SpaceErrorCode.SPACE_LIMIT]: "You have the most spaces; delete one first",
   [SpaceErrorCode.FOLDER_LIMIT]:

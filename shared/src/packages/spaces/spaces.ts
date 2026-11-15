@@ -1,5 +1,6 @@
 export {
   SpaceErrorCode,
+  SpaceLinksApiPath,
   SpaceRule,
   SpacesApiPath,
 } from "./libs/constants/constants";
@@ -9,9 +10,14 @@ export {
   spaceFolderCreateValidationSchema,
   spaceFolderRenameValidationSchema,
   spaceFolderValidationSchema,
+  spaceLinkJoinValidationSchema,
   spaceListValidationSchema,
+  spaceMemberValidationSchema,
   spaceNameValidationSchema,
   spaceRenameValidationSchema,
+  spaceRoleUpdateValidationSchema,
+  spaceSharingValidationSchema,
+  spaceShareLinkValidationSchema,
   spaceValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 export {
@@ -22,6 +28,11 @@ export {
   type SpaceFolderCreateRequestDto,
   type SpaceFolderDto,
   type SpaceFolderRenameRequestDto,
+  type SpaceLinkJoinResponseDto,
   type SpaceListResponseDto,
+  type SpaceMemberResponseDto,
   type SpaceRenameRequestDto,
+  type SpaceRoleUpdateRequestDto,
+  type SpaceSharingResponseDto,
+  type SpaceShareLinkResponseDto,
 } from "./libs/types/types";

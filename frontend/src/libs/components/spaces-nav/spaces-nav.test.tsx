@@ -55,6 +55,8 @@ const PLANS: SpaceDto = {
   name: "Plans",
   createdAt: NOW,
   updatedAt: NOW,
+  access: "owner",
+  owner: { fullName: "Ada Lovelace" },
   folders: [
     folder("21111111-1111-4111-8111-111111111111", "Q4"),
     folder("22222222-1111-4111-8111-111111111111", "Roadmap"),
@@ -65,6 +67,8 @@ const NOTES: SpaceDto = {
   name: "Notes",
   createdAt: NOW,
   updatedAt: NOW,
+  access: "owner",
+  owner: { fullName: "Ada Lovelace" },
   folders: [],
 };
 const SPACES = [PLANS, NOTES];
