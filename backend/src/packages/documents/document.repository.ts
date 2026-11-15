@@ -19,6 +19,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   or,
   type SQL,
   sql,
@@ -33,10 +34,16 @@ import {
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
+import { SnippetRule } from "./libs/constants/constants";
 import {
   type DocumentSearchFields,
   getSearchVector,
 } from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
+import { getSearchTsquery } from "./libs/helpers/get-search-tsquery/get-search-tsquery.helper";
+import {
+  SNIPPET_START_MARK,
+  SNIPPET_STOP_MARK,
+} from "./libs/helpers/parse-snippet/parse-snippet.helper";
 import {
   type DocumentLifecycleAction,
   type DocumentListFilters,
@@ -169,11 +176,40 @@ const LIST_ORDER = {
   [DocumentListSort.DELETED_DESC]: [documentModel.trashedAt, desc],
   [DocumentListSort.DELETED_ASC]: [documentModel.trashedAt, asc],
 } satisfies Record<
-  DocumentListSortValue,
+  Exclude<DocumentListSortValue, typeof DocumentListSort.RELEVANCE_DESC>,
   readonly [SQLWrapper, (column: SQLWrapper) => SQL]
 >;
 
-const listOrderOf = (sort: DocumentListSortValue): SQL[] => {
+// `to_tsquery` of the words of `q` (ADR-0018, decision 1), built from the
+// words only: the user's text is a parameter, never an operator. null when
+// `q` has no word.
+const searchQueryOf = (q: string): null | SQL => {
+  const tsquery = getSearchTsquery(q);
+
+  return tsquery === null ? null : sql`to_tsquery('simple', ${tsquery})`;
+};
+
+// `relevance-desc` (ADR-0018, decision 5): the rank of the match, 0 for a
+// row found only by the `ILIKE` branch or with no vector yet, then the edit
+// date and `id`, so equal ranks never swap rows between pages. Without a
+// word in `q` there is no rank and the order is by the edit date.
+const relevanceOrderOf = (q: string | undefined): SQL[] => {
+  const query = q === undefined ? null : searchQueryOf(q);
+  const rank =
+    query === null
+      ? []
+      : [
+          sql`coalesce(ts_rank_cd(${documentModel.searchVector}, ${query}), 0) desc`,
+        ];
+
+  return [...rank, desc(documentModel.updatedAt), desc(documentModel.id)];
+};
+
+const listOrderOf = (sort: DocumentListSortValue, q?: string): SQL[] => {
+  if (sort === DocumentListSort.RELEVANCE_DESC) {
+    return relevanceOrderOf(q);
+  }
+
   const [key, direction] = LIST_ORDER[sort];
 
   return [direction(key), direction(documentModel.id)];
@@ -189,7 +225,13 @@ const containing = (text: string): string => {
 // UTC date in the database's clock, in hours: a day of an interval would
 // follow the session's time zone across a DST change. `title` and `q`
 // match a substring in any case; the GIN trigram indexes on title and
-// excerpt can serve them.
+// excerpt can serve `title`. `q` is the full-text match of its words over
+// the title and the whole text (`search_vector`, GIN index) or, as before,
+// a substring of the title or the excerpt (`ILIKE`, ADR-0018, decision 1):
+// the second branch keeps what was found by a part of a word, `a_b` or
+// `50%`, and the rows with no vector before the backfill. The trigram
+// indexes serve the `ILIKE` branch for the patterns they served; no new one
+// is added.
 const listFiltersOf = ({ edited, q, title }: DocumentListFilters): SQL[] => {
   const conditions: SQL[] = [];
 
@@ -207,7 +249,11 @@ const listFiltersOf = ({ edited, q, title }: DocumentListFilters): SQL[] => {
 
   if (q !== undefined) {
     const pattern = containing(q);
+    const query = searchQueryOf(q);
     const condition = or(
+      query === null
+        ? undefined
+        : sql`${documentModel.searchVector} @@ ${query}`,
       ilike(documentModel.title, pattern),
       ilike(documentModel.excerpt, pattern),
     );
@@ -694,9 +740,38 @@ class DocumentRepository implements Pick<
           ...listFiltersOf(filters),
         ),
       )
-      .orderBy(...listOrderOf(sort))
+      .orderBy(...listOrderOf(sort, filters.q))
       .limit(limit)
       .offset(offset);
+  }
+
+  // The excerpts of the text that matched `q` for the documents of a page
+  // (ADR-0018, decision 7): `ts_headline` marked with U+E000 and U+E001,
+  // by id. Only the ids findOwnedPage returned for the caller, so access is
+  // already settled; a document with no text, or a `q` with no word, has
+  // none. Run in the page's transaction.
+  public async findSnippetHeadlines(
+    { ids, q }: { ids: string[]; q: string },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<Map<string, string>> {
+    const query = searchQueryOf(q);
+
+    if (query === null || ids.length === 0) {
+      return new Map();
+    }
+
+    const options = `StartSel=${SNIPPET_START_MARK}, StopSel=${SNIPPET_STOP_MARK}, MaxFragments=1, MinWords=${SnippetRule.MIN_WORDS}, MaxWords=${SnippetRule.MAX_WORDS}`;
+    const rows = await executor
+      .select({
+        id: documentModel.id,
+        headline: sql<string>`ts_headline('simple', ${documentModel.searchText}, ${query}, ${options})`,
+      })
+      .from(documentModel)
+      .where(
+        and(inArray(documentModel.id, ids), ne(documentModel.searchText, "")),
+      );
+
+    return new Map(rows.map(({ headline, id }) => [id, headline]));
   }
 
   // The rows findOwnedPage pages through with the same filters; with none,

@@ -15,6 +15,7 @@ const DOCUMENT = {
   trashedAt: null,
   owner: { email: "me@example.com", fullName: "Me Myself" },
   access: "owner",
+  snippet: null,
 } as const satisfies DocumentSummaryDto;
 
 describe("getDocumentListItems", () => {

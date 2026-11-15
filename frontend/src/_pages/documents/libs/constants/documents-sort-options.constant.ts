@@ -56,6 +56,13 @@ const DOCUMENTS_SORT_KEYS = {
     heading: "Recently deleted",
     directions: NEWEST_FIRST,
   },
+  // Not offered by any menu or column yet; the other direction does not
+  // exist (getDocumentsSortValue never builds it).
+  relevance: {
+    label: "Relevance",
+    heading: "Best match",
+    directions: NEWEST_FIRST,
+  },
 } as const satisfies Record<DocumentsSortKey, SortKeyOption>;
 
 // The keys the sort menu offers on each tab, in its order: Trash puts
@@ -110,6 +117,11 @@ const DOCUMENTS_SORTS = {
     key: "deleted",
     direction: "asc",
     label: "Deleted, oldest first",
+  },
+  [DocumentListSort.RELEVANCE_DESC]: {
+    key: "relevance",
+    direction: "desc",
+    label: "Relevance",
   },
 } as const satisfies {
   [TSort in DocumentListSortValue]: DocumentsSortParts<TSort> & {

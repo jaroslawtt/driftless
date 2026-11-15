@@ -293,6 +293,7 @@ const getSummary = (
   trashedAt: null,
   owner: { email: "grace@example.com", fullName: "Grace Hopper" },
   access: "owner",
+  snippet: null,
 });
 
 const OTHER_IDS = [

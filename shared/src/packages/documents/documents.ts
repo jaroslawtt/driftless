@@ -50,6 +50,7 @@ export {
   type DocumentRoleUpdateRequestDto,
   type DocumentRoleValue,
   type DocumentSharingResponseDto,
+  type DocumentSnippetDto,
   type DocumentSummaryDto,
   type ShareLinkJoinResponseDto,
   type ShareLinkResponseDto,

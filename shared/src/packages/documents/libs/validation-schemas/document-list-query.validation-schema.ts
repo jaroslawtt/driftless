@@ -59,7 +59,7 @@ const documentListQuery = z
     q: listText.optional(),
     sort: z.enum(DocumentListSort).optional(),
   })
-  .superRefine(({ scope, sort }, context) => {
+  .superRefine(({ q, scope, sort }, context) => {
     // Only a document in Trash has a `trashed_at` to order by.
     if (
       sort !== undefined &&
@@ -69,6 +69,15 @@ const documentListQuery = z
       context.addIssue({
         code: "custom",
         message: "deleted sorts require scope=trashed",
+        path: ["sort"],
+      });
+    }
+
+    // Relevance ranks the match of `q`: with no `q` there is none.
+    if (sort === DocumentListSort.RELEVANCE_DESC && q === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "relevance sort requires q",
         path: ["sort"],
       });
     }

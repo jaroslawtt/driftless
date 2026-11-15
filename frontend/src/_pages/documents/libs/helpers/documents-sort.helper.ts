@@ -1,4 +1,5 @@
 import {
+  DocumentListSort,
   type DocumentListSortValue,
   getDefaultDocumentListSort,
 } from "@shared/index";
@@ -25,7 +26,13 @@ const getDocumentsSortValue = (
   key: DocumentsSortKey,
   direction: DocumentsSortDirection,
 ): DocumentListSortValue => {
-  return `${key}-${direction}`;
+  // Not every key-direction pair is an order (`relevance-asc` is not): the
+  // pair is looked up among the orders, the default one when there is none.
+  return (
+    Object.values(DocumentListSort).find(
+      (sort) => sort === `${key}-${direction}`,
+    ) ?? DocumentListSort.EDITED_DESC
+  );
 };
 
 // The order a column heading picks: the other direction when the list is

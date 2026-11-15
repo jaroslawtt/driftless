@@ -40,10 +40,16 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
       "title-desc",
       "deleted-desc",
       "deleted-asc",
+      "relevance-desc",
     ]);
 
     for (const sort of Object.values(DocumentListSort)) {
-      expect(parse({ scope: "trashed", sort }).data?.sort).toBe(sort);
+      const query =
+        sort === "relevance-desc"
+          ? { q: "plan", scope: "trashed", sort }
+          : { scope: "trashed", sort };
+
+      expect(parse(query).data?.sort).toBe(sort);
     }
 
     for (const sort of ["edited-desc", "created-asc", "title-desc"]) {
@@ -62,6 +68,23 @@ describe("documentListQueryValidationSchema: filters and sort", () => {
     for (const sort of ["", "edited", "title-up", "Edited-desc"]) {
       expect(parse({ sort }).success).toBe(false);
     }
+  });
+
+  it("takes relevance-desc only with q, and leaves the default sort alone", () => {
+    expect(parse({ q: "plan", sort: "relevance-desc" }).data?.sort).toBe(
+      "relevance-desc",
+    );
+    expect(
+      parse({ q: "plan", scope: "archived", sort: "relevance-desc" }).success,
+    ).toBe(true);
+    expect(parse({ sort: "relevance-desc" }).success).toBe(false);
+    expect(parse({ title: "plan", sort: "relevance-desc" }).success).toBe(
+      false,
+    );
+    expect(parse({ q: "plan" }).data?.sort).toBeUndefined();
+    expect(getDefaultDocumentListSort(DocumentListScope.ALL)).toBe(
+      "edited-desc",
+    );
   });
 
   it.each(["title", "q"] as const)(
@@ -169,5 +192,53 @@ describe("unfilteredTotal in list answers", () => {
     expect(schema.safeParse({ ...page, unfilteredTotal: 1.5 }).success).toBe(
       false,
     );
+  });
+});
+
+describe("snippet in list answers", () => {
+  const item = {
+    id: "d1",
+    title: "Plan",
+    excerpt: "",
+    version: 1,
+    createdAt: "2026-10-26T10:00:00.000Z",
+    updatedAt: "2026-10-26T10:00:00.000Z",
+    archivedAt: null,
+    trashedAt: null,
+    owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+    access: "owner",
+  };
+  const parsesWith = (snippet: unknown): boolean => {
+    return documentListResponseValidationSchema.safeParse({
+      items: [{ ...item, snippet }],
+      total: 1,
+      unfilteredTotal: 1,
+      page: 1,
+      pageSize: 8,
+    }).success;
+  };
+
+  it("takes null or text with ranges inside it", () => {
+    expect(parsesWith(null)).toBe(true);
+    expect(parsesWith({ text: "a plan here", matches: [[2, 6]] })).toBe(true);
+    expect(parsesWith({ text: "plan", matches: [[0, 4]] })).toBe(true);
+    expect(parsesWith({ text: "plan", matches: [] })).toBe(true);
+  });
+
+  it("refuses a missing snippet and ranges outside the text", () => {
+    expect(
+      documentListResponseValidationSchema.safeParse({
+        items: [item],
+        total: 1,
+        unfilteredTotal: 1,
+        page: 1,
+        pageSize: 8,
+      }).success,
+    ).toBe(false);
+    expect(parsesWith({ text: "plan", matches: [[0, 5]] })).toBe(false);
+    expect(parsesWith({ text: "plan", matches: [[2, 2]] })).toBe(false);
+    expect(parsesWith({ text: "plan", matches: [[3, 2]] })).toBe(false);
+    expect(parsesWith({ text: "plan", matches: [[-1, 2]] })).toBe(false);
+    expect(parsesWith({ text: "plan", matches: [[0.5, 2]] })).toBe(false);
   });
 });
