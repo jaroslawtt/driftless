@@ -1,7 +1,7 @@
 # 03 — Живое уведомление о комментариях через комнату (backend + соединение)
 
 Type: task
-Status: in review 2026-11-15
+Status: done 2026-11-15T16:04Z
 PR: #125
 Branch: comments/03
 Blocked by: 02
@@ -72,11 +72,16 @@ y-websocket-клиентом (`collaboration.test.ts`): `POST` ответа → 
 
 ## Критерии приёмки
 
-- [ ] Изменение ветки через HTTP доходит до всех открытых соединений документа, viewer'ов тоже, без текста и имён.
-- [ ] Старый клиент (без обработчика типа 5) работает как прежде.
-- [ ] `COLLABORATION_PROTOCOL_VERSION` не изменён; строгий режим restore работает как прежде.
-- [ ] Провайдер страницы отдаёт подписку на уведомления и на «перечитать всё».
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
+- [x] Изменение ветки через HTTP доходит до всех открытых соединений документа, viewer'ов тоже, без текста и имён.
+  - evidence: review pass · PR #125 · - - · 48334f2b8b5ce7fd32459ae723f6a6c9c7fe8dbc
+- [x] Старый клиент (без обработчика типа 5) работает как прежде.
+  - evidence: review pass · PR #125 · - - · 48334f2b8b5ce7fd32459ae723f6a6c9c7fe8dbc
+- [x] `COLLABORATION_PROTOCOL_VERSION` не изменён; строгий режим restore работает как прежде.
+  - evidence: review pass · PR #125 · - - · 48334f2b8b5ce7fd32459ae723f6a6c9c7fe8dbc
+- [x] Провайдер страницы отдаёт подписку на уведомления и на «перечитать всё».
+  - evidence: review pass · PR #125 · - - · 48334f2b8b5ce7fd32459ae723f6a6c9c7fe8dbc
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
+  - evidence: review pass · PR #125 · - - · 48334f2b8b5ce7fd32459ae723f6a6c9c7fe8dbc
 
 ## Результат
 
@@ -114,3 +119,14 @@ y-websocket-клиентом (`collaboration.test.ts`): `POST` ответа → 
   синхронизируется и получает ack), `comment-notice.test.ts` в `shared`,
   `create-collaboration-connection.helper.test.ts`, `document-save-provider.test.tsx`.
 - Проверка: `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода в отчёте implementer'а.
+
+Проверка гейта (verify-03, PR #125, VERIFIED на 48334f2):
+
+- Учесть (долг, не переделка): уведомление, пришедшее, пока restore удерживает комнату,
+  отбрасывается (`room-registry.package.ts`, `onCommentThreadChanged`); если restore затем
+  не удался и поколение не сменилось, клиенты не переподключаются, и это изменение ветки
+  они увидят только при следующей синхронизации. Окно узкое; панель (04) может перечитать
+  список при открытии.
+- Отмечено: раскладка байтов сообщения 5 записана дважды (кодирует
+  `yjs-room.package.ts`, разбирает `create-collaboration-connection.helper.ts`, в `shared`
+  только схема); обе стороны прочитаны и совпадают, каждая проверена своим тестом.
