@@ -16,6 +16,9 @@ type YjsRoomLimits = {
   // closes a connection that received nothing for 30 s, and presence is no
   // longer echoed to its author.
   keepAliveInterval: number;
+  // The longest COMMENTS notice (ADR-0019, decision 3: about 60 bytes, no
+  // text); a longer one is not sent.
+  maxCommentNoticeBytes: number;
   // One presence message.
   maxAwarenessBytes: number;
   // Updates a writer sends before its first sync step 2, held until it

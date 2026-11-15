@@ -524,6 +524,89 @@ describe("DocumentSaveProvider: присутствие", () => {
   });
 });
 
+describe("DocumentSaveProvider: уведомления о комментариях (ADR-0019, тикет comments/03)", () => {
+  const notice = {
+    threadId: "00000000-0000-4000-8000-0000000000aa",
+    version: 3,
+    deleted: false,
+  };
+
+  it("подписчик слышит уведомление и «перечитать всё» соединения страницы; после отписки — ничего; без рендера страницы", async () => {
+    const connection = await renderSynced(createRoom());
+    const events: unknown[] = [];
+    const unsubscribe = getPage().subscribeToComments((event) => {
+      events.push(event);
+    });
+    const renders = pages.length;
+
+    act(() => {
+      connection.options.onCommentNotice?.(notice);
+      connection.options.onCommentsResync?.();
+    });
+
+    expect(events).toEqual([{ type: "notice", notice }, { type: "resync" }]);
+    // Состояния React на каждое уведомление нет: страница не перерисована.
+    expect(pages).toHaveLength(renders);
+
+    unsubscribe();
+    act(() => {
+      connection.options.onCommentNotice?.({ ...notice, version: 4 });
+    });
+
+    expect(events).toHaveLength(2);
+  });
+
+  it("слушатель, который бросает, не мешает остальным; подписка стабильна между рендерами", async () => {
+    const connection = await renderSynced(createRoom());
+    const heard: unknown[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    getPage().subscribeToComments(() => {
+      throw new Error("boom");
+    });
+    getPage().subscribeToComments((event) => {
+      heard.push(event);
+    });
+    act(() => {
+      connection.options.onCommentNotice?.(notice);
+    });
+    typeInPage("x");
+
+    expect(heard).toEqual([{ type: "notice", notice }]);
+    expect(error).toHaveBeenCalled();
+    expect(pages.at(-1)?.subscribeToComments).toBe(
+      pages.at(0)?.subscribeToComments,
+    );
+  });
+
+  it("соединение sendAfterLeaving уведомлений не слушает", async () => {
+    useFakeTimeouts();
+
+    const room = createRoom();
+    const page = renderPage();
+
+    await settle();
+
+    const connection = getLastConnection();
+
+    act(() => {
+      connection.sync(room);
+      connection.goOffline();
+    });
+    typeInPage(" world");
+    await settle();
+    page.unmount();
+    await settle();
+
+    const leaving = getLastConnection();
+
+    expect(leaving).not.toBe(connection);
+    expect(leaving.options.onCommentNotice).toBeUndefined();
+    expect(leaving.options.onCommentsResync).toBeUndefined();
+    expect(connection.options.onCommentNotice).toBeDefined();
+  });
+});
+
 describe("DocumentSaveProvider: локальная копия", () => {
   it("правка editor'а без ack создаёт запись с base через секунду; обновление из комнаты дописывается; ack — запись удалена", async () => {
     useFakeTimeouts();

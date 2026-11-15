@@ -6,6 +6,7 @@ import {
   CollaborationProtocol,
   collaborationTicketResponseValidationSchema,
   CollaborationYjsMessageType,
+  documentCommentThreadDetailValidationSchema,
   documentContentToYXmlFragment,
   documentContentValidationSchema,
   encodeCollaborationState,
@@ -24,6 +25,7 @@ import {
   describe,
   expect,
   setSystemTime,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -685,6 +687,152 @@ describe("a Yjs room", () => {
     await waitFor(() => textOf(late.doc).includes("After the link"));
 
     expect(textOf(late.doc)).not.toContain("javascript");
+  });
+});
+
+describe("comment notices (ADR-0019, decision 3; ticket comments/03)", () => {
+  type Notice = { deleted: boolean; threadId: string; version: number };
+
+  // A client that knows type 5, as the page's connection will.
+  const listen = (client: Client): Notice[] => {
+    const notices: Notice[] = [];
+
+    client.provider.messageHandlers[CollaborationYjsMessageType.COMMENTS] = (
+      _encoder,
+      decoder,
+    ) => {
+      const threadId = decoding.readVarString(decoder);
+      const version = decoding.readVarUint(decoder);
+      const flags = decoding.readVarUint(decoder);
+
+      notices.push({ deleted: (flags & 1) === 1, threadId, version });
+    };
+
+    return notices;
+  };
+
+  const position = (): string => {
+    const fragment = new Y.Doc().getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+    return Buffer.from(
+      Y.encodeRelativePosition(
+        Y.createRelativePositionFromTypeIndex(fragment, 0),
+      ),
+    ).toString("base64");
+  };
+
+  const startThread = async (owner: User, documentId: string) => {
+    const response = await request({
+      method: "POST",
+      path: `/documents/${documentId}/comments`,
+      token: owner.token,
+      body: {
+        requestId: crypto.randomUUID(),
+        generation: (await readRow(documentId)).generation,
+        anchor: { start: position(), end: position() },
+        quote: "Plan",
+        body: "First comment",
+      },
+    });
+
+    expect(response.status).toBe(201);
+
+    return documentCommentThreadDetailValidationSchema.parse(
+      await response.json(),
+    );
+  };
+
+  test("a thread's creation, reply and deletion reach every connection of the document, viewer included, and no other document's", async () => {
+    const owner = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+    const otherDocumentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const [a, b, elsewhere] = await Promise.all([
+      connect({ documentId, user: owner }),
+      connect({ documentId, user: viewer }),
+      connect({ documentId: otherDocumentId, user: owner }),
+    ]);
+    const ownerNotices = listen(a);
+    const viewerNotices = listen(b);
+    const elsewhereNotices = listen(elsewhere);
+    const thread = await startThread(owner, documentId);
+
+    await waitFor(
+      () => viewerNotices.length === 1 && ownerNotices.length === 1,
+    );
+
+    expect(viewerNotices).toEqual([
+      { deleted: false, threadId: thread.id, version: thread.version },
+    ]);
+    expect(ownerNotices).toEqual(viewerNotices);
+
+    const replied = await request({
+      method: "POST",
+      path: `/documents/${documentId}/comments/${thread.id}/comments`,
+      token: owner.token,
+      body: { requestId: crypto.randomUUID(), body: "A reply" },
+    });
+
+    expect(replied.status).toBe(201);
+    await waitFor(() => viewerNotices.length === 2);
+
+    expect(viewerNotices[1]).toEqual({
+      deleted: false,
+      threadId: thread.id,
+      version: thread.version + 1,
+    });
+
+    const removed = await request({
+      method: "DELETE",
+      path: `/documents/${documentId}/comments/${thread.id}/comments/${thread.firstComment.id}`,
+      token: owner.token,
+    });
+
+    expect(removed.status).toBe(204);
+    await waitFor(() => viewerNotices.length === 3);
+
+    expect(viewerNotices[2]).toMatchObject({
+      deleted: true,
+      threadId: thread.id,
+    });
+    expect(elsewhereNotices).toEqual([]);
+    expect(a.closes).toEqual([]);
+    expect(b.closes).toEqual([]);
+  });
+
+  test("a client with no handler for type 5 keeps syncing: its edit is accepted and acknowledged, and the others get it", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const [oldClient, other] = await Promise.all([
+      connect({ documentId, user: editor }),
+      connect({ documentId, user: owner }),
+    ]);
+    // y-websocket logs a type it has no handler for and goes on.
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await startThread(owner, documentId);
+      await waitFor(() => logged.mock.calls.length > 0);
+
+      const acks = oldClient.acks.length;
+
+      appendParagraph(oldClient.doc, "After the notice");
+
+      await waitFor(() => textOf(other.doc).includes("After the notice"));
+      await waitFor(() => oldClient.acks.length > acks);
+
+      expect(oldClient.closes).toEqual([]);
+      expect(oldClient.provider.wsconnected).toBe(true);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

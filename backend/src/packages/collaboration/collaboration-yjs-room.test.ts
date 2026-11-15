@@ -8,7 +8,7 @@ import {
   UserValidationRule,
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as awarenessProtocol from "y-protocols/awareness";
@@ -35,6 +35,7 @@ const LIMITS: YjsRoomLimits = {
   awarenessRate: { capacity: 10, rate: 20 },
   keepAliveInterval: 60_000,
   maxAwarenessBytes: 1024,
+  maxCommentNoticeBytes: 64,
   maxQueuedBytes: 64 * 1024,
   maxStateBytes: 256 * 1024,
   queryAwarenessInterval: 5000,
@@ -402,6 +403,130 @@ describe("YjsRoom: a viewer's change (ticket collaboration/05)", () => {
 
     expect(lowered.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
     expect(JSON.stringify(contentOf(reread(room)))).not.toContain("too late");
+  });
+});
+
+describe("YjsRoom: comment notices (ticket comments/03)", () => {
+  const THREAD_ID = "00000000-0000-4000-8000-0000000000aa";
+
+  const readNotice = (message: Uint8Array) => {
+    const decoder = decoding.createDecoder(message);
+
+    return {
+      type: decoding.readVarUint(decoder),
+      threadId: decoding.readVarString(decoder),
+      version: decoding.readVarUint(decoder),
+      flags: decoding.readVarUint(decoder),
+      rest: decoding.hasContent(decoder),
+    };
+  };
+
+  test("every connection gets type 5 with the thread, version and flag; a viewer too; the message is short and has no text", () => {
+    const { room } = createRoom();
+    const editor = join(room, "editor", { userId: "editor" });
+    const viewer = join(room, "viewer", { userId: "viewer" });
+
+    room.announceComment({ deleted: false, threadId: THREAD_ID, version: 7 });
+    room.announceComment({ deleted: true, threadId: THREAD_ID, version: 8 });
+
+    for (const client of [editor, viewer]) {
+      expect(client.inbox.map(readNotice)).toEqual([
+        {
+          flags: 0,
+          rest: false,
+          threadId: THREAD_ID,
+          type: CollaborationYjsMessageType.COMMENTS,
+          version: 7,
+        },
+        {
+          flags: 1,
+          rest: false,
+          threadId: THREAD_ID,
+          type: 5,
+          version: 8,
+        },
+      ]);
+      expect(client.inbox[0]?.length).toBeLessThanOrEqual(64);
+    }
+  });
+
+  test("a connection the room closed gets nothing", () => {
+    const { room } = createRoom();
+    const viewer = join(room, "viewer", { userId: "viewer" });
+    const editor = join(room, "editor", { userId: "editor" });
+
+    // A viewer's change closes it with 4000.
+    room.message(
+      viewer,
+      updateMessage(
+        edit(viewer, (fragment) => {
+          appendParagraph(fragment, "not allowed");
+        }),
+      ),
+    );
+    viewer.inbox.splice(0);
+    editor.inbox.splice(0);
+
+    expect(viewer.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+
+    room.announceComment({ deleted: false, threadId: THREAD_ID, version: 1 });
+
+    expect(viewer.inbox).toEqual([]);
+    expect(editor.inbox).toHaveLength(1);
+  });
+
+  test("a type 5 from a client is ignored: nobody is told, nobody is closed, nothing changes", () => {
+    const { changes, room } = createRoom();
+    const writer = join(room, "editor", { userId: "writer" });
+    const other = join(room, "editor", { userId: "other" });
+    const forged = encoding.createEncoder();
+
+    encoding.writeVarUint(forged, CollaborationYjsMessageType.COMMENTS);
+    encoding.writeVarString(forged, THREAD_ID);
+    encoding.writeVarUint(forged, 99);
+    encoding.writeVarUint(forged, 1);
+    room.message(writer, encoding.toUint8Array(forged));
+
+    expect(writer.closes).toEqual([]);
+    expect(other.inbox).toEqual([]);
+    expect(writer.inbox).toEqual([]);
+    expect(changes).toEqual([]);
+  });
+
+  test("a notice over the size limit is not sent, and logged once without the thread", () => {
+    const { room } = createRoom({ maxCommentNoticeBytes: 10 });
+    const editor = join(room, "editor");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      room.announceComment({ deleted: false, threadId: THREAD_ID, version: 1 });
+      room.announceComment({ deleted: false, threadId: THREAD_ID, version: 2 });
+
+      expect(editor.inbox).toEqual([]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(THREAD_ID);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("the notice does not disturb the sync: an edit after it is accepted and acknowledged", () => {
+    const { changes, room } = createRoom();
+    const editor = join(room, "editor");
+
+    room.announceComment({ deleted: false, threadId: THREAD_ID, version: 1 });
+    editor.inbox.splice(0);
+    room.message(
+      editor,
+      updateMessage(
+        edit(editor, (fragment) => {
+          appendParagraph(fragment, "typed");
+        }),
+      ),
+    );
+
+    expect(deliver(editor)).toEqual([CollaborationYjsMessageType.ACK]);
+    expect(changes).toHaveLength(1);
   });
 });
 

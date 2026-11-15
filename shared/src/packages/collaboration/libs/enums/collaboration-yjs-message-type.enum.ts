@@ -9,6 +9,11 @@ const CollaborationYjsMessageType = {
   AWARENESS: 1,
   QUERY_AWARENESS: 3,
   ACK: 4,
+  // A comment thread changed (ADR-0019, decision 3): the server tells every
+  // connection of the room the thread id, its version and whether it is
+  // gone, never the text. Server to client only; a client that does not know
+  // it skips it, and the server ignores one a client sends.
+  COMMENTS: 5,
 } as const;
 
 export { CollaborationYjsMessageType };

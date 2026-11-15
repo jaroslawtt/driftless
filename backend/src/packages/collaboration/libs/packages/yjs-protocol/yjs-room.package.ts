@@ -3,6 +3,7 @@ import {
   checkYjsDocument,
   COLLABORATION_FRAGMENT_NAME,
   CollaborationCloseCode,
+  type CollaborationCommentNotice,
   type CollaborationUser,
   CollaborationYjsMessageType,
   DocumentAccess,
@@ -244,6 +245,8 @@ class YjsRoom implements ICollaborationRoom {
 
   private readonly onChange: () => void;
 
+  private hasWarnedOfLongNotice = false;
+
   private sanitizedContent: DocumentContent | null = null;
 
   // An upper bound on the size of Y.encodeStateAsUpdate of the document:
@@ -451,6 +454,34 @@ class YjsRoom implements ICollaborationRoom {
     } catch {
       // A message that cannot be read (cut short, a wrong varuint).
       this.close(connection, CollaborationCloseCode.INVALID_CHANGE);
+    }
+  }
+
+  public announceComment(notice: CollaborationCommentNotice): void {
+    const message = encodeMessage((encoder) => {
+      encoding.writeVarUint(encoder, CollaborationYjsMessageType.COMMENTS);
+      encoding.writeVarString(encoder, notice.threadId);
+      encoding.writeVarUint(encoder, notice.version);
+      encoding.writeVarUint(encoder, notice.deleted ? 1 : 0);
+    });
+
+    if (message.length > this.limits.maxCommentNoticeBytes) {
+      if (!this.hasWarnedOfLongNotice) {
+        this.hasWarnedOfLongNotice = true;
+        // Lengths only: nothing of the thread.
+        console.warn("Comment notice not sent: too long", {
+          bytes: message.length,
+          limit: this.limits.maxCommentNoticeBytes,
+        });
+      }
+
+      return;
+    }
+
+    for (const [connection, member] of this.members) {
+      if (!member.isClosed) {
+        connection.send(message);
+      }
     }
   }
 

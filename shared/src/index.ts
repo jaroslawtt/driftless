@@ -71,6 +71,8 @@ export {
   CollaborationApiPath,
   CollaborationCloseCode,
   CollaborationProtocol,
+  type CollaborationCommentNotice,
+  collaborationCommentNoticeValidationSchema,
   type CollaborationTicketRequestDto,
   collaborationTicketRequestValidationSchema,
   type CollaborationTicketResponseDto,

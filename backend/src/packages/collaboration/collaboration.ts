@@ -19,6 +19,7 @@ import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { token } from "~/libs/packages/token/token";
 import { sessionPlugin } from "~/packages/auth/auth";
+import { documentCommentService } from "~/packages/document-comments/document-comments";
 import { documentSharingService } from "~/packages/document-sharing/document-sharing";
 import { documentVersionService } from "~/packages/document-versions/document-versions";
 import {
@@ -55,6 +56,9 @@ documentVersionService.setRestoreCoordinator(collaborationRooms);
 documentService.setLifecycleListener(collaborationRooms);
 // Role changes, removed members and revoked sessions close the connections
 // they end (ADR-0010, decision 10).
+// A changed comment thread is announced to its document's room (ADR-0019,
+// decision 3).
+documentCommentService.setChangeListener(collaborationRooms);
 documentSharingService.setAccessListener(collaborationRooms);
 sessionService.setRevocationListener(collaborationRooms);
 
