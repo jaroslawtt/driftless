@@ -1,7 +1,8 @@
 # 02 — Колонки поиска, индекс, запись и backfill (backend)
 
 Type: task
-Status: open 2026-11-15T00:00Z
+Status: done 2026-11-15T12:21Z
+PR: #112
 Branch: full-text-search/02
 Blocked by: 01
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -40,7 +41,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    правки сгенерированного SQL вручную.
 4. Запись (`searchText`, `searchTextHash` приходят от вызывающего; вектор
    считает SQL: `setweight(to_tsvector('simple', title), 'A') ||
-   setweight(to_tsvector('simple', $searchText), 'C')`):
+setweight(to_tsvector('simple', $searchText), 'C')`):
    - `POST /documents` (`document.service.ts`, `create` и `createForDraft`) и
      restore (`document-version.service.ts`, рядом с
      `getDocumentExcerpt(restored.content)`) всегда пишут `search_text`,
@@ -53,7 +54,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
      `search_text_hash` строки (`CASE`) и при равенстве оставляет колонки как
      есть. Заголовок меняется в той же записи, поэтому при смене `title` вектор
      пересчитывается (от `search_text` строки) независимо от текста.
-   `documentColumns` и списковые выборки `search_text*`/`search_vector` не содержат.
+     `documentColumns` и списковые выборки `search_text*`/`search_vector` не содержат.
 5. Скрипт `pnpm --filter @driftless/backend db:backfill-search-text`
    (`backend/src/scripts/backfill-document-search-text.ts` + helper рядом с
    `libs/helpers/backfill-document-excerpts/`): партии по id, только строки с
@@ -92,16 +93,22 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 
 - [ ] Миграция (из `db:generate`, при нужде `--custom`) добавляет колонки и GIN-индекс; список и ответы документа не изменились.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (documents.test.ts list and document answers carry no search keys) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 - [ ] `POST /documents` и restore всегда пишут текст, вектор и хеш вместе с `content`; комната — только при изменении текста.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (collaboration.test.ts, collaboration-restore.test.ts, documents.test.ts) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 - [ ] Backfill повторяем, не меняет `updated_at` и `version`.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (backfillDocumentSearchText test) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 - [ ] Замеры «до» и «после» на ~955 КБ записаны в PR: неизменный текст как сегодня, изменённый в бюджете ADR.
   - evidence: test-run pass · `pnpm --filter @driftless/backend bench:document-search-write` exit 0, numbers in the ticket result · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 - [ ] Текст до `SEARCH_TEXT_MAX_LENGTH` помещается в `tsvector` без ошибки.
   - evidence: test-run pass · `pnpm --filter @driftless/backend bench:document-search-write` exit 0 (955 KB document, 200000-character text, vector written) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+  - evidence: review pass · PR #112 · - - · bb23c04f91760e46c5473464063d9252341ceae9
 
 ## Результат
 
@@ -132,13 +139,13 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 bench:document-search-write`; «до» — запись без колонок поиска, то есть как
 было; неизменный текст — попеременный замер до/после, чтобы шум БД попадал в оба):
 
-| Запись комнаты | 3 КБ | ~955 КБ |
-| -------------- | ---- | ------- |
-| до | 0,87 мс | 35,1 мс |
-| после, текст не изменился | 0,65 против 0,65 мс (0 %) | 36,0 против 36,8 мс (+0,8 мс, +2 %) |
-| после, первая запись комнаты, текст равен строке | 1,06 мс | 37,0 мс |
-| после, изменился только заголовок | 1,44 мс | 52,6 мс |
-| после, изменился текст | 1,27 мс (до: 0,63) | 55,1 мс (до: 36,6, +18,5 мс) |
+| Запись комнаты                                   | 3 КБ                      | ~955 КБ                             |
+| ------------------------------------------------ | ------------------------- | ----------------------------------- |
+| до                                               | 0,87 мс                   | 35,1 мс                             |
+| после, текст не изменился                        | 0,65 против 0,65 мс (0 %) | 36,0 против 36,8 мс (+0,8 мс, +2 %) |
+| после, первая запись комнаты, текст равен строке | 1,06 мс                   | 37,0 мс                             |
+| после, изменился только заголовок                | 1,44 мс                   | 52,6 мс                             |
+| после, изменился текст                           | 1,27 мс (до: 0,63)        | 55,1 мс (до: 36,6, +18,5 мс)        |
 
 Три запуска попеременного замера на 955 КБ дали +0,1, −0,1 и +0,8 мс. Бюджет ADR
 (≤ +5 % и ≤ +40 мс) выдержан. Точки истории (`bench:document-history`) без
@@ -148,3 +155,15 @@ bench:document-search-write`; «до» — запись без колонок п
 
 Скрипт замера `benchmark-document-search-write.ts` добавлен: существующие
 скрипты запись комнаты на таких данных не измеряли.
+
+Проверка волны (PR #112, VERIFIED, глубина low). Решено без владельца, подтвердить:
+сравнение хеша первой записи комнаты отдельным `SELECT` вместо `CASE` из ADR-0018.
+Заметки проверяющего (не дефекты):
+
+- `SELECT` хеша идёт без блокировки; это безопасно при одном процессе (запись
+  условна по `generation`, backfill — по `version` и пустому хешу). При нескольких
+  процессах backend пересмотреть.
+- Точка истории на 3 КБ 3,8 → 4,3 мс (+13 % при бюджете +5 %): колонки поиска
+  точка не пишет, разница — шум долей миллисекунды; тикет 05 перемеряет бюджеты.
+- Первая запись комнаты с неизменным текстом 37,0 против 35,1 мс на 955 КБ, один
+  раз за жизнь комнаты.
