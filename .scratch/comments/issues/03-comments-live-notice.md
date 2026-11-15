@@ -16,15 +16,17 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Срез работ
 
 1. `shared`: `CollaborationYjsMessageType.COMMENTS = 5` с комментарием (только от
-   сервера; клиент, не знающий его, пропускает); схема содержимого уведомления
-   (`commentNoticeValidationSchema`: `threadId` UUID, `version` целое ≥ 0,
-   `isDeleted`). `COLLABORATION_PROTOCOL_VERSION` не меняется (ADR).
+   сервера; клиент, не знающий его, пропускает); формат уведомления — как в ADR-0019,
+   решение 3 (lib0: `varUint 5`, `varString threadId`, `varUint version`,
+   `varUint flags`, бит 0 — ветка удалена); общий разбор в `shared` (имя
+   схемы или функции выбирает тикет), поля `{ threadId, version, deleted }`. `COLLABORATION_PROTOCOL_VERSION` не меняется (ADR).
 2. Реестр комнат реализует `IDocumentCommentListener` из тикета 02
-   (`onThreadChanged`); barrel `backend/src/packages/collaboration/collaboration.ts`
+   (`onCommentThreadChanged({ documentId, threadId, version, deleted })`); barrel `backend/src/packages/collaboration/collaboration.ts`
    подключает его через `documentCommentService.setChangeListener(collaborationRooms)`,
    как `setLifecycleListener`. Пакет комментариев collaboration не импортирует.
 3. `ICollaborationRoom` получает `announceComment(notice)`; `YjsRoom` кодирует
-   `[5, varString(JSON)]` (или поля lib0 — как решил ADR) и шлёт каждому
+   поля lib0 из ADR (`varUint 5`, `varString threadId`, `varUint version`,
+   `varUint flags`) и шлёт каждому
    соединению комнаты, viewer'ам тоже. Нет открытой комнаты — ничего. Комната,
    которую держит restore (`hold`), или отсоединённая после restore — не шлёт
    (клиенты всё равно переподключатся и перечитают список). Сообщение сверх

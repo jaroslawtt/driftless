@@ -22,6 +22,8 @@ on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
 off by default.
 
+Document comments (comments on selected text, replies, resolve, a panel; not built yet) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
+
 History routes are mounted under `/documents/:id/versions`:
 
 - `GET /` returns metadata only, newest `historySequence` first. `pageSize`

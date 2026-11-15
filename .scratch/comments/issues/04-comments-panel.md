@@ -20,8 +20,10 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    `frontend/src/packages/document-versions/`): server actions на каждый маршрут
    тикета 02 через общий `requestDocumentComments` (ids проверены как UUID, ответ —
    общей схемой, 401 → `/session-expired?next=/documents/<id>`, причины `forbidden`,
-   `not-found`, `limit`, `generation-changed`, `rate-limited`, `invalid`,
-   `unreachable` — исход неизвестен).
+   `not-found`, `generation-changed`, `rate-limited`, `invalid`, `unreachable`
+   — исход неизвестен — и по одной на каждый 409-код ADR-0019, «API»:
+   `thread-limit`, `total-limit`, `comment-limit`, `thread-resolved`,
+   `operation-conflict`; поля ответа — `ThreadSummary` / `ThreadDetail` из ADR).
 2. Хелпер `getCommentAnchor(editor, ydoc)` (`libs/helpers/`): из текущего
    непустого выделения — две позиции через `absolutePositionToRelativePosition`
    (`@tiptap/y-tiptap`, отображение y-tiptap из `ySyncPluginKey`), base64,
