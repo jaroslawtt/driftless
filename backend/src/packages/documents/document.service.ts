@@ -25,6 +25,7 @@ import {
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
 import { getDocumentSearchFields } from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
+import { parseSnippet } from "./libs/helpers/parse-snippet/parse-snippet.helper";
 import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
 import {
   type IDocumentLifecycleListener,
@@ -52,6 +53,7 @@ type Constructor = {
     | "findAccessible"
     | "findLifecycleForUpdate"
     | "findOwnedPage"
+    | "findSnippetHeadlines"
     | "updateLifecycle"
   >;
 };
@@ -116,16 +118,19 @@ const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
 
 // A list row as the API sends it: ISO dates, the stored excerpt, the owner
 // and the caller's access.
-const toDocumentSummary = ({
-  access,
-  archivedAt,
-  createdAt,
-  ownerEmail,
-  ownerFullName,
-  trashedAt,
-  updatedAt,
-  ...summary
-}: DocumentSummaryObject): DocumentSummaryDto => {
+const toDocumentSummary = (
+  {
+    access,
+    archivedAt,
+    createdAt,
+    ownerEmail,
+    ownerFullName,
+    trashedAt,
+    updatedAt,
+    ...summary
+  }: DocumentSummaryObject,
+  snippet: DocumentSummaryDto["snippet"],
+): DocumentSummaryDto => {
   return {
     ...summary,
     createdAt: createdAt.toISOString(),
@@ -134,6 +139,7 @@ const toDocumentSummary = ({
     trashedAt: trashedAt?.toISOString() ?? null,
     owner: { email: ownerEmail, fullName: ownerFullName },
     access,
+    snippet,
   };
 };
 
@@ -330,18 +336,30 @@ class DocumentService {
       (value) => value !== undefined,
     );
 
-    const [documents, total, unfilteredTotal] = await this.readPage(
+    const [documents, total, unfilteredTotal, headlines] = await this.readPage(
       async (executor) => {
         const filtered = await this.documentRepository.countOwned(
           { filters, scope, userId },
           executor,
         );
 
+        const page = await this.documentRepository.findOwnedPage(
+          { ...window, filters, scope, userId },
+          executor,
+        );
+
+        // The second query, only for the ids of this page, in the same
+        // snapshot (ADR-0018, decision 7); none without `q`.
+        const headlines =
+          filters.q === undefined
+            ? new Map<string, string>()
+            : await this.documentRepository.findSnippetHeadlines(
+                { ids: page.map(({ id }) => id), q: filters.q },
+                executor,
+              );
+
         return [
-          await this.documentRepository.findOwnedPage(
-            { ...window, filters, scope, userId },
-            executor,
-          ),
+          page,
           filtered,
           isFiltered
             ? await this.documentRepository.countOwned(
@@ -349,12 +367,20 @@ class DocumentService {
                 executor,
               )
             : filtered,
+          headlines,
         ] as const;
       },
     );
 
     return {
-      items: documents.map((document) => toDocumentSummary(document)),
+      items: documents.map((document) => {
+        const headline = headlines.get(document.id);
+
+        return toDocumentSummary(
+          document,
+          headline === undefined ? null : parseSnippet(headline),
+        );
+      }),
       total,
       unfilteredTotal,
       page,

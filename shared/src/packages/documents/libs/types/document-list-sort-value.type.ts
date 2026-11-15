@@ -1,6 +1,6 @@
 import { type DocumentListSort } from "../enums/enums";
 
-// One of the eight orders of GET /documents, such as `edited-desc`.
+// One of the nine orders of GET /documents, such as `edited-desc`.
 type DocumentListSortValue =
   (typeof DocumentListSort)[keyof typeof DocumentListSort];
 

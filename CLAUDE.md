@@ -777,19 +777,20 @@ are 422 and an `owner` key is ignored like any key the schema does not
 name; the filters `edited` (`today`,
 `7d`, `30d`: `DocumentEditedWithin`, `updated_at` on or after the start of
 the current UTC date in the database's clock, minus 0, 6 or 29 days),
-`title` (substring of the title) and `q` (substring of the title or of the excerpt):
+`title` (substring of the title) and `q` (full text, below, or a substring of the title or of the excerpt):
 texts trimmed, 1–200 characters (`DocumentValidationRule.LIST_TEXT_MAX_LENGTH`),
 no control characters, matched with `ILIKE '%…%'` after
 `escapeLikePattern` (`backend/src/libs/helpers/`: `\`, `%`, `_` are
 literal), all joined with AND; `sort` one of `DocumentListSort`
 (`edited-desc|asc`, `created-desc|asc`, `title-asc|desc`, `deleted-desc|asc`,
-the last two `scope=trashed` only), absent means
+the last two `scope=trashed` only, and `relevance-desc`, only with `q`),
+absent means
 `getDefaultDocumentListSort(scope)` (shared: `deleted-desc` on Trash, else
 `edited-desc`); `id` follows every key in the same direction, a title sorts
 `COLLATE "und-x-icu"` (`apple < Eagle < Éclair < Zebra`); anything
 else, `1e1`, `""`, a text of spaces,
-`deleted-*` without `scope=trashed` and a repeated key of the schema
-included, is 422 `{ message: "Invalid list query" }`; the rules between
+`deleted-*` without `scope=trashed`, `relevance-desc` without `q` and a
+repeated key of the schema included, is 422 `{ message: "Invalid list query" }`; the rules between
 keys live in the schema's `superRefine`, so the frontend reads a query by
 the same rules) answers
 `{ items, total, unfilteredTotal, page, pageSize }`
@@ -818,8 +819,35 @@ never a member row (ADR-0008), so one count over the documents counts each
 once. The list query
 selects only those columns, never `content`, and the page and both counts are
 read in one read-only REPEATABLE READ transaction
-(`database.transaction(callback, config)`). The trigram indexes serve a
-search of three or more characters once the table is large (at 100 000
+(`database.transaction(callback, config)`).
+Search by `q` (ADR-0018, decisions 1, 5 and 7; ticket full-text-search/03):
+the condition is `search_vector @@ to_tsquery('simple', $)` OR the old
+`title ILIKE` OR `excerpt ILIKE`, so a part of a word, `a_b` and `50%` are
+found as before and a word anywhere in the text is found too.
+`getSearchTsquery` (`libs/helpers/`) builds the string from the words of `q`
+only (runs of Unicode letters and digits, lower case, the first 10, each
+`'word':*`, joined with `&`); no `tsquery` operator can be sent, and a `q`
+with no word (`"++"`) uses the `ILIKE` branches alone. A document matches
+when each word starts some word of the title or the text, so `100%` also
+finds a document with `1000`. `relevance-desc` is an explicit order only
+(the default with `q` stays `edited-desc`; the screen changes it in ticket
+full-text-search/04): `coalesce(ts_rank_cd(search_vector, query), 0) desc,
+updated_at desc, id desc` — the title (weight A) outranks the text (C), a
+row found only by `ILIKE` or with no vector yet ranks 0. Every item carries
+`snippet: { text, matches } | null`: with `q`, a second query
+(`findSnippetHeadlines`) runs `ts_headline('simple', <search_text without the
+title heading it starts with>, query,
+MaxFragments=1, MinWords=15, MaxWords=30)` with U+E000 / U+E001 marks for
+the ids of the page only, in the same transaction, and `parseSnippet`
+turns the marks into plain `text` and `[start, end)` ranges in UTF-16 units
+(no HTML in the answer; PostgreSQL's parser drops anything tag-shaped from
+the headline). `null` without `q`, for a row with no text, and when no word matched the text
+after the title (found by the title or the excerpt, or by `ILIKE` only: the row
+then shows its excerpt); the title heading, which `search_text` starts with,
+is stripped by `starts_with(search_text, title)` (no heading: nothing stripped). The schema checks the ranges
+(`0 ≤ start < end ≤ text.length`). Nothing of an inaccessible document is
+read: the headline query takes only the ids the access-scoped page
+returned. The trigram indexes serve the `ILIKE` branches and a search of three or more characters once the table is large (at 100 000
 rows a `q` takes a `BitmapOr` of both); on a small table, a pattern under
 three characters or a generic plan of the prepared statement the owner's
 rows are filtered instead. `excerpt` is written with the

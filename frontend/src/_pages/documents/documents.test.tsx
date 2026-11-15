@@ -140,6 +140,7 @@ type SummaryDocument = {
   trashedAt: string | null;
   owner: { email: string; fullName: string };
   access: "editor" | "owner" | "viewer";
+  snippet: null;
 };
 
 // Свой документ: владелец — сам пользователь (ADR-0013, решение 2).
@@ -162,6 +163,7 @@ const makeDocuments = (count: number): SummaryDocument[] => {
     updatedAt: new Date(now - index * HOUR - 5 * MINUTE).toISOString(),
     archivedAt: null,
     trashedAt: null,
+    snippet: null,
     ...OWN,
   }));
 };
@@ -1166,6 +1168,7 @@ describe("DocumentsPage", () => {
       // Архивный, потом удалённый, — та же строка корзины.
       archivedAt: index === 2 ? "2026-09-10T10:00:00.000Z" : null,
       trashedAt,
+      snippet: null,
       ...OWN,
     });
 

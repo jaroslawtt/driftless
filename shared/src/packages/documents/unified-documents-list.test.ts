@@ -14,6 +14,7 @@ const row = {
   trashedAt: null,
   owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
   access: "owner",
+  snippet: null,
 };
 
 const page = { total: 1, unfilteredTotal: 1, page: 1, pageSize: 8 };

@@ -25,6 +25,7 @@ const summary = {
   trashedAt: null,
   owner: { email: "a@b.c", fullName: "Ada Lovelace" },
   access: "owner",
+  snippet: null,
 };
 
 describe("documentBulkValidationSchema", () => {

@@ -400,6 +400,7 @@ describe("GET /documents?scope=", () => {
           trashedAt: null,
           owner: { email: owner.email, fullName: "Alan Turing" },
           access: "editor",
+          snippet: null,
         },
       ],
       total: 1,

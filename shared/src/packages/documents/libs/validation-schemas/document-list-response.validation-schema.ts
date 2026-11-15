@@ -5,6 +5,20 @@ import { DocumentAccess, DocumentValidationRule } from "../enums/enums";
 // (getDocumentExcerpt) instead. Every row of every list carries its owner
 // and the caller's access, `owner` and the caller for their own document
 // (ADR-0013, decision 2): `fullName` gives the avatar's initials.
+// One excerpt of the text that matched `q` (ADR-0018, decision 7): plain
+// text and the ranges of the matches, `[start, end)` in UTF-16 units of
+// `text`. The frontend wraps the ranges; the answer holds no HTML.
+const documentSnippet = z
+  .object({
+    text: z.string(),
+    matches: z.array(z.tuple([z.int().min(0), z.int().min(1)])),
+  })
+  .refine(
+    ({ matches, text }) =>
+      matches.every(([start, end]) => start < end && end <= text.length),
+    { message: "match ranges must lie inside the text" },
+  );
+
 const documentSummary = z.object({
   id: z.string(),
   title: z.string(),
@@ -19,6 +33,8 @@ const documentSummary = z.object({
   trashedAt: z.iso.datetime().nullable(),
   owner: z.object({ email: z.string(), fullName: z.string() }),
   access: z.enum(DocumentAccess),
+  // null without `q`, and when `q` matched only the title or the excerpt.
+  snippet: documentSnippet.nullable(),
 });
 
 const listPage = {
@@ -40,4 +56,4 @@ const documentListResponse = z.object({
   ...listPage,
 });
 
-export { documentListResponse, documentSummary };
+export { documentListResponse, documentSnippet, documentSummary };

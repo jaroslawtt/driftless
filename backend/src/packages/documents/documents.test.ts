@@ -1056,6 +1056,7 @@ describe("GET /documents", () => {
       trashedAt: null,
       owner: { email: await emailOf(author), fullName: "Ada Lovelace" },
       access: "owner",
+      snippet: null,
     });
     expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
       true,
@@ -1405,12 +1406,14 @@ describe("GET /documents", () => {
 
     test("q: %, _ and \\ are literal in the title and in the excerpt", async () => {
       const author = await signUp();
-      await titled(author, "100 items");
+      // Not "100 items": the word 100 is a prefix match of `100%` now
+      // (ADR-0018, decision 1).
+      await titled(author, "Open items");
       const done = await titled(author, "100% done");
       const report = await titled(author, "Report", "see a_b inside");
       await titled(author, "Notes", "see axb inside");
       const path = await titled(author, "Paths", "C:\\temp");
-      await titled(author, "More paths", "C:temp");
+      const more = await titled(author, "More paths", "C:temp");
 
       expect(ids(await listBody(author, query({ q: "100%" })))).toEqual([
         done.id,
@@ -1418,9 +1421,11 @@ describe("GET /documents", () => {
       expect(ids(await listBody(author, query({ q: "a_b" })))).toEqual([
         report.id,
       ]);
-      expect(ids(await listBody(author, query({ q: "C:\\t" })))).toEqual([
-        path.id,
-      ]);
+      // The words "c" and "t" are prefixes in "C:temp" too (ADR-0018,
+      // decision 1); the backslash itself is never an operator.
+      expect(ids(await listBody(author, query({ q: "C:\\t" }))).sort()).toEqual(
+        [path.id, more.id].sort(),
+      );
     });
 
     test("unfilteredTotal counts the list's own scope on Archive and Trash", async () => {
@@ -1930,6 +1935,340 @@ describe("GET /documents", () => {
         expect(ids(trash)).toEqual([ownTrashed.id]);
         expect(trash).toMatchObject({ total: 1, unfilteredTotal: 1 });
         expect(trash.items[0]).toMatchObject(owned);
+      });
+    });
+
+    // Full-text `q` and the snippet (ADR-0018, decisions 1, 5 and 7).
+    describe("full-text search", () => {
+      type Snippet = { matches: [number, number][]; text: string } | null;
+
+      const snippetOf = (body: ListBody, id: string): Snippet => {
+        const item = body.items.find((candidate) => candidate["id"] === id);
+
+        return (item?.["snippet"] ?? null) as Snippet;
+      };
+
+      const marked = (snippet: Snippet): string[] => {
+        return (snippet?.matches ?? []).map(([start, end]) =>
+          (snippet?.text ?? "").slice(start, end),
+        );
+      };
+
+      const filler = (count: number): string => "lorem ".repeat(count);
+
+      test("finds a word in the middle of the text, a prefix, and keeps the old substring match", async () => {
+        const author = await signUp();
+        const middle = await titled(
+          author,
+          "Notes",
+          `${filler(40)}zebrafish swim here ${filler(40)}`,
+        );
+        const substring = await titled(author, "Hexagonal", "x");
+
+        expect(ids(await listBody(author, query({ q: "zebrafish" })))).toEqual([
+          middle.id,
+        ]);
+        expect(ids(await listBody(author, query({ q: "zebraf" })))).toEqual([
+          middle.id,
+        ]);
+        expect(ids(await listBody(author, query({ q: "agonal" })))).toEqual([
+          substring.id,
+        ]);
+        expect(
+          ids(await listBody(author, query({ q: "ZEBRAFISH swim" }))),
+        ).toEqual([middle.id]);
+        expect(
+          ids(await listBody(author, query({ q: "zebrafish unicorn" }))),
+        ).toEqual([]);
+      });
+
+      test("the snippet marks the match in plain text, null without q or when only the title matched", async () => {
+        const author = await signUp();
+        const body = await titled(
+          author,
+          "Notes",
+          `${filler(40)}zebrafish swim here ${filler(40)}`,
+        );
+        const onlyTitle = await titled(author, "Hexagonal", "nothing else");
+
+        const found = await listBody(author, query({ q: "zebrafish" }));
+        const snippet = snippetOf(found, body.id);
+
+        expect(snippet).not.toBeNull();
+        expect(marked(snippet)).toEqual(["zebrafish"]);
+        expect(snippet?.text.length).toBeLessThan(400);
+        expect(snippet?.text).not.toContain("\uE000");
+        expect(snippet?.text).not.toContain("\uE001");
+        expect(
+          documentListResponseValidationSchema.safeParse(found).success,
+        ).toBe(true);
+
+        // Found by the substring branch only: no word of the text matched.
+        const title = await listBody(author, query({ q: "agonal" }));
+        expect(ids(title)).toEqual([onlyTitle.id]);
+        expect(snippetOf(title, onlyTitle.id)).toBeNull();
+
+        const plain = await listBody(author);
+        expect(plain.items.every((item) => item["snippet"] === null)).toBe(
+          true,
+        );
+      });
+
+      test("a title-only match has no snippet, a body match is taken from the text after the title", async () => {
+        const author = await signUp();
+        const titleOnly = await titled(author, "Quokka", "nothing else here");
+        const both = await titled(author, "Quokka", "the quokka sleeps");
+        const noHeading = await createDocument(
+          author,
+          doc(paragraph("an axolotl swims")),
+        );
+
+        const title = await listBody(author, query({ q: "quokka" }));
+        expect(ids(title).sort()).toEqual([titleOnly.id, both.id].sort());
+        expect(snippetOf(title, titleOnly.id)).toBeNull();
+
+        const snippet = snippetOf(title, both.id);
+        expect(marked(snippet)).toEqual(["quokka"]);
+        expect(snippet?.text).toContain("sleeps");
+        expect(snippet?.text).not.toContain("Quokka");
+
+        const untitled = await listBody(author, query({ q: "axolotl" }));
+        expect(ids(untitled)).toEqual([noHeading.id]);
+        expect(marked(snippetOf(untitled, noHeading.id))).toEqual(["axolotl"]);
+      });
+
+      test("a document's markup never comes back as markup: ranges, not tags", async () => {
+        const author = await signUp();
+        const document = await titled(
+          author,
+          "Notes",
+          "before <script>alert(1)</script> after",
+        );
+
+        const snippet = snippetOf(
+          await listBody(author, query({ q: "after" })),
+          document.id,
+        );
+
+        // PostgreSQL's parser takes <script> for a tag and drops it from
+        // the headline; either way no tag is in the answer.
+        expect(snippet?.text).not.toContain("<script>");
+        expect(marked(snippet)).toEqual(["after"]);
+      });
+
+      test("Unicode: offsets count UTF-16 units after an emoji and Ukrainian text", async () => {
+        const author = await signUp();
+        const document = await titled(
+          author,
+          "Нотатки",
+          "😀 Привіт, світе! 😀 ґанок і їжак біля річки",
+        );
+
+        const snippet = snippetOf(
+          await listBody(author, query({ q: "їжак" })),
+          document.id,
+        );
+
+        expect(marked(snippet)).toEqual(["їжак"]);
+        expect(
+          marked(
+            snippetOf(
+              await listBody(author, query({ q: "прив" })),
+              document.id,
+            ),
+          ),
+        ).toEqual(["Привіт"]);
+      });
+
+      test.each([
+        "%",
+        "_",
+        "'",
+        "&",
+        ":",
+        "|",
+        "!",
+        "(",
+        ")",
+        "++",
+        "a & b",
+        "'; drop table documents; --",
+        "<->",
+        "\\",
+      ])("q=%s is no tsquery operator and no 500", async (q) => {
+        const author = await signUp();
+        await titled(author, "Plan", "50% of a_b and it's fine");
+
+        const response = await list(author, query({ q }));
+
+        expect(response.status).toBe(200);
+        expect(
+          documentListResponseValidationSchema.safeParse(await response.json())
+            .success,
+        ).toBe(true);
+      });
+
+      test("old substring matches survive: %, _ and a quote are literal", async () => {
+        const author = await signUp();
+        const percent = await titled(author, "Growth 50% a_b", "x");
+        await titled(author, "Growth 70 axb", "x");
+
+        expect(ids(await listBody(author, query({ q: "50%" })))).toEqual([
+          percent.id,
+        ]);
+        expect(ids(await listBody(author, query({ q: "a_b" })))).toEqual([
+          percent.id,
+        ]);
+        expect(ids(await listBody(author, query({ q: "++" })))).toEqual([]);
+      });
+
+      test("relevance-desc puts a title match above a text match, then the edit date, with no repeats across pages", async () => {
+        const author = await signUp();
+        const text = await titled(author, "Meeting", "agenda budget");
+        const title = await titled(author, "Budget", "agenda");
+        const substring = await titled(author, "Budgetary", "agenda");
+        const now = Date.now();
+        await setDates(text.id, { updatedAt: new Date(now) });
+        await setDates(title.id, { updatedAt: new Date(now - 1000) });
+        await setDates(substring.id, { updatedAt: new Date(now - 2000) });
+
+        const relevance = await listBody(
+          author,
+          query({ q: "budget", sort: "relevance-desc" }),
+        );
+
+        // Title weighs more than text; the word in the text ranks last.
+        expect(ids(relevance)[0]).toBe(title.id);
+        expect(ids(relevance)).toHaveLength(3);
+
+        // The default order with q is still the edit date.
+        const edited = await listBody(author, query({ q: "budget" }));
+        expect(ids(edited)).toEqual([text.id, title.id, substring.id]);
+
+        const seen: unknown[] = [];
+        for (const page of [1, 2, 3]) {
+          const body = await listBody(
+            author,
+            query({
+              page: String(page),
+              pageSize: "1",
+              q: "budget",
+              sort: "relevance-desc",
+            }),
+          );
+          expect(body.total).toBe(3);
+          seen.push(...ids(body));
+        }
+        expect(seen).toEqual(ids(relevance));
+        expect(new Set(seen).size).toBe(3);
+      });
+
+      test("a row found only by ILIKE ranks after the rows found by words, and equal ranks keep a stable order", async () => {
+        const author = await signUp();
+        const word = await titled(author, "Hex grid", "x");
+        const only = await titled(author, "Hexagonal", "x");
+        const twin = await titled(author, "Hex grid", "x");
+        const now = Date.now();
+        await setDates(word.id, { updatedAt: new Date(now - 2000) });
+        await setDates(twin.id, { updatedAt: new Date(now - 1000) });
+        await setDates(only.id, { updatedAt: new Date(now) });
+
+        const body = await listBody(
+          author,
+          query({ q: "grid", sort: "relevance-desc" }),
+        );
+        expect(ids(body)).toEqual([twin.id, word.id]);
+
+        const mixed = await listBody(
+          author,
+          query({ q: "agonal", sort: "relevance-desc" }),
+        );
+        expect(ids(mixed)).toEqual([only.id]);
+
+        const both = await listBody(
+          author,
+          query({ q: "hex", sort: "relevance-desc" }),
+        );
+        expect(ids(both)).toHaveLength(3);
+        expect(
+          ids(
+            await listBody(author, query({ q: "hex", sort: "relevance-desc" })),
+          ),
+        ).toEqual(ids(both));
+      });
+
+      test("relevance-desc without q is 422", async () => {
+        const author = await signUp();
+
+        const response = await list(author, query({ sort: "relevance-desc" }));
+
+        expect(response.status).toBe(422);
+      });
+
+      test("total and unfilteredTotal count matches and the whole list", async () => {
+        const author = await signUp();
+        await titled(author, "Alpha", "needle");
+        await titled(author, "Beta", "hay");
+
+        const body = await listBody(author, query({ q: "needle" }));
+
+        expect(body).toMatchObject({ total: 1, unfilteredTotal: 2 });
+      });
+
+      test("another user's document, a member's Trash, archive and a history version are not found and give no snippet", async () => {
+        const owner = await signUp("Alan Turing");
+        const member = await signUp("Grace Hopper");
+        const stranger = await signUp("Eve Stranger");
+        const shared = await titled(owner, "Shared", "secretword here");
+        const trashed = await titled(owner, "Trashed", "secretword here");
+        const archived = await titled(owner, "Archived", "secretword here");
+        await addMember(shared.id, member, "viewer");
+        await addMember(trashed.id, member, "viewer");
+        await setDates(trashed.id, { trashedAt: new Date() });
+        await setDates(archived.id, { archivedAt: new Date() });
+
+        const strangerBody = await listBody(
+          stranger,
+          query({ q: "secretword" }),
+        );
+        expect(strangerBody.items).toEqual([]);
+
+        const memberBody = await listBody(member, query({ q: "secretword" }));
+        expect(ids(memberBody)).toEqual([shared.id]);
+        expect(marked(snippetOf(memberBody, shared.id))).toEqual([
+          "secretword",
+        ]);
+
+        const all = await listBody(owner, query({ q: "secretword" }));
+        expect(ids(all)).toEqual([shared.id]);
+        const archive = await listBody(
+          owner,
+          query({ q: "secretword", scope: "archived" }),
+        );
+        expect(ids(archive)).toEqual([archived.id]);
+
+        // A history version keeps the old text; the list reads the row.
+        const named = await request({
+          method: "POST",
+          path: `/documents/${shared.id}/versions`,
+          token: owner.token,
+          body: { name: "old" },
+        });
+        expect(named.status).toBe(201);
+        await database.client
+          .update(documentModel)
+          .set({
+            searchText: "something else",
+            searchVector: sql`to_tsvector('simple', 'something else')`,
+          })
+          .where(eq(documentModel.id, shared.id));
+        await database.client
+          .update(documentModel)
+          .set({ excerpt: "" })
+          .where(eq(documentModel.id, shared.id));
+
+        const after = await listBody(owner, query({ q: "secretword" }));
+        expect(after.items).toEqual([]);
       });
     });
   });

@@ -102,6 +102,7 @@ export {
   DocumentsApiPath,
   type DocumentSharingResponseDto,
   documentSharingResponseValidationSchema,
+  type DocumentSnippetDto,
   type DocumentSummaryDto,
   DocumentValidationRule,
   getDefaultDocumentListSort,

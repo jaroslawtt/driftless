@@ -38,14 +38,16 @@ type DocumentsQuery = Pick<
 >;
 
 // A `sort` value split at its dash: `title-asc` is the key `title` and the
-// direction `asc`. Every key has both directions (ADR-0012, decision 3), so
-// `${DocumentsSortKey}-${DocumentsSortDirection}` is a `sort` value again.
+// direction `asc`. Every key but `relevance` has both directions (ADR-0012,
+// decision 3).
 type DocumentsSortParts<TSort extends DocumentListSortValue> =
   TSort extends `${infer Key}-${infer Direction}`
     ? { key: Key; direction: Direction }
     : never;
 
-// What the list is ordered by: "edited", "created", "title" or "deleted".
+// What the list is ordered by: "edited", "created", "title", "deleted" or
+// "relevance" (ADR-0018: one direction, `desc`, and no control for it here
+// until the search screen of the epic's ticket 04).
 type DocumentsSortKey = DocumentsSortParts<DocumentListSortValue>["key"];
 
 type DocumentsSortDirection =
