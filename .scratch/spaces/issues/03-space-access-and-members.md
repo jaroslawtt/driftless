@@ -19,7 +19,7 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Срез работ
 
 1. Модели `space_members` (`(space_id, user_id)`, `role` с check
-   `viewer | editor`, `joined_at`, каскады) и `space_share_links`
+   `viewer | editor`, `created_at`, каскады; имя по ADR-0020) и `space_share_links`
    (`space_id` первичный ключ, `token` уникальный из `generate()` пакета
    token, `role`).
 2. `document_members`: `direct_role` и `space_role` (nullable, check «хотя
