@@ -99,11 +99,17 @@ version, deleted })` (ADR-0019, решение 3) после commit (интер�
 ## Критерии приёмки
 
 - [ ] Миграция из `db:generate` добавляет две таблицы с каскадами и индексами; таблица `documents` не меняется.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend db:generate` migration 0014 and bun test document-comments exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 - [ ] Все маршруты проверяют текущий доступ; Trash — 404 всем; права правки, удаления и resolve — по ADR.
+  - evidence: test-run pass · `bun test src/packages/document-comments` role matrix, Trash, archive exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 - [ ] Пределы и частота отказывают до записи (409/413/422/429), параллельные вставки не превышают пределов.
+  - evidence: test-run pass · `bun test src/packages/document-comments` limits, parallel inserts, 429 exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 - [ ] Повтор `requestId` идемпотентен.
+  - evidence: test-run pass · `bun test src/packages/document-comments` requestId repeat exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 - [ ] Слушатель изменений вызывается только после commit.
+  - evidence: test-run pass · `bun test src/packages/document-comments` listener after commit exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 3ce80b682167dab825d9a6a89294273c69343a31
 
 ## Результат
 
