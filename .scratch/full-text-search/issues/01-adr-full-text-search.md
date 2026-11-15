@@ -1,7 +1,8 @@
 # 01 — ADR: полнотекстовый поиск по документам (docs)
 
 Type: task
-Status: open 2026-11-15T00:00Z
+Status: done 2026-11-15T02:24Z
+PR: #110
 Branch: full-text-search/01
 Blocked by: —
 Source: запрос владельца 2026-11-15; ../spec.md
