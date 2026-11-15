@@ -521,9 +521,14 @@ are not already in the target). The target's row is locked before the
 documents' (the ADR's lock order); a repeat writes no row; neither
 `updated_at` nor `version` changes, and restore of a history version does not
 bring the place back. `GET /documents` takes `space` and `folder` (UUIDs,
-`folder` only with `space`, else 422) beside the other filters: they match the
-caller's own documents there, so a member learns nothing of a space their
-document stands in, and `unfilteredTotal` counts the list without them. Every
+`folder` only with `space`, else 422) beside the other filters, as the list's
+baseline, not a filter: they match the caller's own documents there, and both
+`total` and `unfilteredTotal` stay inside that place (`unfilteredTotal` is the
+place's documents without `edited`, `title` and `q`; an empty space is 0 and
+0). A space the caller does not own (a member's included, so nothing of a
+space leaks), a missing one, a folder not among the caller's own or a folder
+of another space is 404 `Space not found` / `Folder not found` before
+anything is read, with or without `q`. Every
 list item and `GET /documents/:id` carry `space: { id, name, folder: { id,
 name } | null } | null`, the owner's own place and `null` for everyone else;
 the response schemas read a missing key as `null`. `DocumentService.move`
@@ -1125,7 +1130,8 @@ the same rules) answers
 `{ items, total, unfilteredTotal, page, pageSize }`
 (`documentListResponseValidationSchema`): `total` counts the rows that
 match the filters (the pages follow it), `unfilteredTotal` the list without
-`edited`, `title` and `q` — a second count in the same
+`edited`, `title` and `q` (inside the `space` / `folder` place when one is
+named: that place is the baseline) — a second count in the same
 transaction only when one of them is set, else equal to `total` (`sort` is
 no filter); by default (and with `scope=all`; ADR-0013, decision 1;
 ticket unified-documents-list/01, its «Решения») the caller's own and

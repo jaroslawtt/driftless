@@ -963,10 +963,14 @@ describe("the place in the document lists and answers", () => {
       [roadmap.id, budget.id].sort(),
     );
     expect(inSpace.total).toBe(2);
-    // A filter narrows `total` only; the tab's list is as before.
-    expect(inSpace.unfilteredTotal).toBe(4);
+    // The place is the baseline, not a filter: both numbers stay inside it.
+    expect(inSpace.unfilteredTotal).toBe(2);
     expect(inFolder.items.map(({ id }) => id)).toEqual([roadmap.id]);
+    expect(inFolder.total).toBe(1);
+    expect(inFolder.unfilteredTotal).toBe(1);
     expect(searched.items.map(({ id }) => id)).toEqual([roadmap.id]);
+    expect(searched.total).toBe(1);
+    expect(searched.unfilteredTotal).toBe(2);
     expect(everything.total).toBe(4);
 
     const byId = new Map(everything.items.map((item) => [item.id, item.space]));
@@ -984,7 +988,31 @@ describe("the place in the document lists and answers", () => {
     expect(byId.get(loose.id)).toBeNull();
   });
 
-  test("an invalid or lonely key is 422, and a space the caller does not own lists nothing", async () => {
+  test("an empty space has total and unfilteredTotal 0, and q narrows total inside a space of 3", async () => {
+    const owner = await signUp();
+    const empty = await createSpace(owner, "Empty");
+    const full = await createSpace(owner, "Full");
+    const ids: string[] = [];
+
+    for (const title of ["Alpha plan", "Beta", "Gamma"]) {
+      ids.push((await createDocument(owner, title)).id);
+    }
+
+    await createDocument(owner, "Alpha outside");
+    await move(owner, { ids, spaceId: full.id });
+
+    const none = await listBody(owner, `?space=${empty.id}`);
+    const noneSearched = await listBody(owner, `?space=${empty.id}&q=alpha`);
+    const searched = await listBody(owner, `?space=${full.id}&q=alpha`);
+    const title = await listBody(owner, `?space=${full.id}&title=beta`);
+
+    expect([none.total, none.unfilteredTotal]).toEqual([0, 0]);
+    expect([noneSearched.total, noneSearched.unfilteredTotal]).toEqual([0, 0]);
+    expect([searched.total, searched.unfilteredTotal]).toEqual([1, 3]);
+    expect([title.total, title.unfilteredTotal]).toEqual([1, 3]);
+  });
+
+  test("an invalid or lonely key is 422, and a space or folder the caller does not own is 404, with and without q", async () => {
     const owner = await signUp();
     const stranger = await signUp();
     const space = await createSpace(owner);
@@ -1009,9 +1037,51 @@ describe("the place in the document lists and answers", () => {
     const document = await createDocument(owner);
     await move(owner, { ids: [document.id], spaceId: space.id });
 
-    const foreign = await listBody(stranger, `?space=${space.id}`);
+    const home = await createSpace(owner, "Home");
+    const homeFolder = await createFolder(owner, home);
+    const strangerSpace = await createSpace(stranger, "Theirs");
+    const strangerFolder = await createFolder(stranger, strangerSpace);
+    const missing = "00000000-0000-4000-8000-000000000000";
+    const refused: [Author, string, string][] = [
+      [stranger, `?space=${space.id}`, "Space not found"],
+      [stranger, `?space=${space.id}&q=a`, "Space not found"],
+      [owner, `?space=${missing}`, "Space not found"],
+      [owner, `?space=${missing}&q=a`, "Space not found"],
+      [
+        stranger,
+        `?space=${strangerSpace.id}&folder=${folder.id}`,
+        "Folder not found",
+      ],
+      [
+        stranger,
+        `?space=${strangerSpace.id}&folder=${folder.id}&q=a`,
+        "Folder not found",
+      ],
+      [owner, `?space=${space.id}&folder=${missing}`, "Folder not found"],
+      [owner, `?space=${space.id}&folder=${homeFolder.id}`, "Folder not found"],
+      [
+        owner,
+        `?space=${space.id}&folder=${homeFolder.id}&q=a`,
+        "Folder not found",
+      ],
+      [owner, `?space=${strangerSpace.id}`, "Space not found"],
+      [
+        owner,
+        `?space=${strangerSpace.id}&folder=${strangerFolder.id}`,
+        "Space not found",
+      ],
+    ];
 
-    expect(foreign.items).toEqual([]);
+    for (const [author, query, message] of refused) {
+      const response = await request({
+        method: "GET",
+        path: `/documents${query}`,
+        token: author.token,
+      });
+      const body: unknown = await response.json();
+
+      expect([query, response.status, body]).toEqual([query, 404, { message }]);
+    }
   });
 
   test("the space is the owner's alone: a member's list and answer carry null, and the filter finds nothing for them", async () => {
@@ -1030,7 +1100,11 @@ describe("the place in the document lists and answers", () => {
       .values({ documentId: document.id, userId: member.id, role: "editor" });
 
     const memberList = await listBody(member);
-    const memberFiltered = await listBody(member, `?space=${space.id}`);
+    const memberFiltered = await request({
+      method: "GET",
+      path: `/documents?space=${space.id}`,
+      token: member.token,
+    });
     const memberAnswer = await request({
       method: "GET",
       path: `/documents/${document.id}`,
@@ -1047,7 +1121,7 @@ describe("the place in the document lists and answers", () => {
     expect(memberList.items.map(({ id, space: place }) => [id, place])).toEqual(
       [[document.id, null]],
     );
-    expect(memberFiltered.items).toEqual([]);
+    expect(memberFiltered.status).toBe(404);
     expect(documentResponseValidationSchema.parse(memberBody).space).toBeNull();
     expect(documentResponseValidationSchema.parse(ownerBody).space).toEqual({
       id: space.id,

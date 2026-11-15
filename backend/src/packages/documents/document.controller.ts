@@ -269,10 +269,14 @@ class DocumentController {
         );
       }
 
-      const list = await documentService.findAll({
-        ...result.data,
-        userId: context.get("user").id,
-      });
+      const list = await documentService
+        .findAll({
+          ...result.data,
+          userId: context.get("user").id,
+        })
+        .catch((error: unknown) => {
+          throw toHttpError(toSpaceHttpError(error));
+        });
 
       return context.json(list satisfies DocumentListResponseDto);
     });

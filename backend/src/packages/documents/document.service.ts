@@ -405,21 +405,31 @@ class DocumentService {
   // with its owner and the user's access (ADR-0013, decision 2). The
   // filters narrow the page and `total` alike; `unfilteredTotal` counts the
   // list without them, by a second count in the same snapshot only when a
-  // filter is on: `sort` changes no number (ADR-0012, decision 4).
+  // filter is on: `sort` changes no number (ADR-0012, decision 4). `space`
+  // and `folder` are the list's baseline, not a filter: both numbers stay
+  // inside that place, and a space or a folder that is not the caller's own
+  // (or a folder of another space) is SpaceError "not-found" /
+  // "folder-not-found" before anything is read (ADR-0020, impact on
+  // ADR-0018).
   public async findAll({
     page,
     pageSize,
     scope = DocumentListScope.ALL,
     sort,
     userId,
-    ...filters
+    ...query
   }: DocumentListQueryDto & {
     userId: string;
   }): Promise<DocumentListResponseDto> {
+    const { folder, space, ...filters } = query;
     const window = {
       limit: pageSize,
       offset: (page - 1) * pageSize,
       sort: sort ?? getDefaultDocumentListSort(scope, filters.q !== undefined),
+    };
+    const place = {
+      ...(space === undefined ? {} : { space }),
+      ...(folder === undefined ? {} : { folder }),
     };
     const isFiltered = Object.values(filters).some(
       (value) => value !== undefined,
@@ -427,13 +437,34 @@ class DocumentService {
 
     const [documents, total, unfilteredTotal, headlines] = await this.readPage(
       async (executor) => {
+        if (space !== undefined) {
+          if (
+            (await this.spaceRepository.findOneOwned(
+              { id: space, ownerId: userId },
+              executor,
+            )) === null
+          ) {
+            throw new SpaceError("not-found");
+          }
+
+          if (
+            folder !== undefined &&
+            (await this.spaceRepository.findFolder(
+              { id: folder, spaceId: space },
+              executor,
+            )) === null
+          ) {
+            throw new SpaceError("folder-not-found");
+          }
+        }
+
         const filtered = await this.documentRepository.countOwned(
-          { filters, scope, userId },
+          { filters: { ...place, ...filters }, scope, userId },
           executor,
         );
 
         const page = await this.documentRepository.findOwnedPage(
-          { ...window, filters, scope, userId },
+          { ...window, filters: { ...place, ...filters }, scope, userId },
           executor,
         );
 
@@ -452,7 +483,7 @@ class DocumentService {
           filtered,
           isFiltered
             ? await this.documentRepository.countOwned(
-                { filters: {}, scope, userId },
+                { filters: place, scope, userId },
                 executor,
               )
             : filtered,
