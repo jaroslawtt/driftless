@@ -2992,6 +2992,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
 
     expect(getMoreOptions()).toHaveAttribute("aria-haspopup", "menu");
     expect(getMenuItems(await openMenu())).toEqual([
+      "Move to…",
       "Archive",
       "Move to Trash",
     ]);
@@ -3048,6 +3049,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
       within(screen.getByRole("banner")).getByText("Archived"),
     ).toBeVisible();
     expect(getMenuItems(await openMenu())).toEqual([
+      "Move to…",
       "Unarchive",
       "Move to Trash",
     ]);
@@ -3077,6 +3079,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
       ).toBeNull();
     });
     expect(getMenuItems(await openMenu())).toEqual([
+      "Move to…",
       "Archive",
       "Move to Trash",
     ]);
@@ -3100,6 +3103,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     expect(router.refresh).not.toHaveBeenCalled();
     expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
     expect(getMenuItems(await openMenu())).toEqual([
+      "Move to…",
       "Archive",
       "Move to Trash",
     ]);
@@ -3117,6 +3121,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     // Правится как обычно.
     expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
     expect(getMenuItems(await openMenu())).toEqual([
+      "Move to…",
       "Unarchive",
       "Move to Trash",
     ]);

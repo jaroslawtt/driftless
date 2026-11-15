@@ -198,12 +198,9 @@ const DocumentsTableRow: FC<Properties> = ({
       )}
       {columns.includes("space") && (
         <TableCell className={TEXT_CELL_CLASS}>
-          {document.space === null ? (
-            <>
-              <span aria-hidden="true">—</span>
-              <span className="sr-only">Not in a space</span>
-            </>
-          ) : (
+          {/* A document in no space, or one shared with the user, has an
+              empty cell, as a shared row's "…" cell is empty. */}
+          {document.space !== null && (
             <Link
               href={getDocumentsPath({
                 tab: DocumentListScope.ALL,

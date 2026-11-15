@@ -81,6 +81,7 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(getItems(menu)).toEqual([
       ["Owner", "true"],
       ["Access", "true"],
+      ["Space", "true"],
       ["Versions", "true"],
       ["Created", "false"],
       ["Last edited", "true"],
@@ -188,6 +189,7 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(getItems(menu)).toEqual([
       ["Owner", "true"],
       ["Access", "true"],
+      ["Space", "true"],
       ["Versions", "true"],
       ["Created", "true"],
       ["Last edited", "true"],
@@ -226,6 +228,16 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     });
 
     fireEvent.keyDown(access, { key: "ArrowDown" });
+
+    const space = within(menu).getByRole("menuitemcheckbox", {
+      name: "Space",
+    });
+
+    await waitFor(() => {
+      expect(space).toHaveFocus();
+    });
+
+    fireEvent.keyDown(space, { key: "ArrowDown" });
 
     const versions = within(menu).getByRole("menuitemcheckbox", {
       name: "Versions",
