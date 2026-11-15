@@ -1,4 +1,4 @@
-# 06 — Сквозные проверки пространств: реальный процесс, `pnpm e2e:spaces`, замер пересчёта (integration)
+# 06 — Сквозные проверки пространств: реальный процесс, `pnpm e2e:spaces`, повторная проверка замера (integration)
 
 Type: task
 Status: open 2026-11-15T00:00Z
@@ -9,8 +9,9 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Суть
 
 Проверить пространства целиком: отдельный процесс backend с HTTP и
-y-websocket клиентами и браузерный сценарий двух пользователей. Замерить
-стоимость пересчёта ролей на пределах ADR. Тесты тикетов 02–05 этим не
+y-websocket клиентами и браузерный сценарий двух пользователей. Замер
+`bench:spaces` сделан в тикете 03; здесь его только перезапускают на
+готовом эпике и сверяют с числами 03. Тесты тикетов 02–05 этим не
 заменяются.
 
 ## Срез работ
@@ -39,12 +40,10 @@ y-websocket клиентами и браузерный сценарий двух
 3. Скрипт `"e2e:spaces": "playwright test -c e2e/spaces/playwright.config.ts"`
    в корневом `package.json`; не часть `pnpm test`, проверки и CI, как
    `e2e:history`.
-4. Замер `pnpm --filter @driftless/backend bench:spaces`
-   (`backend/src/scripts/benchmark-spaces.ts`): вход участника и перенос
-   50 документов на пространстве в 2000 документов и 50 участников; время
-   транзакции и число записанных строк. Результат — в тикет; если он
-   противоречит пределам ADR, записать новые пределы как вопрос владельцу.
-5. `CLAUDE.md`: команды `e2e:spaces` и `bench:spaces`, что они проверяют;
+4. Повторная проверка замера: перезапустить `pnpm --filter
+@driftless/backend bench:spaces` (скрипт из тикета 03) после 04 и 05 и
+   сверить с числами тикета 03; заметное ухудшение — вопрос владельцу.
+5. `CLAUDE.md`: команда `e2e:spaces`, что она проверяет;
    `.scratch/spaces/spec.md` — отметить «Готово, когда».
 
 ## Где в коде
@@ -59,8 +58,7 @@ y-websocket клиентами и браузерный сценарий двух
 - `backend/src/scripts/e2e-history-database.ts`,
   `e2e-full-text-search-database.ts` — образцы; новый
   `backend/src/scripts/e2e-spaces-database.ts`.
-- `backend/src/scripts/benchmark-full-text-search.ts` — образец; новый
-  `backend/src/scripts/benchmark-spaces.ts`; `backend/package.json` (скрипт).
+- `backend/src/scripts/benchmark-spaces.ts` (из тикета 03) — только запуск.
 - `package.json` (корень), `e2e/tsconfig.json`.
 - `CLAUDE.md`.
 
@@ -75,6 +73,7 @@ y-websocket клиентами и браузерный сценарий двух
 - [ ] Тест на реальном процессе проходит все сценарии пункта 1.
 - [ ] `pnpm e2e:spaces` проходит на чистом `driftless_test` и удаляет
       только своих пользователей.
-- [ ] Замер записан; пределы ADR подтверждены или вынесены владельцу.
+- [ ] Повторный `bench:spaces` записан рядом с числами тикета 03;
+      расхождение вынесено владельцу.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 записаны.
-- [ ] `CLAUDE.md` описывает новые команды.
+- [ ] `CLAUDE.md` описывает команду `e2e:spaces`.
