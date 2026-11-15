@@ -1009,3 +1009,455 @@ describe("live updates", () => {
     expect(screen.queryByRole("button", { name: /Comments/u })).toBeNull();
   });
 });
+
+// Anchors in the text (ticket comments/05): the editor is a fake that holds
+// the extension's store, so the places are values the test sets.
+type Place =
+  | { status: "attached"; from: number; to: number }
+  | { status: "detached"; reason: "deleted" | "restored" | "unavailable" };
+
+const makeAnchorEditor = () => {
+  let snapshot: ReadonlyMap<string, Place> = new Map();
+  const listeners = new Set<() => void>();
+  const handlers = new Map<string, () => void>();
+  const dom = document.createElement("div");
+  const calls: string[][] = [];
+  const state = { selection: { head: 0 } };
+  const store = {
+    subscribe: (next: () => void) => {
+      listeners.add(next);
+
+      return (): void => {
+        listeners.delete(next);
+      };
+    },
+    getSnapshot: () => snapshot,
+    getThreadAt: (position: number): null | string => {
+      for (const [threadId, place] of snapshot) {
+        if (
+          place.status === "attached" &&
+          place.from <= position &&
+          position < place.to
+        ) {
+          return threadId;
+        }
+      }
+
+      return null;
+    },
+    setThreads: vi.fn(),
+    setActive: vi.fn(),
+  };
+  const chain = () => {
+    const link = {
+      focus: () => {
+        calls.push(["focus"]);
+
+        return link;
+      },
+      setTextSelection: (value: unknown) => {
+        calls.push(["select", JSON.stringify(value)]);
+
+        return link;
+      },
+      scrollIntoView: () => {
+        calls.push(["scroll"]);
+
+        return link;
+      },
+      run: () => true,
+    };
+
+    return link;
+  };
+  const editor = {
+    storage: { documentCommentAnchors: { store } },
+    state,
+    view: { dom },
+    chain,
+    on: (name: string, handler: () => void) => {
+      handlers.set(name, handler);
+    },
+    off: (name: string) => {
+      handlers.delete(name);
+    },
+  };
+
+  return {
+    editor: editor as unknown as Editor,
+    store,
+    dom,
+    calls,
+    setPlaces: (places: [string, Place][]): void => {
+      snapshot = new Map(places);
+      act(() => {
+        for (const next of [...listeners]) {
+          next();
+        }
+      });
+    },
+    moveCaret: (head: number): void => {
+      state.selection.head = head;
+      act(() => {
+        handlers.get("selectionUpdate")?.();
+      });
+    },
+  };
+};
+
+const RegisterEditor = ({ editor }: { editor: Editor }) => {
+  useRegisterCommentsEditor(editor);
+
+  return null;
+};
+
+const AnchorHarness = ({ editor }: { editor: Editor }) => {
+  return (
+    <DocumentCommentsProvider>
+      <RegisterEditor editor={editor} />
+      <DocumentCommentsButton />
+      <DocumentCommentsPanel />
+    </DocumentCommentsProvider>
+  );
+};
+
+describe("anchors in the text", () => {
+  const threads = [
+    makeThread(1, { author: ALAN }),
+    makeThread(2, { author: ALAN }),
+    makeThread(3, { author: ALAN }),
+  ];
+  const titles = (): string[] => {
+    return screen
+      .getAllByRole("article")
+      .map((article) => article.getAttribute("aria-label") ?? "");
+  };
+
+  it("lists the open threads in the order of their text, then Detached with the reason, still working", async () => {
+    const anchors = makeAnchorEditor();
+
+    mockSave("editor");
+    mockAllThreads(threads);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await openPanel();
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "attached", from: 30, to: 40 }],
+      [threads[1]?.id ?? "", { status: "detached", reason: "deleted" }],
+      [threads[2]?.id ?? "", { status: "attached", from: 5, to: 9 }],
+    ]);
+
+    expect(titles()).toEqual([
+      "Thread on “Quote 3”",
+      "Thread on “Quote 1”",
+      "Thread on “Quote 2”",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "Detached", level: 3 }),
+    ).toBeVisible();
+
+    const detached = screen.getByRole("article", { name: /Quote 2/u });
+
+    expect(
+      within(detached).getByText("The commented text was deleted"),
+    ).toBeVisible();
+    expect(within(detached).getByText("Quote 2")).toBeVisible();
+    // Still a working thread: it can be answered, and has no text to show.
+    expect(
+      within(detached).getByRole("textbox", { name: /Reply/u }),
+    ).toBeVisible();
+    expect(
+      within(detached).queryByRole("button", { name: /in the text/u }),
+    ).toBeNull();
+
+    // Reversible: the text came back (Undo, a late update).
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "attached", from: 30, to: 40 }],
+      [threads[1]?.id ?? "", { status: "attached", from: 15, to: 20 }],
+      [threads[2]?.id ?? "", { status: "attached", from: 5, to: 9 }],
+    ]);
+
+    expect(titles()).toEqual([
+      "Thread on “Quote 3”",
+      "Thread on “Quote 2”",
+      "Thread on “Quote 1”",
+    ]);
+    expect(screen.queryByRole("heading", { name: "Detached" })).toBeNull();
+  });
+
+  it("says why a thread is detached", async () => {
+    const anchors = makeAnchorEditor();
+
+    mockSave("viewer");
+    mockAllThreads(threads);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await openPanel();
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "detached", reason: "unavailable" }],
+      [threads[1]?.id ?? "", { status: "detached", reason: "restored" }],
+      [threads[2]?.id ?? "", { status: "detached", reason: "deleted" }],
+    ]);
+
+    expect(
+      screen.getByText("The commented text was deleted or is not available"),
+    ).toBeVisible();
+    expect(screen.getByText("From before a restore")).toBeVisible();
+    expect(screen.getByText("The commented text was deleted")).toBeVisible();
+  });
+
+  it("gives the editor the open threads with their anchors, not the resolved ones", async () => {
+    const anchors = makeAnchorEditor();
+    const resolved = makeThread(4, { status: "resolved" });
+
+    mockSave("editor");
+    mockAllThreads([...threads, resolved]);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await openPanel();
+
+    const last = anchors.store.setThreads.mock.calls.at(-1)?.[0] as {
+      threads: { id: string; generation: string }[];
+      generation: null | string;
+    };
+
+    expect(last.threads.map((thread) => thread.id)).toEqual(
+      threads.map((thread) => thread.id),
+    );
+    expect(last.threads[0]?.generation).toBe(GENERATION);
+    expect(last.generation).toBe(GENERATION);
+  });
+
+  it("makes a thread current from a caret in its text, a click on it and a focus in the panel", async () => {
+    const anchors = makeAnchorEditor();
+
+    mockSave("editor");
+    mockAllThreads(threads);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await openPanel();
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "attached", from: 30, to: 40 }],
+      [threads[2]?.id ?? "", { status: "attached", from: 5, to: 9 }],
+    ]);
+
+    const current = (): null | string => {
+      return (
+        screen
+          .getAllByRole("article")
+          .find((article) => article.getAttribute("aria-current") === "true")
+          ?.getAttribute("aria-label") ?? null
+      );
+    };
+
+    expect(current()).toBeNull();
+
+    anchors.moveCaret(32);
+    expect(current()).toBe("Thread on “Quote 1”");
+    expect(anchors.store.setActive).toHaveBeenLastCalledWith(threads[0]?.id);
+
+    anchors.moveCaret(100);
+    // A caret outside every anchor leaves the current thread as it is.
+    expect(current()).toBe("Thread on “Quote 1”");
+
+    const span = document.createElement("span");
+
+    span.dataset["threadId"] = threads[2]?.id ?? "";
+    anchors.dom.append(span);
+    fireEvent.click(span);
+    expect(current()).toBe("Thread on “Quote 3”");
+
+    fireEvent.focus(screen.getByRole("textbox", { name: /Quote 1/u }));
+    expect(current()).toBe("Thread on “Quote 1”");
+  });
+
+  it("selects the text of a thread chosen in the panel and scrolls to it", async () => {
+    const anchors = makeAnchorEditor();
+
+    mockSave("editor");
+    mockAllThreads(threads);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await openPanel();
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "attached", from: 30, to: 40 }],
+      [threads[2]?.id ?? "", { status: "attached", from: 5, to: 9 }],
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Show “Quote 1”/u }));
+
+    expect(anchors.calls).toEqual([
+      ["select", JSON.stringify({ from: 30, to: 40 })],
+      ["scroll"],
+    ]);
+  });
+
+  it("Escape in a thread puts the caret back at the start of its text; Mod-Alt-J goes the other way", async () => {
+    const anchors = makeAnchorEditor();
+
+    mockSave("editor");
+    mockAllThreads(threads);
+    render(<AnchorHarness editor={anchors.editor} />);
+    anchors.setPlaces([
+      [threads[0]?.id ?? "", { status: "attached", from: 30, to: 40 }],
+    ]);
+
+    // The panel is closed; the caret is in the text of thread 1.
+    const inText = document.createElement("div");
+
+    inText.tabIndex = 0;
+    anchors.dom.append(inText);
+    document.body.append(anchors.dom);
+    inText.focus();
+    anchors.moveCaret(35);
+
+    // Not in the text: nothing happens.
+    const elsewhere = new KeyboardEvent("keydown", {
+      code: "KeyJ",
+      altKey: true,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    screen.getByRole("button", { name: /^Comments/u }).focus();
+    window.dispatchEvent(elsewhere);
+    expect(elsewhere.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("complementary")).toBeNull();
+
+    inText.focus();
+
+    const event = new KeyboardEvent("keydown", {
+      code: "KeyJ",
+      altKey: true,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    await flush();
+
+    expect(event.defaultPrevented).toBe(true);
+
+    const article = screen.getByRole("article", { name: /Quote 1/u });
+
+    expect(document.activeElement).toBe(article);
+
+    fireEvent.keyDown(article, { key: "Escape" });
+
+    expect(anchors.calls).toContainEqual(["focus"]);
+    expect(anchors.calls.at(-2)).toEqual(["select", "30"]);
+    anchors.dom.remove();
+  });
+
+  it("announces another user's new thread from a notice, and nothing for one's own, a full read or a repeat", async () => {
+    const anchors = makeAnchorEditor();
+    const others = makeThread(5, { author: ALAN });
+    const mine = makeThread(6, { author: ADA });
+    const announcement = (): string => {
+      return screen.getByTestId("comment-announcement").textContent ?? "";
+    };
+
+    mockSave("editor");
+    mockAllThreads([threads[0] as (typeof threads)[number]]);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+
+    // The first full read made thread 1 known: no news.
+    expect(announcement()).toBe("");
+
+    mockAllThreads([threads[0] as (typeof threads)[number], others, mine]);
+
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: mine.id, version: 1, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(announcement()).toBe("");
+
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: others.id, version: 1, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(announcement()).toBe("New comment from Alan Turing");
+
+    // The same thread changing again is not a new thread.
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: others.id, version: 2, deleted: false },
+      });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(announcement()).toBe("New comment from Alan Turing");
+    expect(screen.getAllByText(/New comment from/u)).toHaveLength(1);
+
+    // A resync that brings a thread nobody told of is no news either.
+    const later = makeThread(7, {
+      author: { id: "33333333-3333-4333-8333-333333333333", fullName: "Grace" },
+    });
+
+    mockAllThreads([threads[0] as (typeof threads)[number], later]);
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(announcement()).toBe("New comment from Alan Turing");
+  });
+
+  it("announces nothing when a full read brought the thread in before the notice's answer", async () => {
+    const anchors = makeAnchorEditor();
+    const others = makeThread(5, { author: ALAN });
+    const answer = createDeferred<ReturnType<typeof success>>();
+
+    mockSave("editor");
+    mockAllThreads([]);
+    render(<AnchorHarness editor={anchors.editor} />);
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+
+    vi.mocked(documentCommentThreadGetAction).mockReturnValue(
+      answer.promise as never,
+    );
+    await act(async () => {
+      listener({
+        type: "notice",
+        notice: { threadId: others.id, version: 1, deleted: false },
+      });
+      await Promise.resolve();
+    });
+
+    // The full read lands first and holds the thread.
+    mockAllThreads([others]);
+    await act(async () => {
+      listener({ type: "resync" });
+      await Promise.resolve();
+    });
+    await flush();
+    expect(
+      screen.getByRole("button", { name: "Comments, 1 open" }),
+    ).toBeVisible();
+
+    await act(async () => {
+      answer.resolve(success(others));
+      await Promise.resolve();
+    });
+    await flush();
+
+    expect(screen.getByTestId("comment-announcement").textContent).toBe("");
+  });
+});

@@ -2,6 +2,7 @@ import { Editor } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { Doc } from "yjs";
 import { getDocumentExtensions } from "./get-document-extensions";
 
 // Ссылки, которые в браузере исполняются как javascript:. Разбор URL в
@@ -180,5 +181,49 @@ describe("getDocumentExtensions: ссылки из HTML", () => {
       expect(html).not.toContain("class=");
       expect(html).not.toContain("title=");
     }
+  });
+});
+
+describe("getDocumentExtensions: comment anchors (ADR-0019)", () => {
+  const names = (extensions: ReturnType<typeof getDocumentExtensions>) => {
+    return extensions.map((extension) => extension.name);
+  };
+
+  it("is added with collaboration, to an editable editor and a viewer's, and to nothing else", () => {
+    const document = new Doc();
+
+    for (const isEditable of [true, false]) {
+      expect(
+        names(
+          getDocumentExtensions("", {
+            isEditable,
+            collaboration: { document },
+          }),
+        ),
+      ).toContain("documentCommentAnchors");
+    }
+
+    expect(
+      names(getDocumentExtensions("", { isEditable: true })),
+    ).not.toContain("documentCommentAnchors");
+    expect(names(getDocumentExtensions(""))).not.toContain(
+      "documentCommentAnchors",
+    );
+  });
+
+  it("the static render has no anchor class, whatever the document", () => {
+    const content = {
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }],
+    };
+    const html = renderToStaticMarkup(
+      renderToReactElement({
+        content,
+        extensions: getDocumentExtensions("", { isEditable: false }),
+        options: { unhandledNode: () => null },
+      }),
+    );
+
+    expect(html).not.toContain("comment-anchor");
   });
 });

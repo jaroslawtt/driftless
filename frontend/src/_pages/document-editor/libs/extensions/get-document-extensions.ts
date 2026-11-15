@@ -18,6 +18,7 @@ import { CollaborationTrailingNode } from "./collaboration-trailing-node.extensi
 import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentCodeBlock } from "./document-code-block.extension";
 import { getDocumentCollaborationCaret } from "./document-collaboration-caret.extension";
+import { DocumentCommentAnchors } from "./document-comment-anchors.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
@@ -70,7 +71,8 @@ import { SlashMenu } from "./slash-menu.extension";
 // a read-only editor from writing to the Y.Doc. With `presence` (the
 // page's, ADR-0010, decision 14) it also draws everyone else's caret and
 // selection and sends this editor's own, a viewer's too
-// (DocumentCollaborationCaret). It adds no node or mark either: the static
+// (DocumentCollaborationCaret). DocumentCommentAnchors draws the comment
+// threads' anchors as decorations (a viewer's editor too; ADR-0019). It adds no node or mark either: the static
 // render and the summary use the list without it.
 const getDocumentExtensions = (
   editedLabel: string,
@@ -96,6 +98,7 @@ const getDocumentExtensions = (
           }),
           CollaborationTrailingNode,
           CollaborationReadOnly,
+          DocumentCommentAnchors,
           ...(collaboration.presence
             ? [getDocumentCollaborationCaret(collaboration.presence)]
             : []),
