@@ -16,6 +16,7 @@ const DOCUMENT = {
   owner: { email: "me@example.com", fullName: "Me Myself" },
   access: "owner",
   snippet: null,
+  space: null,
 } as const satisfies DocumentSummaryDto;
 
 describe("getDocumentListItems", () => {

@@ -1,4 +1,4 @@
-import { type DocumentAccessValue } from "@shared/index";
+import { type DocumentAccessValue, type DocumentSpaceDto } from "@shared/index";
 import { type DocumentObject } from "./document-object.type";
 
 // A list row as the repository reads it: every column but `content` and
@@ -8,6 +8,8 @@ type DocumentSummaryObject = Omit<DocumentObject, "content" | "ownerId"> & {
   access: DocumentAccessValue;
   ownerEmail: string;
   ownerFullName: string;
+  // The caller's own place of the document, else null (ADR-0020).
+  space: DocumentSpaceDto | null;
 };
 
 export { type DocumentSummaryObject };

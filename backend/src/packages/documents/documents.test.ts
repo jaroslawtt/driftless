@@ -40,6 +40,7 @@ import {
   DocumentTrashPurger,
   startTrashPurger,
 } from "~/packages/documents/libs/packages/trash-purger/trash-purger";
+import { SpaceRepository } from "~/packages/spaces/space.repository";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -3129,6 +3130,7 @@ describe("archive and Trash", () => {
     const service = new DocumentService({
       database,
       documentRepository: new DocumentRepository(database.client),
+      spaceRepository: new SpaceRepository(database.client),
     });
     const logged = spyOn(console, "error").mockImplementation(() => {});
 

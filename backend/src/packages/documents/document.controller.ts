@@ -5,7 +5,9 @@ import {
   type DocumentResponseDto,
   documentCreateValidationSchema,
   documentListQueryValidationSchema,
+  documentMoveValidationSchema,
   DocumentValidationRule,
+  SpaceRule,
 } from "@shared/index";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -22,11 +24,12 @@ import { type DocumentLifecycleAction } from "./libs/types/types";
 import { DocumentsApiPath, HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
+import { toSpaceHttpError } from "~/packages/spaces/spaces";
 
 type Constructor = {
   documentService: Pick<
     DocumentService,
-    "create" | "find" | "findAll" | "purge" | DocumentLifecycleAction
+    "create" | "find" | "findAll" | "move" | "purge" | DocumentLifecycleAction
   >;
   sessionPlugin: SessionPlugin;
 };
@@ -146,6 +149,43 @@ class DocumentController {
         });
       },
     });
+
+    // Move (ADR-0020, decisions 3 and 6): owner only, all or nothing, 204.
+    // The body is ids and a place, so it has a limit and a message of its
+    // own; a SpaceError becomes its 404 or 409 with a `code`.
+    this.routes.post(
+      DocumentsApiPath.MOVE,
+      sessionPlugin,
+      bodyLimit({
+        maxSize: SpaceRule.REQUEST_BODY_MAX_BYTES,
+        onError: () => {
+          throw new HttpError({
+            message: DocumentErrorMessage.INVALID_MOVE,
+            status: HttpCode.CONTENT_TOO_LARGE,
+          });
+        },
+      }),
+      async (context) => {
+        const payload = documentMoveValidationSchema.safeParse(
+          await context.req.json().catch(() => null),
+        );
+
+        if (!payload.success) {
+          return context.json(
+            { message: DocumentErrorMessage.INVALID_MOVE },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        await documentService
+          .move({ ...payload.data, userId: context.get("user").id })
+          .catch((error: unknown) => {
+            throw toHttpError(toSpaceHttpError(error));
+          });
+
+        return context.body(null, HttpCode.NO_CONTENT);
+      },
+    );
 
     // Archive, unarchive, trash, restore, purge (ADR-0011, decision 5): one
     // route each for one document and for a selection, all or nothing, 204.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DocumentAccess } from "../enums/enums";
 import { sanitizeDocumentContent } from "../helpers/sanitize-document-content/sanitize-document-content.helper";
 import { documentContent } from "./document-content.validation-schema";
+import { documentSpace } from "./document-space.validation-schema";
 
 // What the backend answers to create, read and update. Content that passes
 // the request schema comes out of sanitizeDocumentContent unchanged when it
@@ -22,6 +23,9 @@ const documentResponse = z.object({
   // The caller's access (ADR-0008): the editor shows the toolbar and Share
   // and lets the caller edit by it.
   access: z.enum(DocumentAccess),
+  // The owner's own place of the document, null for everyone else and for a
+  // document outside every space (ADR-0020, decision 3).
+  space: documentSpace.nullable(),
 });
 
 export { documentResponse };

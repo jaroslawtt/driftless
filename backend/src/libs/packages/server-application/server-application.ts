@@ -13,6 +13,7 @@ import {
 } from "~/packages/document-sharing/document-sharing";
 import { documentVersionController } from "~/packages/document-versions/document-versions";
 import { documentController } from "~/packages/documents/documents";
+import { spaceController } from "~/packages/spaces/spaces";
 
 const serverApp = new ServerApplication({
   controllers: {
@@ -30,6 +31,8 @@ const serverApp = new ServerApplication({
       documentCommentController,
     ],
     [ApiPath.SHARE_LINKS]: shareLinkController,
+    // The owner's spaces and folders (ADR-0020).
+    [ApiPath.SPACES]: spaceController,
   },
   port: config.app.port,
 });

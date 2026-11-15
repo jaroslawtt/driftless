@@ -1,6 +1,7 @@
 import {
   type DocumentAccessValue,
   type DocumentContent,
+  type DocumentSpaceDto,
   DocumentEditedWithin,
   type DocumentEditedWithinValue,
   DocumentListScope,
@@ -31,6 +32,8 @@ import {
   DocumentVersionError,
   ensureDocumentBaseline,
 } from "../document-versions/document-versions";
+import { spaceFolderModel } from "../spaces/space-folder.model";
+import { spaceModel } from "../spaces/space.model";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
@@ -124,6 +127,50 @@ const summaryColumns = {
   updatedAt: documentModel.updatedAt,
   archivedAt: documentModel.archivedAt,
   trashedAt: documentModel.trashedAt,
+};
+
+// The caller's own place of a document, read next to left joins of
+// `spaces` (only the caller's: a member sees no space, ADR-0020, decision 3)
+// and `space_folders`.
+const spaceColumns = {
+  spaceId: spaceModel.id,
+  spaceName: spaceModel.name,
+  folderId: spaceFolderModel.id,
+  folderName: spaceFolderModel.name,
+};
+
+const spaceOf = ({
+  folderId,
+  folderName,
+  spaceId,
+  spaceName,
+}: {
+  folderId: null | string;
+  folderName: null | string;
+  spaceId: null | string;
+  spaceName: null | string;
+}): DocumentSpaceDto | null => {
+  if (spaceId === null || spaceName === null) {
+    return null;
+  }
+
+  return {
+    id: spaceId,
+    name: spaceName,
+    folder:
+      folderId === null || folderName === null
+        ? null
+        : { id: folderId, name: folderName },
+  };
+};
+
+// The joins that bring `spaceColumns`: the caller's space of the row, then
+// its folder.
+const ownSpaceOf = (userId: string): SQL | undefined => {
+  return and(
+    eq(spaceModel.id, documentModel.spaceId),
+    eq(spaceModel.ownerId, userId),
+  );
 };
 
 // Active: neither archived nor in Trash (ADR-0011, decision 4).
@@ -238,8 +285,25 @@ const containing = (text: string): string => {
 // `50%`, and the rows with no vector before the backfill. The trigram
 // indexes serve the `ILIKE` branch for the patterns they served; no new one
 // is added.
-const listFiltersOf = ({ edited, q, title }: DocumentListFilters): SQL[] => {
+const listFiltersOf = (
+  { edited, folder, q, space, title }: DocumentListFilters,
+  userId: string,
+): SQL[] => {
   const conditions: SQL[] = [];
+
+  // The place filter (ADR-0020, decision 3): the caller's own documents
+  // there. A space of someone else matches nothing of the caller's, so a
+  // member learns nothing of the space their document stands in.
+  if (space !== undefined) {
+    conditions.push(
+      eq(documentModel.spaceId, space),
+      eq(documentModel.ownerId, userId),
+    );
+  }
+
+  if (folder !== undefined) {
+    conditions.push(eq(documentModel.folderId, folder));
+  }
 
   if (edited !== undefined) {
     const hours = (EDITED_WITHIN_DAYS[edited] - 1) * HOURS_PER_DAY;
@@ -493,16 +557,24 @@ class DocumentRepository implements Pick<
 
   // The document and the caller's access to it, or null when the caller is
   // neither its owner nor a member.
-  public async findAccessible(
-    accessed: AccessedDocument,
-  ): Promise<null | { access: DocumentAccessValue; document: DocumentEntity }> {
+  public async findAccessible(accessed: AccessedDocument): Promise<null | {
+    access: DocumentAccessValue;
+    document: DocumentEntity;
+    space: DocumentSpaceDto | null;
+  }> {
     const [row] = await this.client
       .select({
         document: documentColumns,
         access: accessOf(accessed.userId),
+        place: spaceColumns,
       })
       .from(documentModel)
       .leftJoin(documentMemberModel, membershipOf(accessed.userId))
+      .leftJoin(spaceModel, ownSpaceOf(accessed.userId))
+      .leftJoin(
+        spaceFolderModel,
+        eq(spaceFolderModel.id, documentModel.folderId),
+      )
       .where(readableDocument(accessed))
       .limit(1);
 
@@ -510,6 +582,7 @@ class DocumentRepository implements Pick<
       ? {
           access: row.access,
           document: DocumentEntity.initialize(row.document),
+          space: spaceOf(row.place),
         }
       : null;
   }
@@ -729,26 +802,34 @@ class DocumentRepository implements Pick<
     },
     executor: DatabaseExecutor = this.client,
   ): Promise<DocumentSummaryObject[]> {
-    return await executor
+    const rows = await executor
       .select({
         ...summaryColumns,
         ownerEmail: userModel.email,
         ownerFullName: userModel.fullName,
         access: accessOf(userId),
+        place: spaceColumns,
       })
       .from(documentModel)
       .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
       .leftJoin(documentMemberModel, membershipOf(userId))
+      .leftJoin(spaceModel, ownSpaceOf(userId))
+      .leftJoin(
+        spaceFolderModel,
+        eq(spaceFolderModel.id, documentModel.folderId),
+      )
       .where(
         and(
           listedFor(scope, userId),
           LIST_STATE[scope],
-          ...listFiltersOf(filters),
+          ...listFiltersOf(filters, userId),
         ),
       )
       .orderBy(...listOrderOf(sort, filters.q))
       .limit(limit)
       .offset(offset);
+
+    return rows.map(({ place, ...row }) => ({ ...row, space: spaceOf(place) }));
   }
 
   // The excerpts of the text that matched `q` for the documents of a page
@@ -805,7 +886,7 @@ class DocumentRepository implements Pick<
         and(
           listedFor(scope, userId),
           LIST_STATE[scope],
-          ...listFiltersOf(filters),
+          ...listFiltersOf(filters, userId),
         ),
       );
 
@@ -851,7 +932,9 @@ class DocumentRepository implements Pick<
     {
       access: DocumentAccessValue;
       archivedAt: Date | null;
+      folderId: null | string;
       id: string;
+      spaceId: null | string;
       trashedAt: Date | null;
     }[]
   > {
@@ -860,6 +943,8 @@ class DocumentRepository implements Pick<
         id: documentModel.id,
         access: accessOf(userId),
         archivedAt: documentModel.archivedAt,
+        folderId: documentModel.folderId,
+        spaceId: documentModel.spaceId,
         trashedAt: documentModel.trashedAt,
       })
       .from(documentModel)
@@ -894,6 +979,40 @@ class DocumentRepository implements Pick<
           inArray(documentModel.id, [...ids]),
           eq(documentModel.ownerId, ownerId),
           pending,
+        ),
+      );
+  }
+
+  // One UPDATE of the owner's documents with these ids: their place becomes
+  // `spaceId` and `folderId` (both null: outside every space), a row already
+  // there is left alone, so a repeat writes nothing. Neither `updated_at` nor
+  // `version` changes (ADR-0020, decision 3). After the caller locked and
+  // checked the documents and the target in the same transaction.
+  public async updatePlacement(
+    {
+      folderId,
+      ids,
+      ownerId,
+      spaceId,
+    }: {
+      folderId: null | string;
+      ids: readonly string[];
+      ownerId: string;
+      spaceId: null | string;
+    },
+    executor: DatabaseExecutor,
+  ): Promise<void> {
+    await executor
+      .update(documentModel)
+      .set({ folderId, spaceId })
+      .where(
+        and(
+          inArray(documentModel.id, [...ids]),
+          eq(documentModel.ownerId, ownerId),
+          or(
+            sql`${documentModel.spaceId} is distinct from ${spaceId}::uuid`,
+            sql`${documentModel.folderId} is distinct from ${folderId}::uuid`,
+          ),
         ),
       );
   }

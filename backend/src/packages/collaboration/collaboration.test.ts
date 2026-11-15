@@ -1449,6 +1449,7 @@ describe("limits of a connection", () => {
         [ApiPath.COLLABORATION]: controller,
         [ApiPath.DOCUMENTS]: { routes: new Hono() },
         [ApiPath.SHARE_LINKS]: { routes: new Hono() },
+        [ApiPath.SPACES]: { routes: new Hono() },
       },
       port: 0,
     }).app;
