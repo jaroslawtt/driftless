@@ -75,9 +75,14 @@ Vitest (и `shared`/backend для п. 0): умолчание `getDefaultDocumen
 ## Критерии приёмки
 
 - [ ] При `q` без `sort` backend и экран используют `relevance-desc`; датовых групп нет ни в одном состоянии между PR.
+  - evidence: test-run pass · `pnpm test` exit 0 (backend default-order test, screen test with q) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
 
 - [ ] При `q` карточка (и строка таблицы, если принято) показывает фрагмент с подсветкой; без совпадения в тексте — `excerpt`.
+  - evidence: test-run pass · `pnpm test` exit 0 (document-tile and search-snippet tests) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
 - [ ] Разметка документа не исполняется; подсветка читаема (тема в проекте только светлая; forced-colors проверены).
+  - evidence: test-run pass · `pnpm test` exit 0 (SearchSnippet markup-as-text test) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
 - [ ] «Relevance» выбирается и снимается; URL корректен; прежние сортировки целы.
+  - evidence: test-run pass · `pnpm test` exit 0 (sort menu, query and path helper tests) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
 - [ ] Ничего не сдвигается при гидрации; плитка 140 px не растёт.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
