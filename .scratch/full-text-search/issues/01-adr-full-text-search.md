@@ -69,13 +69,21 @@ offline-first). ADR заменяет отвергнутые пункты ADR-001
 ## Критерии приёмки
 
 - [ ] ADR содержит решения 1–8 из spec.md с обоснованием и отвергнутыми вариантами.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] ADR прямо заменяет два отвергнутых пункта ADR-0012 с причиной; в конце ADR-0012 есть датированное «Уточнение» с указателем.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Вариант «только `pg_trgm`» оценён замером, числа в ADR.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Бюджет и механизм защиты записи комнаты (хеш текста) записаны.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Каждое утверждение о текущем коде сверено с файлом.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Бюджеты производительности названы числами и привязаны к тикету 05.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Указано, что версии истории не ищутся и фрагмент не раскрывает чужой текст.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 - [ ] Номер ADR не конфликтует с 0016 и существующими.
+  - evidence: commit pass · docs(full-text-search): ADR-0018 with trial measurements · - - · 6429eb85890a151c6e3401fc8245a3e51ae1367a
 
 ## Результат
 
