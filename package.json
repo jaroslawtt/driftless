@@ -7,7 +7,8 @@
     "lint": "eslint \"**/*.{ts,tsx}\" --fix && pnpm --filter @driftless/frontend lint",
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc --noEmit -p e2e/tsconfig.json",
-    "e2e:history": "playwright test -c e2e/history/playwright.config.ts"
+    "e2e:history": "playwright test -c e2e/history/playwright.config.ts",
+    "e2e:full-text-search": "playwright test -c e2e/full-text-search/playwright.config.ts"
   },
   "keywords": [],
   "author": "jaroslawqq",
