@@ -1,7 +1,8 @@
 # 04 — Раздел «Spaces», экран пространства, папки и перенос документов (frontend)
 
 Type: task
-Status: open 2026-11-15T00:00Z
+Status: done 2026-11-15T23:44Z
+PR: #138
 Branch: spaces/04
 Blocked by: 02
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -85,19 +86,25 @@ cookie; хлебные крошки редактора. Серверные де�
 - [x] «Move to space» в панели выбора переносит выбранные документы одним
       запросом; Undo возвращает их на прежние места.
   - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 - [x] Экран пространства и папки показывает только их документы; фильтры,
       сортировка и поиск работают внутри места.
   - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 - [x] Владелец создаёт, переименовывает и удаляет пространства и папки;
       отказ сервера показан, состояние не меняется.
   - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 - [x] Тикет вызывает только маршруты тикета 02 и не зависит от участников
       пространства (тикет 03).
   - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 записаны.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 - [x] `CLAUDE.md` описывает новое поведение экрана и редактора.
   - evidence: commit pass · feat(spaces): tests, CLAUDE.md and ticket result for the Spaces UI (spaces/04) · - - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
+  - evidence: review pass · PR #138 · - - · ba7f237bf683575aea25080e68db4afcb859f289
 
 ## Результат
 
@@ -126,3 +133,16 @@ cookie; хлебные крошки редактора. Серверные де�
 - Столбец «Space» показан по умолчанию; старый cookie читается как раньше.
 
 Проверка: `pnpm lint` 0, `pnpm typecheck` 0, `pnpm exec vitest run` 0.
+
+Проверка (verify-04, PR #138, голова ba7f237): VERIFIED без замечаний.
+Проверка в браузере исполнителя не прошла: профиль браузера Default не
+разрешает ни одного адреса. Проверяющий поднял приложение на
+127.0.0.1:3100/3101 с одноразовым пользователем и снял скриншоты (светлая
+тема): раздел Spaces, экран пространства (карточки и таблица), диалог
+«Move to…», тост с Undo, отказ удаления непустого пространства, хлебные
+крошки редактора. Перенос трёх документов — один запрос; Undo вернул
+документы из разных мест двумя запросами. Мутанты Undo и блокировки одного
+запроса краснят тесты. Не проверено в браузере: диалоги создания,
+переименования и удаления папки, строка не владельца, старый cookie столбцов.
+
+gate: VERIFIED — PR #138, merge-коммит `800f2dd`.
