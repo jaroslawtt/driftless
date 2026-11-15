@@ -495,7 +495,9 @@ Search (ADR-0012, decisions 2, 5 and 6; ticket document-filters/04, its
 inside the shared `AppSidebar`; `role="search"`, labelled "Search
 documents", `name="q"`, `maxLength` 200) is a GET form on `/`. It finds
 `q` in the title or the excerpt, i.e. only the first 160 characters of
-text after the title, not a word further down. On the Documents screen
+text after the title, not a word further down (ADR-0018 decides to
+replace this with full-text search over the whole text, ranking and a
+snippet; not built yet, tickets full-text-search/02–05). On the Documents screen
 `DocumentsSidebar` hands it `getDocumentsSearchParameters(tab, view,
 query)`: the URL on screen without `page`, as hidden fields around the
 field in the URL's order, so a search keeps the tab, the table view, the
