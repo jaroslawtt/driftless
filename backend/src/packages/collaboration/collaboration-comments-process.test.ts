@@ -230,13 +230,6 @@ const contentWith = (title: string, word: string): DocumentContent =>
 const fragmentOf = (doc: Y.Doc): Y.XmlFragment =>
   doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
 
-const append = (doc: Y.Doc, text: string): void => {
-  const element = new Y.XmlElement("paragraph");
-
-  element.insert(0, [new Y.XmlText(text)]);
-  fragmentOf(doc).insert(fragmentOf(doc).length, [element]);
-};
-
 const createDocument = async (
   backend: Backend,
   owner: User,
