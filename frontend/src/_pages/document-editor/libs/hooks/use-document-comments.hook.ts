@@ -175,8 +175,18 @@ const useDocumentComments = ({
     isEnabledRef.current = isEnabled;
   }, [isEnabled]);
 
+  // A call out counts only for the epoch it started in: the epoch's bump
+  // resets the count, so a late answer of an older epoch must not take
+  // one off the count of the current one.
+  const settle = useCallback((startedIn: number): void => {
+    if (startedIn === epoch.current) {
+      inFlight.current -= 1;
+    }
+  }, []);
+
   const drop = useCallback((): void => {
     epoch.current += 1;
+    inFlight.current = 0;
     isGoneRef.current = true;
     setThreads(new Map());
     setOpenList({ status: "idle" });
@@ -198,7 +208,7 @@ const useDocumentComments = ({
 
     const result = await documentCommentsListAction(documentId, "open");
 
-    inFlight.current -= 1;
+    settle(current);
 
     if (current !== epoch.current) {
       return;
@@ -260,7 +270,7 @@ const useDocumentComments = ({
         before,
       );
 
-      inFlight.current -= 1;
+      settle(current);
 
       if (current !== epoch.current) {
         return;
@@ -302,7 +312,7 @@ const useDocumentComments = ({
         more: { status: "idle" },
       });
     },
-    [documentId, drop],
+    [documentId, drop, settle],
   );
 
   // One thread read again: after a notice, and after a write whose answer
@@ -319,7 +329,7 @@ const useDocumentComments = ({
 
       const result = await documentCommentThreadGetAction(documentId, threadId);
 
-      inFlight.current -= 1;
+      settle(current);
 
       if (current !== epoch.current) {
         return;
@@ -333,7 +343,7 @@ const useDocumentComments = ({
         drop();
       }
     },
-    [documentId, drop],
+    [documentId, drop, settle],
   );
 
   const reloadAll = useCallback((): void => {
@@ -404,7 +414,7 @@ const useDocumentComments = ({
 
       const result = await call();
 
-      inFlight.current -= 1;
+      settle(current);
 
       if (current !== epoch.current) {
         return { status: "dropped" };
@@ -437,7 +447,7 @@ const useDocumentComments = ({
 
       return { status: "success", threadId: data?.id ?? null };
     },
-    [drop, refreshThread],
+    [drop, refreshThread, settle],
   );
 
   const createThread = useCallback(
