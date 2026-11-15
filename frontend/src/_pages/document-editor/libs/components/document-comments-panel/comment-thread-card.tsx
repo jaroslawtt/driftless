@@ -4,7 +4,8 @@ import {
   DocumentAccess,
   DocumentCommentStatus,
 } from "@shared/index";
-import { type FC, useState } from "react";
+import { type FC, useEffect, useRef, useState } from "react";
+import { type CommentDetachedReasonValue } from "../../helpers/resolve-comment-anchor.helper";
 import { type CommentThread } from "../../hooks/use-document-comments.hook";
 import { CommentField } from "./comment-field";
 import { type DocumentCommentsContext } from "./document-comments-provider";
@@ -31,9 +32,18 @@ const PANEL_HEADING_ID = "document-comments-heading";
 type Properties = {
   thread: CommentThread;
   comments: DocumentCommentsContext;
+  // Why the thread has no place in the text (ADR-0019, decision 2); null
+  // for one that has, or for a resolved one, which is not drawn.
+  detachedReason?: CommentDetachedReasonValue | null;
   // Says what happened in the panel's live region.
   announce: (message: string) => void;
 };
+
+const DETACHED_MESSAGES = {
+  deleted: "The commented text was deleted",
+  unavailable: "The commented text was deleted or is not available",
+  restored: "From before a restore",
+} as const satisfies Record<CommentDetachedReasonValue, string>;
 
 const getAuthorName = (
   author: DocumentCommentDto["author"],
@@ -54,8 +64,23 @@ const getThreadElement = (threadId: string): HTMLElement | null => {
 // the actions the user's role allows (ADR-0019, decision 4). The buttons
 // follow the rules; a refusal from the server (the role changed since the
 // page was drawn) is explained here, in the thread.
-const CommentThreadCard: FC<Properties> = ({ thread, comments, announce }) => {
+const CommentThreadCard: FC<Properties> = ({
+  thread,
+  comments,
+  detachedReason = null,
+  announce,
+}) => {
   const { access, userId, drafts, setDraft } = comments;
+  const isActive = comments.activeThreadId === thread.id;
+  const articleRef = useRef<HTMLElement>(null);
+
+  // The thread the text made current comes into view in the panel.
+  useEffect(() => {
+    if (isActive) {
+      articleRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [isActive]);
+
   const [error, setError] = useState<null | string>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [deleting, setDeleting] = useState<DocumentCommentDto | null>(null);
@@ -161,14 +186,50 @@ const CommentThreadCard: FC<Properties> = ({ thread, comments, announce }) => {
   return (
     <li className="list-none">
       <article
+        ref={articleRef}
         id={`comment-thread-${thread.id}`}
         tabIndex={-1}
         aria-label={`Thread on “${thread.quote}”`}
-        className="flex flex-col gap-2 rounded-lg border p-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        aria-current={isActive ? "true" : undefined}
+        data-active={isActive ? "true" : undefined}
+        className="flex flex-col gap-2 rounded-lg border p-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 data-[active=true]:border-ring data-[active=true]:ring-1 data-[active=true]:ring-ring/60"
+        onFocus={() => {
+          comments.setActiveThreadId(thread.id);
+        }}
+        onKeyDown={(event) => {
+          // Escape goes back to the text, unless something inside (a menu
+          // in a portal bubbles through React) took it.
+          if (
+            event.key === "Escape" &&
+            !event.defaultPrevented &&
+            event.target instanceof Node &&
+            event.currentTarget.contains(event.target)
+          ) {
+            comments.focusAnchor(thread.id);
+          }
+        }}
       >
-        <blockquote className="border-l-2 pl-2 text-[12.5px] break-words text-foreground-600">
-          {thread.quote}
-        </blockquote>
+        {detachedReason !== null && (
+          <p className="text-[12.5px] font-medium text-foreground-700">
+            {DETACHED_MESSAGES[detachedReason]}
+          </p>
+        )}
+        {detachedReason === null && !isResolved ? (
+          <button
+            type="button"
+            className="block rounded-sm border-l-2 pl-2 text-left text-[12.5px] break-words text-foreground-600 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            aria-label={`Show “${thread.quote}” in the text`}
+            onClick={() => {
+              comments.selectThread(thread.id);
+            }}
+          >
+            {thread.quote}
+          </button>
+        ) : (
+          <blockquote className="border-l-2 pl-2 text-[12.5px] break-words text-foreground-600">
+            {thread.quote}
+          </blockquote>
+        )}
         <ul className="flex flex-col gap-3">
           {shown.map((comment) => {
             const editKey = `edit:${comment.id}`;

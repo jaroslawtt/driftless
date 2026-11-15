@@ -333,6 +333,7 @@ const RestoreContent: FC<ContentProperties> = ({
           browser, where they can save them as a copy or discard them.
         </li>
         <li>Undo history in open pages ends with the replacement.</li>
+        <li>Comments on text that changes will be shown as detached.</li>
       </ul>
       <p role="status" className="min-h-4 text-[12.5px] text-foreground-600">
         {step.status === "preparing"

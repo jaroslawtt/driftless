@@ -1124,6 +1124,11 @@ describe("DocumentVersionHistory", () => {
       expect(dialog.textContent).toContain("Before restore");
       expect(dialog.textContent).toMatch(/haven.t reached the server/);
       expect(
+        within(dialog).getByText(
+          "Comments on text that changes will be shown as detached.",
+        ),
+      ).toBeInTheDocument();
+      expect(
         documentVersionRestorePrepareAction,
       ).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID);
       // Nothing is replaced by opening the dialog.

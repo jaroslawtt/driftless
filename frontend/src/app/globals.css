@@ -51,6 +51,8 @@
   --color-highlight-blue: var(--highlight-blue);
   --color-highlight-red: var(--highlight-red);
   --color-highlight-purple: var(--highlight-purple);
+  --color-comment-highlight: var(--comment-highlight);
+  --color-comment-highlight-active: var(--comment-highlight-active);
   --color-presence-blue: var(--presence-blue);
   --color-presence-green: var(--presence-green);
   --color-presence-purple: var(--presence-purple);
@@ -142,6 +144,18 @@
   --highlight-blue: oklch(0.9 0.05 250);
   --highlight-red: oklch(0.9 0.05 18);
   --highlight-purple: oklch(0.9 0.05 305);
+  /* A comment thread's anchor in the text (ADR-0019; ticket comments/05),
+     a decoration, never stored. A teal fill the palette above and the
+     presence tints do not use, drawn at 60% so a highlight or a selection
+     under it still shows (the rules at .comment-anchor); the underline is
+     the cue that does not rely on colour. Contrast of the text on the
+     opaque colour, WCAG 2 in sRGB: --foreground 16.8:1 (active 14.2:1),
+     --foreground-700 8.8:1 (7.5:1), --foreground-600 6.6:1 (5.6:1); on
+     the 60% mix over white the text is lighter still, and over any
+     highlight above (lightness 0.9 or more) it stays above 13:1 for
+     --foreground. Light theme only. */
+  --comment-highlight: oklch(0.94 0.04 200);
+  --comment-highlight-active: oklch(0.88 0.08 200);
   /* The presence palette (ADR-0010, decision 14): presence carries only
      the key (PRESENCE_COLORS, shared); these are its colours, Tailwind's
      700 and 100 steps. --presence-<key> draws another person's caret, the
@@ -397,6 +411,44 @@
 
     & mark[data-color="purple"] {
       @apply bg-highlight-purple;
+    }
+
+    /* A comment thread's anchor (DocumentCommentAnchors): a fill at 60%
+       over whatever is under it, so a highlight stays visible, and a dotted
+       underline; the thread current in the panel is stronger and solid. */
+    & .comment-anchor {
+      background-color: color-mix(
+        in oklab,
+        var(--comment-highlight) 60%,
+        transparent
+      );
+      text-decoration: underline dotted var(--foreground-600) 2px;
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+
+    & .comment-anchor-active {
+      background-color: color-mix(
+        in oklab,
+        var(--comment-highlight-active) 60%,
+        transparent
+      );
+      text-decoration-style: solid;
+    }
+
+    /* Forced colours drop background colours: the underline stays, in the
+       system's text colour, and the current thread's is a thicker one. */
+    @media (forced-colors: active) {
+      & .comment-anchor {
+        forced-color-adjust: none;
+        background-color: transparent;
+        text-decoration-color: CanvasText;
+      }
+
+      & .comment-anchor-active {
+        text-decoration-style: solid;
+        text-decoration-thickness: 3px;
+      }
     }
 
     /* In Windows high contrast (forced colours) the palette is replaced by

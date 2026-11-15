@@ -76,6 +76,7 @@ describe("useDocumentComments: calls out across panel cycles", () => {
         documentId: DOCUMENT_ID,
         isEnabled: true,
         subscribeToComments,
+        userId: USER_ID,
       });
     });
 

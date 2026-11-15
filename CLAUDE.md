@@ -22,7 +22,7 @@ on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
 off by default.
 
-Document comments (comments on selected text, replies, resolve, a panel; the storage, the HTTP API, the live notice and the panel exist, "Comments storage and API", "Real-time editing" and "Comments panel" below; the highlights of the anchors in the text, ordering by position and "Detached" are ticket comments/05) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
+Document comments (comments on selected text, replies, resolve, a panel; the storage, the HTTP API, the live notice, the panel and the anchors in the text exist, "Comments storage and API", "Real-time editing", "Comments panel" and "Comment anchors in the text" below) are decided in [ADR-0019](docs/adr/0019-document-comments.md): separate tables, Yjs relative-position anchors, a server-to-client `COMMENTS = 5` room notice, viewers may comment.
 
 History routes are mounted under `/documents/:id/versions`:
 
@@ -327,7 +327,8 @@ title, one with no text and an editor without the Yjs binding give `null`.
 Without a selection the button only opens the panel to read. The panel is an
 `aside` "Comments" beside the text from 1024px (the workspace's scroll area
 and the panel share a row) and a shadcn `Sheet` below it. Tabs "Open" (every
-open thread, oldest first: ordering by position is ticket 05) and
+open thread, in the order of its text, then "Detached": "Comment anchors
+in the text" below) and
 "Resolved" (pages of the server's size, "Load older", read when the tab is
 first opened). A thread shows the quote, its comments (full name, "You",
 "Deleted user", `getRelativeTimeLabel`, "(edited)"), `white-space:
@@ -375,6 +376,62 @@ response schema, and maps 403, 404, 413/422, 429 and the `code` of a 409 to
 `rate-limited`, `generation-changed`, `thread-limit`, `total-limit`,
 `comment-limit`, `thread-resolved`, `operation-conflict`); a call that never
 reached the backend is `unreachable`, whose outcome is unknown.
+
+Comment anchors in the text (ADR-0019, decisions 2 and 13; ticket comments/05;
+`libs/extensions/document-comment-anchors.extension.ts`,
+`libs/helpers/resolve-comment-anchor.helper.ts`,
+`libs/helpers/get-comment-anchors-store.helper.ts` in
+`frontend/src/_pages/document-editor/`). `DocumentCommentAnchors` is added
+by `getDocumentExtensions` only with `collaboration` (a viewer's editor too);
+the static render and the version preview never get it, and it adds no node,
+mark or Y.Doc content, so `getJSON()`, history and search never see a
+comment. It keeps the open threads' anchors as inline `Decoration`s
+(`span.comment-anchor[data-thread-id]`, the thread current in the panel also
+`comment-anchor-active`). The page tells it the open threads and the page's
+generation through the editor's storage (`getCommentAnchorsStore(editor)`,
+which only reads `editor.storage`, so the panel does not load the extension:
+`setThreads`, `setActive`, `getSnapshot`, `subscribe`, `getThreadAt`). Places:
+`resolveCommentAnchor` is the inverse of `getCommentAnchor` (base64,
+`decodeRelativePosition`, `relativePositionToAbsolutePosition` over
+y-tiptap's mapping). A thread is **Detached** when both ends are found and
+`start >= end` ("The commented text was deleted"), when an end is `null`
+(its element has not arrived, or a whole block or table cell holding it was
+deleted: "The commented text was deleted or is not available"), or when its
+`generation` is not the page's ("From before a restore"; a null generation,
+before the first ticket, detaches nothing). It is reversible: Undo or a late
+update brings the thread back to its text and to its place in the panel.
+Cost (ADR-0019's probe: about 116 ms for 200 threads on 955 KB): a local edit
+moves the places through `tr.mapping` alone and never reads the Y.Doc (a
+collapse to nothing asks for one recompute to find the reason); a change
+from the Y.Doc (another client's, Undo, the server's repair; `isChangeOrigin`,
+which y-tiptap makes a whole-document replace) moves them by the difference
+of the two documents (`findDiffStart` / `findDiffEnd`) at once and coalesces
+the full recompute into one `COMMENT_ANCHOR_RECOMPUTE_DELAY` = 250 ms after
+the first change of a series; a new thread list recomputes in the next
+microtask; the same list again, or no change, does nothing. The timer and
+the microtask do nothing after the editor is destroyed. Ticket comments/06
+measures it again on large documents. The start edge of an anchor includes a
+character inserted exactly at it and the end edge does not (a Yjs relative
+position without `assoc`). Styling (`globals.css`): tokens `comment-highlight`
+and `comment-highlight-active` (a teal, drawn at 60% so a highlight or a
+presence selection under it shows; contrast figures in the comment next to
+`--highlight-*`) and a dotted underline, solid for the current thread; forced
+colours keep only the underline (`CanvasText`, thicker for the current
+one). The panel shows the open threads in the order of their text
+(`orderOpenThreads` in the provider), then a "Detached" group with the
+reason and the quote; a detached thread can still be answered and resolved.
+Text and panel are linked both ways: a caret in an anchor, a click on one
+or focus inside a thread makes it current (`aria-current="true"` on its
+`article`, scrolled into view in the panel); the quote of a thread with a
+place is a button, "Show “…” in the text", which selects the text in the
+editor and scrolls to it (no focus move); Mod-Alt-J (`code` `KeyJ`, only
+while focus is in the editor and the caret is in an anchor) opens the panel
+and focuses that thread, Escape inside a thread puts the caret back at the
+start of its text. A polite `aria-live` line of the provider says "New
+comment from <name>" when a room notice brings another user's thread this
+page did not hold (`useDocumentComments`' `onForeignThread`: not one's own,
+not what a full read brought in, not a repeat). The restore dialog says
+"Comments on text that changes will be shown as detached."
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

@@ -54,6 +54,11 @@ type Properties = {
   // ended for good): everything loaded is dropped, nothing is read.
   isEnabled: boolean;
   subscribeToComments: (listener: DocumentCommentListener) => () => void;
+  // The signed-in user: their own new thread is no news to them.
+  userId: string;
+  // Another user's thread this page did not hold, read after a room notice
+  // (never after a full read: the first sync and a reconnect are no news).
+  onForeignThread?: (thread: CommentThread) => void;
 };
 
 const isAccessLost = (reason: DocumentCommentsFailure): boolean => {
@@ -124,6 +129,8 @@ const useDocumentComments = ({
   documentId,
   isEnabled,
   subscribeToComments,
+  userId,
+  onForeignThread,
 }: Properties) => {
   const epoch = useRef(0);
   const inFlight = useRef(0);
@@ -139,10 +146,14 @@ const useDocumentComments = ({
   const isGoneRef = useRef(false);
   const isEnabledRef = useRef(isEnabled);
   const threadsRef = useRef(threads);
+  const userIdRef = useRef(userId);
+  const onForeignThreadRef = useRef(onForeignThread);
 
   useEffect(() => {
     threadsRef.current = threads;
-  }, [threads]);
+    userIdRef.current = userId;
+    onForeignThreadRef.current = onForeignThread;
+  }, [threads, userId, onForeignThread]);
 
   useEffect(() => {
     resolvedStatus.current = resolvedList.status;
@@ -316,9 +327,14 @@ const useDocumentComments = ({
   );
 
   // One thread read again: after a notice, and after a write whose answer
-  // is not the thread (a deletion).
+  // is not the thread (a deletion). `onNew` is told of a thread this page
+  // did not hold when the answer came (a full read that landed first makes
+  // it held, so it is no news).
   const refreshThread = useCallback(
-    async (threadId: string): Promise<void> => {
+    async (
+      threadId: string,
+      onNew?: (thread: CommentThread) => void,
+    ): Promise<void> => {
       if (isGoneRef.current || !isEnabledRef.current) {
         return;
       }
@@ -336,7 +352,13 @@ const useDocumentComments = ({
       }
 
       if (result.status === "success") {
+        const isNew = !threadsRef.current.has(threadId);
+
         setThreads((held) => withThread(held, result.data));
+
+        if (isNew) {
+          onNew?.(result.data);
+        }
       } else if (result.reason === "not-found") {
         setThreads((held) => withoutThread(held, threadId));
       } else if (result.reason === "forbidden") {
@@ -379,7 +401,14 @@ const useDocumentComments = ({
       const held = threadsRef.current.get(threadId);
 
       if (held === undefined || held.version < version) {
-        void refreshThread(threadId);
+        void refreshThread(threadId, (thread) => {
+          if (
+            thread.status === "open" &&
+            thread.author?.id !== userIdRef.current
+          ) {
+            onForeignThreadRef.current?.(thread);
+          }
+        });
       }
     });
   }, [isEnabled, subscribeToComments, reloadAll, refreshThread]);

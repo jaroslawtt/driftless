@@ -5,6 +5,10 @@ export { CollaborationTrailingNode } from "./collaboration-trailing-node.extensi
 export { ChecklistItem } from "./checklist-item.extension";
 export { DividerInputGuard } from "./divider-input-guard.extension";
 export { DocumentCodeBlock } from "./document-code-block.extension";
+export {
+  COMMENT_ANCHOR_RECOMPUTE_DELAY,
+  DocumentCommentAnchors,
+} from "./document-comment-anchors.extension";
 export { DocumentHighlight } from "./document-highlight.extension";
 export { DocumentLink } from "./document-link.extension";
 export { DocumentOrderedList } from "./document-ordered-list.extension";

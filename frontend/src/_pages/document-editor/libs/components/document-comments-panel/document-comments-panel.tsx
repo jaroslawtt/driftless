@@ -68,6 +68,8 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
     newThread,
     openList,
     openThreads,
+    attachedThreads,
+    detachedThreads,
     resolvedList,
     resolvedThreads,
     openRequest,
@@ -101,7 +103,12 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
       element.focus();
       setFocusThreadId(null);
     }
-  }, [focusThreadId, openThreads, setFocusThreadId]);
+  }, [focusThreadId, openThreads, setFocusThreadId, tab]);
+
+  // Mod-Alt-J from the text names an open thread: it is on this tab.
+  if (focusThreadId !== null && tab !== "open") {
+    setTab("open");
+  }
 
   const handleTab = (next: string): void => {
     setTab(next);
@@ -246,9 +253,9 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
                   No open comments.
                 </p>
               )}
-              {openThreads.length > 0 && (
+              {attachedThreads.length > 0 && (
                 <ul aria-label="Open threads" className="flex flex-col gap-3">
-                  {openThreads.map((thread) => (
+                  {attachedThreads.map((thread) => (
                     <CommentThreadCard
                       key={thread.id}
                       thread={thread}
@@ -259,6 +266,35 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
                     />
                   ))}
                 </ul>
+              )}
+              {detachedThreads.length > 0 && (
+                <section
+                  aria-labelledby="comment-detached-heading"
+                  className="flex flex-col gap-3"
+                >
+                  <h3
+                    id="comment-detached-heading"
+                    className="text-[12.5px] font-semibold text-foreground-700"
+                  >
+                    Detached
+                  </h3>
+                  <ul
+                    aria-label="Detached threads"
+                    className="flex flex-col gap-3"
+                  >
+                    {detachedThreads.map((thread) => (
+                      <CommentThreadCard
+                        key={thread.id}
+                        thread={thread}
+                        comments={comments}
+                        detachedReason={comments.getDetachedReason(thread.id)}
+                        announce={(message) => {
+                          announce(setNotice, message);
+                        }}
+                      />
+                    ))}
+                  </ul>
+                </section>
               )}
             </TabsContent>
             <TabsContent value="resolved" className="flex flex-col gap-3">
