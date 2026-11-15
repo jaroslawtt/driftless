@@ -235,7 +235,18 @@ not part of `pnpm test`, the gate or CI) runs the browser scenario with an owner
 and an editor on its own ports (3100 frontend with `next dev`, 3101 backend in
 strict mode; `E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`), migrates `driftless_test`
 first and deletes only its own throwaway users (`backend/src/scripts/e2e-history-database.ts`);
-the screenshots go to `e2e/history/results/` (git-ignored). The app has only a
+the screenshots go to `e2e/history/results/` (git-ignored).
+`pnpm e2e:full-text-search` (ticket full-text-search/05, `e2e/full-text-search/`,
+the same ports, not part of `pnpm test`, the gate or CI) has an owner and a
+viewer search a word deep in a document in the sidebar, read the highlighted
+snippet, switch the table and the "Relevance" / "Last edited" orders, and see
+the viewer lose the word after Trash and after revocation; its users carry
+the email prefix `e2e-full-text-search-<tag>-` and are deleted at the end
+(`backend/src/scripts/e2e-full-text-search-database.ts`).
+`collaboration-search-process.test.ts` does the same on a separate backend
+process over HTTP and websocket: two clients, the room's write and closing
+write, restore, Trash, purge and revocation, with nothing of an inaccessible
+document in the list or the snippet. The app has only a
 light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
@@ -536,7 +547,10 @@ one `section` named "Best matches", no date groups, and no table column has
 text cut by the `[start, end)` ranges into text nodes and `<mark>`s, never
 HTML; `line-clamp-2`, the tile keeps its 140px and the excerpt's
 `min-h-[37.5px]`; marks `bg-highlight-yellow` under `text-foreground`, and
-`Mark` / `MarkText` in forced colours) in place of the excerpt, and the
+`Mark` / `MarkText` in forced colours; the text starts at the word 16
+characters before the first match, with an ellipsis, since the clamp
+would otherwise hide a match late in the backend's fragment of up to 30
+words: ticket full-text-search/05) in place of the excerpt, and the
 excerpt when it has none (found by the title, the excerpt or `ILIKE` only).
 The table does not show it: a row is 40px (52px on Trash) with a 13.5px
 title, and a second line would not fit, so the table keeps its columns
@@ -788,7 +802,18 @@ vector until `pnpm --filter @driftless/backend db:backfill-search-text`
 content, repeatable, leaves `updated_at` and `version`) fills them. Cost
 (`pnpm --filter @driftless/backend bench:document-search-write`, ticket
 result): on a 955 KB document an unchanged text adds about 1 ms to a 36 ms
-room write, a changed one about 17 ms. All its routes sit behind
+room write, a changed one about 17 ms. Search at volume
+(`pnpm --filter @driftless/backend bench:full-text-search`, ticket
+full-text-search/05: 100 000 rows of English, Ukrainian and Russian text,
+the reader owning 2 000 and a member of 500; the script tags its users by a
+run label and deletes them at the end): a list page with `q` (count, page of
+24 and snippets) takes 21 ms for a word matched by 250 accessible documents
+and 43 ms for a 3-letter prefix (1 250 matches), 15 ms for a rare word and
+about 100 ms for a word in half of the rows, against 5 ms with no `q`;
+EXPLAIN uses `documents_search_vector_index` for the page and the count;
+`ts_headline` for 24 rows takes 3 ms on ~2 KB texts, 40 ms on ~30 KB and
+251 ms on 200 000 characters; the room's unchanged-text write costs 3 % more
+(about 1 ms on 955 KB), a changed text about 17 ms more than before. All its routes sit behind
 `sessionPlugin`, `POST /documents` also behind a 2 MiB body limit (413).
 `GET /documents?page=&pageSize=&scope=&edited=&title=&q=&sort=`
 (ADR-0012; page from 1, default 1; pageSize
@@ -1325,7 +1350,9 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:document-search-write` | Room write cost with the search columns      |
 | `pnpm --filter @driftless/backend bench:collaboration-room`    | Load benchmark of one Yjs room (no DB)       |
 | `pnpm --filter @driftless/backend bench:document-restore`      | History volume and restore time at limits    |
+| `pnpm --filter @driftless/backend bench:full-text-search`      | Search at 100 000 rows, budgets of ADR-0018  |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
+| `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,

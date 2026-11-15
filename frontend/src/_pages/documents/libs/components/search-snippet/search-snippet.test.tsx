@@ -59,8 +59,8 @@ describe("SearchSnippet", () => {
   });
 
   it("shows markup as text and never makes elements from it", () => {
-    const text = "<script>alert(1)</script> plan <b>x</b>";
-    const { root, marks } = draw(text, [[26, 30]]);
+    const text = "<b>x</b> plan <script>alert(1)</script>";
+    const { root, marks } = draw(text, [[9, 13]]);
 
     expect(marks).toEqual(["plan"]);
     expect(root.textContent).toBe(text);
@@ -76,6 +76,27 @@ describe("SearchSnippet", () => {
 
     expect(marks).toEqual(["abcde"]);
     expect(root.textContent).toBe("abcdef");
+  });
+
+  it("starts a few words before a late match, so the clamp does not hide it", () => {
+    const text =
+      "filler words about nothing in particular and then the deep marker plan sits here";
+    const start = text.indexOf("plan");
+    const { root, marks } = draw(text, [[start, start + 4]]);
+
+    expect(marks).toEqual(["plan"]);
+    expect(root.textContent).toBe("…deep marker plan sits here");
+    expect(root.textContent?.indexOf("plan")).toBeLessThanOrEqual(40);
+  });
+
+  it("keeps the text whole when the first match is near its start", () => {
+    const { root } = draw("a plan and then a long tail of words after it", [
+      [2, 6],
+    ]);
+
+    expect(root.textContent).toBe(
+      "a plan and then a long tail of words after it",
+    );
   });
 
   it("clamps to two lines and uses the muted text colour", () => {
