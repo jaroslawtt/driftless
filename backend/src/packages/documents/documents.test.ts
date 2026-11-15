@@ -40,6 +40,7 @@ import {
   DocumentTrashPurger,
   startTrashPurger,
 } from "~/packages/documents/libs/packages/trash-purger/trash-purger";
+import { SpaceRepository } from "~/packages/spaces/space.repository";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -61,6 +62,7 @@ type DocumentBody = {
   content: unknown;
   createdAt: string;
   id: string;
+  space: null | object;
   title: string;
   trashedAt: null | string;
   updatedAt: string;
@@ -291,6 +293,7 @@ describe("POST /documents", () => {
       archivedAt: null,
       trashedAt: null,
       access: "owner",
+      space: null,
     });
     expect(Object.keys(body)).not.toContain("ownerId");
 
@@ -1057,6 +1060,7 @@ describe("GET /documents", () => {
       owner: { email: await emailOf(author), fullName: "Ada Lovelace" },
       access: "owner",
       snippet: null,
+      space: null,
     });
     expect(documentListResponseValidationSchema.safeParse(body).success).toBe(
       true,
@@ -1222,6 +1226,7 @@ describe("GET /documents", () => {
         "id",
         "ownerEmail",
         "ownerFullName",
+        "space",
         "title",
         "trashedAt",
         "updatedAt",
@@ -3129,6 +3134,7 @@ describe("archive and Trash", () => {
     const service = new DocumentService({
       database,
       documentRepository: new DocumentRepository(database.client),
+      spaceRepository: new SpaceRepository(database.client),
     });
     const logged = spyOn(console, "error").mockImplementation(() => {});
 

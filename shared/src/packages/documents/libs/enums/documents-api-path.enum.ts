@@ -7,6 +7,9 @@ const DocumentsApiPath = {
   UNARCHIVE: "/unarchive",
   TRASH: "/trash",
   RESTORE: "/restore",
+  // Owner only (ADR-0020, decisions 3 and 6): puts a selection into a space
+  // or a folder of it, or takes it out; all or nothing.
+  MOVE: "/move",
   // Delete forever: only documents already in Trash (ADR-0011, decision 5).
   PURGE: "/purge",
   // Owner only (ADR-0008, decision 1): the share link and the members.

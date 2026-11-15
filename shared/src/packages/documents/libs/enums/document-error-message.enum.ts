@@ -6,6 +6,9 @@ const DocumentErrorMessage = {
   // An archive, unarchive, trash, restore or purge body that is not 1 to
   // BULK_IDS_MAX distinct UUIDs (ADR-0011, decision 5).
   INVALID_IDS: "Invalid document ids",
+  // A POST /documents/move body the schema refuses or that is too large
+  // (ADR-0020, decision 6).
+  INVALID_MOVE: "Invalid move request",
   // Archive or unarchive of a document in Trash (ADR-0011, decision 5).
   IN_TRASH: "Document is in Trash",
   // Delete forever of a document that is not in Trash (ADR-0011,

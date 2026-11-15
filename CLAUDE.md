@@ -470,6 +470,72 @@ page did not hold (`useDocumentComments`' `onForeignThread`: not one's own,
 not what a full read brought in, not a repeat). The restore dialog says
 "Comments on text that changes will be shown as detached."
 
+Spaces and folders storage and API (ADR-0020; ticket spaces/02;
+`backend/src/packages/spaces/`, `shared/src/packages/spaces/`; migration
+`0015`). Spaces group a user's documents; at this ticket only the owner sees a
+space (members and the space link are tickets 03 and 04). Tables `spaces`
+(`owner_id` cascades on user delete, `name`, dates) and `space_folders`
+(`space_id` cascades, `name`, dates, unique `(id, space_id)`); `documents`
+gains nullable `space_id` and `folder_id`, index `documents_space_id_index`.
+A document has one place: outside every space (both `NULL`, as before), a
+space's root (`space_id`), or a folder of that space (both). The database
+holds it: `space_id` is a foreign key with `NO ACTION` (checked at the end of
+the statement, so deleting a user removes documents and spaces together,
+while deleting a space that still holds a document fails), the composite
+foreign key `documents_folder_space_fk (folder_id, space_id) →
+space_folders(id, space_id)` makes the folder lie in the document's space, and
+the check `documents_folder_requires_space` closes the gap of a folder with no
+space (`MATCH SIMPLE` skips a row with a `NULL` column). That a document's
+owner is its space's owner is not a foreign key: the move reads the target
+among the caller's own spaces. One level of folders, no access of their own.
+Routes behind `sessionPlugin`, bodies at most 4 KiB (413 before the read),
+bodies by `z.strictObject` (422 `{ message: "Invalid space payload" }`): `GET
+/spaces` (the caller's spaces, oldest first, each with its folders), `POST
+/spaces` (201), `PATCH /spaces/:id`, `DELETE /spaces/:id` (204; only a space
+with no document in any state, Trash and archive included, else 409
+`space-not-empty`; its folders go by cascade), `POST /spaces/:id/folders`
+(201), `PATCH` and `DELETE /spaces/:id/folders/:folderId` (deleting a folder
+first sets its documents' `folder_id` to `NULL` in the same transaction, so
+they land in the space's root). A name is trimmed, 1–100 code points, no
+control characters or malformed UTF-16 (`spaceNameValidationSchema`); names
+need not be unique. A space or folder the caller does not own, a folder named
+under another space and a malformed id are one 404 (`Space not found` /
+`Folder not found`). Limits: 100 spaces per owner (counted under
+`pg_advisory_xact_lock(hashtextextended('spaces:<ownerId>', 0))`), 100 folders
+and 2000 documents per space (counted under the space row `FOR UPDATE`); a
+refusal is 409 `{ code, message }` with `SpaceErrorCode` (`space-limit`,
+`folder-limit`, `member-limit` for ticket 03, `document-limit`,
+`space-not-empty`, `document-in-trash`) and nothing written. The document limit
+is one constant, `SpaceRule.DOCUMENTS_MAX`, provisional until ticket 03's
+`bench:spaces`. `POST /documents/move { ids, spaceId, folderId }` (owner only,
+body at most 4 KiB, ids by the bulk rules, `spaceId` a UUID or `null` to take
+documents out of every space, `folderId` a UUID or `null`/absent for the
+space's root and only with a `spaceId`; else 422 `Invalid move request`) is
+all or nothing in one transaction and answers 204. Order of refusals: 422/413;
+then any 404 — the target space or folder is looked up only among the caller's
+own spaces, so someone else's space, a missing one and a folder of another
+space are 404 and never 409, then a document the caller may not read; then
+403 for a document the caller is only a member of; then 409
+`document-in-trash`; then 409 `document-limit` (counting the documents that
+are not already in the target). The target's row is locked before the
+documents' (the ADR's lock order); a repeat writes no row; neither
+`updated_at` nor `version` changes, and restore of a history version does not
+bring the place back. `GET /documents` takes `space` and `folder` (UUIDs,
+`folder` only with `space`, else 422) beside the other filters, as the list's
+baseline, not a filter: they match the caller's own documents there, and both
+`total` and `unfilteredTotal` stay inside that place (`unfilteredTotal` is the
+place's documents without `edited`, `title` and `q`; an empty space is 0 and
+0). A space the caller does not own (a member's included, so nothing of a
+space leaks), a missing one, a folder not among the caller's own or a folder
+of another space is 404 `Space not found` / `Folder not found` before
+anything is read, with or without `q`. Every
+list item and `GET /documents/:id` carry `space: { id, name, folder: { id,
+name } | null } | null`, the owner's own place and `null` for everyone else;
+the response schemas read a missing key as `null`. `DocumentService.move`
+lives with the other document changes and reaches the spaces through
+`SpaceRepository`; `SpaceError` and `toSpaceHttpError` (404 or 409 with a
+`code`) come from the spaces barrel.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1064,7 +1130,8 @@ the same rules) answers
 `{ items, total, unfilteredTotal, page, pageSize }`
 (`documentListResponseValidationSchema`): `total` counts the rows that
 match the filters (the pages follow it), `unfilteredTotal` the list without
-`edited`, `title` and `q` — a second count in the same
+`edited`, `title` and `q` (inside the `space` / `folder` place when one is
+named: that place is the baseline) — a second count in the same
 transaction only when one of them is set, else equal to `total` (`sort` is
 no filter); by default (and with `scope=all`; ADR-0013, decision 1;
 ticket unified-documents-list/01, its «Решения») the caller's own and

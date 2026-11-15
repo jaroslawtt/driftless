@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   check,
   bigint,
+  foreignKey,
   customType,
   index,
   integer,
@@ -15,6 +16,8 @@ import {
 } from "drizzle-orm/pg-core";
 // The model file, not the users barrel: drizzle-kit loads models in Node and
 // the barrel pulls in the database client, which reads Bun.env (ADR-0005).
+import { spaceFolderModel } from "../spaces/space-folder.model";
+import { spaceModel } from "../spaces/space.model";
 import { userModel } from "../users/user.model";
 
 // drizzle-orm 0.45 has no bytea column. The postgres driver reads bytea as
@@ -93,6 +96,15 @@ const documentModel = pgTable(
     // goes back where it was. Neither touches updated_at or version.
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     trashedAt: timestamp("trashed_at", { withTimezone: true }),
+    // The document's one place (ADR-0020, decision 3): outside every space
+    // (both NULL), a space's root (`space_id`) or a folder of that space
+    // (both). NO ACTION, not CASCADE or RESTRICT: the check at the end of the
+    // statement lets a user's delete remove documents and spaces together,
+    // while deleting a space that still holds a document fails (the service
+    // refuses it first, 409 space-not-empty). Moving changes neither
+    // `updated_at` nor `version`.
+    spaceId: uuid("space_id").references(() => spaceModel.id),
+    folderId: uuid("folder_id"),
   },
   (table) => [
     // For the cascade on user delete and for a user's documents, newest first.
@@ -127,6 +139,21 @@ const documentModel = pgTable(
       .on(table.trashedAt)
       .where(sql`${table.trashedAt} is not null`),
     check("documents_version_positive", sql`${table.version} >= 1`),
+    // For the place filter of GET /documents and, later, the recompute of a
+    // space's members' access.
+    index("documents_space_id_index").on(table.spaceId),
+    // The folder must lie in the document's space. MATCH SIMPLE skips a row
+    // where one column is NULL, so the check below closes the gap of a folder
+    // without a space.
+    foreignKey({
+      name: "documents_folder_space_fk",
+      columns: [table.folderId, table.spaceId],
+      foreignColumns: [spaceFolderModel.id, spaceFolderModel.spaceId],
+    }),
+    check(
+      "documents_folder_requires_space",
+      sql`${table.folderId} is null or ${table.spaceId} is not null`,
+    ),
   ],
 );
 

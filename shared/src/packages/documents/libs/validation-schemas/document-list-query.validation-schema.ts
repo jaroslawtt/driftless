@@ -58,8 +58,27 @@ const documentListQuery = z
     title: listText.optional(),
     q: listText.optional(),
     sort: z.enum(DocumentListSort).optional(),
+    // The place filter (ADR-0020, decision 3): the caller's own documents in
+    // this space, and with `folder` in that folder of it. A UUID, lowercased.
+    space: z
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
+    folder: z
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
   })
-  .superRefine(({ q, scope, sort }, context) => {
+  .superRefine(({ folder, q, scope, sort, space }, context) => {
+    // A folder belongs to one space: it is named with it.
+    if (folder !== undefined && space === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "folder requires space",
+        path: ["folder"],
+      });
+    }
+
     // Only a document in Trash has a `trashed_at` to order by.
     if (
       sort !== undefined &&

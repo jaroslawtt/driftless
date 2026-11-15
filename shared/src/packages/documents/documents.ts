@@ -51,6 +51,7 @@ export {
   type DocumentRoleValue,
   type DocumentSharingResponseDto,
   type DocumentSnippetDto,
+  type DocumentSpaceDto,
   type DocumentSummaryDto,
   type ShareLinkJoinResponseDto,
   type ShareLinkResponseDto,
@@ -65,6 +66,7 @@ export {
   documentResponseValidationSchema,
   documentRoleUpdateValidationSchema,
   documentSharingResponseValidationSchema,
+  documentSpaceValidationSchema,
   shareLinkJoinResponseValidationSchema,
   shareLinkResponseValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";

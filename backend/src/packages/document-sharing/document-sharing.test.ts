@@ -401,6 +401,8 @@ describe("GET /documents?scope=", () => {
           owner: { email: owner.email, fullName: "Alan Turing" },
           access: "editor",
           snippet: null,
+          // The place is the owner's alone (ADR-0020, decision 3).
+          space: null,
         },
       ],
       total: 1,
