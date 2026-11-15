@@ -4,8 +4,8 @@ import {
 } from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
-import { type DocumentsTab } from "../../types/types";
-import { Icon } from "~/libs/components/components";
+import { type DocumentsPlace, type DocumentsTab } from "../../types/types";
+import { Icon, type IconName } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { getNewDocumentPath } from "~/libs/helpers/helpers";
 
@@ -40,16 +40,42 @@ const EMPTY_STATES = {
   }
 >;
 
+// What an empty space or folder says (ADR-0020, decision 7): it offers "New
+// document" like the empty list does. A document made from here is not put
+// into the place; "Move to…" does that.
+const getPlaceEmptyState = (
+  place: NonNullable<DocumentsPlace>,
+): {
+  icon: IconName;
+  heading: string;
+  text: string;
+  offersNewDocument: boolean;
+} => {
+  const isFolder = place.folder !== null;
+
+  return {
+    icon: isFolder ? "folder" : "layers",
+    heading: isFolder ? "This folder is empty" : "This space is empty",
+    text: `Documents you move here with “Move to…” show up in ${
+      place.folder?.name ?? place.space.name
+    }.`,
+    offersNewDocument: true,
+  };
+};
+
 type Properties = {
   tab: DocumentsTab;
+  // The space or folder on screen: it has an empty state of its own.
+  place?: DocumentsPlace;
 };
 
 // In place of the lists while the tab has no documents. "All documents"
 // offers the sidebar's "New document", with its own fresh draft id; the
 // others offer nothing: a new document would not show up in the archive or
 // in Trash.
-const DocumentsEmptyState: FC<Properties> = ({ tab }) => {
-  const { icon, heading, text, offersNewDocument } = EMPTY_STATES[tab];
+const DocumentsEmptyState: FC<Properties> = ({ tab, place = null }) => {
+  const { icon, heading, text, offersNewDocument } =
+    place === null ? EMPTY_STATES[tab] : getPlaceEmptyState(place);
 
   return (
     <section

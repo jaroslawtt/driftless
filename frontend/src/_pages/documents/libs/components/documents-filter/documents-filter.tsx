@@ -235,6 +235,9 @@ const DocumentsFilter: FC<Properties> = ({ tab, view, query, className }) => {
 
   const getFilteredPath = ({ edited, title }: Filters): string => {
     return getPath({
+      // The place is the list's baseline, kept (ADR-0020, decision 3).
+      ...(query.space === undefined ? {} : { space: query.space }),
+      ...(query.folder === undefined ? {} : { folder: query.folder }),
       ...(query.q === undefined ? {} : { q: query.q }),
       ...(query.sort === undefined ? {} : { sort: query.sort }),
       ...(edited === undefined ? {} : { edited }),

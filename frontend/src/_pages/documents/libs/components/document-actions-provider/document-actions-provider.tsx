@@ -1,4 +1,5 @@
 "use client";
+import { type SpaceDto } from "@shared/index";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import {
   createContext,
@@ -19,7 +20,15 @@ import {
   type DocumentAction,
   type DocumentActionTarget,
 } from "../../types/types";
+import { MoveDocumentsDialog } from "~/libs/components/components";
+import {
+  getDocumentPlace,
+  getMoveMessage,
+  isStaleMoveFailure,
+  MOVE_STALE_MESSAGES,
+} from "~/libs/helpers/helpers";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
+import { type DocumentPlace } from "~/libs/types/types";
 import {
   type DocumentLifecycleActionResult,
   documentsArchiveAction,
@@ -28,6 +37,10 @@ import {
   documentsTrashAction,
   documentsUnarchiveAction,
 } from "~/packages/documents/documents";
+import {
+  documentsMoveAction,
+  type SpacesActionResult,
+} from "~/packages/spaces/spaces";
 
 type LifecycleFailure = Extract<
   DocumentLifecycleActionResult,
@@ -207,6 +220,26 @@ const getSuccessMessage = (action: DocumentAction, count: number): string => {
     : `${count} documents ${BULK_SUCCESS_MESSAGES[action]}`;
 };
 
+// One move call; as sendLifecycleRequest, a call that throws is the generic
+// error and a navigation error is `null`.
+const sendMoveRequest = async (
+  send: () => Promise<SpacesActionResult<null>>,
+): Promise<SpacesActionResult<null> | null> => {
+  try {
+    return await send();
+  } catch (error) {
+    if (isNavigationError(error)) {
+      return null;
+    }
+
+    return {
+      status: "error",
+      reason: "error",
+      message: GENERIC_ERROR_MESSAGE,
+    };
+  }
+};
+
 type RunActionOptions = {
   action: DocumentAction;
   documents: readonly DocumentActionTarget[];
@@ -216,11 +249,25 @@ type RunActionOptions = {
   origins: readonly (HTMLElement | null)[];
 };
 
+type MoveRequest = {
+  documents: readonly DocumentActionTarget[];
+  origins: readonly (HTMLElement | null)[];
+  // Called when the backend took the move (the selection bar clears itself).
+  onSuccess: (() => void) | undefined;
+};
+
 type DocumentActionsContextValue = {
   // A request is out, or the list it changed is being read again.
   isPending: boolean;
   // Resolves to whether the backend took it.
   runAction: (options: RunActionOptions) => Promise<boolean>;
+  // Opens "Move to…" for the documents (ADR-0020); the move itself is one
+  // request, with Undo, run by the dialog's Move button.
+  openMove: (
+    documents: readonly DocumentActionTarget[],
+    origins: readonly (HTMLElement | null)[],
+    onSuccess?: () => void,
+  ) => void;
 };
 
 const DocumentActionsContext =
@@ -230,6 +277,8 @@ type Properties = {
   // The Documents URL on screen, where a rejected session returns after
   // sign-in.
   path: string;
+  // The user's own spaces with their folders, for "Move to…".
+  spaces?: readonly SpaceDto[];
   children: ReactNode;
 };
 
@@ -256,7 +305,11 @@ type Properties = {
 // focus lost when a refusal's refresh removed its row, or when Undo's
 // toast closed. Not before: a row's menu returns focus to its button
 // after its closing animation, which may end after the request.
-const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
+const DocumentActionsProvider: FC<Properties> = ({
+  path,
+  spaces = [],
+  children,
+}) => {
   const router = useRouter();
   const [isRequesting, setIsRequesting] = useState(false);
   const [isRefreshing, startTransition] = useTransition();
@@ -409,13 +462,163 @@ const DocumentActionsProvider: FC<Properties> = ({ path, children }) => {
     [isBusy, path, refresh, runExclusive, undoTrash],
   );
 
+  const undoMove = useCallback(
+    async (
+      previous: readonly (readonly [string, DocumentPlace])[],
+    ): Promise<void> => {
+      await runExclusive(async () => {
+        // The documents that came from one place go back in one request.
+        const groups = new Map<
+          string,
+          { place: DocumentPlace; ids: string[] }
+        >();
+
+        for (const [id, place] of previous) {
+          const key = `${place.spaceId ?? ""}:${place.folderId ?? ""}`;
+          const group = groups.get(key) ?? { place, ids: [] };
+
+          group.ids.push(id);
+          groups.set(key, group);
+        }
+
+        requestHeadingFocus([]);
+
+        for (const { place, ids } of groups.values()) {
+          const result = await sendMoveRequest(() =>
+            documentsMoveAction(ids, place, path),
+          );
+
+          if (result === null) {
+            return;
+          }
+
+          if (result.status === "error") {
+            toast.error(result.message);
+            refresh();
+
+            return;
+          }
+        }
+
+        toast.success("Move undone");
+        refresh();
+      });
+    },
+    [path, refresh, runExclusive],
+  );
+
+  const runMove = useCallback(
+    async (request: MoveRequest, target: DocumentPlace): Promise<boolean> => {
+      const { documents, origins } = request;
+      const ids = documents.map(({ id }) => id);
+      const previous = documents.map(
+        (document) => [document.id, getDocumentPlace(document)] as const,
+      );
+
+      const isDone = await runExclusive(async () => {
+        const result = await sendMoveRequest(() =>
+          documentsMoveAction(ids, target, path),
+        );
+
+        if (result === null) {
+          return false;
+        }
+
+        if (result.status === "error") {
+          const { reason, message } = result;
+
+          if (!isStaleMoveFailure(reason)) {
+            toast.error(message);
+
+            return false;
+          }
+
+          toast.error(MOVE_STALE_MESSAGES[reason]);
+          // The list and the sidebar's places are out of date.
+          requestHeadingFocus(origins, true);
+          refresh();
+
+          return false;
+        }
+
+        toast(getMoveMessage(spaces, ids.length, target), {
+          duration: TRASH_TOAST_DURATION,
+          action: {
+            label: "Undo",
+            onClick: (event: MouseEvent<HTMLButtonElement>) => {
+              // Another request is out: keep the toast, so Undo can be
+              // pressed again once it is over.
+              if (isBusy()) {
+                event.preventDefault();
+
+                return;
+              }
+
+              void undoMove(previous);
+            },
+          },
+        });
+        requestHeadingFocus(origins);
+        refresh();
+
+        return true;
+      });
+
+      return isDone ?? false;
+    },
+    [isBusy, path, refresh, runExclusive, spaces, undoMove],
+  );
+
+  const [moveRequest, setMoveRequest] = useState<MoveRequest | null>(null);
+  const [isMoveOpen, setIsMoveOpen] = useState(false);
+
+  const openMove = useCallback<DocumentActionsContextValue["openMove"]>(
+    (documents, origins, onSuccess) => {
+      if (isBusy()) {
+        return;
+      }
+
+      setMoveRequest({ documents, origins, onSuccess });
+      setIsMoveOpen(true);
+    },
+    [isBusy],
+  );
+
   const value = useMemo(
-    () => ({ isPending, runAction }),
-    [isPending, runAction],
+    () => ({ isPending, runAction, openMove }),
+    [isPending, runAction, openMove],
   );
 
   return (
-    <DocumentActionsContext value={value}>{children}</DocumentActionsContext>
+    <DocumentActionsContext value={value}>
+      {children}
+      {moveRequest !== null && (
+        <MoveDocumentsDialog
+          isOpen={isMoveOpen}
+          onOpenChange={setIsMoveOpen}
+          documents={moveRequest.documents}
+          spaces={spaces}
+          isPending={isPending}
+          onConfirm={(target) => {
+            // A refusal is a toast: the dialog closes either way, and the
+            // page's list and places are read again when it was out of date.
+            void runMove(moveRequest, target).then((isDone) => {
+              setIsMoveOpen(false);
+
+              if (isDone) {
+                moveRequest.onSuccess?.();
+              }
+            });
+          }}
+          onCloseAutoFocus={(event) => {
+            returnFocusOnClose(
+              event,
+              moveRequest.origins.find((origin) => origin?.isConnected) ?? null,
+            );
+          }}
+        />
+      )}
+    </DocumentActionsContext>
   );
 };
 

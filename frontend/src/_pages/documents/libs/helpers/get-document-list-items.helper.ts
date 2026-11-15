@@ -95,6 +95,7 @@ const toDocumentListItem = (
     createdLabel: capitalize(getRelativeTimeLabel(createdAt, now)),
     sharing: getSharing(document),
     trash: getTrashLabels(trashedAt, now),
+    space: document.space,
   };
 };
 

@@ -17,7 +17,7 @@ type SearchParameter = {
 };
 
 // The parameters the URL names before `q` (getDocumentsPath).
-const KEYS_BEFORE_SEARCH = new Set(["tab", "view"]);
+const KEYS_BEFORE_SEARCH = new Set(["tab", "view", "space", "folder"]);
 
 // What the sidebar search sends from the Documents screen (ADR-0012,
 // decision 6): the URL of the list on screen without its page — the tab,

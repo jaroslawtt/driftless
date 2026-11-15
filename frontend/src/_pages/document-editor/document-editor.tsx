@@ -1,4 +1,8 @@
-import { DocumentAccess, documentCreateValidationSchema } from "@shared/index";
+import {
+  DocumentAccess,
+  documentCreateValidationSchema,
+  type SpaceDto,
+} from "@shared/index";
 import { type Metadata } from "next";
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
@@ -22,11 +26,12 @@ import {
   getTrashDeletionLabel,
 } from "./libs/helpers/helpers";
 import { type EditorRecentDocument } from "./libs/types/types";
-import { AppSidebar } from "~/libs/components/components";
+import { AppSidebar, SpacesNav } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
 import { getDocumentPath, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocument, getDocuments } from "~/packages/documents/api/api";
+import { getSpaces } from "~/packages/spaces/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
@@ -63,6 +68,20 @@ const getRecentDocuments = async (
   }
 };
 
+// The sidebar's "Spaces" section and the Move dialog read the user's own
+// spaces; like "Recent" they are secondary to the page, so a failure leaves
+// them empty instead of sending the editor to `app/error.tsx` (Next's own
+// control-flow errors go through unstable_rethrow).
+const getSpacesOrEmpty = async (): Promise<SpaceDto[]> => {
+  try {
+    return await getSpaces();
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return [];
+  }
+};
+
 // One document in the editor, loaded from GET /documents/:id. The page
 // itself is a server component: it draws the text as static HTML until the
 // editor mounts (CollaborativeDocumentWorkspace, after the first sync with
@@ -89,11 +108,12 @@ const getRecentDocuments = async (
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { id } = await params;
   const now = new Date();
-  const [{ id: userId, fullName, email }, document, recentDocuments] =
+  const [{ id: userId, fullName, email }, document, recentDocuments, spaces] =
     await Promise.all([
       getCurrentUser(),
       getDocument(id),
       getRecentDocuments(now),
+      getSpacesOrEmpty(),
     ]);
 
   if (document === null) {
@@ -145,9 +165,21 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
               }}
               documents={recentDocuments}
             />
+            <SpacesNav spaces={spaces} current={null} canManage={false} />
           </AppSidebar>
           <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar title={document.title} isTrashed={isTrashed} />
+            <EditorTopBar
+              title={document.title}
+              isTrashed={isTrashed}
+              space={document.space}
+              // Only the owner of a stored, active document moves it from
+              // here; a document that is a draft has no place to change.
+              place={
+                document.access === DocumentAccess.OWNER && !isTrashed
+                  ? { spaces, space: document.space, title: document.title }
+                  : undefined
+              }
+            />
             {document.trashedAt === null ? (
               <CollaborativeDocumentWorkspace
                 title={document.title}
@@ -211,11 +243,12 @@ type NewDocumentProperties = {
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
-  const [{ id: userId, fullName, email }, { draft }, recentDocuments] =
+  const [{ id: userId, fullName, email }, { draft }, recentDocuments, spaces] =
     await Promise.all([
       getCurrentUser(),
       searchParams,
       getRecentDocuments(new Date()),
+      getSpacesOrEmpty(),
     ]);
   const draftId = typeof draft === "string" ? draft : "";
   const draftPath =
@@ -246,6 +279,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
               current={{ kind: "draft", href: draftPath }}
               documents={recentDocuments}
             />
+            <SpacesNav spaces={spaces} current={null} canManage={false} />
           </AppSidebar>
           <main className="flex min-w-0 flex-1 flex-col">
             <EditorTopBar title={<DraftDocumentTitle />} />

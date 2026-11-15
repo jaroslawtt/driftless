@@ -44,6 +44,9 @@ vi.mock("~/packages/documents/documents", () => ({
 const NEW_DOCUMENT_PATH =
   "/documents/new?draft=7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
 
+const SPACE_ID = "11111111-1111-4111-8111-111111111111";
+const FOLDER_ID = "22222222-2222-4222-8222-222222222222";
+
 // Document 2 на «All documents» — общий: им поделилась Ada Lovelace с
 // правом правки (ADR-0013, решение 4).
 const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
@@ -68,6 +71,15 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
+        : null,
+    // Document 1 лежит в папке Q4 пространства Plans (ADR-0020).
+    space:
+      index === 1 && tab === "all"
+        ? {
+            id: SPACE_ID,
+            name: "Plans",
+            folder: { id: FOLDER_ID, name: "Q4" },
+          }
         : null,
   }));
 };

@@ -11,11 +11,13 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // A page and, optionally, the filters, order and search of ADR-0012.
 type ListQuery = Pick<
   DocumentListQueryDto,
-  "edited" | "page" | "pageSize" | "q" | "sort" | "title"
+  "edited" | "folder" | "page" | "pageSize" | "q" | "sort" | "space" | "title"
 >;
 
 // The optional parameters, in the order they follow `scope`.
 const FILTER_KEYS = [
+  "space",
+  "folder",
   "q",
   "edited",
   "title",

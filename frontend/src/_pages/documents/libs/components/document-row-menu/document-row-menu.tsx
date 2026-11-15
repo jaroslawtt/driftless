@@ -1,4 +1,5 @@
 "use client";
+import { DocumentListScope } from "@shared/index";
 import { type FC, useRef, useState } from "react";
 import {
   DOCUMENT_ACTION_LABELS,
@@ -47,7 +48,7 @@ type Properties = {
 // its animation, and by then a quick action may have moved focus to the
 // heading, or removed the row.
 const DocumentRowMenu: FC<Properties> = ({ tab, document, className }) => {
-  const { isPending, runAction } = useDocumentActions();
+  const { isPending, runAction, openMove } = useDocumentActions();
   const [isOpen, setIsOpen] = useState(false);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -98,6 +99,15 @@ const DocumentRowMenu: FC<Properties> = ({ tab, document, className }) => {
             returnFocusOnClose(event, triggerRef.current);
           }}
         >
+          {tab === DocumentListScope.ALL && (
+            <DropdownMenuItem
+              onSelect={() => {
+                openMove([document], [triggerRef.current, contentRef.current]);
+              }}
+            >
+              Move to…
+            </DropdownMenuItem>
+          )}
           {actions.map((action) => (
             <DropdownMenuItem
               key={action}

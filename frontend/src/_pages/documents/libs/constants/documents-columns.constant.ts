@@ -9,10 +9,13 @@ import { type IconName } from "~/libs/components/components";
 // no name here.
 // `access` (ADR-0015, decision 5) is new, right after `owner`, which keeps
 // its name: a cookie written before it names neither `access` nor anything
-// else new, so it reads as it did and "Access" shows.
+// else new, so it reads as it did and "Access" shows. `space` (ADR-0020,
+// ticket spaces/04) is new too, after `access`: an old cookie names it not,
+// so it reads as before and "Space" shows.
 const DOCUMENTS_COLUMNS = [
   "owner",
   "access",
+  "space",
   "versions",
   "created",
   "edited",
@@ -30,6 +33,7 @@ type TabColumn = { column: DocumentsColumn; label: string };
 
 const OWNER = { column: "owner", label: "Owner" } as const;
 const ACCESS = { column: "access", label: "Access" } as const;
+const SPACE = { column: "space", label: "Space" } as const;
 const VERSIONS = { column: "versions", label: "Versions" } as const;
 const CREATED = { column: "created", label: "Created" } as const;
 const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
@@ -40,6 +44,7 @@ const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 const DOCUMENTS_COLUMN_ICONS = {
   owner: "user",
   access: "key",
+  space: "layers",
   versions: "hash",
   created: "calendar",
   edited: "clock",
@@ -52,7 +57,14 @@ const DOCUMENTS_COLUMN_ICONS = {
 // edit, Can view) only on "All documents": the archive and Trash hold only
 // the user's own documents. One choice covers every tab.
 const DOCUMENTS_TAB_COLUMNS = {
-  [DocumentListScope.ALL]: [OWNER, ACCESS, VERSIONS, CREATED, LAST_EDITED],
+  [DocumentListScope.ALL]: [
+    OWNER,
+    ACCESS,
+    SPACE,
+    VERSIONS,
+    CREATED,
+    LAST_EDITED,
+  ],
   [DocumentListScope.ARCHIVED]: [VERSIONS, CREATED, LAST_EDITED],
   [DocumentListScope.TRASHED]: [
     VERSIONS,
