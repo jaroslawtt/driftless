@@ -130,4 +130,4 @@ const documentModel = pgTable(
   ],
 );
 
-export { documentModel };
+export { bytea, documentModel };

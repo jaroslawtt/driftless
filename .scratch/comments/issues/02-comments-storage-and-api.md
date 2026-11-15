@@ -1,7 +1,7 @@
 # 02 — Таблицы комментариев, контракты и REST API (backend)
 
 Type: task
-Status: open 2026-11-15T14:33Z
+Status: done 2026-11-15
 Branch: comments/02
 Blocked by: 01
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -104,3 +104,27 @@ version, deleted })` (ADR-0019, решение 3) после commit (интер�
 - [ ] Повтор `requestId` идемпотентен.
 - [ ] Слушатель изменений вызывается только после commit.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода; CLAUDE.md обновлён.
+
+## Результат
+
+- Миграция `0014_even_arachne` (из `db:generate`): `document_comment_threads` и
+  `document_comments`, каскады и `set null` как в ADR-0019, check-ограничения и
+  индексы; `documents` не менялась. `bytea` экспортирован из `document.model.ts`.
+- `shared/src/packages/document-comments/`: пути, `DocumentCommentLimit`,
+  `DocumentCommentErrorCode`, схемы тела, цитаты, якоря, `requestId`, запроса списка
+  (курсор решённых — `updated_at` с микросекундами и id) и ответов; тест рядом.
+- `backend/src/packages/document-comments/`: модели, сущность, репозиторий, сервис,
+  контроллер, barrel; смонтирован после `documentVersionController`. Доступ читается
+  в транзакции запроса без блокировки строки `documents`; Trash — 404 всем, архив не
+  мешает. Пределы — под `pg_advisory_xact_lock(hashtextextended(...))`, потом строка
+  ветки `FOR UPDATE`; тест на параллельные вставки у предела (ветки и комментарии).
+- Частота: `TokenBucket` перенесён в `backend/src/libs/packages/token-bucket/`
+  (websocket-пакет реэкспортирует его), корзина на пользователя в сервисе, простаивающие
+  корзины сметаются через минуту; 429 с `Retry-After: 2` (`TOO_MANY_REQUESTS` в
+  `HttpCode`). Ответы 409 несут `code` через `HTTPException` с готовым телом.
+- Слушатель `IDocumentCommentListener` и `setChangeListener` готовы, вызов — после
+  commit, ошибка логируется; подключает тикет 03.
+- Позиции якоря проверяются на сервере: декодируются, кодируются обратно в те же
+  байты и указывают в `"default"` или его элемент.
+- Проверка: `pnpm typecheck`, `pnpm lint`, `pnpm test` — код выхода 0 (vitest 2181,
+  `bun test` 538 тестов, из них 20 новых в `document-comments.test.ts`).

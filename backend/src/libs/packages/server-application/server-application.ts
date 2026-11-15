@@ -6,6 +6,7 @@ import {
   collaborationController,
   collaborationTicketController,
 } from "~/packages/collaboration/collaboration";
+import { documentCommentController } from "~/packages/document-comments/document-comments";
 import {
   documentSharingController,
   shareLinkController,
@@ -26,6 +27,7 @@ const serverApp = new ServerApplication({
       documentSharingController,
       collaborationTicketController,
       documentVersionController,
+      documentCommentController,
     ],
     [ApiPath.SHARE_LINKS]: shareLinkController,
   },
