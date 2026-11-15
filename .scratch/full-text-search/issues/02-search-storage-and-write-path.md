@@ -91,8 +91,60 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] Миграция (из `db:generate`, при нужде `--custom`) добавляет колонки и GIN-индекс; список и ответы документа не изменились.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (documents.test.ts list and document answers carry no search keys) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
 - [ ] `POST /documents` и restore всегда пишут текст, вектор и хеш вместе с `content`; комната — только при изменении текста.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (collaboration.test.ts, collaboration-restore.test.ts, documents.test.ts) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
 - [ ] Backfill повторяем, не меняет `updated_at` и `version`.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 (backfillDocumentSearchText test) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
 - [ ] Замеры «до» и «после» на ~955 КБ записаны в PR: неизменный текст как сегодня, изменённый в бюджете ADR.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend bench:document-search-write` exit 0, numbers in the ticket result · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
 - [ ] Текст до `SEARCH_TEXT_MAX_LENGTH` помещается в `tsvector` без ошибки.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend bench:document-search-write` exit 0 (955 KB document, 200000-character text, vector written) · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 02784c4b87af718e38b664825fa5edd715ffdf17
+
+## Результат
+
+Миграция `0013_fantastic_ozymandias` (из `db:generate`, SQL не правился) добавляет
+в `documents` колонки `search_text` (`text not null default ''`),
+`search_text_hash` (`text not null default ''`) и `search_vector` (`tsvector`,
+обычная колонка) и GIN-индекс `documents_search_vector_index`. Чистая функция
+`getDocumentSearchText` лежит в `shared`, `DocumentValidationRule.SEARCH_TEXT_MAX_LENGTH`
+= 200 000. `POST /documents` (`create`, `createForDraft`) и restore пишут текст,
+хеш и вектор вместе с `content`; комната — только при смене хеша пары
+«заголовок, текст». Скрипт `db:backfill-search-text` повторяем, `updated_at` и
+`version` не трогает. Списки и ответы документа не изменились.
+
+Отступления от текста тикета (по ADR-0018, он главнее):
+
+- Хеш — SHA-256 hex от `title` + U+0000 + `search_text`, умолчание `''`, а не null.
+- Бюджет записи комнаты — ADR (неизменный текст ≤ +5 %, изменённый ≤ +40 мс), не «+20 %».
+- Первая запись комнаты сравнивает хеш не `CASE` внутри `UPDATE`, а отдельным
+  `SELECT` хеша строки перед ним. `CASE` над `search_text` и `search_vector`
+  заново детостит и пишет обе колонки даже при равенстве (+17 мс на 955 КБ,
+  замерено). Писатель этих колонок живого документа — только комната (одна
+  запись за раз), а restore меняет generation, от которого `UPDATE` зависит.
+- Извлечение текста остановлено после 200 000 символов и обрезает окно по
+  пробелу без `Intl.Segmenter` (сегментация 200 тыс. символов ≈ 15 мс на
+  каждую запись комнаты); иначе бюджет +5 % не держался.
+
+Замеры (`driftless_test`, медиана, `pnpm --filter @driftless/backend
+bench:document-search-write`; «до» — запись без колонок поиска, то есть как
+было; неизменный текст — попеременный замер до/после, чтобы шум БД попадал в оба):
+
+| Запись комнаты | 3 КБ | ~955 КБ |
+| -------------- | ---- | ------- |
+| до | 0,87 мс | 35,1 мс |
+| после, текст не изменился | 0,65 против 0,65 мс (0 %) | 36,0 против 36,8 мс (+0,8 мс, +2 %) |
+| после, первая запись комнаты, текст равен строке | 1,06 мс | 37,0 мс |
+| после, изменился только заголовок | 1,44 мс | 52,6 мс |
+| после, изменился текст | 1,27 мс (до: 0,63) | 55,1 мс (до: 36,6, +18,5 мс) |
+
+Три запуска попеременного замера на 955 КБ дали +0,1, −0,1 и +0,8 мс. Бюджет ADR
+(≤ +5 % и ≤ +40 мс) выдержан. Точки истории (`bench:document-history`) без
+изменений: 3 КБ 3,8 → 4,3 мс, 955 КБ 70,1 → 70,8 мс (до/после). Восстановление
+версии (`bench:document-restore`, самый большой документ): подтверждение
+163,4 → 179,5 мс (+16 мс при бюджете +50).
+
+Скрипт замера `benchmark-document-search-write.ts` добавлен: существующие
+скрипты запись комнаты на таких данных не измеряли.
