@@ -1,7 +1,8 @@
 # 03 — Живое уведомление о комментариях через комнату (backend + соединение)
 
 Type: task
-Status: open 2026-11-15T14:33Z
+Status: in review 2026-11-15
+PR: #125
 Branch: comments/03
 Blocked by: 02
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
