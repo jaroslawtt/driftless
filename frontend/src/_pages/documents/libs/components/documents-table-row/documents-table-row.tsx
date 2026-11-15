@@ -1,4 +1,4 @@
-import { DocumentAccess } from "@shared/index";
+import { DocumentAccess, DocumentListScope } from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
 import {
@@ -6,6 +6,7 @@ import {
   DOCUMENT_ACCESS_LABELS,
   DOCUMENTS_TAB_ACTIONS,
 } from "../../constants/constants";
+import { getDocumentsPath } from "../../helpers/helpers";
 import {
   type DocumentListItem,
   type DocumentsColumn,
@@ -193,6 +194,36 @@ const DocumentsTableRow: FC<Properties> = ({
             />
             {DOCUMENT_ACCESS_LABELS[access]}
           </span>
+        </TableCell>
+      )}
+      {columns.includes("space") && (
+        <TableCell className={TEXT_CELL_CLASS}>
+          {/* A document in no space, or one shared with the user, has an
+              empty cell, as a shared row's "…" cell is empty. */}
+          {document.space !== null && (
+            <Link
+              href={getDocumentsPath({
+                tab: DocumentListScope.ALL,
+                query: {
+                  space: document.space.id,
+                  ...(document.space.folder === null
+                    ? {}
+                    : { folder: document.space.folder.id }),
+                },
+              })}
+              className="flex min-w-0 items-center gap-1.5 rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <Icon
+                name={document.space.folder === null ? "layers" : "folder"}
+                className="size-3.5 shrink-0 text-foreground-400"
+              />
+              <span className="truncate">
+                {document.space.folder === null
+                  ? document.space.name
+                  : `${document.space.name} / ${document.space.folder.name}`}
+              </span>
+            </Link>
+          )}
         </TableCell>
       )}
       {columns.includes("versions") && (

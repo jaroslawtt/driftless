@@ -1,7 +1,7 @@
 import { DocumentListScope } from "@shared/index";
 import { type Metadata } from "next";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { type FC, type ReactNode } from "react";
 import {
   DocumentActionsProvider,
@@ -24,6 +24,7 @@ import {
 import {
   getDocumentListItems,
   getDocumentsPath,
+  getDocumentsPlace,
   getDocumentsQuery,
   getDocumentsSort,
   getDocumentsTab,
@@ -42,6 +43,7 @@ import {
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
 import { getDocuments } from "~/packages/documents/api/api";
+import { getSpaces } from "~/packages/spaces/api/api";
 import { getCurrentUser } from "~/packages/users/api/api";
 
 type Properties = {
@@ -116,14 +118,27 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   } = searchParameters;
   const tab = getDocumentsTab(tabParameter);
   const view = getDocumentsView(viewParameter);
-  const query = getDocumentsQuery(searchParameters, tab);
+  const requestedQuery = getDocumentsQuery(searchParameters, tab);
   const page = view === "table" ? getPageNumber(pageParameter) : 1;
-  const [{ id: userId, fullName, email }, list, cookieStore] =
-    await Promise.all([
-      getCurrentUser(),
-      getDocumentList(tab, view, page, query),
-      cookies(),
-    ]);
+  // The user's own spaces come first: the place in the URL is looked up among
+  // them (a deleted space is a redirect, not the backend's 404), and the
+  // sidebar and "Move to…" list them.
+  const [{ id: userId, fullName, email }, spaces, cookieStore] =
+    await Promise.all([getCurrentUser(), getSpaces(), cookies()]);
+  const { place, query, isStale } = getDocumentsPlace(requestedQuery, spaces);
+
+  if (isStale) {
+    redirect(
+      getDocumentsPath({
+        tab,
+        ...(view === "table" ? { view } : {}),
+        query,
+        page,
+      }),
+    );
+  }
+
+  const list = await getDocumentList(tab, view, page, query);
   const hiddenColumns = getHiddenDocumentColumns(
     cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
   );
@@ -143,7 +158,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
 
   const renderDocuments = (): ReactNode => {
     if (list.unfilteredTotal === 0) {
-      return <DocumentsEmptyState tab={tab} />;
+      return <DocumentsEmptyState tab={tab} place={place} />;
     }
 
     if (list.total === 0) {
@@ -205,12 +220,15 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         view={view}
         query={query}
         documentCount={list.unfilteredTotal}
+        spaces={spaces}
+        place={place}
       />
       <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
         {/* The rows' "…" menus and the selection bar run their archive and
             Trash actions through it, one at a time; `path` is this URL,
             where a rejected session returns after sign-in. */}
         <DocumentActionsProvider
+          spaces={spaces}
           path={getDocumentsPath({
             tab,
             ...(view === "table" ? { view } : {}),
@@ -231,6 +249,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
                 query={query}
                 documentCount={list.total}
                 unfilteredCount={list.unfilteredTotal}
+                place={place}
               />
               {renderDocuments()}
             </LocalChangesProvider>
@@ -241,14 +260,47 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   );
 };
 
+// The name of the space or folder in the URL, for the browser tab; `null`
+// without one, or when it cannot be read (the page itself decides what to
+// show then). getSpaces is cached for the request, so the page's own read
+// is the same one.
+const getPlaceName = async (
+  searchParameters: Record<string, string | string[] | undefined>,
+  tab: DocumentsTab,
+): Promise<string | null> => {
+  const { space, folder } = getDocumentsQuery(searchParameters, tab);
+
+  if (space === undefined) {
+    return null;
+  }
+
+  try {
+    const { place } = getDocumentsPlace(
+      { space, ...(folder === undefined ? {} : { folder }) },
+      await getSpaces(),
+    );
+
+    return place === null ? null : (place.folder?.name ?? place.space.name);
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return null;
+  }
+};
+
 // The tab's title: "Syncpad" for "All documents", as before, and the tab's
 // heading before it for the others ("Archive · Syncpad", "Trash ·
 // Syncpad").
 const generateDocumentsMetadata = async ({
   searchParams,
 }: Properties): Promise<Metadata> => {
-  const { tab: tabParameter } = await searchParams;
-  const tab = getDocumentsTab(tabParameter);
+  const searchParameters = await searchParams;
+  const tab = getDocumentsTab(searchParameters["tab"]);
+  const placeName = await getPlaceName(searchParameters, tab);
+
+  if (placeName !== null) {
+    return { title: `${placeName} · Syncpad` };
+  }
 
   return {
     title:

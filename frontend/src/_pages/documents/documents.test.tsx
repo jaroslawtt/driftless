@@ -34,6 +34,7 @@ import {
   documentsTrashAction,
   documentsUnarchiveAction,
 } from "~/packages/documents/documents";
+import { documentsMoveAction } from "~/packages/spaces/spaces";
 import { userSignOutAction } from "~/packages/users/users";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -98,6 +99,19 @@ vi.mock("~/packages/documents/documents", () => ({
   documentsRestoreAction: vi.fn(),
   documentsTrashAction: vi.fn(),
   documentsUnarchiveAction: vi.fn(),
+}));
+
+// Server actions пространств и переноса (spaces/04): здесь проверяется, с
+// какими аргументами их зовёт диалог «Move to…», боковая панель — в своих
+// тестах.
+vi.mock("~/packages/spaces/spaces", () => ({
+  documentsMoveAction: vi.fn(),
+  spaceCreateAction: vi.fn(),
+  spaceDeleteAction: vi.fn(),
+  spaceFolderCreateAction: vi.fn(),
+  spaceFolderDeleteAction: vi.fn(),
+  spaceFolderRenameAction: vi.fn(),
+  spaceRenameAction: vi.fn(),
 }));
 
 // Действие выхода ходит в backend и удаляет cookie — здесь проверяется только,
@@ -215,6 +229,19 @@ const stubFetch = (response: (url: string) => Response): FetchMock => {
   return fetchMock;
 };
 
+type TestSpace = {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  folders: {
+    id: string;
+    name: string;
+    createdAt: string;
+    updatedAt: string;
+  }[];
+};
+
 type LifecycleLists = Partial<
   Record<"archived" | "trashed", readonly SummaryDocument[]>
 >;
@@ -230,10 +257,16 @@ const stubBackend = (
   documents: readonly SummaryDocument[],
   sharedDocuments: readonly SharedDocument[] = [],
   lifecycleLists: LifecycleLists = {},
+  spaces: readonly TestSpace[] = [],
 ): FetchMock => {
   return stubFetch((url) => {
     if (url.endsWith("/auth/me")) {
       return Response.json({ user: USER });
+    }
+
+    // Пространства пользователя (GET /spaces, ADR-0020).
+    if (url.endsWith("/spaces")) {
+      return Response.json({ spaces });
     }
 
     const query = new URL(url).searchParams;
@@ -429,7 +462,12 @@ describe("DocumentsPage", () => {
     expect(activity).toHaveAttribute("aria-disabled", "true");
     expect(activity).not.toHaveAttribute("href");
 
-    expect(screen.queryByText("Spaces")).toBeNull();
+    // Раздел «Spaces» под Trash (ADR-0020); пространств нет.
+    expect(
+      within(screen.getByRole("navigation", { name: "Spaces" })).getByText(
+        "No spaces yet.",
+      ),
+    ).toBeInTheDocument();
 
     // «New document» открывает пустой документ; поиск доступен
     // (document-filters/04).
@@ -496,12 +534,13 @@ describe("DocumentsPage", () => {
       return;
     }
 
-    // Колонок без данных (Space, Shared with) нет.
+    // Колонки «Shared with» нет: GET /documents не отдаёт участников.
     const headerNames = [
       "Select all documents",
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -858,6 +897,7 @@ describe("DocumentsPage", () => {
         "Name",
         "Owner",
         "Access",
+        "Space",
         "Versions",
         "Last edited",
         "Actions",
@@ -1396,9 +1436,7 @@ describe("DocumentsPage", () => {
         expect(
           screen.queryByText(/ selected$/, { ignore: "[role=status]" }),
         ).toBeNull();
-        expect(
-          screen.queryByRole("button", { name: "Move to space" }),
-        ).toBeNull();
+        expect(screen.queryByRole("button", { name: "Move to…" })).toBeNull();
 
         return;
       }
@@ -1409,7 +1447,7 @@ describe("DocumentsPage", () => {
         screen.getByText(`${count} selected`, { ignore: "[role=status]" }),
       );
       expect(between).toContainElement(
-        screen.getByRole("button", { name: "Move to space" }),
+        screen.getByRole("button", { name: "Move to…" }),
       );
       expect(between?.nextElementSibling?.contains(table)).toBe(true);
     };
@@ -1422,9 +1460,9 @@ describe("DocumentsPage", () => {
 
     expectSelected(1);
     expect(selectAll).toHaveAttribute("aria-checked", "mixed");
-    // Пространств и общего доступа из списка ещё нет; архив и корзина —
-    // действия (archive-and-trash/05).
-    for (const name of ["Move to space", "Share"]) {
+    // Общего доступа из списка ещё нет; перенос, архив и корзина —
+    // действия (spaces/04, archive-and-trash/05).
+    for (const name of ["Share"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute(
         "aria-disabled",
         "true",
@@ -1735,8 +1773,13 @@ describe("действия архива и корзины", () => {
   // Сколько кнопок «…» на экране: карточный вид держит все документы
   // вкладки (до 24), таблица — страницу в 8.
   it.each([
-    [{}, "Document 1", ["Archive", "Move to Trash"], 12],
-    [{ view: "table" }, "Document 1", ["Archive", "Move to Trash"], PAGE_SIZE],
+    [{}, "Document 1", ["Move to…", "Archive", "Move to Trash"], 12],
+    [
+      { view: "table" },
+      "Document 1",
+      ["Move to…", "Archive", "Move to Trash"],
+      PAGE_SIZE,
+    ],
     [
       { tab: "archived" },
       "Archived document 1",
@@ -2121,12 +2164,7 @@ describe("действия архива и корзины", () => {
   });
 
   it.each([
-    [
-      { view: "table" },
-      "Document 1",
-      ["Move to space", "Share"],
-      ["Archive", "Move to Trash"],
-    ],
+    [{ view: "table" }, "Document 1", ["Share"], ["Archive", "Move to Trash"]],
     [
       { tab: "archived", view: "table" },
       "Archived document 1",
@@ -2142,17 +2180,23 @@ describe("действия архива и корзины", () => {
   ])(
     "панель выбора %j (%s): неактивные %j, действия вкладки %j",
     async (search, title, inert, actions) => {
+      const tab = (search as { tab?: string }).tab ?? "all";
+
       await renderTab(search);
       selectRows([title]);
 
       const buttons = within(getSelectionBar()).getAllByRole("button");
 
+      // «Move to…» стоит первой, перед ещё неактивным Share (spaces/04).
+      const moves = tab === "all" ? ["Move to…"] : [];
+
       expect(buttons.map((button) => button.textContent)).toEqual([
+        ...moves,
         ...inert,
         ...actions,
       ]);
-      buttons.forEach((button, index) => {
-        if (index < inert.length) {
+      buttons.forEach((button) => {
+        if (inert.includes(button.textContent as never)) {
           expect(button).toHaveAttribute("aria-disabled", "true");
         } else {
           expect(button).not.toHaveAttribute("aria-disabled");
@@ -2835,6 +2879,10 @@ describe("фильтры в адресе и панель Filter (document-filter
     return stubFetch((url) => {
       if (url.endsWith("/auth/me")) {
         return Response.json({ user: USER });
+      }
+
+      if (url.endsWith("/spaces")) {
+        return Response.json({ spaces: [] });
       }
 
       const query = new URL(url).searchParams;
@@ -3699,6 +3747,10 @@ describe("поиск в боковой панели (document-filters/04)", () =
         return Response.json({ user: USER });
       }
 
+      if (url.endsWith("/spaces")) {
+        return Response.json({ spaces: [] });
+      }
+
       const query = new URL(url).searchParams;
       const page = Number(query.get("page"));
       const pageSize = Number(query.get("pageSize"));
@@ -4047,6 +4099,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -4070,6 +4123,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -4097,6 +4151,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Created",
       "Last edited",
@@ -4171,6 +4226,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Created",
       "Last edited",
       "Actions",
@@ -4190,6 +4246,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -4231,6 +4288,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "",
       "Name",
       "Owner",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -4244,6 +4302,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Last edited",
       "Actions",
     ]);
@@ -5579,5 +5638,539 @@ describe("DocumentsPage: строка «New document» в таблице (docume
       consoleError.mockRestore();
       randomUUID.mockRestore();
     }
+  });
+});
+
+// Пространства, папки и перенос документов (ADR-0020, spaces/04).
+describe("пространства: раздел, экран места, «Move to…»", () => {
+  const SPACE_ID = "11111111-1111-4111-8111-111111111111";
+  const OTHER_SPACE_ID = "33333333-1111-4111-8111-111111111111";
+  const FOLDER_ID = "21111111-1111-4111-8111-111111111111";
+  const NOW_ISO = TEST_NOW.toISOString();
+  const getOwnedId = (index: number): string => {
+    return makeDocuments(5)[index]?.id ?? "";
+  };
+
+  const SPACES: TestSpace[] = [
+    {
+      id: SPACE_ID,
+      name: "Plans",
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      folders: [
+        { id: FOLDER_ID, name: "Q4", createdAt: NOW_ISO, updatedAt: NOW_ISO },
+      ],
+    },
+    {
+      id: OTHER_SPACE_ID,
+      name: "Notes",
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      folders: [],
+    },
+  ];
+
+  // Документ 1 лежит в папке Q4 пространства Plans, остальные — вне
+  // пространств.
+  const withPlaces = (): (SummaryDocument & {
+    space: unknown;
+  })[] => {
+    return makeDocuments(5).map((document, index) => ({
+      ...document,
+      space:
+        index === 0
+          ? {
+              id: SPACE_ID,
+              name: "Plans",
+              folder: { id: FOLDER_ID, name: "Q4" },
+            }
+          : null,
+    }));
+  };
+
+  const render_ = async (
+    searchParameters: SearchParameters = {},
+    options: { total?: number; unfilteredTotal?: number } = {},
+  ): Promise<FetchMock> => {
+    const documents = withPlaces();
+    const fetchMock = stubFetch((url) => {
+      if (url.endsWith("/auth/me")) {
+        return Response.json({ user: USER });
+      }
+
+      if (url.endsWith("/spaces")) {
+        return Response.json({ spaces: SPACES });
+      }
+
+      const query = new URL(url).searchParams;
+
+      return Response.json({
+        items: documents,
+        total: options.total ?? documents.length,
+        unfilteredTotal: options.unfilteredTotal ?? documents.length,
+        page: Number(query.get("page")),
+        pageSize: Number(query.get("pageSize")),
+      });
+    });
+
+    render(await DocumentsPage(pageProperties(searchParameters)));
+
+    return fetchMock;
+  };
+
+  const getListUrl = (fetchMock: FetchMock): URL => {
+    const [url] = fetchMock.mock.calls
+      .map(([called]) => String(called))
+      .filter((called) => called.includes("/documents?"));
+
+    return new URL(url ?? "");
+  };
+
+  const selectRows = (titles: readonly string[]): void => {
+    for (const title of titles) {
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: `Select ${title}` }),
+      );
+    }
+  };
+
+  const getBar = (): HTMLElement => {
+    return screen.getByRole("group", { name: "Selected documents" });
+  };
+
+  const openDialog = async (): Promise<HTMLElement> => {
+    fireEvent.click(within(getBar()).getByRole("button", { name: "Move to…" }));
+
+    return await screen.findByRole("dialog", { name: "Move to…" });
+  };
+
+  const chooseAndMove = async (
+    dialog: HTMLElement,
+    place: string,
+  ): Promise<void> => {
+    fireEvent.click(within(dialog).getByRole("radio", { name: place }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+  };
+
+  type MoveToast = {
+    duration: number;
+    action: {
+      label: string;
+      onClick: (event?: { preventDefault: () => void }) => void;
+    };
+  };
+
+  beforeEach(() => {
+    vi.mocked(documentsMoveAction).mockResolvedValue({
+      status: "success",
+      data: null,
+    });
+  });
+
+  it("раздел «Spaces» под Trash: свои пространства ссылками на экран места", async () => {
+    await render_({ view: "table" });
+
+    const nav = screen.getByRole("navigation", { name: "Spaces" });
+
+    expect(within(nav).getByRole("link", { name: "Plans" })).toHaveAttribute(
+      "href",
+      `/?space=${SPACE_ID}`,
+    );
+    expect(within(nav).getByRole("link", { name: "Notes" })).toHaveAttribute(
+      "href",
+      `/?space=${OTHER_SPACE_ID}`,
+    );
+    expect(
+      within(nav).getByRole("button", { name: "New space" }),
+    ).toBeInTheDocument();
+  });
+
+  it("экран пространства: заголовок — его имя, space уходит в запрос, место отмечено aria-current, «All documents» — нет", async () => {
+    const fetchMock = await render_({ space: SPACE_ID }, { total: 5 });
+
+    expect(getListUrl(fetchMock).searchParams.get("space")).toBe(SPACE_ID);
+    expect(getListUrl(fetchMock).searchParams.get("folder")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Plans",
+    );
+
+    const nav = screen.getByRole("navigation", { name: "Spaces" });
+
+    expect(within(nav).getByRole("link", { name: "Plans" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Documents" })).getByRole(
+        "link",
+        { name: /^All documents/ },
+      ),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("экран папки: заголовок — имя папки со ссылкой на пространство, оба id в запросе", async () => {
+    const fetchMock = await render_({ space: SPACE_ID, folder: FOLDER_ID });
+
+    expect(getListUrl(fetchMock).searchParams.get("space")).toBe(SPACE_ID);
+    expect(getListUrl(fetchMock).searchParams.get("folder")).toBe(FOLDER_ID);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Q4");
+
+    const header = screen.getByRole("banner", { hidden: true });
+
+    expect(within(header).getByRole("link", { name: "Plans" })).toHaveAttribute(
+      "href",
+      `/?space=${SPACE_ID}`,
+    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Spaces" })).getByRole(
+        "link",
+        { name: "Q4" },
+      ),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("место не фильтр: «5 documents» без «N of M», а с фильтром — «N of M» этого места", async () => {
+    await render_({ space: SPACE_ID });
+    expect(screen.getByText("5 documents")).toBeInTheDocument();
+
+    cleanup();
+    await render_(
+      { space: SPACE_ID, title: "doc" },
+      { total: 2, unfilteredTotal: 5 },
+    );
+    expect(screen.getByText("2 of 5 documents")).toBeInTheDocument();
+  });
+
+  it("пустое пространство — своё пустое состояние с «New document»", async () => {
+    await render_({ space: SPACE_ID }, { total: 0, unfilteredTotal: 0 });
+
+    expect(
+      screen.getByRole("heading", { name: "This space is empty" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("link", { name: "New document" }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("No documents yet")).toBeNull();
+  });
+
+  it("пустая папка — «This folder is empty»", async () => {
+    await render_(
+      { space: SPACE_ID, folder: FOLDER_ID },
+      { total: 0, unfilteredTotal: 0 },
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "This folder is empty" }),
+    ).toBeInTheDocument();
+  });
+
+  it("пространства нет среди своих — redirect без него, с остальным состоянием", async () => {
+    const stale = "99999999-1111-4111-8111-111111111111";
+
+    stubFetch((url) => {
+      return url.endsWith("/auth/me")
+        ? Response.json({ user: USER })
+        : Response.json({ spaces: SPACES });
+    });
+
+    await expect(
+      DocumentsPage(
+        pageProperties({ space: stale, view: "table", title: "plan" }),
+      ),
+    ).rejects.toThrow("NEXT_REDIRECT /?view=table&title=plan");
+  });
+
+  it("папка другого пространства — redirect на пространство", async () => {
+    stubFetch((url) => {
+      return url.endsWith("/auth/me")
+        ? Response.json({ user: USER })
+        : Response.json({ spaces: SPACES });
+    });
+
+    await expect(
+      DocumentsPage(
+        pageProperties({ space: OTHER_SPACE_ID, folder: FOLDER_ID }),
+      ),
+    ).rejects.toThrow(`NEXT_REDIRECT /?space=${OTHER_SPACE_ID}`);
+  });
+
+  it("ссылки вкладок сбрасывают место; поиск, вид и сортировка его хранят", async () => {
+    await render_({ space: SPACE_ID, view: "table", sort: "title-asc" });
+
+    const nav = screen.getByRole("navigation", { name: "Documents" });
+
+    expect(
+      within(nav).getByRole("link", { name: /^All documents/ }),
+    ).toHaveAttribute("href", "/");
+    expect(within(nav).getByRole("link", { name: "Archive" })).toHaveAttribute(
+      "href",
+      "/?tab=archived",
+    );
+
+    const search = screen.getByRole("search");
+    const hidden = [
+      ...search.querySelectorAll<HTMLInputElement>("input[type=hidden]"),
+    ].map((input) => [input.name, input.value]);
+
+    expect(hidden).toEqual(
+      expect.arrayContaining([
+        ["view", "table"],
+        ["space", SPACE_ID],
+        ["sort", "title-asc"],
+      ]),
+    );
+  });
+
+  it("столбец Space: пространство и папка ссылкой на их экран, у документа вне пространства пусто", async () => {
+    await render_({ view: "table" });
+
+    const row = screen.getByRole("row", { name: /Document 1\b/ });
+    const link = within(row).getByRole("link", { name: "Plans / Q4" });
+
+    expect(link).toHaveAttribute(
+      "href",
+      `/?space=${SPACE_ID}&folder=${FOLDER_ID}`,
+    );
+    expect(
+      within(screen.getByRole("row", { name: /Document 2\b/ })).queryByRole(
+        "link",
+        { name: /Plans/ },
+      ),
+    ).toBeNull();
+  });
+
+  describe("«Move to…»", () => {
+    it("панель выбора: диалог с местами; один запрос на выбор; Undo возвращает каждый документ на прежнее место", async () => {
+      await render_({ view: "table" });
+
+      // Document 1 лежит в Q4, Document 2 — вне пространств.
+      selectRows(["Document 1", "Document 2"]);
+
+      const dialog = await openDialog();
+
+      expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
+      expect(
+        within(dialog).getByRole("radio", { name: "No space" }),
+      ).toBeInTheDocument();
+
+      await chooseAndMove(dialog, "Notes");
+
+      await waitFor(() => {
+        expect(documentsMoveAction).toHaveBeenCalledTimes(1);
+      });
+      expect(documentsMoveAction).toHaveBeenCalledWith(
+        [getOwnedId(0), getOwnedId(1)],
+        { spaceId: OTHER_SPACE_ID, folderId: null },
+        "/?view=table",
+      );
+      await waitFor(() => {
+        expect(router.refresh).toHaveBeenCalledTimes(1);
+      });
+      expect(toast).toHaveBeenCalledWith(
+        "2 documents moved to “Notes”",
+        expect.objectContaining({ duration: 8000 }),
+      );
+      // Панель сняла выбор: строки ушли в другое место.
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("group", { name: "Selected documents" }),
+        ).toBeNull();
+      });
+
+      const [, options] = toast.mock.calls[0] as [string, MoveToast];
+
+      vi.mocked(documentsMoveAction).mockClear();
+      options.action.onClick({ preventDefault: vi.fn() });
+
+      await waitFor(() => {
+        expect(documentsMoveAction).toHaveBeenCalledTimes(2);
+      });
+      expect(documentsMoveAction).toHaveBeenNthCalledWith(
+        1,
+        [getOwnedId(0)],
+        { spaceId: SPACE_ID, folderId: FOLDER_ID },
+        "/?view=table",
+      );
+      expect(documentsMoveAction).toHaveBeenNthCalledWith(
+        2,
+        [getOwnedId(1)],
+        { spaceId: null, folderId: null },
+        "/?view=table",
+      );
+      await waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith("Move undone");
+      });
+    });
+
+    it("«No space» вынимает документ из пространства; тост об этом", async () => {
+      await render_({ view: "table" });
+      selectRows(["Document 1"]);
+
+      await chooseAndMove(await openDialog(), "No space");
+
+      await waitFor(() => {
+        expect(documentsMoveAction).toHaveBeenCalledWith(
+          [getOwnedId(0)],
+          { spaceId: null, folderId: null },
+          "/?view=table",
+        );
+      });
+      expect(toast).toHaveBeenCalledWith(
+        "Document taken out of its space",
+        expect.anything(),
+      );
+    });
+
+    it("поиск в диалоге сужает места; «Move» без выбора неактивна", async () => {
+      await render_({ view: "table" });
+      selectRows(["Document 2"]);
+
+      const dialog = await openDialog();
+      const move = within(dialog).getByRole("button", { name: "Move" });
+
+      expect(move).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(move);
+      expect(documentsMoveAction).not.toHaveBeenCalled();
+
+      fireEvent.change(within(dialog).getByLabelText("Search places"), {
+        target: { value: "q4" },
+      });
+
+      expect(
+        within(dialog)
+          .getAllByRole("radio")
+          .map((radio) => radio.id),
+      ).toHaveLength(2);
+      expect(within(dialog).getByRole("radio", { name: "Q4" })).toBeVisible();
+      expect(within(dialog).queryByRole("radio", { name: "Notes" })).toBeNull();
+    });
+
+    it("меню строки: «Move to…» переносит один документ", async () => {
+      await render_({ view: "table" });
+
+      const trigger = screen.getByRole("button", {
+        name: "More options for Document 2",
+      });
+
+      act(() => {
+        trigger.focus();
+      });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      fireEvent.click(
+        within(await screen.findByRole("menu")).getByRole("menuitem", {
+          name: "Move to…",
+        }),
+      );
+
+      const dialog = await screen.findByRole("dialog", { name: "Move to…" });
+
+      expect(dialog).toHaveTextContent("“Document 2”");
+
+      await chooseAndMove(dialog, "Q4");
+
+      await waitFor(() => {
+        expect(documentsMoveAction).toHaveBeenCalledWith(
+          [getOwnedId(1)],
+          { spaceId: SPACE_ID, folderId: FOLDER_ID },
+          "/?view=table",
+        );
+      });
+      expect(toast).toHaveBeenCalledWith(
+        "Document moved to “Plans / Q4”",
+        expect.anything(),
+      );
+    });
+
+    it("пока запрос идёт: диалог и панель неактивны, второго запроса нет, Escape не закрывает", async () => {
+      let resolve: (
+        value: Awaited<ReturnType<typeof documentsMoveAction>>,
+      ) => void = () => undefined;
+
+      vi.mocked(documentsMoveAction).mockReturnValue(
+        new Promise((done) => {
+          resolve = done;
+        }),
+      );
+      await render_({ view: "table" });
+      selectRows(["Document 2"]);
+
+      const dialog = await openDialog();
+
+      await chooseAndMove(dialog, "Notes");
+
+      await waitFor(() => {
+        expect(
+          within(dialog).getByRole("button", { name: "Moving…" }),
+        ).toHaveAttribute("aria-disabled", "true");
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Moving…" }));
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.getByRole("dialog", { name: "Move to…" })).toBeVisible();
+      expect(documentsMoveAction).toHaveBeenCalledTimes(1);
+
+      resolve({ status: "success", data: null });
+      await waitFor(() => {
+        expect(router.refresh).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it.each([
+      [
+        "not-found",
+        "That place or some of the documents no longer exist. Nothing was moved.",
+        true,
+      ],
+      [
+        "forbidden",
+        "Only the owner can move some of the selected documents. Nothing was moved.",
+        true,
+      ],
+      [
+        "document-in-trash",
+        "Some of the selected documents are in Trash. Nothing was moved.",
+        true,
+      ],
+    ] as const)(
+      "отказ %s — тост, список читается заново, выбор остаётся",
+      async (reason, message, isRefreshed) => {
+        vi.mocked(documentsMoveAction).mockResolvedValue({
+          status: "error",
+          reason,
+          message: "backend",
+        });
+        await render_({ view: "table" });
+        selectRows(["Document 2"]);
+
+        await chooseAndMove(await openDialog(), "Notes");
+
+        await waitFor(() => {
+          expect(toast.error).toHaveBeenCalledWith(message);
+        });
+        expect(router.refresh).toHaveBeenCalledTimes(isRefreshed ? 1 : 0);
+        expect(toast).not.toHaveBeenCalled();
+        expect(
+          screen.getByRole("checkbox", { name: "Select Document 2" }),
+        ).toBeChecked();
+      },
+    );
+
+    it("отказ по лимиту — сообщение backend, список не читается заново", async () => {
+      vi.mocked(documentsMoveAction).mockResolvedValue({
+        status: "error",
+        reason: "document-limit",
+        message: "The space already holds 2000 documents",
+      });
+      await render_({ view: "table" });
+      selectRows(["Document 2"]);
+
+      await chooseAndMove(await openDialog(), "Notes");
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "The space already holds 2000 documents",
+        );
+      });
+      expect(router.refresh).not.toHaveBeenCalled();
+    });
   });
 });

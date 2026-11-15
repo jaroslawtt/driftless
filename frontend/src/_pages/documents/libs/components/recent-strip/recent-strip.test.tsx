@@ -34,6 +34,7 @@ const makeDocument = (id: string): DocumentListItem => ({
   createdLabel: "just now",
   sharing: null,
   trash: null,
+  space: null,
 });
 
 const OWNER = { initials: "GH", tone: AvatarTone.DARK } as const;

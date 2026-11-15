@@ -1,3 +1,4 @@
+import { type SpaceDto } from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
 import {
@@ -9,11 +10,17 @@ import {
   getDocumentsSearchParameters,
 } from "../../helpers/helpers";
 import {
+  type DocumentsPlace,
   type DocumentsQuery,
   type DocumentsTab,
   type DocumentsView,
 } from "../../types/types";
-import { AppSidebar, DisabledLink, Icon } from "~/libs/components/components";
+import {
+  AppSidebar,
+  DisabledLink,
+  Icon,
+  SpacesNav,
+} from "~/libs/components/components";
 import { cn } from "~/libs/helpers/helpers";
 import { userSessionAction, userSignOutAction } from "~/packages/users/users";
 
@@ -30,6 +37,10 @@ type Properties = {
   // How many documents the tab on screen holds, without the filters or the
   // search (`unfilteredTotal`, ADR-0012, decision 4), next to its item.
   documentCount: number;
+  // The user's own spaces with their folders (GET /spaces), for the "Spaces"
+  // section; `place` is the one on screen, if any.
+  spaces: readonly SpaceDto[];
+  place: DocumentsPlace;
 };
 
 const NAV_ITEM_CLASS =
@@ -37,7 +48,8 @@ const NAV_ITEM_CLASS =
 
 // The shared sidebar with the Documents navigation: "All documents" (the
 // user's own and shared documents, ADR-0013, decision 1), "Archive" and
-// "Trash" are the screen's three tabs; "Recent" has no screen yet. The design's "Spaces" section is left out.
+// "Trash" are the screen's three tabs; "Recent" has no screen yet. Under them the "Spaces" section (SpacesNav,
+// ADR-0020): the user's own spaces and their folders.
 // A tab's link opens it without filters, order or search (ADR-0012,
 // decision 5). The search looks in the tab on screen, in its view, with
 // its filters and order, and shows the search on screen (decision 6).
@@ -49,6 +61,8 @@ const DocumentsSidebar: FC<Properties> = ({
   view,
   query,
   documentCount,
+  spaces,
+  place,
 }) => {
   return (
     <AppSidebar
@@ -65,7 +79,9 @@ const DocumentsSidebar: FC<Properties> = ({
       <nav aria-label="Documents">
         <ul className="flex flex-col gap-px">
           {SIDEBAR_NAV_ITEMS.map((item) => {
-            const isActive = item.tab === tab;
+            // Inside a space or a folder that place is the current one, not
+            // "All documents" (ADR-0020).
+            const isActive = item.tab === tab && place === null;
             const content = (
               <>
                 <Icon
@@ -117,6 +133,15 @@ const DocumentsSidebar: FC<Properties> = ({
           })}
         </ul>
       </nav>
+      <SpacesNav
+        spaces={spaces}
+        current={
+          place === null
+            ? null
+            : { spaceId: place.space.id, folderId: place.folder?.id ?? null }
+        }
+        canManage
+      />
     </AppSidebar>
   );
 };

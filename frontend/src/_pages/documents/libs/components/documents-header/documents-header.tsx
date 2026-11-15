@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { type FC } from "react";
 import {
   DOCUMENTS_HEADING_ID,
@@ -5,6 +6,7 @@ import {
 } from "../../constants/constants";
 import { hasDocumentsFilters } from "../../helpers/helpers";
 import {
+  type DocumentsPlace,
   type DocumentsQuery,
   type DocumentsTab,
   type DocumentsView,
@@ -14,7 +16,7 @@ import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
-import { cn } from "~/libs/helpers/helpers";
+import { cn, getSpacePath } from "~/libs/helpers/helpers";
 
 const TOOL_BUTTON_CLASS =
   "h-[34px] gap-[7px] px-3 text-[13px] font-normal text-foreground-700";
@@ -28,6 +30,9 @@ type Properties = {
   // how many the tab holds without them (`unfilteredTotal`).
   documentCount: number;
   unfilteredCount: number;
+  // The space or folder on screen: its name is the heading, and a folder
+  // links back to its space (ADR-0020, decision 7).
+  place: DocumentsPlace;
 };
 
 const getCountLabel = (count: number): string => {
@@ -46,6 +51,7 @@ const DocumentsHeader: FC<Properties> = ({
   query,
   documentCount,
   unfilteredCount,
+  place,
 }) => {
   return (
     <header
@@ -55,6 +61,17 @@ const DocumentsHeader: FC<Properties> = ({
       )}
     >
       <div>
+        {place?.folder != null && (
+          <p className="pb-1 text-[12.5px] text-muted-foreground">
+            <Link
+              href={getSpacePath(place.space.id)}
+              className="rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {place.space.name}
+            </Link>{" "}
+            <span aria-hidden="true">/</span>
+          </p>
+        )}
         {/* Focus comes here once an archive or Trash action took the rows
             it was called from off the list. */}
         <h1
@@ -62,7 +79,9 @@ const DocumentsHeader: FC<Properties> = ({
           tabIndex={-1}
           className="text-2xl font-semibold tracking-[-0.02em] outline-none"
         >
-          {DOCUMENTS_TAB_TITLES[tab]}
+          {place === null
+            ? DOCUMENTS_TAB_TITLES[tab]
+            : (place.folder?.name ?? place.space.name)}
         </h1>
         {/* A live region, as role="status" would be: a filter changes
             this text in place, and a screen reader reads the new count

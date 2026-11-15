@@ -1,5 +1,6 @@
+import { type DocumentSpaceDto } from "@shared/index";
 import Link from "next/link";
-import { type FC, type ReactNode } from "react";
+import { type ComponentProps, type FC, type ReactNode } from "react";
 import { ArchivedBadge } from "../archived-badge/archived-badge";
 import { CollaboratorPresence } from "../collaborator-presence/collaborator-presence";
 import { DocumentCommentsButton } from "../document-comments-panel/document-comments-button";
@@ -10,6 +11,7 @@ import { SaveStatus } from "../save-status/save-status";
 import { ShareDialog } from "../share-dialog/share-dialog";
 import { ViewOnlyBadge } from "../view-only-badge/view-only-badge";
 import { AppRoute } from "~/libs/enums/enums";
+import { getSpacePath } from "~/libs/helpers/helpers";
 
 type Properties = {
   // The last breadcrumb: the document's name, as text or as a component
@@ -17,6 +19,12 @@ type Properties = {
   title: ReactNode;
   // The document is in Trash (ADR-0011): read-only, no connection.
   isTrashed?: boolean;
+  // The document's space and folder (ADR-0020): "Documents / Space /
+  // Folder / title", each a link to the place's screen. `null`: in none.
+  space?: DocumentSpaceDto | null;
+  // The owner's "Move to…": the user's spaces and where the document lies;
+  // left out where the document cannot be moved from this page.
+  place?: ComponentProps<typeof DocumentOptionsMenu>["place"];
 };
 
 // Breadcrumbs back to Documents, the Draft badge and the save state — or
@@ -30,7 +38,12 @@ type Properties = {
 // An archived document shows "Archived" after the breadcrumb. A document
 // in Trash has no connection, so no save state, presence, Share or menu:
 // only the breadcrumb, and the page's Trash banner below.
-const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
+const EditorTopBar: FC<Properties> = ({
+  title,
+  isTrashed = false,
+  space = null,
+  place,
+}) => {
   return (
     <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b px-5">
       <div className="flex min-w-0 items-center gap-2">
@@ -44,6 +57,38 @@ const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
                 Documents
               </Link>
             </li>
+            {space !== null && (
+              <li className="flex min-w-0 shrink items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="text-[13px] text-foreground-300"
+                >
+                  /
+                </span>
+                <Link
+                  href={getSpacePath(space.id)}
+                  className="truncate rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  {space.name}
+                </Link>
+              </li>
+            )}
+            {space?.folder != null && (
+              <li className="flex min-w-0 shrink items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="text-[13px] text-foreground-300"
+                >
+                  /
+                </span>
+                <Link
+                  href={getSpacePath(space.id, space.folder.id)}
+                  className="truncate rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  {space.folder.name}
+                </Link>
+              </li>
+            )}
             <li className="flex min-w-0 items-center gap-2">
               <span
                 aria-hidden="true"
@@ -72,7 +117,7 @@ const EditorTopBar: FC<Properties> = ({ title, isTrashed = false }) => {
           <ShareDialog />
           <DocumentVersionHistory />
           <DocumentCommentsButton />
-          <DocumentOptionsMenu />
+          <DocumentOptionsMenu place={place} />
         </div>
       )}
     </header>

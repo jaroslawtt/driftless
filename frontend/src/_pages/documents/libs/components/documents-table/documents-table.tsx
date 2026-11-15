@@ -55,6 +55,7 @@ const COLUMN_WIDTHS = {
   selection: 29,
   owner: 190,
   access: 120,
+  space: 150,
   versions: 90,
   created: 120,
   edited: 170,
@@ -195,8 +196,9 @@ type Properties = {
 // across such a change (so focus stays on a sort heading), and the table
 // clears the selection itself (the ticket's «Решения»). "Select all" clears
 // the selection once every row is selected, and shows the mixed state while
-// only some are. The design's "Space" column is left out: documents have no
-// spaces. Its "Shared with" column (the members of the user's own document)
+// only some are. "Space" (ADR-0020, ticket spaces/04) names the
+// space and folder of the user's own document, a link to that place, on "All
+// documents" only. The design's "Shared with" column (the members of the user's own document)
 // is left out too: GET /documents does not list members. "Owner" (whose
 // each document is: the owner's avatar and name, "You" for the user's own)
 // and "Access" (the user's role: Owner, Can edit, Can view), on "All
@@ -407,6 +409,13 @@ const DocumentsTable: FC<Properties> = ({
                 icon={DOCUMENTS_COLUMN_ICONS.access}
                 label="Access"
                 width={COLUMN_WIDTHS.access}
+              />
+            )}
+            {columns.includes("space") && (
+              <PlainHead
+                icon={DOCUMENTS_COLUMN_ICONS.space}
+                label="Space"
+                width={COLUMN_WIDTHS.space}
               />
             )}
             {columns.includes("versions") && (

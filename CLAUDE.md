@@ -953,8 +953,8 @@ selection and actions cells stay, empty. "Select all documents" selects
 only the page's own rows and its checked / mixed state counts only them;
 on a page with no own row it is `disabled` (same name, so the header
 does not change), so the bar never holds another's document. The backend
-still refuses another's id with 403. The bar keeps the inert "Move to space" and
-"Share" on All documents only. `DocumentActionsProvider` (around the header and
+still refuses another's id with 403. The bar keeps the inert "Share" on All documents only; "Move to…"
+works (Spaces, below). `DocumentActionsProvider` (around the header and
 the list in `documents.tsx`, with the URL on screen as `next`) runs them
 through ticket 03's server actions: one request for all the documents (a
 selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤
@@ -2734,6 +2734,46 @@ kept on the server, a 401 to `/session-expired?next=/documents/<id>`. The
 sidebar's Recent lists the user's own and shared documents (ADR-0013); a
 shared document open in the editor and not among them is added on top as
 the current item.
+
+Spaces on the Documents screen and in the editor (ADR-0020; ticket
+spaces/04; `frontend/src/packages/spaces/`, `libs/components/spaces-nav/`,
+`libs/components/move-documents-dialog/`, `get-documents-place.helper.ts`).
+The owner's part only: members' spaces and sharing are tickets 03 and 05.
+Server actions (`documentsMoveAction`, `spaceCreateAction`,
+`spaceRenameAction`, `spaceDeleteAction`, `spaceFolderCreateAction`,
+`…RenameAction`, `…DeleteAction`) go through `requestSpaces`: ids checked as
+UUIDs, bodies and answers with the shared schemas, a 401 to
+`/session-expired?next=`, the 409 `SpaceErrorCode`s and 404/403/422 to
+reasons, a call that never reached the backend is `unreachable`. The page
+reads `GET /spaces` once per render (`getSpaces`). The sidebar's "Spaces"
+section (`SpacesNav`, under Trash, on the Documents screen and in the
+editor) lists the user's spaces as links to `/?space=<id>`, a button with
+`aria-expanded` opens a space's folders (`/?space=<id>&folder=<id>`), the
+current place has `aria-current="page"`, "New space" and each place's "…"
+menu create, rename and delete (the owner; a non-empty space is refused by
+the backend and the refusal is explained, deleting a folder warns that its
+documents go to the space root). A place screen is "All documents" with
+`space` / `folder` in the URL after `view` (`getDocumentsPath`:
+`tab`, `view`, `space`, `folder`, `q`, …; read by `getDocumentsQuery`, kept by
+filters, sort, search, view and pages, dropped by the tab links); the
+heading is the space's or folder's name (a folder shows its space as a
+link). `space` / `folder` are the list's baseline, not a filter: the count
+reads "N documents" and `hasDocumentsFilters` ignores them, and an empty
+place has its own empty state ("This space is empty" / "This folder is empty",
+with "New document"). A place the user does not own any more is redirected
+to the screen without it (`getDocumentsPlace`). "Move to…" (selection
+bar, row and tile "…" menus, the editor's options menu on a stored
+document) opens `MoveDocumentsDialog` (places with a search: "No space",
+spaces, folders); one `POST /documents/move` for the selection, then
+`router.refresh()` in a transition and a toast with Undo (8 s), which sends
+each document back to its previous place (grouped by place, so a mixed
+selection takes several requests); while a request is out the screen is
+locked as for archive actions and the dialog does not close. A 404, 403 or
+409 is a toast per reason and refreshes the list. "Space" is a table column
+(`DOCUMENTS_COLUMNS`, shown by default, after "Access"; a cookie written before
+it reads as before with the column shown), the place with a link to its
+screen, empty for a document in no space. The editor's breadcrumbs read
+"Documents › Space › Folder ›" with links to those screens.
 
 Archive and Trash in the editor (ADR-0011, decisions 6 and 9; ticket
 archive-and-trash/03, its «Решения»). Server actions

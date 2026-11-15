@@ -17,10 +17,10 @@ import { Button } from "~/libs/components/ui/ui";
 const BUTTON_CLASS =
   "h-7 rounded-md px-2.5 text-xs font-normal text-foreground-700 aria-disabled:cursor-not-allowed";
 
-// Spaces and sharing from the list have no screens yet, so these keep the
-// design's look, marked unavailable. They belong to active documents only.
+// Sharing from the list has no screen yet, so it keeps the design's look,
+// marked unavailable. It belongs to active documents only.
 const INERT_ACTIONS = {
-  [DocumentListScope.ALL]: ["Move to space", "Share"],
+  [DocumentListScope.ALL]: ["Share"],
   [DocumentListScope.ARCHIVED]: [],
   [DocumentListScope.TRASHED]: [],
 } as const satisfies Record<DocumentsTab, readonly string[]>;
@@ -34,7 +34,8 @@ type Properties = {
 };
 
 // Shown above the table while at least one row is selected, on every tab:
-// the tab's archive and Trash actions (DOCUMENTS_TAB_ACTIONS) for every
+// on "All documents" "Move to…" (the Move dialog, ADR-0020), and the tab's
+// archive and Trash actions (DOCUMENTS_TAB_ACTIONS) for every
 // selected row in one request (ADR-0011, decision 9). Delete forever asks
 // first. While any action of the screen is pending the buttons are
 // aria-disabled and ignore clicks. A refusal keeps the selection. The
@@ -45,10 +46,11 @@ const DocumentsSelectionBar: FC<Properties> = ({
   documents,
   onActionSuccess,
 }) => {
-  const { isPending, runAction } = useDocumentActions();
+  const { isPending, runAction, openMove } = useDocumentActions();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const purgeButtonRef = useRef<HTMLButtonElement>(null);
+  const moveButtonRef = useRef<HTMLButtonElement>(null);
   const actions: readonly DocumentAction[] = DOCUMENTS_TAB_ACTIONS[tab];
 
   const run = async (action: DocumentAction): Promise<void> => {
@@ -77,6 +79,28 @@ const DocumentsSelectionBar: FC<Properties> = ({
         {documents.length} selected
       </p>
       <div className="flex items-center gap-1.5">
+        {tab === DocumentListScope.ALL && (
+          <Button
+            ref={moveButtonRef}
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-disabled={isPending ? "true" : undefined}
+            className={BUTTON_CLASS}
+            onClick={() => {
+              if (!isPending) {
+                // The bar clears its selection once the backend took it.
+                openMove(
+                  documents,
+                  [barRef.current, moveButtonRef.current],
+                  onActionSuccess,
+                );
+              }
+            }}
+          >
+            Move to…
+          </Button>
+        )}
         {INERT_ACTIONS[tab].map((label) => (
           <Button
             key={label}

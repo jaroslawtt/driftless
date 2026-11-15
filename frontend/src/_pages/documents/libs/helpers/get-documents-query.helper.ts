@@ -1,4 +1,5 @@
 import {
+  DocumentListScope,
   documentListQueryValidationSchema,
   getDefaultDocumentListSort,
 } from "@shared/index";
@@ -17,6 +18,7 @@ const readParameter = <TKey extends keyof DocumentsQuery>(
   value: string | string[] | undefined,
   tab: DocumentsTab,
   q?: string,
+  space?: string,
 ): DocumentsQuery[TKey] => {
   if (typeof value !== "string") {
     return undefined;
@@ -26,6 +28,8 @@ const readParameter = <TKey extends keyof DocumentsQuery>(
     scope: tab,
     // `sort=relevance-desc` is valid only beside a `q`.
     ...(q === undefined ? {} : { q }),
+    // A folder is valid only beside its space.
+    ...(space === undefined ? {} : { space }),
     [key]: value,
   });
 
@@ -46,8 +50,26 @@ const getDocumentsQuery = (
   const title = readParameter("title", searchParameters["title"], tab);
   const q = readParameter("q", searchParameters["q"], tab);
   const sort = readParameter("sort", searchParameters["sort"], tab, q);
+  // The place (ADR-0020, decision 3) exists on "All documents" only; the
+  // folder is read only with a space, and a space that is no UUID drops both.
+  const space =
+    tab === DocumentListScope.ALL
+      ? readParameter("space", searchParameters["space"], tab)
+      : undefined;
+  const folder =
+    space === undefined
+      ? undefined
+      : readParameter(
+          "folder",
+          searchParameters["folder"],
+          tab,
+          undefined,
+          space,
+        );
 
   return {
+    ...(space === undefined ? {} : { space }),
+    ...(folder === undefined ? {} : { folder }),
     ...(edited === undefined ? {} : { edited }),
     ...(title === undefined ? {} : { title }),
     ...(q === undefined ? {} : { q }),

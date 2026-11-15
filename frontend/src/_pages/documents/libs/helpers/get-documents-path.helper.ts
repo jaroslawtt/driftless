@@ -31,7 +31,9 @@ const setText = (
 };
 
 // A URL of the Documents screen, its parameters in the order `tab`, `view`,
-// `q`, `edited`, `title`, `sort`, `page`: `/`, `/?tab=archived`,
+// `space`, `folder`, `q`, `edited`, `title`, `sort`, `page` (the place of
+// ADR-0020 comes before the filters, and only on "All documents"): `/`,
+// `/?space=<id>&folder=<id>`, `/?tab=archived`,
 // `/?view=table&page=2`, `/?tab=archived&view=table&title=plan&page=2`.
 // Defaults are left out — the user's own documents, the first page, empty
 // or blank text, the tab's default order — and text is trimmed; `view` is
@@ -51,6 +53,15 @@ const getDocumentsPath = ({
 
   if (view !== undefined) {
     search.set("view", view);
+  }
+
+  // A place exists on "All documents" only; a folder is named with its space.
+  if (tab === DocumentListScope.ALL && query.space !== undefined) {
+    search.set("space", query.space);
+
+    if (query.folder !== undefined) {
+      search.set("folder", query.folder);
+    }
   }
 
   setText(search, "q", query.q);

@@ -3,6 +3,8 @@ import {
   type DocumentListSortValue,
   type DocumentRoleValue,
   type DocumentSummaryDto,
+  type SpaceDto,
+  type SpaceFolderDto,
 } from "@shared/index";
 import {
   type DOCUMENT_ACTION_LABELS,
@@ -34,8 +36,13 @@ type DocumentsTab = (typeof DOCUMENTS_TABS)[number];
 // default order (relevance with a `q`).
 type DocumentsQuery = Pick<
   DocumentListQueryDto,
-  "edited" | "q" | "sort" | "title"
+  "edited" | "folder" | "q" | "sort" | "space" | "title"
 >;
+
+// The space, and the folder of it, the screen is showing (`?space=` and
+// `&folder=`; ADR-0020, decision 3), found among the user's own spaces; `null`
+// for the tab's own list.
+type DocumentsPlace = { space: SpaceDto; folder: SpaceFolderDto | null } | null;
 
 // A `sort` value split at its dash: `title-asc` is the key `title` and the
 // direction `asc`. Every key but `relevance` has both directions (ADR-0012,
@@ -84,11 +91,14 @@ type DocumentListItem = Pick<
   createdLabel: string;
   sharing: DocumentListItemSharing;
   trash: DocumentListItemTrash;
+  // The owner's own place of the document (ADR-0020, decision 3), `null`
+  // for a document outside every space and for a shared one.
+  space: DocumentSummaryDto["space"];
 };
 
 // The documents an action is called for: their ids go to the backend, the
 // title names a single one in the Delete forever question.
-type DocumentActionTarget = Pick<DocumentListItem, "id" | "title">;
+type DocumentActionTarget = Pick<DocumentListItem, "id" | "space" | "title">;
 
 export {
   type DocumentAction,
@@ -97,6 +107,7 @@ export {
   type DocumentListItemSharing,
   type DocumentListItemTrash,
   type DocumentsColumn,
+  type DocumentsPlace,
   type DocumentsQuery,
   type DocumentsSortDirection,
   type DocumentsSortKey,

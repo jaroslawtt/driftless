@@ -44,9 +44,12 @@ vi.mock("~/packages/documents/documents", () => ({
 const NEW_DOCUMENT_PATH =
   "/documents/new?draft=7c1d2a3b-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
 
+const SPACE_ID = "11111111-1111-4111-8111-111111111111";
+const FOLDER_ID = "22222222-2222-4222-8222-222222222222";
+
 // Document 2 на «All documents» — общий: им поделилась Ada Lovelace с
 // правом правки (ADR-0013, решение 4).
-const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
+const makeItems = (tab: DocumentsTab, hasSpace = false): DocumentListItem[] => {
   return [1, 2, 3].map((index) => ({
     id: `00000000-0000-4000-8000-00000000000${String(index)}`,
     title: `Document ${String(index)}`,
@@ -68,6 +71,15 @@ const makeItems = (tab: DocumentsTab): DocumentListItem[] => {
     trash:
       tab === "trashed"
         ? { deletedLabel: "Deleted 1 day ago", purgeLabel: "in 29 days" }
+        : null,
+    // Document 1 лежит в папке Q4 пространства Plans (ADR-0020).
+    space:
+      index === 1 && tab === "all" && hasSpace
+        ? {
+            id: SPACE_ID,
+            name: "Plans",
+            folder: { id: FOLDER_ID, name: "Q4" },
+          }
         : null,
   }));
 };
@@ -350,6 +362,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -365,6 +378,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Versions",
       "Created",
       "Last edited",
@@ -375,6 +389,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Document 1Open",
       "GHYou",
       "Owner",
+      "",
       "1",
       "1 Sep",
       "1 hours ago",
@@ -403,14 +418,32 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
   it.each([
     [
       ["versions"],
-      ["", "Name", "Owner", "Access", "Created", "Last edited", "Actions"],
+      [
+        "",
+        "Name",
+        "Owner",
+        "Access",
+        "Space",
+        "Created",
+        "Last edited",
+        "Actions",
+      ],
     ],
     [
       ["edited"],
-      ["", "Name", "Owner", "Access", "Versions", "Created", "Actions"],
+      [
+        "",
+        "Name",
+        "Owner",
+        "Access",
+        "Space",
+        "Versions",
+        "Created",
+        "Actions",
+      ],
     ],
     [
-      ["owner", "access", "versions", "created", "edited"],
+      ["owner", "access", "space", "versions", "created", "edited"],
       ["", "Name", "Actions"],
     ],
   ] as const)(
@@ -455,6 +488,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "",
       "Name",
       "Access",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -463,6 +497,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "",
       "Document 2SharedOpen",
       "Can edit",
+      "",
       "2",
       "2 hours ago",
       "",
@@ -478,6 +513,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "",
       "Name",
       "Owner",
+      "Space",
       "Versions",
       "Last edited",
       "Actions",
@@ -486,6 +522,7 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "",
       "Document 1Open",
       "GHYou",
+      "",
       "1",
       "1 hours ago",
       "",
@@ -501,18 +538,20 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
       "Name",
       "Owner",
       "Access",
+      "Space",
       "Last edited",
       "Actions",
     ]);
   });
 
   it.each(["archived", "trashed"] as const)(
-    "%s: колонок Owner и Access нет, даже без cookie",
+    "%s: колонок Owner, Access и Space нет, даже без cookie",
     (tab) => {
       renderTable(tab, {}, []);
 
       expect(getHeaderNames()).not.toContain("Owner");
       expect(getHeaderNames()).not.toContain("Access");
+      expect(getHeaderNames()).not.toContain("Space");
     },
   );
 
@@ -531,11 +570,11 @@ describe("DocumentsTable: колонки (document-filters/05)", () => {
 
   it.each([
     // Выбор 29 + Name не уже 160 + видимые колонки (+ Actions 52).
-    ["all", ["created"], 29 + 160 + 190 + 120 + 90 + 170 + 52],
-    ["all", ["owner", "created"], 29 + 160 + 120 + 90 + 170 + 52],
-    ["all", ["access", "created"], 29 + 160 + 190 + 90 + 170 + 52],
+    ["all", ["created"], 29 + 160 + 190 + 120 + 150 + 90 + 170 + 52],
+    ["all", ["owner", "created"], 29 + 160 + 120 + 150 + 90 + 170 + 52],
+    ["all", ["access", "created"], 29 + 160 + 190 + 150 + 90 + 170 + 52],
     ["trashed", [], 29 + 160 + 90 + 120 + 200 + 52],
-    ["all", [], 29 + 160 + 190 + 120 + 90 + 120 + 170 + 52],
+    ["all", [], 29 + 160 + 190 + 120 + 150 + 90 + 120 + 170 + 52],
     ["archived", ["versions", "created", "edited"], 29 + 160 + 52],
   ] as const)(
     "%s, скрыты %j — min-width таблицы %ipx: при узком окне она прокручивается, а не режет колонки",
@@ -764,8 +803,8 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
   it("«Last edited» — только время, у своей строки и у чужой, без «· You»", () => {
     renderTable();
 
-    expect(getCell("Document 1", 5)).toHaveTextContent(/^1 hours ago$/);
-    expect(getCell("Document 2", 5)).toHaveTextContent(/^2 hours ago$/);
+    expect(getCell("Document 1", 6)).toHaveTextContent(/^1 hours ago$/);
+    expect(getCell("Document 2", 6)).toHaveTextContent(/^2 hours ago$/);
     expect(screen.queryByText(/· You/)).toBeNull();
   });
 

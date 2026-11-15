@@ -12,6 +12,7 @@ export {
 } from "./documents-sort.helper";
 export { getDocumentMonogram } from "./get-document-monogram.helper";
 export { getDocumentsPath } from "./get-documents-path.helper";
+export { getDocumentsPlace } from "./get-documents-place.helper";
 export { getDocumentsQuery } from "./get-documents-query.helper";
 export { getDocumentsSearchParameters } from "./get-documents-search-parameters.helper";
 export { getDocumentsTab } from "./get-documents-tab.helper";

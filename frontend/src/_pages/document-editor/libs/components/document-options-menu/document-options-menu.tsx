@@ -1,10 +1,14 @@
 "use client";
-import { DocumentAccess } from "@shared/index";
+import {
+  DocumentAccess,
+  type DocumentSpaceDto,
+  type SpaceDto,
+} from "@shared/index";
 import { useRouter } from "next/navigation";
 import { type FC, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
-import { Icon } from "~/libs/components/components";
+import { Icon, MoveDocumentsDialog } from "~/libs/components/components";
 import {
   Button,
   DropdownMenu,
@@ -13,13 +17,20 @@ import {
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
-import { getDocumentPath } from "~/libs/helpers/helpers";
+import {
+  getDocumentPath,
+  getMoveMessage,
+  isStaleMoveFailure,
+  MOVE_STALE_MESSAGES,
+} from "~/libs/helpers/helpers";
+import { type DocumentPlace } from "~/libs/types/types";
 import {
   documentsArchiveAction,
   documentsRestoreAction,
   documentsTrashAction,
   documentsUnarchiveAction,
 } from "~/packages/documents/documents";
+import { documentsMoveAction } from "~/packages/spaces/spaces";
 
 // The member's and the draft's inert button keeps its old look; only the
 // owner's, while a request is out, fades.
@@ -45,6 +56,19 @@ const undoTrash = async (id: string, refresh: () => void): Promise<void> => {
 
   toast.success("Document restored");
   refresh();
+};
+
+type Properties = {
+  // The owner's "Move to…" (ADR-0020): the user's own spaces and where the
+  // document lies now. Left out, the menu has no such item.
+  place?:
+    | {
+        spaces: readonly SpaceDto[];
+        space: DocumentSpaceDto | null;
+        // The title the dialog names the document by.
+        title: string;
+      }
+    | undefined;
 };
 
 const DisabledTrigger: FC = () => {
@@ -88,12 +112,14 @@ const DisabledTrigger: FC = () => {
 //
 // One request at a time: while one is out the button is aria-disabled
 // and the menu does not open.
-const DocumentOptionsMenu: FC = () => {
+const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
   const router = useRouter();
   const { access, document, isArchived, setArchived, waitForSavedChanges } =
     useDocumentSave();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
+  const [isMoveOpen, setIsMoveOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   // The page is still open: a trash that ends after the user left must not
   // move them off the page they went to.
   const isMounted = useRef(false);
@@ -179,45 +205,136 @@ const DocumentOptionsMenu: FC = () => {
     }
   };
 
+  // Move to… (ADR-0020): one request, then the page is read again, so the
+  // breadcrumb names the new place; "Undo" puts the document back where it
+  // was. Only offered on a page drawn for a stored document: on the draft
+  // that was just created a refresh would draw the [id] page in its place.
+  const previousPlace = {
+    spaceId: place?.space?.id ?? null,
+    folderId: place?.space?.folder?.id ?? null,
+  };
+
+  const undoMove = async (): Promise<void> => {
+    const result = await documentsMoveAction([id], previousPlace, path);
+
+    if (result.status === "error") {
+      toast.error(result.message);
+
+      return;
+    }
+
+    toast.success("Move undone");
+    router.refresh();
+  };
+
+  const onMove = async (target: DocumentPlace): Promise<void> => {
+    if (place === undefined) {
+      return;
+    }
+
+    setIsPending(true);
+
+    const result = await documentsMoveAction([id], target, path);
+
+    setIsPending(false);
+    setIsMoveOpen(false);
+
+    if (result.status === "error") {
+      toast.error(
+        isStaleMoveFailure(result.reason)
+          ? MOVE_STALE_MESSAGES[result.reason]
+          : result.message,
+      );
+
+      if (isStaleMoveFailure(result.reason)) {
+        router.refresh();
+      }
+
+      return;
+    }
+
+    toast(getMoveMessage(place.spaces, 1, target), {
+      duration: TRASH_TOAST_DURATION,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          void undoMove();
+        },
+      },
+    });
+    router.refresh();
+  };
+
   return (
-    <DropdownMenu
-      open={isOpen}
-      onOpenChange={(open) => {
-        setIsOpen(open && !isPending);
-      }}
-    >
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label="More options"
-          aria-disabled={isPending ? "true" : undefined}
-          className={PENDING_TRIGGER_CLASS}
-        >
-          <Icon name="more" className="size-[15px]" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem
-          onSelect={() => {
-            void onArchiveToggle();
+    <>
+      <DropdownMenu
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open && !isPending);
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={triggerRef}
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="More options"
+            aria-disabled={isPending ? "true" : undefined}
+            className={PENDING_TRIGGER_CLASS}
+          >
+            <Icon name="more" className="size-[15px]" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          {place !== undefined && (
+            <DropdownMenuItem
+              onSelect={() => {
+                setIsMoveOpen(true);
+              }}
+            >
+              <Icon name="folder" className="size-4" />
+              Move to…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onSelect={() => {
+              void onArchiveToggle();
+            }}
+          >
+            <Icon name="archive" className="size-4" />
+            {isArchived ? "Unarchive" : "Archive"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              void onTrash();
+            }}
+          >
+            <Icon name="trash" className="size-4" />
+            Move to Trash
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {place !== undefined && (
+        <MoveDocumentsDialog
+          isOpen={isMoveOpen}
+          onOpenChange={setIsMoveOpen}
+          documents={[{ id, title: place.title, space: place.space }]}
+          spaces={place.spaces}
+          isPending={isPending}
+          onConfirm={(target) => {
+            void onMove(target);
           }}
-        >
-          <Icon name="archive" className="size-4" />
-          {isArchived ? "Unarchive" : "Archive"}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={() => {
-            void onTrash();
+          onCloseAutoFocus={(event) => {
+            // The menu item that opened the dialog is gone: focus goes back
+            // to the "More options" button.
+            event.preventDefault();
+            triggerRef.current?.focus();
           }}
-        >
-          <Icon name="trash" className="size-4" />
-          Move to Trash
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        />
+      )}
+    </>
   );
 };
 

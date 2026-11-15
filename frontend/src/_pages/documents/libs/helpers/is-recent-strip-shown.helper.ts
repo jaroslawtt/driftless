@@ -18,6 +18,8 @@ type Options = {
 const isRecentStripShown = ({ tab, query, total }: Options): boolean => {
   return (
     tab === DocumentListScope.ALL &&
+    // A space or a folder is a narrower list, not the recent documents.
+    query.space === undefined &&
     query.sort === undefined &&
     !hasDocumentsFilters(query) &&
     total > DOCUMENTS_RECENT_COUNT
