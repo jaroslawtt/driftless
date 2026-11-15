@@ -1,0 +1,74 @@
+# 03 — Запрос по полному тексту, релевантность и фрагмент (backend)
+
+Type: task
+Status: open 2026-11-15T00:00Z
+Branch: full-text-search/03
+Blocked by: 02
+Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
+
+## Суть
+
+Переписать условие `q` в `GET /documents` на полный текст, добавить порядок
+`relevance-desc` и `snippet` в элементы списка. Общие контракты (`shared`)
+меняются в этом же тикете.
+
+## Срез работ
+
+1. `shared`: `DocumentListSort.RELEVANCE_DESC = "relevance-desc"`
+   (`DocumentListSortValue` выводится из enum; комментарий «восемь порядков»
+   обновить); схема запроса: `relevance-desc` допустим только при `q`
+   (`superRefine`, как `deleted-*` вне Trash); `getDefaultDocumentListSort`
+   получает второй параметр «задан ли `q`» и возвращает `relevance-desc`;
+   схема ответа: `snippet: { text: string, matches: [start, end][] } | null`
+   в элементе списка (целые, `0 ≤ start < end ≤ text.length`, проверка в схеме).
+2. Backend: разбор `q` в `tsquery` (`libs/helpers/`, чистая функция): слова
+   Unicode (`\p{L}\p{N}`), максимум 10, каждое как `'слово':*`, соединение `&`;
+   пользовательский текст не попадает в `tsquery` как оператор. Условие:
+   `search_vector @@ query OR title ILIKE … OR excerpt ILIKE …` (прежняя ветка
+   `containing(q)` остаётся). Без слов (`"++"`) — только `ILIKE`.
+3. Порядок: при `relevance-desc` — `ts_rank_cd(search_vector, query) desc,
+   updated_at desc, id desc`; остальные порядки без изменений; пагинация,
+   `total`, `unfilteredTotal` и REPEATABLE READ как сейчас.
+4. Фрагмент: после выборки страницы второй запрос по `id` страницы в той же
+   транзакции считает `ts_headline('simple', search_text, query, 'StartSel=…,
+   StopSel=…, MaxFragments=1, MinWords=…, MaxWords=…')` с метками
+   `U+E000/U+E001`; helper разбирает метки в `{ text, matches }` (UTF-16, метки
+   удаляются); `null`, если совпадений в тексте нет, `q` не задан или текст пуст.
+   Список без `q` второго запроса не делает.
+5. Второй запрос берёт только `id` уже отобранной по доступу страницы; в
+   `scope=trashed` и `archived` правила прежние, участник Trash не видит.
+6. Обновить CLAUDE.md: `relevance-desc`, умолчание, `snippet`, пределы;
+   комментарий в `listFiltersOf` о триграммных индексах.
+
+## Где в коде
+
+- `shared/src/packages/documents/libs/enums/` (`DocumentListSort`),
+  `libs/types/document-list-sort-value.type.ts`,
+  `libs/helpers/get-default-document-list-sort/`,
+  `libs/validation-schemas/document-list-query.validation-schema.ts` и
+  `document-list-response.validation-schema.ts`, `documents.ts` (экспорты).
+- `backend/src/packages/documents/document.repository.ts` (`listFiltersOf`,
+  выборки страницы), `document.service.ts` (транзакция списка),
+  `document.controller.ts`, `libs/types/document-list-filters.type.ts`,
+  `document-summary-object.type.ts`; новые helpers в `libs/helpers/`.
+- Тесты: `documents.test.ts`, `shared/src/packages/documents/document-filters.test.ts`,
+  `unified-documents-list.test.ts`; `CLAUDE.md`.
+
+## Тесты
+
+`shared`: схема запроса (relevance без `q` — 422, с `q` ок), умолчание, схема
+ответа (диапазоны вне текста отклоняются). Backend на `driftless_test`: слово из
+середины документа; префикс; подстрока по старому `ILIKE`; символы `%`, `_`,
+`'`, `&`, `:`, `|`, `!`, `(` в `q` не дают 500; заголовок выше текста;
+детерминизм при равном ранге; страницы без дублей; `total`/`unfilteredTotal`;
+чужой документ, Trash для участника, архив и версия истории не находятся и не
+дают фрагмент; `<script>` документа приходит обычным текстом; Юникод
+(украинский, эмодзи) — смещения верны. Прежние тесты `q` зелёные.
+
+## Критерии приёмки
+
+- [ ] `q` находит слова по всему тексту; прежние совпадения не пропали.
+- [ ] `relevance-desc` — умолчание при `q`; 422 без `q`; порядок и страницы стабильны.
+- [ ] `snippet` верен для Юникода, без HTML и меток, считается только для страницы.
+- [ ] Ответ не раскрывает текст недоступных документов.
+- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
