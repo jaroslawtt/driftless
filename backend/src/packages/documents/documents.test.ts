@@ -2014,6 +2014,29 @@ describe("GET /documents", () => {
         );
       });
 
+      test("a title-only match has no snippet, a body match is taken from the text after the title", async () => {
+        const author = await signUp();
+        const titleOnly = await titled(author, "Quokka", "nothing else here");
+        const both = await titled(author, "Quokka", "the quokka sleeps");
+        const noHeading = await createDocument(
+          author,
+          doc(paragraph("an axolotl swims")),
+        );
+
+        const title = await listBody(author, query({ q: "quokka" }));
+        expect(ids(title).sort()).toEqual([titleOnly.id, both.id].sort());
+        expect(snippetOf(title, titleOnly.id)).toBeNull();
+
+        const snippet = snippetOf(title, both.id);
+        expect(marked(snippet)).toEqual(["quokka"]);
+        expect(snippet?.text).toContain("sleeps");
+        expect(snippet?.text).not.toContain("Quokka");
+
+        const untitled = await listBody(author, query({ q: "axolotl" }));
+        expect(ids(untitled)).toEqual([noHeading.id]);
+        expect(marked(snippetOf(untitled, noHeading.id))).toEqual(["axolotl"]);
+      });
+
       test("a document's markup never comes back as markup: ranges, not tags", async () => {
         const author = await signUp();
         const document = await titled(

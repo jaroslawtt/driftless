@@ -835,14 +835,16 @@ full-text-search/04): `coalesce(ts_rank_cd(search_vector, query), 0) desc,
 updated_at desc, id desc` — the title (weight A) outranks the text (C), a
 row found only by `ILIKE` or with no vector yet ranks 0. Every item carries
 `snippet: { text, matches } | null`: with `q`, a second query
-(`findSnippetHeadlines`) runs `ts_headline('simple', search_text, query,
+(`findSnippetHeadlines`) runs `ts_headline('simple', <search_text without the
+title heading it starts with>, query,
 MaxFragments=1, MinWords=15, MaxWords=30)` with U+E000 / U+E001 marks for
 the ids of the page only, in the same transaction, and `parseSnippet`
 turns the marks into plain `text` and `[start, end)` ranges in UTF-16 units
 (no HTML in the answer; PostgreSQL's parser drops anything tag-shaped from
-the headline). `null` without `q`, for a row with no text or whose text has
-no match (found by `ILIKE` only); `search_text` holds the title heading too,
-so a title word also marks a snippet. The schema checks the ranges
+the headline). `null` without `q`, for a row with no text, and when no word matched the text
+after the title (found by the title or the excerpt, or by `ILIKE` only: the row
+then shows its excerpt); the title heading, which `search_text` starts with,
+is stripped by `starts_with(search_text, title)` (no heading: nothing stripped). The schema checks the ranges
 (`0 ≤ start < end ≤ text.length`). Nothing of an inaccessible document is
 read: the headline query takes only the ids the access-scoped page
 returned. The trigram indexes serve the `ILIKE` branches and a search of three or more characters once the table is large (at 100 000

@@ -27,11 +27,11 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
    `search_vector @@ query OR title ILIKE … OR excerpt ILIKE …` (прежняя ветка
    `containing(q)` остаётся). Без слов (`"++"`) — только `ILIKE`.
 3. Порядок: при `relevance-desc` — `ts_rank_cd(search_vector, query) desc,
-   updated_at desc, id desc`; остальные порядки без изменений; пагинация,
+updated_at desc, id desc`; остальные порядки без изменений; пагинация,
    `total`, `unfilteredTotal` и REPEATABLE READ как сейчас.
 4. Фрагмент: после выборки страницы второй запрос по `id` страницы в той же
    транзакции считает `ts_headline('simple', search_text, query, 'StartSel=…,
-   StopSel=…, MaxFragments=1, MinWords=…, MaxWords=…')` с метками
+StopSel=…, MaxFragments=1, MinWords=…, MaxWords=…')` с метками
    `U+E000/U+E001`; helper разбирает метки в `{ text, matches }` (UTF-16, метки
    удаляются); `null`, если совпадений в тексте нет, `q` не задан или текст пуст.
    Список без `q` второго запроса не делает.
@@ -76,6 +76,6 @@ Source: запрос владельца 2026-11-15; ../spec.md; принятый
 
 - `shared`: `DocumentListSort.RELEVANCE_DESC`, правило `superRefine` (без `q` — 422), `snippet` в элементе списка (`documentSnippet`, диапазоны проверяются схемой); умолчание сортировки не менялось.
 - `backend`: `getSearchTsquery`, `parseSnippet`, условие `q` (вектор OR `ILIKE`), порядок `relevance-desc`, второй запрос `findSnippetHeadlines` только для id страницы в той же транзакции.
-- Отличие от формулировки ADR: `search_text` содержит заголовок (решение 3), поэтому слово заголовка тоже даёт `snippet`; `null` только если в тексте нет совпадения (найдено только `ILIKE`) или текста нет. Слово в `q` — префикс: `100%` теперь находит и «1000» (старые тесты `q` поправлены на это).
+- Решение 7 ADR выполнено: `findSnippetHeadlines` считает `ts_headline` по `search_text` без заголовка, с которого он начинается (`starts_with(search_text, title)`; без заголовка title = «Untitled», ничего не срезается), поэтому совпадение только в заголовке (или в excerpt / только `ILIKE`) даёт `snippet: null`, строка показывает excerpt. Ограничение: заголовок, не являющийся первым блоком, не срезается. Слово в `q` — префикс: `100%` теперь находит и «1000» (старые тесты `q` поправлены на это).
 - `frontend`: только типы и фикстуры (`snippet: null`, ключ `relevance` в таблицах сортировки без элементов управления); экран — тикет 04.
 - Бюджет `ts_headline` (решение 7, N символов) не вводился: замера на 24 длинных документах не делали.

@@ -134,6 +134,12 @@ const isActive = and(
 
 // The state of the documents in each of the caller's lists (ADR-0011,
 // decision 4); whose documents they are is listedFor's.
+// `search_text` without the title heading it starts with (ADR-0018,
+// decisions 3 and 7). The title is the first heading's text, which the text
+// begins with whenever that heading is the first block; with no heading the
+// title is "Untitled" and nothing is stripped.
+const SNIPPET_BODY = sql`ltrim(substr(${documentModel.searchText}, case when starts_with(${documentModel.searchText}, ${documentModel.title}) then char_length(${documentModel.title}) + 1 else 1 end))`;
+
 const LIST_STATE = {
   [DocumentListScope.ALL]: isActive,
   [DocumentListScope.ARCHIVED]: and(
@@ -746,7 +752,9 @@ class DocumentRepository implements Pick<
   }
 
   // The excerpts of the text that matched `q` for the documents of a page
-  // (ADR-0018, decision 7): `ts_headline` marked with U+E000 and U+E001,
+  // (ADR-0018, decision 7): `ts_headline` over the text after the title
+  // heading (`search_text` starts with it, so a title-only match gives no
+  // snippet and the row shows its excerpt), marked with U+E000 and U+E001,
   // by id. Only the ids findOwnedPage returned for the caller, so access is
   // already settled; a document with no text, or a `q` with no word, has
   // none. Run in the page's transaction.
@@ -764,7 +772,7 @@ class DocumentRepository implements Pick<
     const rows = await executor
       .select({
         id: documentModel.id,
-        headline: sql<string>`ts_headline('simple', ${documentModel.searchText}, ${query}, ${options})`,
+        headline: sql<string>`ts_headline('simple', ${SNIPPET_BODY}, ${query}, ${options})`,
       })
       .from(documentModel)
       .where(
