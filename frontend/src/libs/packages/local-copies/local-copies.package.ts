@@ -71,6 +71,7 @@ const createLocalCopyWriter = ({
   document,
   knownClientIds,
   schemaVersion,
+  getGeneration = (): null => null,
   onStateChange,
   onSignedOut,
   createDelay = LocalCopyRule.CREATE_DELAY,
@@ -79,6 +80,11 @@ const createLocalCopyWriter = ({
   document: Doc;
   knownClientIds: Set<number>;
   schemaVersion: string;
+  // The generation of the document the page's Y.Doc belongs to, as the page
+  // knows it when a record is made (ADR-0017, decision 6); null until the
+  // first ticket names it. The record carries it, so a later page can tell a
+  // copy of an earlier generation from one it may send.
+  getGeneration?: () => null | string;
   onStateChange: (state: LocalCopyState) => void;
   // The writer's user signed out, in this tab or another (heard while
   // attached): the writer has stopped for good, and the page says so.
@@ -141,11 +147,14 @@ const createLocalCopyWriter = ({
   const getInput = (target: LocalCopyKey): LocalCopyInput => {
     writtenClientIds = knownClientIds.size;
 
+    const generation = getGeneration();
+
     return {
       ...target,
       base: encodeStateAsUpdate(document),
       knownClientIds: [...knownClientIds],
       schemaVersion,
+      ...(generation === null ? {} : { generation }),
       ...(draft === undefined || target !== key ? {} : { draft }),
     };
   };

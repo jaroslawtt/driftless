@@ -16,6 +16,7 @@ import * as Y from "yjs";
 import { type CollaborationConnectionState } from "../types/types";
 import {
   type CollaborationConnection,
+  type CollaborationGeneration,
   createCollaborationConnection,
   createPendingChanges,
 } from "./create-collaboration-connection.helper";
@@ -35,6 +36,8 @@ import {
 const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
 const URL_BASE = "ws://localhost:3001/collaboration";
 const USER_ID = "5f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
+const GENERATION = "11111111-2222-4333-8444-555555555555";
+const OTHER_GENERATION = "99999999-8888-4777-8666-555555555555";
 
 const encode = (write: (encoder: encoding.Encoder) => void): Uint8Array => {
   const encoder = encoding.createEncoder();
@@ -247,6 +250,8 @@ let tickets = 0;
 let access: "editor" | "owner" | "viewer" = "editor";
 // Пользователь, которому backend выдал ticket: сессия cookie.
 let ticketUserId = USER_ID;
+// The generation the backend issues tickets for (ADR-0017, decision 6).
+let ticketGeneration = GENERATION;
 let ticketResult: (() => CollaborationTicketAfterLeavingActionResult) | null =
   null;
 const getTicket = vi.fn(
@@ -259,6 +264,7 @@ const getTicket = vi.fn(
           url: URL_BASE,
           access,
           userId: ticketUserId,
+          generation: ticketGeneration,
         },
       },
     ),
@@ -269,6 +275,9 @@ let states: CollaborationConnectionState[] = [];
 let pendingChanges = createPendingChanges();
 // Клиенты, которых страница видела в состоянии сервера: тоже рядом с Y.Doc.
 let knownClientIds = new Set<number>();
+// The page's generation, next to its Y.Doc like the two above.
+let generation: CollaborationGeneration = { current: null };
+const onGeneration = vi.fn();
 let connection: CollaborationConnection | null = null;
 let clientDoc = new Y.Doc();
 
@@ -290,6 +299,8 @@ const start = (
     pendingChanges: changes,
     awareness: presence === "page" ? pageAwareness : null,
     knownClientIds,
+    generation,
+    onGeneration,
     userId: USER_ID,
     getTicket,
     onStateChange: (state) => {
@@ -356,11 +367,13 @@ beforeEach(() => {
   tickets = 0;
   access = "editor";
   ticketUserId = USER_ID;
+  ticketGeneration = GENERATION;
   ticketResult = null;
   states = [];
   clientDoc = new Y.Doc();
   pendingChanges = createPendingChanges();
   knownClientIds = new Set<number>();
+  generation = { current: null };
 });
 
 afterEach(() => {
@@ -474,6 +487,8 @@ describe("createCollaborationConnection", () => {
     [CollaborationCloseCode.INVALID_CHANGE, "invalid-change"],
     [CollaborationCloseCode.SCHEMA_MISMATCH, "schema-mismatch"],
     [CollaborationCloseCode.RATE_LIMITED, "rate-limited"],
+    [CollaborationCloseCode.GENERATION_CHANGED, "generation-changed"],
+    [CollaborationCloseCode.CLIENT_UPDATE_REQUIRED, "update-required"],
     [4499, "closed"],
   ])(
     "код %i — конечное состояние %s, новых попыток нет",
@@ -490,6 +505,91 @@ describe("createCollaborationConnection", () => {
       expect(FakeSocket.instances).toEqual([socket]);
     },
   );
+
+  it("the first ticket names the generation: onGeneration runs once before the socket opens, later tickets ask for it", async () => {
+    const order: string[] = [];
+
+    onGeneration.mockImplementation(() => {
+      order.push(`generation:${String(FakeSocket.instances.length)}`);
+    });
+    start();
+
+    const first = await openSocket();
+
+    expect(generation.current).toBe(GENERATION);
+    expect(onGeneration).toHaveBeenCalledExactlyOnceWith(GENERATION);
+    // No socket existed yet when the page was told.
+    expect(order).toEqual(["generation:0"]);
+    expect(getTicket).toHaveBeenNthCalledWith(
+      1,
+      DOCUMENT_ID,
+      getDocumentSchemaVersion(),
+    );
+
+    first.serverClose(1006);
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(getTicket).toHaveBeenNthCalledWith(
+      2,
+      DOCUMENT_ID,
+      getDocumentSchemaVersion(),
+      GENERATION,
+    );
+    expect(onGeneration).toHaveBeenCalledTimes(1);
+  });
+
+  it("a ticket of another generation than the page's: generation-changed, no socket, nothing sent", async () => {
+    start();
+
+    const first = await openSocket();
+
+    typeInClient("!");
+    first.serverClose(1006);
+    ticketGeneration = OTHER_GENERATION;
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStatus()).toBe("generation-changed");
+    expect(FakeSocket.instances).toEqual([first]);
+    expect(generation.current).toBe(GENERATION);
+    expect(getTicket).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["generation-changed", "generation-changed"],
+    ["update-required", "update-required"],
+  ] as const)(
+    "the ticket action's %s is final: no retry, no socket",
+    async (result, status) => {
+      ticketResult = (): CollaborationTicketActionResult => ({
+        status: result,
+      });
+      start();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(getStatus()).toBe(status);
+      expect(getTicket).toHaveBeenCalledTimes(1);
+      expect(FakeSocket.instances).toEqual([]);
+      expect(onGeneration).not.toHaveBeenCalled();
+    },
+  );
+
+  it("4411 after changes: Saving stays out, no reconnect, the Y.Doc is not offered to a new room", async () => {
+    start();
+
+    const socket = await openSocket();
+
+    FakeSocket.room!.isAcking = false;
+    typeInClient("!");
+    expect(getStatus()).toBe("saving");
+
+    socket.serverClose(CollaborationCloseCode.GENERATION_CHANGED);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStatus()).toBe("generation-changed");
+    expect(getStatus()).not.toBe("saved");
+    expect(getTicket).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.instances).toEqual([socket]);
+  });
 
   it("ticket с другой ролью — onAccessChange, соединения нет", async () => {
     start();
@@ -695,6 +795,7 @@ describe("createCollaborationConnection", () => {
                 url: URL_BASE,
                 access: "editor",
                 userId: USER_ID,
+                generation: GENERATION,
               },
             });
           }, 500);

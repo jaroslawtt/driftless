@@ -14,8 +14,9 @@ Document version history storage and API implement the first backend part of
 restoration decision. New documents receive an atomic baseline; existing documents
 receive one on their first history list or named checkpoint request. Ordinary
 room writes create automatic history points on the cadence below. The history
-panel (ticket version-history/05, below) reads and checkpoints; the frontend
-side of the generation-aware protocol and any restore UI remain future work. The
+panel (ticket version-history/05, below) reads and checkpoints, and the
+owner restores from it with a confirmation (ticket version-history/06, below),
+which also carries the frontend side of the generation-aware protocol. The
 restore operation (ADR-0017, decisions 4–6; ticket version-history/04) exists
 on the server but is **disabled** until the strict mode below is switched on:
 the list reports `restoreEnabled` from `HISTORY_RESTORE_ENABLED`, which is
@@ -140,8 +141,8 @@ refuses a client without `protocolVersion` (426 at the ticket, 4427 at the
 upgrade); off, the transitional protocol is admitted and restore answers 409
 `restore-disabled`, so one process never has restore and the old protocol
 together. Undo and the local-copy path across a restore are the frontend's
-(tickets 05/06; the page destroys its UndoManager and compares generations
-before sending any Y.Doc). Residual limits: one process; GET
+(ticket 06, "Restore in the editor" below: the page compares generations
+before sending any Y.Doc and starts over on the new one). Residual limits: one process; GET
 `/documents/:id` does not yet carry `generation` (the ticket does); archive,
 purge and access changes serialize through the document row lock and the
 transaction's rechecks, not through the registry queue; acknowledgements stay
@@ -180,10 +181,45 @@ diff). `compatible: false` shows metadata and an explanation, no content. A
 404 or 403 from any history call drops everything loaded and shows "You no
 longer have access"; answers that come back after the panel closed, the
 selection changed or the document changed are dropped (an epoch and a token
-per preview). There is no restore button, and `restoreEnabled` is not read.
-The server actions (`documentVersionsListAction`, `…GetAction`, `…CreateAction`,
-`…DeleteAction`) go through `requestDocumentVersions`, which maps 403, 404,
-413/422 and the three 409 messages (limit, reserved, archived) to reasons.
+per preview). The server actions (`documentVersionsListAction`, `…GetAction`,
+`…CreateAction`, `…DeleteAction`, `…RestorePrepareAction`, `…RestoreAction`) go
+through `requestDocumentVersions`, which maps 403, 404, 413/422, the three 409
+messages (limit, reserved, archived) and, for the restore routes, the
+backend's `code` (`DocumentVersionRestoreErrorCode`: `stale`, `disabled`,
+`inactive`, `incompatible`, `limit`, `operation-conflict`) to reasons; a call
+that never reached the backend is `unreachable`, whose outcome is unknown.
+`requestApi` now carries the answer's `code` next to its `message` when it has
+one.
+
+Restore in the editor (ADR-0017, decisions 4–6; ticket version-history/06;
+`document-version-restore-dialog/`). The list's `restoreEnabled` is read: the
+preview of a version the editor can show has "Restore this version" only for
+the owner of an active document, while the server's strict mode is on and the
+page is live (no final status). It opens an `AlertDialog` that first waits for
+this tab's changes to be acknowledged (`waitForSavedChanges`: the replacement
+closes the room, so a change still on its way would be lost; "Your latest
+changes aren't saved yet" with "Check again" otherwise), then prepares
+(`POST …/restore-preparation`: token, current content, whose heading names the
+document). It names the version (name or kind, date) and the document, and
+warns that the current text is kept first as "Before restore", that everyone
+with the document open is disconnected, and that their unsent changes stay in
+their browsers as a copy to save or discard, and that Undo of open pages ends.
+Confirming sends `{ token, operationId }`: the operation id is made with each
+preparation (a new decision), kept for a retry of the same confirmation after
+an unknown outcome ("Try again" sends the same pair, so the document is
+replaced at most once), and replaced by a fresh preparation after
+`restore-stale` or `operation-conflict` ("Check again": the replacement is never
+blindly repeated). While a call is out the action is `aria-disabled` and the
+dialog does not close (Escape and Cancel are ignored). Success is shown only
+after the server's result: `restored` loads the page again
+(`reloadWithoutPrompt`, a new Y.Doc, editor and Undo on the new generation),
+`already-current` says nothing changed. `disabled` hides the button,
+`incompatible`, `inactive`, `limit` and `forbidden` are explained with Close
+only, `not-found` closes the preview and reads the list again (a document that
+is gone then drops the panel; a 403 drops it at once). Answers that return
+after the dialog, the panel or the document went away are dropped (the
+dialog's attempt counter and the hook's epoch), so a late result reloads
+nothing.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
@@ -1653,10 +1689,15 @@ reads. The library never
 reconnects by itself (`shouldReconnect` false, every close turns
 `shouldConnect` off); the connection waits 100 ms doubling to 2.5 s
 between attempts and starts over after a sync. Close codes
-(`CollaborationCloseCode`): 4000, 1012, 4401, a close by the provider's own 30 s
+(`CollaborationCloseCode`; the ticket names `protocolVersion` 2 every time, and
+`expectedGeneration` from the page's second ticket on — the first names the
+page's generation, kept next to the Y.Doc like `knownClientIds`): 4000, 1012, 4401, a close by the provider's own 30 s
 watchdog and any code outside 4400–4499 reconnect (4401's next ticket request redirects to
 `/session-expired`); 4400, 4403, 4404, 4409, 4410 (`trashed`), 4413, 4422, 4426, 4429, any
-other 44xx, a ticket answered `not-found`, a ticket with another role
+other 44xx (4411 `generation-changed`, 4427 `update-required` among them), a
+ticket answered `not-found`, `generation-changed` (409: the document was
+restored since this page's Y.Doc was made, or a ticket naming another
+generation than the page's) or `update-required` (426), a ticket with another role
 whose `router.refresh()` did not redraw the page within 5 s, a second
 4000 in a row (no ack between them) whose ticket brought the page's own
 role (the room closes a

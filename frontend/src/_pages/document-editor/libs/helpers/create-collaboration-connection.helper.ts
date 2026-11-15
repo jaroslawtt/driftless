@@ -55,6 +55,16 @@ type Options = {
   // the same Y.Doc (an effect run again, sendAfterLeaving) must refuse a
   // rebuilt room as the old one would.
   knownClientIds: Set<number>;
+  // The generation of the document the page's Y.Doc belongs to (ADR-0017,
+  // decision 6): null until the first ticket names it, then the same for
+  // every connection on this Y.Doc, like `knownClientIds`. Every later
+  // ticket asks for it (`expectedGeneration`), and a ticket that names
+  // another one stops the page with generation-changed.
+  generation: CollaborationGeneration;
+  // Called once with the generation, when the first ticket of the page
+  // names it and before the socket opens: what must not reach the room
+  // before the page knows its generation (a local copy) is applied here.
+  onGeneration?: (generation: string) => void;
   // The role the page was drawn for. A ticket that names another one means
   // the owner changed it: the page is drawn again (onAccessChange).
   access: DocumentAccessValue;
@@ -70,12 +80,16 @@ type Options = {
   getTicket: (
     documentId: string,
     schemaVersion: string,
+    expectedGeneration?: string,
   ) => Promise<CollaborationTicketAfterLeavingActionResult>;
   onStateChange: (state: CollaborationConnectionState) => void;
   onAccessChange: () => void;
   // Tests hand in a fake; the browser's own otherwise.
   WebSocketPolyfill?: typeof WebSocket;
 };
+
+// The page's generation, kept next to its Y.Doc (see `generation` above).
+type CollaborationGeneration = { current: null | string };
 
 type CollaborationConnection = {
   // The presence this connection sends: the page's, or its own empty one.
@@ -125,6 +139,12 @@ const getCloseOutcome = (code: number): CloseOutcome => {
     }
     case CollaborationCloseCode.RATE_LIMITED: {
       return "rate-limited";
+    }
+    case CollaborationCloseCode.GENERATION_CHANGED: {
+      return "generation-changed";
+    }
+    case CollaborationCloseCode.CLIENT_UPDATE_REQUIRED: {
+      return "update-required";
     }
     case CollaborationCloseCode.SESSION_ENDED: {
       return RECONNECT;
@@ -183,6 +203,8 @@ const createCollaborationConnection = ({
   pendingChanges,
   awareness: pageAwareness,
   knownClientIds,
+  generation,
+  onGeneration,
   access,
   userId,
   getTicket,
@@ -338,7 +360,10 @@ const createCollaborationConnection = ({
     let result: CollaborationTicketAfterLeavingActionResult;
 
     try {
-      result = await getTicket(documentId, schemaVersion);
+      result =
+        generation.current === null
+          ? await getTicket(documentId, schemaVersion)
+          : await getTicket(documentId, schemaVersion, generation.current);
     } catch {
       // The action could not be reached (the Next server is down): as any
       // other failure, try again.
@@ -395,6 +420,23 @@ const createCollaborationConnection = ({
           }
         }
 
+        // The server checks `expectedGeneration` too; this is the same
+        // check on this side, so a ticket of another generation never opens
+        // a socket the page's Y.Doc could be sent through.
+        if (
+          generation.current !== null &&
+          generation.current !== result.data.generation
+        ) {
+          finish("generation-changed");
+
+          return;
+        }
+
+        if (generation.current === null) {
+          generation.current = result.data.generation;
+          onGeneration?.(result.data.generation);
+        }
+
         forgetRemotePresenceClocks();
         provider.serverUrl = `${result.data.url}/${CollaborationProtocol.YJS}`;
         provider.params = { ticket: result.data.ticket };
@@ -407,6 +449,16 @@ const createCollaborationConnection = ({
       case "not-found":
       case "unauthorized": {
         finish("unavailable");
+
+        return;
+      }
+      case "generation-changed": {
+        finish("generation-changed");
+
+        return;
+      }
+      case "update-required": {
+        finish("update-required");
 
         return;
       }
@@ -667,6 +719,7 @@ const createCollaborationConnection = ({
 
 export {
   type CollaborationConnection,
+  type CollaborationGeneration,
   createCollaborationConnection,
   createPendingChanges,
   type CollaborationPendingChanges,

@@ -33,6 +33,8 @@ const COLLABORATION_LABEL = {
   "access-revoked": "You no longer have access to this document.",
   unavailable: "This document is no longer available to you.",
   deleted: "This document was deleted.",
+  "generation-changed": "This document was restored to an earlier version.",
+  "update-required": "This page is out of date. Reload to get the new app.",
   trashed: "This document was moved to Trash.",
   "cannot-open": "This document can't be opened for editing.",
   "protocol-conflict": "This document was changed elsewhere.",
@@ -59,7 +61,11 @@ const COLLABORATION_LABEL = {
 // change was refused (4422, 4413), which the copy's clean-up may get past.
 // Reload where the refusal was not about the copy (too many messages,
 // another protocol, a room that could not open, a closed connection, a
-// remote change the editor could not show): it sends the copy again. And
+// remote change the editor could not show, an app too old for the server
+// (update-required)): it sends the copy again. generation-changed (ADR-0017:
+// the owner restored an earlier version) offers Save as a copy and Discard:
+// a reload would hold the copy of the old generation as well, never send it,
+// so the choice is the user's. And
 // where the copy waits for the page loaded again: a new version offers it
 // at once, Trash keeps it for after Restore (the owner's only; a member's
 // reload would be a 404).
@@ -70,6 +76,7 @@ const COPY_ACTIONS = {
   closed: { saveCopy: false, reload: true, discard: true },
   "content-error": { saveCopy: false, reload: true, discard: true },
   deleted: { saveCopy: true, reload: false, discard: true },
+  "generation-changed": { saveCopy: true, reload: false, discard: true },
   "invalid-change": { saveCopy: true, reload: false, discard: true },
   "protocol-conflict": { saveCopy: false, reload: true, discard: true },
   "rate-limited": { saveCopy: false, reload: true, discard: true },
@@ -80,6 +87,7 @@ const COPY_ACTIONS = {
   "too-large": { saveCopy: true, reload: false, discard: true },
   trashed: { saveCopy: true, reload: true, discard: true },
   unavailable: { saveCopy: true, reload: false, discard: true },
+  "update-required": { saveCopy: false, reload: true, discard: true },
 } as const satisfies Record<
   CollaborationFinalStatus,
   { saveCopy: boolean; reload: boolean; discard: boolean }
@@ -114,14 +122,31 @@ const COPY_LABEL = {
 const ABANDONED_DRAFT_LABEL =
   "Unsaved changes from another tab or an earlier version of this draft.";
 
+// On a stored document the same slot holds the records made for an earlier
+// generation than the room's: the owner restored an earlier version since
+// (ADR-0017, decision 6). They are never sent to the restored document.
+const ABANDONED_RESTORE_LABEL =
+  "Unsaved changes you made before this document was restored to an earlier version.";
+
 // Two choices can stand side by side on the draft page, over different
 // records: the page's own copy (a refusal for good) and the abandoned
 // ones. Their groups and buttons are named apart; the visible text stays
 // short and begins the accessible name (label in name).
 const OWN_COPY_GROUP_LABEL = "Changes of this page";
-const ABANDONED_COPY_GROUP_LABEL = "Changes from another tab";
-const ABANDONED_SAVE_LABEL = "Save as a copy of changes from another tab";
-const ABANDONED_DISCARD_LABEL = "Discard changes from another tab";
+const ABANDONED_TEXT = {
+  draft: {
+    hint: ABANDONED_DRAFT_LABEL,
+    group: "Changes from another tab",
+    save: "Save as a copy of changes from another tab",
+    discard: "Discard changes from another tab",
+  },
+  restore: {
+    hint: ABANDONED_RESTORE_LABEL,
+    group: "Changes from before the restore",
+    save: "Save as a copy of changes from before the restore",
+    discard: "Discard changes from before the restore",
+  },
+} as const;
 
 const ACTION_CLASS = "h-[26px] px-2.5 text-[12px] text-foreground-700";
 
@@ -469,22 +494,22 @@ const DocumentStatus: FC = () => {
 // changes does not reload: the draft is the page's own and goes on.
 const AbandonedDraftCopy: FC = () => {
   const {
+    abandonedCopyKind,
     abandonedCopyStatus,
     saveAbandonedCopy,
     discardAbandonedCopy,
     reloadWithoutPrompt,
   } = useDocumentSave();
+  const text = ABANDONED_TEXT[abandonedCopyKind];
   const isIdle = abandonedCopyStatus === "idle";
   const canSaveCopy = isIdle || abandonedCopyStatus === "error";
   const canDiscard = canSaveCopy || abandonedCopyStatus === "refused";
-  const label = isIdle
-    ? ABANDONED_DRAFT_LABEL
-    : COPY_LABEL[abandonedCopyStatus];
+  const label = isIdle ? text.hint : COPY_LABEL[abandonedCopyStatus];
 
   return (
     <div
       role="group"
-      aria-label={ABANDONED_COPY_GROUP_LABEL}
+      aria-label={text.group}
       className="flex items-center gap-2"
     >
       {/* Both live regions stay in the page through the statuses, so each
@@ -502,7 +527,7 @@ const AbandonedDraftCopy: FC = () => {
           type="button"
           variant="outline"
           className={ACTION_CLASS}
-          aria-label={ABANDONED_SAVE_LABEL}
+          aria-label={text.save}
           onClick={saveAbandonedCopy}
         >
           Save as a copy
@@ -523,7 +548,7 @@ const AbandonedDraftCopy: FC = () => {
           type="button"
           variant="outline"
           className={ACTION_CLASS}
-          aria-label={ABANDONED_DISCARD_LABEL}
+          aria-label={text.discard}
           onClick={discardAbandonedCopy}
         >
           Discard changes

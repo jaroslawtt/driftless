@@ -14,6 +14,14 @@ const localCopyHeadValidationSchema = z.object({
   // only while this is what it read (another live tab may write to it).
   revision: z.number().int().nonnegative(),
   schemaVersion: z.string().min(1),
+  // The generation of the document the record's Y.Doc belonged to when the
+  // record was made (ADR-0017, decision 6; ticket version-history/06). A
+  // restore replaces the document by a new generation, and a record of
+  // another one must never be sent to the room: the page holds it for
+  // Save as a copy or Discard. Absent on a record made before the page knew
+  // its generation (every record before restore existed, and one made
+  // before the first ticket): it is applied as before.
+  generation: z.guid().optional(),
   updatedAt: z.number().int().nonnegative(),
   // The sequence number the next entry takes, and how many the record has.
   nextSequence: z.int().positive(),

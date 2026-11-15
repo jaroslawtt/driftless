@@ -23,10 +23,18 @@ type RequestApiOptions = {
 // anything to the browser.
 type ApiResponse =
   | { status: "success"; statusCode: number; data: unknown }
-  | { status: "error"; statusCode: null | number; message: string };
+  | {
+      status: "error";
+      statusCode: null | number;
+      message: string;
+      // The backend's machine-readable `code` next to the message, where the
+      // answer has one (a restore refusal, a ticket refusal); absent else.
+      code?: string;
+    };
 
 type ErrorBody = {
   message?: unknown;
+  code?: unknown;
 };
 
 const readBody = async (response: Response): Promise<unknown> => {
@@ -37,12 +45,16 @@ const readBody = async (response: Response): Promise<unknown> => {
   return text === "" ? null : (JSON.parse(text) as unknown);
 };
 
-const readErrorMessage = async (response: Response): Promise<string> => {
+const readErrorBody = async (
+  response: Response,
+): Promise<{ message: string; code?: string }> => {
   const body = (await readBody(response).catch(() => null)) as ErrorBody | null;
 
-  return typeof body?.message === "string"
-    ? body.message
-    : GENERIC_ERROR_MESSAGE;
+  return {
+    message:
+      typeof body?.message === "string" ? body.message : GENERIC_ERROR_MESSAGE,
+    ...(typeof body?.code === "string" ? { code: body.code } : {}),
+  };
 };
 
 /**
@@ -81,7 +93,7 @@ const requestApi = async (
     return {
       status: "error",
       statusCode: response.status,
-      message: await readErrorMessage(response),
+      ...(await readErrorBody(response)),
     };
   }
 

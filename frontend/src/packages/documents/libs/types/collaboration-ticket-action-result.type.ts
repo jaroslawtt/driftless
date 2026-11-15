@@ -10,15 +10,24 @@ type CollaborationTicket = {
   url: string;
   access: DocumentAccessValue;
   userId: string;
+  // The document's generation when the ticket was issued (ADR-0017,
+  // decision 6): the page's Y.Doc belongs to it, and every later ticket of
+  // the page names it as `expectedGeneration`.
+  generation: string;
 };
 
 // The ticket action's answer: a ticket, not-found — the document is gone
-// or the caller has no access to it (404, ADR-0008) — or any other failure
-// (the backend down, an answer off the schema), which a later attempt may
-// get past.
+// or the caller has no access to it (404, ADR-0008) —, generation-changed
+// (409: the document was restored since the page's Y.Doc was made, and
+// none of it may reach the new generation), update-required (426: the
+// server runs the strict protocol and this client is too old) or any other
+// failure (the backend down, an answer off the schema), which a later
+// attempt may get past.
 type CollaborationTicketActionResult =
   | { status: "error"; message: string }
+  | { status: "generation-changed" }
   | { status: "not-found" }
+  | { status: "update-required" }
   | { status: "success"; data: CollaborationTicket };
 
 // The ticket for the connection that sends a left page's last changes

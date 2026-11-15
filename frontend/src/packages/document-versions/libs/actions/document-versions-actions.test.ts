@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentVersionCreateAction } from "./document-version-create.action";
 import { documentVersionDeleteAction } from "./document-version-delete.action";
 import { documentVersionGetAction } from "./document-version-get.action";
+import { documentVersionRestorePrepareAction } from "./document-version-restore-prepare.action";
+import { documentVersionRestoreAction } from "./document-version-restore.action";
 import { documentVersionsListAction } from "./document-versions-list.action";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
@@ -194,5 +196,114 @@ describe("document version actions", () => {
       reason: "error",
       message: GENERIC,
     });
+  });
+});
+
+describe("restore actions (ADR-0017, decision 5)", () => {
+  const TOKEN = "opaque-token";
+  const OPERATION_ID = "5b1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b";
+
+  it("prepares with a bodiless POST and checks the answer against the shared schema", async () => {
+    const fetchMock = stubFetch(200, {
+      token: TOKEN,
+      expiresAt: "2026-11-15T10:05:00.000Z",
+      generation: GENERATION,
+      content: CONTENT,
+    });
+
+    const result = await documentVersionRestorePrepareAction(DOCUMENT_ID);
+
+    expect(getRequest(fetchMock)).toMatchObject({
+      url: `http://localhost:3001/documents/${DOCUMENT_ID}/versions/restore-preparation`,
+      method: "POST",
+      body: undefined,
+    });
+    expect(result).toMatchObject({
+      status: "success",
+      data: { token: TOKEN, generation: GENERATION },
+    });
+  });
+
+  it("restores with the token and the operation id in the body and the version in the path", async () => {
+    const fetchMock = stubFetch(200, {
+      outcome: "restored",
+      operationId: OPERATION_ID,
+      versionId: VERSION_ID,
+      beforeRestoreVersionId: VERSION_ID,
+      generation: GENERATION,
+      restoredAt: "2026-11-15T10:00:00.000Z",
+    });
+
+    const result = await documentVersionRestoreAction(DOCUMENT_ID, VERSION_ID, {
+      token: TOKEN,
+      operationId: OPERATION_ID,
+    });
+
+    expect(getRequest(fetchMock)).toMatchObject({
+      url: `http://localhost:3001/documents/${DOCUMENT_ID}/versions/${VERSION_ID}/restore`,
+      method: "POST",
+      body: { token: TOKEN, operationId: OPERATION_ID },
+    });
+    expect(result).toMatchObject({
+      status: "success",
+      data: { outcome: "restored", generation: GENERATION },
+    });
+  });
+
+  it("refuses a malformed operation id or version id without a request", async () => {
+    const fetchMock = stubFetch(200, {});
+
+    expect(
+      await documentVersionRestoreAction(DOCUMENT_ID, VERSION_ID, {
+        token: TOKEN,
+        operationId: "not-a-uuid",
+      }),
+    ).toMatchObject({ status: "error", reason: "invalid" });
+    expect(
+      await documentVersionRestoreAction("nope", VERSION_ID, {
+        token: TOKEN,
+        operationId: OPERATION_ID,
+      }),
+    ).toMatchObject({ status: "error", reason: "invalid" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, "restore-stale", "stale"],
+    [409, "restore-disabled", "disabled"],
+    [409, "document-inactive", "inactive"],
+    [409, "history-limit", "limit"],
+    [409, "operation-conflict", "operation-conflict"],
+    [422, "version-incompatible", "incompatible"],
+  ])("maps %i with code %s to %s", async (status, code, reason) => {
+    stubFetch(status, { code, message: "m" });
+
+    expect(
+      await documentVersionRestoreAction(DOCUMENT_ID, VERSION_ID, {
+        token: TOKEN,
+        operationId: OPERATION_ID,
+      }),
+    ).toMatchObject({ status: "error", reason, message: "m" });
+  });
+
+  it("403 and 404 keep their reasons; a backend that is not reached is unreachable, an unknown 5xx an error", async () => {
+    for (const [status, reason] of [
+      [403, "forbidden"],
+      [404, "not-found"],
+      [500, "error"],
+    ] as const) {
+      stubFetch(status, { message: "m" });
+      expect(
+        await documentVersionRestorePrepareAction(DOCUMENT_ID),
+      ).toMatchObject({ status: "error", reason });
+    }
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new Error("down"))),
+    );
+    expect(
+      await documentVersionRestorePrepareAction(DOCUMENT_ID),
+    ).toMatchObject({ status: "error", reason: "unreachable" });
   });
 });

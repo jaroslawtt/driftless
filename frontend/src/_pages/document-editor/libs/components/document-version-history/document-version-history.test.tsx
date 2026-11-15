@@ -23,6 +23,8 @@ import {
   documentVersionCreateAction,
   documentVersionDeleteAction,
   documentVersionGetAction,
+  documentVersionRestoreAction,
+  documentVersionRestorePrepareAction,
   documentVersionsListAction,
 } from "~/packages/document-versions/document-versions";
 import { documentSharingGetAction } from "~/packages/documents/documents";
@@ -34,6 +36,8 @@ vi.mock("~/packages/document-versions/document-versions", () => ({
   documentVersionCreateAction: vi.fn(),
   documentVersionDeleteAction: vi.fn(),
   documentVersionGetAction: vi.fn(),
+  documentVersionRestoreAction: vi.fn(),
+  documentVersionRestorePrepareAction: vi.fn(),
   documentVersionsListAction: vi.fn(),
 }));
 vi.mock("~/packages/documents/documents", () => ({
@@ -121,16 +125,19 @@ const detail = (version: ReturnType<typeof makeVersion>) => {
 const listOf = (
   items: ReturnType<typeof makeVersion>[],
   nextCursor: null | string = null,
+  restoreEnabled = false,
 ) => {
   return {
     status: "success" as const,
-    data: { items, nextCursor, restoreEnabled: false },
+    data: { items, nextCursor, restoreEnabled },
   };
 };
 
 type Access = "editor" | "owner" | "viewer";
 
 const yDocument = new Doc();
+const waitForSavedChanges = vi.fn(() => Promise.resolve(true));
+const reloadWithoutPrompt = vi.fn();
 
 const mockSave = (
   access: Access,
@@ -138,6 +145,7 @@ const mockSave = (
     isArchived: boolean;
     document: null | { id: string; version: number };
     status: string;
+    waitForSavedChanges: () => Promise<boolean>;
   }> = {},
 ): void => {
   vi.mocked(useDocumentSave).mockReturnValue({
@@ -150,6 +158,8 @@ const mockSave = (
     isArchived: extra.isArchived ?? false,
     yDocument,
     collaboration: extra.status === undefined ? null : { status: extra.status },
+    waitForSavedChanges: extra.waitForSavedChanges ?? waitForSavedChanges,
+    reloadWithoutPrompt,
   } as unknown as ReturnType<typeof useDocumentSave>);
 };
 
@@ -488,11 +498,10 @@ describe("DocumentVersionHistory", () => {
       },
     );
 
-    it("has no restore button and never reads restoreEnabled", async () => {
-      vi.mocked(documentVersionsListAction).mockResolvedValue({
-        status: "success",
-        data: { items: [NAMED], nextCursor: null, restoreEnabled: true },
-      });
+    it("has no restore button while the server's restoreEnabled is false", async () => {
+      vi.mocked(documentVersionsListAction).mockResolvedValue(
+        listOf([NAMED], null, false),
+      );
       mockSave("owner");
       render(<DocumentVersionHistory />);
 
@@ -963,6 +972,457 @@ describe("DocumentVersionHistory", () => {
       });
       await flush();
       expect(screen.queryByText("Old title")).toBeNull();
+    });
+  });
+
+  describe("restore (ADR-0017, decisions 4-6)", () => {
+    const TOKEN = "opaque-token";
+    const NEW_GENERATION = "9a1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b";
+    const PREPARED = {
+      status: "success" as const,
+      data: {
+        token: TOKEN,
+        expiresAt: "2026-11-15T10:05:00.000Z",
+        generation: GENERATION,
+        content: {
+          type: "doc" as const,
+          content: [
+            {
+              type: "heading" as const,
+              attrs: { level: 1 as const },
+              content: [{ type: "text" as const, text: "Current title" }],
+            },
+          ],
+        },
+      },
+    };
+    const RESTORED = {
+      status: "success" as const,
+      data: {
+        outcome: "restored" as const,
+        operationId: "00000000-0000-4000-8000-000000000999",
+        versionId: NAMED.id,
+        beforeRestoreVersionId: AUTO.id,
+        generation: NEW_GENERATION,
+        restoredAt: "2026-11-15T10:00:00.000Z",
+      },
+    };
+    const UUID_PATTERN =
+      /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
+
+    beforeEach(() => {
+      vi.mocked(documentVersionsListAction).mockResolvedValue(
+        listOf([AUTO, NAMED, BASELINE], null, true),
+      );
+      vi.mocked(documentVersionRestorePrepareAction).mockResolvedValue(
+        PREPARED,
+      );
+      vi.mocked(documentVersionRestoreAction).mockResolvedValue(RESTORED);
+    });
+
+    const previewNamed = async (): Promise<HTMLElement> => {
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(within(panel).getByText("Before review"));
+      await within(panel).findByText("Old title");
+
+      return panel;
+    };
+
+    const openRestore = async (): Promise<HTMLElement> => {
+      const panel = await previewNamed();
+
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Restore this version" }),
+      );
+
+      return await screen.findByRole("alertdialog", {
+        name: "Restore this version?",
+      });
+    };
+
+    const confirmButton = (dialog: HTMLElement): HTMLElement => {
+      return within(dialog).getByRole("button", {
+        name: /^(Restore this version|Try again|Check again)$/,
+      });
+    };
+
+    const confirm = async (dialog: HTMLElement): Promise<void> => {
+      await waitFor(() => {
+        expect(
+          within(dialog).getByRole("button", { name: "Restore this version" }),
+        ).not.toHaveAttribute("aria-disabled", "true");
+      });
+      fireEvent.click(confirmButton(dialog));
+    };
+
+    it.each(["editor", "viewer"] as const)(
+      "is not offered to %s",
+      async (access) => {
+        mockSave(access);
+        render(<DocumentVersionHistory />);
+        await previewNamed();
+
+        expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+      },
+    );
+
+    it("is not offered on an archived document or a stopped page", async () => {
+      mockSave("owner", { isArchived: true });
+
+      const first = render(<DocumentVersionHistory />);
+
+      await previewNamed();
+      expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+      first.unmount();
+      cleanup();
+
+      mockSave("owner", { status: "generation-changed" });
+      render(<DocumentVersionHistory />);
+      await previewNamed();
+      expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+    });
+
+    it("is not offered for a version the editor can't show", async () => {
+      vi.mocked(documentVersionGetAction).mockResolvedValue({
+        status: "success",
+        data: {
+          version: NAMED,
+          compatible: false,
+          reason: "unsupported-schema",
+        },
+      } as unknown as Awaited<ReturnType<typeof documentVersionGetAction>>);
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(within(panel).getByText("Before review"));
+      await within(panel).findByText(/written by another version/);
+      expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+    });
+
+    it("names the version and the document, warns about the others, and asks nothing before it is open", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const panel = await previewNamed();
+
+      expect(documentVersionRestorePrepareAction).not.toHaveBeenCalled();
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Restore this version" }),
+      );
+
+      const dialog = await screen.findByRole("alertdialog", {
+        name: "Restore this version?",
+      });
+
+      await within(dialog).findByText(/Current title/);
+      expect(dialog.textContent).toContain("“Before review”");
+      expect(dialog.textContent).toContain("Before restore");
+      expect(dialog.textContent).toMatch(/haven.t reached the server/);
+      expect(
+        documentVersionRestorePrepareAction,
+      ).toHaveBeenCalledExactlyOnceWith(DOCUMENT_ID);
+      // Nothing is replaced by opening the dialog.
+      expect(documentVersionRestoreAction).not.toHaveBeenCalled();
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+    });
+
+    it("waits for this tab's changes before asking the server, and stops when they are not saved", async () => {
+      const saved = createDeferred<boolean>();
+
+      mockSave("owner", { waitForSavedChanges: () => saved.promise });
+      render(<DocumentVersionHistory />);
+      await openRestore();
+      await flush();
+
+      expect(documentVersionRestorePrepareAction).not.toHaveBeenCalled();
+
+      saved.resolve(true);
+      await flush();
+      expect(documentVersionRestorePrepareAction).toHaveBeenCalledTimes(1);
+    });
+
+    it("unsaved changes: the server is not asked, the owner may check again", async () => {
+      const wait = vi
+        .fn<() => Promise<boolean>>()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValue(true);
+
+      mockSave("owner", { waitForSavedChanges: wait });
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await within(dialog).findByText(/latest changes aren.t saved yet/);
+      expect(documentVersionRestorePrepareAction).not.toHaveBeenCalled();
+      expect(documentVersionRestoreAction).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Check again" }),
+      );
+      await confirm(dialog);
+      await waitFor(() => {
+        expect(documentVersionRestoreAction).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("confirming sends the token and a fresh operation id for that version; success only after the result, then the page starts over", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+
+      expect(documentVersionRestoreAction).toHaveBeenCalledExactlyOnceWith(
+        DOCUMENT_ID,
+        NAMED.id,
+        { token: TOKEN, operationId: expect.stringMatching(UUID_PATTERN) },
+      );
+      // Not restored yet: nothing claims it and the page is untouched.
+      expect(
+        await within(dialog).findByText("Restoring…", { selector: "p" }),
+      ).toBeTruthy();
+      expect(dialog.textContent).not.toMatch(/Restored\./);
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+
+      // A second press while the call is out sends nothing.
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Restoring…" }),
+      );
+      expect(documentVersionRestoreAction).toHaveBeenCalledTimes(1);
+
+      // Escape does not close the dialog over an outcome nobody has seen.
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.queryByRole("alertdialog")).not.toBeNull();
+
+      result.resolve(RESTORED);
+      await waitFor(() => {
+        expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
+      });
+      expect(dialog.textContent).toContain("Restored.");
+    });
+
+    it("an unknown outcome retries with the same token and the same operation id, and replaces once", async () => {
+      vi.mocked(documentVersionRestoreAction)
+        .mockResolvedValueOnce({
+          status: "error",
+          reason: "unreachable",
+          message: "",
+        })
+        .mockResolvedValueOnce(RESTORED);
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      await within(dialog).findByText(/may or may not have gone through/);
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Try again" }),
+      );
+      await waitFor(() => {
+        expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
+      });
+
+      const [first, second] = vi.mocked(documentVersionRestoreAction).mock
+        .calls;
+
+      expect(first?.[2]).toEqual(second?.[2]);
+      expect(documentVersionRestorePrepareAction).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["stale", "operation-conflict"] as const)(
+      "%s: nothing is replaced, no blind retry — a fresh preparation and a new operation id are needed",
+      async (reason) => {
+        vi.mocked(documentVersionRestoreAction)
+          .mockResolvedValueOnce({ status: "error", reason, message: "m" })
+          .mockResolvedValueOnce(RESTORED);
+        vi.mocked(documentVersionRestorePrepareAction)
+          .mockResolvedValueOnce(PREPARED)
+          .mockResolvedValueOnce({
+            ...PREPARED,
+            data: { ...PREPARED.data, token: "fresh-token" },
+          });
+        mockSave("owner");
+        render(<DocumentVersionHistory />);
+
+        const dialog = await openRestore();
+
+        await confirm(dialog);
+        await within(dialog).findByText(/nothing was replaced/);
+        expect(
+          within(dialog).queryByRole("button", { name: "Try again" }),
+        ).toBeNull();
+        expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "Check again" }),
+        );
+        await confirm(dialog);
+        await waitFor(() => {
+          expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
+        });
+
+        const [first, second] = vi.mocked(documentVersionRestoreAction).mock
+          .calls;
+
+        expect(documentVersionRestorePrepareAction).toHaveBeenCalledTimes(2);
+        expect(second?.[2].token).toBe("fresh-token");
+        expect(second?.[2].operationId).not.toBe(first?.[2].operationId);
+      },
+    );
+
+    it("already-current: says so, changes nothing, no reload", async () => {
+      vi.mocked(documentVersionRestoreAction).mockResolvedValue({
+        status: "success",
+        data: {
+          ...RESTORED.data,
+          outcome: "already-current",
+          beforeRestoreVersionId: null,
+        },
+      });
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      await within(dialog).findByText(/already the current document/);
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+      expect(
+        within(dialog).getByRole("button", { name: "Close" }),
+      ).toBeTruthy();
+    });
+
+    it("Cancel closes without a restore call", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await waitFor(() => {
+        expect(documentVersionRestorePrepareAction).toHaveBeenCalled();
+      });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      expect(documentVersionRestoreAction).not.toHaveBeenCalled();
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+    });
+
+    it("keyboard: focus starts on Cancel, and Tab reaches the destructive action", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await waitFor(() => {
+        expect(
+          within(dialog).getByRole("button", { name: "Restore this version" }),
+        ).not.toHaveAttribute("aria-disabled", "true");
+      });
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("button", { name: "Cancel" }),
+      );
+    });
+
+    it("a server that turned restore off hides the button and says so", async () => {
+      vi.mocked(documentVersionRestorePrepareAction).mockResolvedValue({
+        status: "error",
+        reason: "disabled",
+        message: "m",
+      });
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await within(dialog).findByText(/isn.t available on this server/);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      expect(
+        screen.queryByRole("button", { name: "Restore this version" }),
+      ).toBeNull();
+    });
+
+    it("a version that vanished: the preview closes and the list is read again, no data is shown", async () => {
+      vi.mocked(documentVersionRestoreAction).mockResolvedValue({
+        status: "error",
+        reason: "not-found",
+        message: "Version not found",
+      });
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      await waitFor(() => {
+        expect(documentVersionsListAction).toHaveBeenCalledTimes(2);
+      });
+      await within(dialog).findByText(/no longer available/);
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+    });
+
+    it("forbidden: everything loaded is dropped", async () => {
+      vi.mocked(documentVersionRestoreAction).mockResolvedValue({
+        status: "error",
+        reason: "forbidden",
+        message: "No",
+      });
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      expect(await screen.findByText(/no longer have access/)).toBeTruthy();
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+    });
+
+    it("the document changes while the restore is out: the late result reloads nothing", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const view = render(<DocumentVersionHistory />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      expect(documentVersionRestoreAction).toHaveBeenCalledTimes(1);
+
+      mockSave("owner", {
+        document: { id: "33333333-3333-4333-8333-333333333333", version: 1 },
+      });
+      view.rerender(<DocumentVersionHistory />);
+      result.resolve(RESTORED);
+      await flush();
+
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
   });
 });

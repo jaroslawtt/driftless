@@ -11,11 +11,16 @@ import {
   formatDocumentVersionDate,
   getDocumentVersionAuthor,
   getDocumentVersionTitle,
+  isCollaborationFinal,
   isDocumentVersionProtected,
 } from "../../helpers/helpers";
-import { useDocumentVersionHistory } from "../../hooks/use-document-version-history.hook";
+import {
+  type RestorePreparation,
+  useDocumentVersionHistory,
+} from "../../hooks/use-document-version-history.hook";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { DocumentVersionPreview } from "../document-version-preview/document-version-preview";
+import { DocumentVersionRestoreDialog } from "../document-version-restore-dialog/document-version-restore-dialog";
 import { DocumentVersionCheckpointDialog } from "./document-version-checkpoint-dialog";
 import { DocumentVersionDeleteDialog } from "./document-version-delete-dialog";
 import { Icon } from "~/libs/components/components";
@@ -46,6 +51,14 @@ type Properties = {
   userId: string;
   access: DocumentAccessValue;
   isArchived: boolean;
+  // The page is stopped for good (a final status): restore needs a live
+  // page, since it ends by loading the page again on the new generation.
+  isStopped: boolean;
+  // Resolves once the room has acknowledged every change of this tab, or
+  // false when it did not in time (DocumentSaveProvider).
+  waitForSavedChanges: () => Promise<boolean>;
+  // Loads the page again, no "Leave site?" (DocumentSaveProvider).
+  reloadWithoutPrompt: () => void;
 };
 
 const KIND_CLASS =
@@ -56,6 +69,9 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   userId,
   access,
   isArchived,
+  isStopped,
+  waitForSavedChanges,
+  reloadWithoutPrompt,
 }) => {
   const isOwner = access === DocumentAccess.OWNER;
   const history = useDocumentVersionHistory({ documentId, isOwner });
@@ -64,10 +80,19 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   const [deleting, setDeleting] = useState<DocumentVersionMetadataDto | null>(
     null,
   );
+  const [restoring, setRestoring] = useState<DocumentVersionMetadataDto | null>(
+    null,
+  );
   const [notice, setNotice] = useState("");
   const { timeline, preview, compare, memberEmails, isGone } = history;
   const canCheckpoint = access !== DocumentAccess.VIEWER && !isArchived;
   const canDelete = isOwner && !isArchived;
+  const canRestore =
+    isOwner &&
+    !isArchived &&
+    !isStopped &&
+    timeline.status === "ready" &&
+    timeline.restoreEnabled;
   const items = timeline.status === "ready" ? timeline.items : [];
 
   const handleOpenChange = (next: boolean): void => {
@@ -80,7 +105,19 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
       history.close();
       setIsCheckpointOpen(false);
       setDeleting(null);
+      setRestoring(null);
     }
+  };
+
+  // Step 1 of a restore: this tab's own changes must be on the server
+  // first, since the replacement closes the room and a change still on its
+  // way would be lost; only then the server prepares the confirmation.
+  const handlePrepare = async (): Promise<RestorePreparation> => {
+    if (!(await waitForSavedChanges())) {
+      return { status: "error", reason: "unsaved", message: "" };
+    }
+
+    return await history.prepareRestore();
   };
 
   const handleCreate = async (name: string) => {
@@ -159,6 +196,20 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 
                       if (target !== undefined && deletable(target)) {
                         setDeleting(target);
+                      }
+                    }
+                  : null
+              }
+              onRestore={
+                canRestore
+                  ? (versionId) => {
+                      const target = items.find(
+                        (item) => item.id === versionId,
+                      );
+
+                      if (target !== undefined) {
+                        setNotice("");
+                        setRestoring(target);
                       }
                     }
                   : null
@@ -317,6 +368,15 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
           onOpenChange={setIsCheckpointOpen}
           onCreate={handleCreate}
         />
+        <DocumentVersionRestoreDialog
+          version={isGone ? null : restoring}
+          onClose={() => {
+            setRestoring(null);
+          }}
+          onPrepare={handlePrepare}
+          onRestore={history.restoreVersion}
+          onRestored={reloadWithoutPrompt}
+        />
         <DocumentVersionDeleteDialog
           version={deleting}
           onClose={() => {
@@ -334,9 +394,12 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 // history: a draft has none. Every role with access reads it (a member from
 // the point of their own joining on; the server decides); naming a version
 // is for the owner and editors of an active document, deleting a named or
-// before-restore version for the owner of one. There is no restore here:
-// that waits for the generation-aware editor (ticket 06), and the server's
-// `restoreEnabled` is not read.
+// before-restore version for the owner of one. Restoring (ticket
+// version-history/06) is the owner's too, of an active document, from the
+// preview of a version that can be shown, and only while the server says it
+// is on (`restoreEnabled`) and the page is live: a confirmation dialog
+// (DocumentVersionRestoreDialog) prepares and confirms it, and the page
+// starts over on the new generation once the server has answered.
 //
 // The panel is keyed by document, user and role, so a page drawn for
 // another of them starts with nothing, and it goes when the connection ends
@@ -344,8 +407,15 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 // is dropped with it. An answer still out then lands nowhere
 // (useDocumentVersionHistory).
 const DocumentVersionHistory: FC = () => {
-  const { access, document, user, isArchived, collaboration } =
-    useDocumentSave();
+  const {
+    access,
+    document,
+    user,
+    isArchived,
+    collaboration,
+    waitForSavedChanges,
+    reloadWithoutPrompt,
+  } = useDocumentSave();
 
   if (
     document === null ||
@@ -361,6 +431,11 @@ const DocumentVersionHistory: FC = () => {
       userId={user.id}
       access={access}
       isArchived={isArchived}
+      isStopped={
+        collaboration !== null && isCollaborationFinal(collaboration.status)
+      }
+      waitForSavedChanges={waitForSavedChanges}
+      reloadWithoutPrompt={reloadWithoutPrompt}
     />
   );
 };
