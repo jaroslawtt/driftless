@@ -1,7 +1,8 @@
 # 04 — Умолчание «релевантность», фрагменты и подсветка на экране Documents (frontend/shared)
 
 Type: task
-Status: open 2026-11-15T00:00Z
+Status: done 2026-11-15T13:12Z
+PR: #116
 Branch: full-text-search/04
 Blocked by: 03
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -76,13 +77,39 @@ Vitest (и `shared`/backend для п. 0): умолчание `getDefaultDocumen
 
 - [ ] При `q` без `sort` backend и экран используют `relevance-desc`; датовых групп нет ни в одном состоянии между PR.
   - evidence: test-run pass · `pnpm test` exit 0 (backend default-order test, screen test with q) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
+  - evidence: review pass · PR #116 · - - · 3f46b7d8abf673f28d5ff4d63c462e7b0aae6705
 
 - [ ] При `q` карточка (и строка таблицы, если принято) показывает фрагмент с подсветкой; без совпадения в тексте — `excerpt`.
   - evidence: test-run pass · `pnpm test` exit 0 (document-tile and search-snippet tests) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
+  - evidence: review pass · PR #116 · - - · 3f46b7d8abf673f28d5ff4d63c462e7b0aae6705
 - [ ] Разметка документа не исполняется; подсветка читаема (тема в проекте только светлая; forced-colors проверены).
   - evidence: test-run pass · `pnpm test` exit 0 (SearchSnippet markup-as-text test) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
+  - evidence: review pass · PR #116 · - - · 3f46b7d8abf673f28d5ff4d63c462e7b0aae6705
 - [ ] «Relevance» выбирается и снимается; URL корректен; прежние сортировки целы.
   - evidence: test-run pass · `pnpm test` exit 0 (sort menu, query and path helper tests) · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
+  - evidence: review pass · PR #116 · - - · 3f46b7d8abf673f28d5ff4d63c462e7b0aae6705
 - [ ] Ничего не сдвигается при гидрации; плитка 140 px не растёт.
+  - evidence: review pass · PR #116 · - - · 3f46b7d8abf673f28d5ff4d63c462e7b0aae6705
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` с кодами выхода.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 8ce95feab018c99cd45c3a1dd3905eab26d1d0dd
+
+## Результат
+
+Влит PR #116 (squash `a1732b5`), проверка: VERIFIED с первого раунда, замечаний нет
+(https://github.com/jaroslawtt/driftless/pull/116#issuecomment-6894824875).
+
+- `getDefaultDocumentListSort(scope, hasQuery)` в `shared`: при `q` — `relevance-desc` на
+  любой вкладке, Trash тоже; backend и экран берут одно умолчание, в URL оно не пишется.
+- Фрагмент с `<mark>` (`SearchSnippet`, без `dangerouslySetInnerHTML`) только в карточках;
+  таблица остаётся в одну строку: вторая строка не помещается в 40 px (52 px на Trash).
+- Заголовок карточного вида при порядке по релевантности — «Best matches».
+- Проверяющий прошёл в браузере (127.0.0.1:3100, своя база `driftless_test`): «Clear search»,
+  «Clear filters», поиск в боковой панели, Filter, таблица; скриншоты карточек, меню, таблицы
+  и forced colors (подсветка видна).
+
+Решено без владельца, подтвердить: заголовок «Best matches» вместо «Best match» из тикета 03;
+фрагмент только в карточках, таблица без второй строки.
+
+Отмечено (Noted): «ничего не сдвигается при гидрации» проверено по классам фрагмента
+(`min-h-[37.5px]`, `line-clamp-2`), а не замером в браузере. Фрагмент, где совпадение в конце
+второй строки, обрезается сразу после подсветки — контекст справа не виден.
