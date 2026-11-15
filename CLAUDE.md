@@ -253,6 +253,43 @@ light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
 
+Verification of comments (ticket comments/06; ADR-0019 budgets).
+`collaboration-comments-process.test.ts` starts a separate backend process
+(strict mode, `driftless_test`) and drives it with HTTP and y-websocket
+clients: owner, editor and viewer comment and each open member gets the
+`COMMENTS` notice and reads the thread; a TCP relay cuts a connection (the
+notices it missed are caught up by the list); restore changes the
+`generation` (a thread made with the old one is 409 `generation-changed`,
+old threads stay); Trash is 404 for everyone and tells no room, purge removes
+the rows; a removed member's connection closes with 4403 and the comments are
+404; the 200 / 1000 / 100 limits (seeded rows), 413, 422 and 429; and the text
+and the quote of a comment appear in no `documents` column, history version,
+search or inaccessible answer. `pnpm e2e:comments` (Playwright,
+`e2e/comments/`, not part of `pnpm test`, the gate or CI; ports 3100/3101 as
+`e2e:history`, users `e2e-comments-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-comments-database.ts`; screenshots in
+`e2e/comments/results/`) has an owner and a viewer: Mod-Alt-M on a phrase, the
+thread, its highlight and the count appear for the viewer with no reload, the
+reply, typing inside the anchor, deleting all of it ("Detached"), Resolve and
+Reopen, no Delete for another's comment, restore ("From before a restore"),
+Trash (button and panel gone). The cost script
+`pnpm --filter @driftless/backend bench:document-comments` (labelled rows,
+deleted at the end) measures the list of 200 open threads, a comment written
+while the room writes 955 KB, and the notice reaching 20 connections;
+`MEASURE_COMMENT_ANCHORS=1 pnpm exec vitest run
+frontend/src/_pages/document-editor/libs/extensions/document-comment-anchors.cost.test.ts`
+measures the anchors' decorations (skipped otherwise). Figures of the run
+(median, ms): list of 200 threads with 2000-character first comments and 99
+replies in 20 of them 13.5 (548 KiB), one thread of 100 comments 5.0; a
+comment write 7.2 alone and 16.0 while the room writes (the room's write
+19.8 alone, 20.0 with comments: no wait on a lock); notice 5 at all 20
+connections about 11 after the request; anchors on 955 KB with 200 anchors
+(jsdom): a remote change shifts them by the difference in 12.7 and the
+coalesced full recompute takes 36 (the ADR's probe: 116), a local edit 6.4,
+the first load of the 200 threads 480-640 once; on 3 KB with 20 anchors 0.3 /
+0.1 / 0.4 / 4. The room write, history point and search numbers are those of
+their tickets (`bench:document-search-write`, `bench:document-history`).
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -1546,7 +1583,9 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:collaboration-room`    | Load benchmark of one Yjs room (no DB)       |
 | `pnpm --filter @driftless/backend bench:document-restore`      | History volume and restore time at limits    |
 | `pnpm --filter @driftless/backend bench:full-text-search`      | Search at 100 000 rows, budgets of ADR-0018  |
+| `pnpm --filter @driftless/backend bench:document-comments`     | Comments list, writes and notice cost        |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
+| `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with

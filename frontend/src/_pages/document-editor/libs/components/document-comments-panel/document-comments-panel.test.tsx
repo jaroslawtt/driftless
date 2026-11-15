@@ -352,6 +352,29 @@ describe("the Comment button", () => {
   });
 });
 
+describe("the narrow panel", () => {
+  it("is a dialog named Comments", async () => {
+    mockSave("viewer");
+    vi.stubGlobal("matchMedia", () => ({
+      addEventListener: (): void => undefined,
+      matches: false,
+      removeEventListener: (): void => undefined,
+    }));
+
+    try {
+      render(<Harness />);
+      fireEvent.click(screen.getByRole("button", { name: /^Comments/u }));
+      await flush();
+
+      // The title keeps its own id (the heading the panel focuses), so the
+      // dialog is named by aria-labelledby set on it, not by Radix's.
+      expect(screen.getByRole("dialog", { name: "Comments" })).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("starting a thread", () => {
   it("a viewer comments on the selection, and the thread comes from the server's answer", async () => {
     mockSave("viewer");
