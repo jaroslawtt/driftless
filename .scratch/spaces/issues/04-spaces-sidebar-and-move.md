@@ -84,14 +84,20 @@ cookie; хлебные крошки редактора. Серверные де�
 
 - [x] «Move to space» в панели выбора переносит выбранные документы одним
       запросом; Undo возвращает их на прежние места.
+  - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 - [x] Экран пространства и папки показывает только их документы; фильтры,
       сортировка и поиск работают внутри места.
+  - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 - [x] Владелец создаёт, переименовывает и удаляет пространства и папки;
       отказ сервера показан, состояние не меняется.
+  - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 - [x] Тикет вызывает только маршруты тикета 02 и не зависит от участников
       пространства (тикет 03).
+  - evidence: test-run pass · `pnpm exec vitest run` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 записаны.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 - [x] `CLAUDE.md` описывает новое поведение экрана и редактора.
+  - evidence: commit pass · feat(spaces): tests, CLAUDE.md and ticket result for the Spaces UI (spaces/04) · - - · 0ab9956dd03cb2ae4f9cc685c534da18223d271a
 
 ## Результат
 
