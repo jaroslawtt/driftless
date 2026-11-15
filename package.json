@@ -6,7 +6,8 @@
     "test": "vitest run && pnpm --filter @driftless/backend test",
     "lint": "eslint \"**/*.{ts,tsx}\" --fix && pnpm --filter @driftless/frontend lint",
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
-    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck"
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc --noEmit -p e2e/tsconfig.json",
+    "e2e:history": "playwright test -c e2e/history/playwright.config.ts"
   },
   "keywords": [],
   "author": "jaroslawqq",
@@ -21,8 +22,10 @@
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^9.39.4",
+    "@playwright/test": "1.65.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
+    "@types/node": "20.19.43",
     "@typescript-eslint/eslint-plugin": "^8.62.0",
     "@typescript-eslint/parser": "^8.62.0",
     "eslint": "^9.39.4",
@@ -35,6 +38,7 @@
     "tsc-alias": "^1.8.17",
     "typescript": "^5.9.3",
     "vite": "^7.3.6",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "yjs": "13.6.33"
   }
 }

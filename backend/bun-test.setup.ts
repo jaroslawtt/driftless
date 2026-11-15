@@ -27,6 +27,13 @@ if (!isTestDatabaseUrl(testDatabaseUrl)) {
 
 process.env["DATABASE_URL"] = testDatabaseUrl;
 
+// A developer's backend/.env may switch the strict history mode on
+// (ADR-0017, decision 6) to try restore by hand. The suites' clients speak the
+// transitional protocol, which strict mode refuses with 426, so the preload
+// pins the mode off; a test that needs strict mode builds its own service or
+// process with the flag set explicitly.
+process.env["HISTORY_RESTORE_ENABLED"] = "false";
+
 // Imported only after the swap: the config package reads the environment once,
 // when it is first imported.
 const { database } = await import("~/libs/packages/database/database");
