@@ -965,7 +965,7 @@ redirects to `/session-expired`.
 Attachments storage and API (ADR-0022; ticket attachments/02;
 `backend/src/packages/document-attachments/`, `shared/src/packages/attachments/`;
 migration `0019`). The backend side only: no node in the text (ticket 03), no
-Next bridge (ticket 04), no sweeper (ticket 06) yet. Table `document_attachments`
+Next bridge (ticket 04), no sweeper (ticket 06) yet; the sweeper, with the purge of files, is "Attachments lifecycle" below. Table `document_attachments`
 (`document_id` cascades, `uploader_id` `ON DELETE SET NULL`, `name`,
 `content_type`, `kind` `image` / `file` by a check, `size_bytes`, `sha256`,
 `width` / `height` nullable, `storage_key` unique, `created_at`; index
@@ -1021,8 +1021,61 @@ with a code answers `{ code, message }` (`AttachmentErrorCode`: 413
 and 400 have no code. `Bun.serve`'s `maxRequestBodySize` is the file limit plus
 1 MiB (the default was 128 MiB), so a file just over 25 MiB still gets the coded
 413. Logs hold ids, sizes and codes, never a name or content. A crash between
-the rename and the commit leaves a file with no row, which ticket 06's sweeper
-collects.
+the rename and the commit leaves a file with no row, which the sweeper
+("Attachments lifecycle" below) collects.
+
+Attachments lifecycle (ADR-0022, decision 6; ticket attachments/06;
+`backend/src/packages/document-attachments/libs/packages/attachment-sweeper/`,
+`getDocumentAttachmentIds` in `shared/src/packages/documents/libs/helpers/`;
+no migration). `getDocumentAttachmentIds(content)` is the one function that
+reads references: every `attachmentId` of the `image` and `file` nodes of any
+JSON, each once, in document order, and nothing else (an `attachmentId` key in
+a code block or another node counts for nothing). **Purge** deletes the files
+of the documents it deletes: `DocumentService.purge` reads their `storage_key`s
+(`findAttachmentStorageKeys`) in the purge's transaction, before the DELETE
+takes the rows by cascade, and removes the files after the commit; the hourly
+`DocumentTrashPurger` does the same for each batch of `deleteTrashedBefore`
+(`storageKeys`, filled after the batch commits). Both go through
+`deleteAttachmentFiles`: a failure is logged with `toSafeLogEntry` and never
+changes the 204, and a file left behind is the sweeper's. Deleting a user
+(the cascade over `owner_id`) deletes no file at once; pass 2 takes them.
+`AttachmentSweeper` is `DocumentTrashPurger`'s twin (one run at once, then an
+hour after each run ends, on an unref'd `setTimeout` chain, runs never overlap
+in a process, kept under `Symbol.for("driftless.attachmentSweeper")` and
+taken over on a `bun --hot` reload by `startAttachmentSweeper`, stopped on
+SIGTERM and SIGINT by `shutDown` in `src/index.ts`; a failed run is logged and
+tried again an hour later), and a run takes
+`pg_try_advisory_xact_lock(hashtextextended('attachment-sweeper', 0))` in a
+transaction of its own that holds no row, so a second process skips its run.
+Three passes, each in steps that an error does not end (the error is logged and
+the rest go on; `AttachmentSweepRule`: batch 100, interval 1 hour):
+1. rows **older than 7 days** that the current `documents.content` and the
+   `content` of **every stored version** (`document_versions`, which also holds
+   what an unexpired restore reservation protects) do not name: in batches of
+   documents that have such a row (by id), and per document one transaction
+   takes the upload's `attachments:<documentId>` advisory lock, reads the
+   content and the versions without locking `documents`, deletes the rows and
+   returns their keys, and the files go after the commit (row first, so a file
+   whose delete failed is only a file with no row). The seven days cover the lag
+   of a live room's unwritten changes and Undo;
+2. files from `IAttachmentStorage.list()` **older than 1 day** that have no row
+   (a crash between the rename and the commit, a deleted user's documents, a
+   failed delete), checked in batches by `storage_key`;
+3. files of `<dir>/tmp` (`listTemporary` / `deleteTemporary`, names shaped like
+   a key) **older than 1 day**.
+A run reads the content and the versions of a document without a lock on its
+row, so a room's write never waits for it. Tests (`attachment-sweeper.test.ts`)
+keep their files in a temporary directory of their own and run under advisory
+lock **5005004** on a session connection (a test that purges from Trash takes
+5005002 after it), because a run sweeps every old row of the shared
+`driftless_test`; the benchmark takes the same lock. Cost, measured by `pnpm
+--filter @driftless/backend bench:document-attachments` (needs
+`TEST_DATABASE_URL` exported; its labelled user is deleted at the end): 5 000
+attachments (8 days old) in 500 documents, half named by their document, one
+document 955 KB whose room writes all the time. A whole run takes 3.97 s
+(2 500 rows and files of pass 1, 500 files of pass 2, 100 temporary files);
+the room's write is median 19.7 ms / p95 45.3 ms alone and median 18.4 ms / p95
+26.5 ms (max 93 ms) during the run, so the run holds up no write.
 
 The Next bridge for attachments (ADR-0022, decision 2 and its spike; ticket
 attachments/04; `frontend/src/packages/attachments/`,

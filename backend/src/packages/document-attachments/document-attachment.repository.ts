@@ -1,6 +1,8 @@
 import { DocumentAccess } from "@shared/index";
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { getDocumentAttachmentIds } from "@shared/index";
+import { and, asc, count, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { documentMemberModel } from "../document-sharing/document-member.model";
+import { documentVersionModel } from "../document-versions/document-version.model";
 import { documentModel } from "../documents/document.model";
 import { documentAttachmentModel as attachments } from "./document-attachment.model";
 import { DocumentAttachmentError } from "./libs/exceptions/exceptions";
@@ -159,6 +161,137 @@ class DocumentAttachmentRepository {
       .where(eq(attachments.id, attachmentId));
 
     return row?.documentId ?? null;
+  }
+
+  // The sweeper's run lock: one run at a time across processes (ADR-0022,
+  // decision 6). A transaction-level lock, so it is let go with the
+  // transaction even if the process dies; the transaction only waits, it
+  // holds no row. Not got: the callback does not run and the answer is null.
+  public async tryWithSweepLock<T>(
+    callback: () => Promise<T>,
+  ): Promise<{ result: T } | null> {
+    return await this.client.transaction(async (executor) => {
+      const [row] = await executor.execute<{ locked: boolean }>(
+        sql`select pg_try_advisory_xact_lock(hashtextextended('attachment-sweeper', 0)) as locked`,
+      );
+
+      if (row?.locked !== true) return null;
+
+      return { result: await callback() };
+    });
+  }
+
+  // Up to `limit` ids of documents (any state) that have an attachment
+  // created before `cutoff`, by id after `after`.
+  public async findDocumentIdsWithAttachmentsBefore({
+    after,
+    cutoff,
+    limit,
+  }: {
+    after: null | string;
+    cutoff: Date;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.client
+      .selectDistinct({ documentId: attachments.documentId })
+      .from(attachments)
+      .where(
+        and(
+          lt(attachments.createdAt, cutoff),
+          after === null ? undefined : gt(attachments.documentId, after),
+        ),
+      )
+      .orderBy(attachments.documentId)
+      .limit(limit);
+
+    return rows.map(({ documentId }) => documentId);
+  }
+
+  // Pass 1 of the sweeper for one document: deletes its attachments created
+  // before `cutoff` that neither the current content nor any stored version
+  // names, and returns their storage keys (the files go after the commit).
+  // The document's attachment lock is taken as an upload takes it, so a
+  // limit check never counts a row going away. The content and the versions
+  // are read, never locked: a room's write does not wait (the row is read
+  // outside any `FOR UPDATE`). A reference added after the read is covered
+  // by the age: a row this old was inserted days ago.
+  public async deleteUnreferencedBefore({
+    cutoff,
+    documentId,
+  }: {
+    cutoff: Date;
+    documentId: string;
+  }): Promise<string[]> {
+    return await this.client.transaction(async (executor) => {
+      const repository = new DocumentAttachmentRepository(executor);
+
+      await repository.lockDocument(documentId);
+
+      const old = await executor
+        .select({ id: attachments.id })
+        .from(attachments)
+        .where(
+          and(
+            eq(attachments.documentId, documentId),
+            lt(attachments.createdAt, cutoff),
+          ),
+        );
+
+      if (old.length === 0) return [];
+
+      const referenced = new Set<string>();
+      const [document] = await executor
+        .select({ content: documentModel.content })
+        .from(documentModel)
+        .where(eq(documentModel.id, documentId));
+
+      for (const id of getDocumentAttachmentIds(document?.content)) {
+        referenced.add(id);
+      }
+
+      const versions = await executor
+        .select({ content: documentVersionModel.content })
+        .from(documentVersionModel)
+        .where(eq(documentVersionModel.documentId, documentId));
+
+      for (const { content } of versions) {
+        for (const id of getDocumentAttachmentIds(content)) {
+          referenced.add(id);
+        }
+      }
+
+      const unreferenced = old
+        .map(({ id }) => id)
+        .filter((id) => !referenced.has(id));
+
+      if (unreferenced.length === 0) return [];
+
+      const deleted = await executor
+        .delete(attachments)
+        .where(
+          and(
+            inArray(attachments.id, unreferenced),
+            lt(attachments.createdAt, cutoff),
+          ),
+        )
+        .returning({ storageKey: attachments.storageKey });
+
+      return deleted.map(({ storageKey }) => storageKey);
+    });
+  }
+
+  // Which of these storage keys have a row (pass 2).
+  public async findExistingStorageKeys(
+    keys: readonly string[],
+  ): Promise<Set<string>> {
+    if (keys.length === 0) return new Set();
+
+    const rows = await this.client
+      .select({ storageKey: attachments.storageKey })
+      .from(attachments)
+      .where(inArray(attachments.storageKey, [...keys]));
+
+    return new Set(rows.map(({ storageKey }) => storageKey));
   }
 
   public async delete(attachmentId: string): Promise<void> {

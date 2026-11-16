@@ -10,3 +10,4 @@ export {
   normalizeAttachmentName,
   normalizeAttachmentSize,
 } from "./normalize-attachment-text/normalize-attachment-text.helper";
+export { getDocumentAttachmentIds } from "./get-document-attachment-ids/get-document-attachment-ids.helper";

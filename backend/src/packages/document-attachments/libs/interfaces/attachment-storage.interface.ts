@@ -32,8 +32,12 @@ interface IAttachmentStorage {
   read: (key: string) => Promise<ReadableStream<Uint8Array>>;
   delete: (key: string) => Promise<void>;
   exists: (key: string) => Promise<boolean>;
-  // Every committed object, for the sweeper of ticket 06.
+  // Every committed object, for the sweeper (ADR-0022, decision 6).
   list: () => AsyncIterable<IStoredAttachmentInfo>;
+  // Files of uploads that were never committed or discarded (a crash), for
+  // the sweeper's third pass; `key` is the temporary file's own name.
+  listTemporary: () => AsyncIterable<IStoredAttachmentInfo>;
+  deleteTemporary: (key: string) => Promise<void>;
 }
 
 export {

@@ -192,6 +192,7 @@ export {
   type DocumentSummaryDto,
   DocumentValidationRule,
   getDefaultDocumentListSort,
+  getDocumentAttachmentIds,
   getDocumentExcerpt,
   getDocumentSearchText,
   getDocumentTitle,

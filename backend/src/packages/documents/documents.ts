@@ -5,11 +5,18 @@ import { TrashPurgeRule } from "./libs/constants/constants";
 import { DocumentTrashPurger } from "./libs/packages/trash-purger/trash-purger";
 import { database } from "~/libs/packages/database/database";
 import { sessionPlugin } from "~/packages/auth/auth";
+import { attachmentStorage } from "~/packages/document-attachments/document-attachments";
 import { spaceAccessService, spaceRepository } from "~/packages/spaces/spaces";
 
 const documentRepository = new DocumentRepository(database.client);
+// A purged document's attachment files go after its commit (ADR-0022,
+// decision 6); the storage is the attachments package's.
+const deleteAttachmentFile = async (key: string): Promise<void> => {
+  await attachmentStorage.delete(key);
+};
 const documentService = new DocumentService({
   database,
+  deleteAttachmentFile,
   documentRepository,
   spaceAccessService,
   spaceRepository,
@@ -23,6 +30,7 @@ const documentController = new DocumentController({
 // 30 days in Trash is the process's job, not the module's.
 const documentTrashPurger = new DocumentTrashPurger({
   batchSize: TrashPurgeRule.BATCH_SIZE,
+  deleteAttachmentFile,
   documentRepository,
   interval: TrashPurgeRule.INTERVAL,
 });
