@@ -4,6 +4,7 @@ import {
   type NotificationListResponseDto,
 } from "@shared/index";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import {
   notificationReadAction,
   notificationsListAction,
@@ -129,9 +130,16 @@ const useNotificationList = ({ onCount }: Options): UseNotificationList => {
 
     const current = epoch.current;
 
-    void notificationsListAction().then((result) => {
-      applyFirstPage(result, current, true);
-    });
+    void notificationsListAction()
+      .then((result) => {
+        applyFirstPage(result, current, true);
+      })
+      .catch(() => {
+        // A rejected action is an error like a refused one.
+        if (current === epoch.current) {
+          setState({ status: "error", message: GENERIC_ERROR_MESSAGE });
+        }
+      });
 
     return (): void => {
       epoch.current += 1;
@@ -158,39 +166,47 @@ const useNotificationList = ({ onCount }: Options): UseNotificationList => {
     const current = epoch.current;
     const { nextCursor } = state;
 
-    void notificationsListAction(nextCursor).then((result) => {
-      if (current !== epoch.current) {
-        return;
-      }
-
-      isLoadingOlderRef.current = false;
-      setIsLoadingOlder(false);
-
-      if (result.status === "error") {
-        say("error", result.message);
-
-        return;
-      }
-
-      setState((previous) => {
-        if (previous.status !== "ready") {
-          return previous;
+    void notificationsListAction(nextCursor)
+      .catch(
+        (): NotificationsActionResult<NotificationListResponseDto> => ({
+          status: "error",
+          reason: "error",
+          message: GENERIC_ERROR_MESSAGE,
+        }),
+      )
+      .then((result) => {
+        if (current !== epoch.current) {
+          return;
         }
 
-        const known = new Set(previous.items.map(({ id }) => id));
+        isLoadingOlderRef.current = false;
+        setIsLoadingOlder(false);
 
-        return {
-          ...previous,
-          items: [
-            ...previous.items,
-            ...result.data.items.filter(({ id }) => !known.has(id)),
-          ],
-          nextCursor: result.data.nextCursor,
-          unreadCount: result.data.unreadCount,
-        };
+        if (result.status === "error") {
+          say("error", result.message);
+
+          return;
+        }
+
+        setState((previous) => {
+          if (previous.status !== "ready") {
+            return previous;
+          }
+
+          const known = new Set(previous.items.map(({ id }) => id));
+
+          return {
+            ...previous,
+            items: [
+              ...previous.items,
+              ...result.data.items.filter(({ id }) => !known.has(id)),
+            ],
+            nextCursor: result.data.nextCursor,
+            unreadCount: result.data.unreadCount,
+          };
+        });
+        onCountRef.current(result.data.unreadCount);
       });
-      onCountRef.current(result.data.unreadCount);
-    });
   }, [say, state]);
 
   // A write is one request at a time. When the server accepted it (or says
@@ -229,6 +245,11 @@ const useNotificationList = ({ onCount }: Options): UseNotificationList => {
                 ? done
                 : "That notification is no longer available",
             );
+          }
+        })
+        .catch(() => {
+          if (current === epoch.current) {
+            say("error", GENERIC_ERROR_MESSAGE);
           }
         })
         .finally(() => {

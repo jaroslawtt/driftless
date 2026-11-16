@@ -518,6 +518,47 @@ describe("NotificationsBell: marking read", () => {
     });
   });
 
+  it("a rejected action is the generic error and frees the busy state", async () => {
+    await setCount(1);
+    mockList.mockResolvedValue(listAnswer([MENTION], 1) as never);
+    mockReadAll
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ status: "success", data: null } as never);
+
+    const dialog = await openPopover();
+
+    await within(dialog).findByText(/mentioned you/u);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Mark all as read" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Please try again.",
+    );
+    // Not stuck: a second try goes out.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Mark all as read" }),
+    );
+    await waitFor(() => {
+      expect(mockReadAll).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("a rejected first read shows the error with Try again", async () => {
+    await setCount(1);
+    mockList
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce(listAnswer([MENTION], 1) as never);
+
+    const dialog = await openPopover();
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Something went wrong. Please try again.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText(/mentioned you/u)).toBeVisible();
+  });
+
   it("a read row opens its target at once, with no request", async () => {
     await setCount(0);
     mockList.mockResolvedValue(listAnswer([SPACE], 0) as never);
