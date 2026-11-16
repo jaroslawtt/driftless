@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parse } from "./config.package";
+import { DEFAULT_ATTACHMENTS_DIR, parse } from "./config.package";
 
 const DATABASE_URL = "postgres://driftless:driftless@localhost:5432/driftless";
 const FRONTEND_ORIGIN = "http://localhost:3000";
@@ -20,6 +20,7 @@ const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
     success: true,
     config: {
       app: { port },
+      attachments: { dir: DEFAULT_ATTACHMENTS_DIR },
       collaboration: { frontendOrigin: FRONTEND_ORIGIN },
       database: { url: DATABASE_URL },
       history: { restoreEnabled: false },
@@ -51,6 +52,7 @@ describe("config parse", () => {
       success: true,
       config: {
         app: { port: 3001 },
+        attachments: { dir: DEFAULT_ATTACHMENTS_DIR },
         collaboration: { frontendOrigin: FRONTEND_ORIGIN },
         database: { url },
         history: { restoreEnabled: false },

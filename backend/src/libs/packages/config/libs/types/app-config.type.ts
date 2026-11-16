@@ -1,4 +1,8 @@
 type AppConfig = {
+  attachments: {
+    // Where the files of attachments live (ADR-0022, decision 1).
+    dir: string;
+  };
   app: {
     port: number;
   };

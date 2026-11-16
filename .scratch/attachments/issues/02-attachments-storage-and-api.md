@@ -1,7 +1,7 @@
 # 02 — Вложения: хранилище на диске, таблица, маршруты, пределы, копирование (backend)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: claimed 2026-11-16T18:28Z
 Branch: attachments/02
 Blocked by: 01
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01

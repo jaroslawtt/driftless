@@ -1,5 +1,24 @@
 export { ApiPath } from "./libs/enums/enums";
 export {
+  ATTACHMENT_FILE_TYPE,
+  ATTACHMENT_IMAGE_TYPES,
+  ATTACHMENT_NAME_HEADER,
+  type AttachmentCopyRequestDto,
+  type AttachmentDto,
+  AttachmentErrorCode,
+  type AttachmentErrorCodeValue,
+  type AttachmentErrorResponseDto,
+  AttachmentKind,
+  type AttachmentKindValue,
+  AttachmentLimit,
+  type AttachmentListResponseDto,
+  AttachmentsApiPath,
+  attachmentCopyValidationSchema,
+  attachmentErrorValidationSchema,
+  attachmentListValidationSchema,
+  attachmentValidationSchema,
+} from "./packages/attachments/attachments";
+export {
   DocumentCommentErrorCode,
   DocumentCommentLimit,
   DocumentCommentStatus,
