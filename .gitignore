@@ -30,3 +30,6 @@ next-env.d.ts
 .idea/
 .vscode/
 e2e/**/results/
+
+# Local documents
+/diploma/
