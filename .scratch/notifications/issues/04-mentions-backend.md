@@ -1,7 +1,7 @@
 # 04 — Упоминания в комментариях (backend)
 
 Type: task
-Status: done 2026-11-16T17:30Z
+Status: done 2026-11-16T15:26Z
 PR: #155
 Branch: notifications/04
 Blocked by: 03
@@ -35,11 +35,17 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 ## Критерии приёмки
 
 - [x] Упоминание без доступа отвергнуто 422 с `code: "invalid-mention"`, тело комментария остаётся простым текстом.
+  - evidence: review pass · PR #155 · - - · 7169fae
 - [x] Упомянутый с отключённым `mention` и включённым `comment-reply` получает `comment-reply`.
+  - evidence: review pass · PR #155 · - - · 7169fae
 - [x] `mentionable` не отдаёт email; зритель его читает.
+  - evidence: review pass · PR #155 · - - · 7169fae
 - [x] `document-comments` не импортирует `notifications`.
+  - evidence: review pass · PR #155 · - - · 7169fae
 - [x] Миграция сгенерирована `db:generate`.
+  - evidence: review pass · PR #155 · - - · 7169fae
 - [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные.
+  - evidence: review pass · PR #155 · - - · 7169fae
 
 ## Результат
 
@@ -72,3 +78,5 @@ producers» в `CLAUDE.md`.
 `comment-reply` убрано; вычитаются все упомянутые, а не получившие `mention`;
 проверка доступа выключена; `addedMentionIds` равен всем новым id; совпадение по
 началу слова выключено; отображение 422 `code` выключено; автор не исключён.
+
+gate: VERIFIED — PR #155, merge-коммит 0ee32f3 (verify-04 с первого круга; мутанты M1, M3 и свой пойманы). Малый круг после проверки (7169fae): тест 429 на замороженных часах вместо реального времени, запись упоминаний и ответов — отдельные задачи (сбой упоминаний не теряет ответы), в CLAUDE.md — бэкенд и фронтенд выкатываются вместе; гейт fast на 7169fae зелёный (прогнан оркестратором). Не сделано (low): `mentionable` не находит слово после дефиса или апострофа («Anna-Maria», «O'Brien»).
