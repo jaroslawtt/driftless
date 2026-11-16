@@ -25,6 +25,8 @@ const MEMBER = {
   userId: USER_ID,
   email: "ada@example.com",
   role: "viewer",
+  directRole: "viewer",
+  space: null,
   joinedAt: "2026-09-25T10:00:00.000Z",
 };
 
@@ -84,7 +86,15 @@ const CASES = [
     // Когда участник присоединился, браузеру не нужно.
     data: {
       link: { token: LINK_TOKEN, role: "viewer" },
-      members: [{ userId: USER_ID, email: "ada@example.com", role: "viewer" }],
+      members: [
+        {
+          userId: USER_ID,
+          email: "ada@example.com",
+          role: "viewer",
+          directRole: "viewer",
+          space: null,
+        },
+      ],
     },
   },
   {
@@ -126,7 +136,13 @@ const CASES = [
       body: { role: "editor" },
     },
     answer: { ...MEMBER, role: "editor" },
-    data: { userId: USER_ID, email: "ada@example.com", role: "editor" },
+    data: {
+      userId: USER_ID,
+      email: "ada@example.com",
+      role: "editor",
+      directRole: "viewer",
+      space: null,
+    },
   },
   {
     name: "documentMemberDeleteAction",

@@ -494,35 +494,46 @@ const SharingPanel: FC<PanelProperties> = ({
         ) : (
           <ul className="flex flex-col gap-1.5">
             {members.map((member) => (
-              <li
-                key={member.userId}
-                className="flex min-w-0 items-center justify-between gap-2"
-              >
-                <span className="min-w-0 truncate" title={member.email}>
-                  {member.email}
-                </span>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <RoleSelect
-                    value={member.role}
-                    label={`Role of ${member.email}`}
-                    isInert={isSaving}
-                    onChange={(role) => {
-                      onMemberRoleChange(member, role);
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-label={`Remove ${member.email}`}
-                    aria-disabled={isSaving}
-                    className={SMALL_BUTTON_CLASS}
-                    onClick={(event) => {
-                      onMemberRemove(member, event.currentTarget);
-                    }}
-                  >
-                    Remove
-                  </Button>
+              <li key={member.userId} className="flex min-w-0 flex-col gap-0.5">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="min-w-0 truncate" title={member.email}>
+                    {member.email}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <RoleSelect
+                      value={member.role}
+                      label={`Role of ${member.email}`}
+                      isInert={isSaving}
+                      onChange={(role) => {
+                        onMemberRoleChange(member, role);
+                      }}
+                    />
+                    {member.directRole !== null && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label={`Remove ${member.email}`}
+                        aria-disabled={isSaving}
+                        className={SMALL_BUTTON_CLASS}
+                        onClick={(event) => {
+                          onMemberRemove(member, event.currentTarget);
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    )}
+                  </div>
                 </div>
+                {member.space !== null && (
+                  <p className="text-[12px] wrap-break-word text-muted-foreground">
+                    <span className="font-medium text-foreground-600">
+                      Via {member.space.name}
+                    </span>
+                    {member.directRole === null
+                      ? ". Access comes from the space; remove them there."
+                      : ". Remove takes away only the role given here; they keep the space's."}
+                  </p>
+                )}
               </li>
             ))}
           </ul>

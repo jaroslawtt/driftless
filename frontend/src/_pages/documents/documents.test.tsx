@@ -112,6 +112,12 @@ vi.mock("~/packages/spaces/spaces", () => ({
   spaceFolderDeleteAction: vi.fn(),
   spaceFolderRenameAction: vi.fn(),
   spaceRenameAction: vi.fn(),
+  spaceSharingGetAction: vi.fn(() =>
+    Promise.resolve({
+      status: "success" as const,
+      data: { link: null, members: [] },
+    }),
+  ),
 }));
 
 // Действие выхода ходит в backend и удаляет cookie — здесь проверяется только,
@@ -234,7 +240,7 @@ type TestSpace = {
   name: string;
   createdAt: string;
   updatedAt: string;
-  access: "owner";
+  access: "editor" | "owner" | "viewer";
   owner: { fullName: string };
   folders: {
     id: string;
@@ -5647,6 +5653,7 @@ describe("DocumentsPage: строка «New document» в таблице (docume
 describe("пространства: раздел, экран места, «Move to…»", () => {
   const SPACE_ID = "11111111-1111-4111-8111-111111111111";
   const OTHER_SPACE_ID = "33333333-1111-4111-8111-111111111111";
+  const INVITED_SPACE_ID = "44444444-1111-4111-8111-111111111111";
   const FOLDER_ID = "21111111-1111-4111-8111-111111111111";
   const NOW_ISO = TEST_NOW.toISOString();
   const getOwnedId = (index: number): string => {
@@ -5672,6 +5679,16 @@ describe("пространства: раздел, экран места, «Move 
       updatedAt: NOW_ISO,
       access: "owner",
       owner: { fullName: "Ada Lovelace" },
+      folders: [],
+    },
+    // Пространство, куда пользователя пригласили (spaces/05).
+    {
+      id: INVITED_SPACE_ID,
+      name: "Grace's plans",
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+      access: "editor",
+      owner: { fullName: "Grace Hopper" },
       folders: [],
     },
   ];
@@ -5788,6 +5805,52 @@ describe("пространства: раздел, экран места, «Move 
     );
     expect(
       within(nav).getByRole("button", { name: "New space" }),
+    ).toBeInTheDocument();
+  });
+
+  it("чужое пространство в «Spaces»: ссылка с именем владельца в title, без меню; в «Move to…» его нет", async () => {
+    await render_({ view: "table" });
+
+    const nav = screen.getByRole("navigation", { name: "Spaces" });
+
+    expect(
+      within(nav).getByRole("link", { name: "Grace's plans" }),
+    ).toHaveAttribute("title", "Grace's plans · shared by Grace Hopper");
+    expect(
+      within(nav).queryByRole("button", {
+        name: "More options for Grace's plans",
+      }),
+    ).toBeNull();
+    expect(
+      within(nav).getByRole("button", { name: "More options for Plans" }),
+    ).toBeInTheDocument();
+
+    selectRows(["Document 2"]);
+
+    const dialog = await openDialog();
+
+    expect(
+      within(dialog).queryByRole("radio", { name: "Grace's plans" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("radio", { name: "Plans" }),
+    ).toBeInTheDocument();
+  });
+
+  it("экран своего пространства: кнопка Share; экран чужого — без неё, с владельцем и ролью", async () => {
+    await render_({ space: SPACE_ID });
+
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+
+    cleanup();
+    await render_({ space: INVITED_SPACE_ID });
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Grace's plans" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(
+      screen.getByText(/Shared by Grace Hopper, can edit/),
     ).toBeInTheDocument();
   });
 

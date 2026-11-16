@@ -3,6 +3,7 @@
 // is gone (404); `forbidden` a document the caller is only a member of (403);
 // the 409 codes of the server each have a reason of their own (`space-limit`,
 // `folder-limit`, `document-limit`, `space-not-empty`, `document-in-trash`);
+// `member-limit` a join past the space's member limit;
 // `invalid` a body or id the schema or the backend refuses (413, 422);
 // `error` anything else; `unreachable` a call that never reached the backend,
 // whose outcome is unknown.
@@ -13,6 +14,7 @@ type SpacesFailure =
   | "folder-limit"
   | "forbidden"
   | "invalid"
+  | "member-limit"
   | "not-found"
   | "space-limit"
   | "space-not-empty"

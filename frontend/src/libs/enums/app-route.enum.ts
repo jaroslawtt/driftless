@@ -9,6 +9,9 @@ const AppRoute = {
   // A document's share link (ADR-0008): opening it makes the signed-in user
   // a member and leads to the document. A pattern, like DOCUMENT.
   SHARE: "/share/:token",
+  // A space's share link (ADR-0020, decision 4): opening it makes the
+  // signed-in user a member of the space and leads to its screen.
+  SPACE_INVITE: "/space-invite/:token",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
   // A route handler, not a page: deletes a session cookie the backend has
@@ -37,6 +40,7 @@ const APP_ROUTE_ACCESS = {
   // document pattern ever changes shape.
   [AppRoute.NEW_DOCUMENT]: RouteAccess.SIGNED_IN,
   [AppRoute.SHARE]: RouteAccess.SIGNED_IN,
+  [AppRoute.SPACE_INVITE]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
 } as const;

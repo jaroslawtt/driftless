@@ -37,7 +37,9 @@ const getPlaceValue = ({ spaceId, folderId }: DocumentPlace): string => {
 };
 
 // The places the "Move to…" dialog lists for a search text: "No space" and
-// then each space followed by its folders, the user's own only (ADR-0020).
+// then each space followed by its folders, the user's own only (ADR-0020):
+// a space the user was invited to is in the list GET /spaces answers, and a
+// member may not move documents into it.
 // A text keeps the places whose name contains it, case-insensitively; a
 // space that does not match but has a matching folder stays, with only the
 // matching folders, and a matching space keeps all its folders. "No space"
@@ -54,6 +56,10 @@ const getMovePlaces = (
   }
 
   for (const space of spaces) {
+    if (space.access !== "owner") {
+      continue;
+    }
+
     const isSpaceMatch = text === "" || matches(space.name, text);
     const folders = isSpaceMatch
       ? space.folders

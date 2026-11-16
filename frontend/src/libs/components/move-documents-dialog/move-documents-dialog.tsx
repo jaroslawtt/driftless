@@ -1,6 +1,6 @@
 "use client";
 import { type SpaceDto } from "@shared/index";
-import { type FC, useId, useMemo, useState } from "react";
+import { type FC, useEffect, useId, useMemo, useState } from "react";
 import { Icon } from "../icon/icon";
 import {
   Button,
@@ -20,6 +20,7 @@ import {
   type DocumentPlace,
   type MoveDocumentTarget,
 } from "~/libs/types/types";
+import { spaceSharingGetAction } from "~/packages/spaces/spaces";
 
 type Properties = {
   isOpen: boolean;
@@ -58,6 +59,61 @@ const getCurrentValue = (
   return values.size === 1 ? ([...values][0] ?? null) : null;
 };
 
+// How many people a space has besides its owner, as far as the dialog has
+// read it: not yet (`undefined`), a count, or unknown (the read failed).
+type MemberCounts = Readonly<Record<string, null | number>>;
+
+const getSourceSpaces = (
+  documents: readonly MoveDocumentTarget[],
+): { id: string; name: string }[] => {
+  const sources = new Map<string, string>();
+
+  for (const { space } of documents) {
+    if (space !== null) {
+      sources.set(space.id, space.name);
+    }
+  }
+
+  return [...sources].map(([id, name]) => ({ id, name }));
+};
+
+// Taking a document out of a space, or into another one, ends the access its
+// members had through the source space, except what was shared with them
+// separately (ADR-0020, decision 1). The warning is shown before the request,
+// from `GET /spaces/:id/sharing` of each source space; a source whose members
+// could not be read gets a cautious line instead of silence.
+const getMoveWarnings = (
+  sources: readonly { id: string; name: string }[],
+  counts: MemberCounts,
+  target: DocumentPlace | null,
+): string[] => {
+  if (target === null) {
+    return [];
+  }
+
+  const warnings: string[] = [];
+
+  for (const { id, name } of sources) {
+    if (id === target.spaceId || !(id in counts)) {
+      continue;
+    }
+
+    const count = counts[id];
+
+    if (count === null) {
+      warnings.push(
+        `Couldn't check who has access to “${name}”. People who do may lose access to the moved documents, except those shared with them separately.`,
+      );
+    } else if (count !== undefined && count > 0) {
+      warnings.push(
+        `${count === 1 ? "1 person has" : `${count} people have`} access to “${name}” and will lose access to the moved documents, except those shared with them separately.`,
+      );
+    }
+  }
+
+  return warnings;
+};
+
 const MoveForm: FC<FormProperties> = ({
   documents,
   spaces,
@@ -72,6 +128,42 @@ const MoveForm: FC<FormProperties> = ({
   const all = useMemo(() => getMovePlaces(spaces, ""), [spaces]);
   const current = getCurrentValue(documents);
   const target = all.find(({ value }) => value === selected)?.place ?? null;
+  const sources = getSourceSpaces(documents);
+  // The parent may hand a new array every render; the effect follows the ids.
+  const sourceKey = sources.map(({ id }) => id).join(",");
+  const [counts, setCounts] = useState<MemberCounts>({});
+  const warnings = getMoveWarnings(sources, counts, target);
+  const ownedCount = spaces.filter(({ access }) => access === "owner").length;
+
+  // Reads the members of each source space once, when the dialog opens: the
+  // owner may be warned before choosing, and a failed read is a line of its
+  // own, not an empty answer.
+  useEffect(() => {
+    let isCurrent = true;
+
+    for (const id of sourceKey === "" ? [] : sourceKey.split(",")) {
+      void spaceSharingGetAction(id).then(
+        (result) => {
+          if (isCurrent) {
+            setCounts((current) => ({
+              ...current,
+              [id]:
+                result.status === "success" ? result.data.members.length : null,
+            }));
+          }
+        },
+        () => {
+          if (isCurrent) {
+            setCounts((current) => ({ ...current, [id]: null }));
+          }
+        },
+      );
+    }
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [sourceKey]);
 
   return (
     <>
@@ -152,7 +244,17 @@ const MoveForm: FC<FormProperties> = ({
             })}
           </RadioGroup>
         )}
-        {spaces.length === 0 && (
+        {warnings.length > 0 && (
+          <div
+            role="status"
+            className="flex flex-col gap-1 rounded-md border border-callout-warning-border bg-callout-warning px-3 py-2 text-[12.5px]"
+          >
+            {warnings.map((warning) => (
+              <p key={warning}>{warning}</p>
+            ))}
+          </div>
+        )}
+        {ownedCount === 0 && (
           <p className="text-[12.5px] text-muted-foreground">
             You have no spaces yet. Create one with &ldquo;New space&rdquo; in
             the sidebar.

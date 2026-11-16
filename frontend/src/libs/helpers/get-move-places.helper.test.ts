@@ -86,4 +86,21 @@ describe("getMovePlaces", () => {
       expect(getPlaceValue(place)).toBe(value);
     }
   });
+
+  it("пространство, куда пользователя пригласили, не предлагается", () => {
+    const invited: SpaceDto = {
+      ...(SPACES[0] as SpaceDto),
+      id: "s9",
+      name: "Shared plans",
+      access: "editor",
+      owner: { fullName: "Grace Hopper" },
+    };
+
+    expect(
+      getMovePlaces([...SPACES, invited], "").map(({ label }) => label),
+    ).not.toContain("Shared plans");
+    expect(getMovePlaces([invited], "").map(({ label }) => label)).toEqual([
+      "No space",
+    ]);
+  });
 });

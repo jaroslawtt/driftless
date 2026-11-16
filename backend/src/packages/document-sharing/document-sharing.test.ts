@@ -754,12 +754,16 @@ describe("owner-only sharing routes", () => {
         userId: editor.id,
         email: editor.email,
         role: "editor",
+        directRole: "editor",
+        space: null,
         joinedAt: expect.any(String),
       },
       {
         userId: viewer.id,
         email: viewer.email,
         role: "viewer",
+        directRole: "viewer",
+        space: null,
         joinedAt: expect.any(String),
       },
     ]);
@@ -918,6 +922,8 @@ describe("owner-only sharing routes", () => {
       userId: viewer.id,
       email: viewer.email,
       role: "editor",
+      directRole: "editor",
+      space: null,
       joinedAt: expect.any(String),
     });
     expectSchema(documentMemberResponseValidationSchema, member);
@@ -1052,9 +1058,12 @@ describe("DocumentSharingService and its access listener (ticket collaboration/0
         join: async () => null,
         replaceToken: async () => null,
         updateMemberRole: async ({ role, userId }) => ({
+          directRole: role,
           email: "member@example.com",
           joinedAt: new Date(),
           role,
+          spaceId: null,
+          spaceName: null,
           userId,
         }),
         upsertLink: async (link) => link,

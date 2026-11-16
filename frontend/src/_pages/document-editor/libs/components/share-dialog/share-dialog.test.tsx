@@ -71,11 +71,15 @@ const ADA = {
   userId: "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b",
   email: "ada@example.com",
   role: "viewer",
+  directRole: "viewer",
+  space: null,
 } as const;
 const ALAN = {
   userId: "11111111-1111-4111-8111-111111111111",
   email: "alan@example.com",
   role: "editor",
+  directRole: "editor",
+  space: null,
 } as const;
 
 const SHARED: DocumentSharing = {
@@ -838,5 +842,52 @@ describe("ShareDialog", () => {
 
     expect(shareLinkUpdateAction).toHaveBeenCalledTimes(2);
     expect(trigger).toHaveTextContent("Can edit");
+  });
+
+  it("участник с ролью из пространства: «Via <space>», Remove только при прямой роли", async () => {
+    vi.mocked(documentSharingGetAction).mockResolvedValue({
+      status: "success",
+      data: {
+        link: null,
+        members: [
+          {
+            userId: "aaaaaaaa-1111-4111-8111-111111111111",
+            email: "bob@example.com",
+            role: "viewer",
+            directRole: null,
+            space: {
+              id: "bbbbbbbb-1111-4111-8111-111111111111",
+              name: "Plans",
+            },
+          },
+          {
+            userId: "cccccccc-1111-4111-8111-111111111111",
+            email: "eve@example.com",
+            role: "editor",
+            directRole: "editor",
+            space: {
+              id: "bbbbbbbb-1111-4111-8111-111111111111",
+              name: "Plans",
+            },
+          },
+        ],
+      },
+    });
+
+    const dialog = await renderOpen();
+
+    expect(within(dialog).getAllByText("Via Plans")).toHaveLength(2);
+    expect(
+      within(dialog).getByText(/Access comes from the space/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Remove takes away only the role given here/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Remove bob@example.com" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Remove eve@example.com" }),
+    ).toBeInTheDocument();
   });
 });

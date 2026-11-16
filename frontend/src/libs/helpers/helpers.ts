@@ -23,6 +23,7 @@ export {
 } from "./get-relative-time-label.helper";
 export { getSafeNextPath } from "./get-safe-next-path.helper";
 export { getSharePath } from "./get-share-path.helper";
+export { getSpaceInvitePath } from "./get-space-invite-path.helper";
 export { getSpacePath } from "./get-space-path.helper";
 export { getTrashPurgeDays } from "./get-trash-purge-days.helper";
 export { isActionError } from "./is-action-error.helper";

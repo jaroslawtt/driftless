@@ -8,5 +8,6 @@ export { SectionHeading } from "./section-heading/section-heading";
 export { SIDEBAR_SEARCH_INPUT_ID } from "./sidebar-search/sidebar-search";
 export { SignOutButton } from "./sign-out-button/sign-out-button";
 export { SignOutForm } from "./sign-out-form/sign-out-form";
+export { SpaceShareDialog } from "./space-share-dialog/space-share-dialog";
 export { SpacesNav } from "./spaces-nav/spaces-nav";
 export { UserMenu } from "./user-menu/user-menu";

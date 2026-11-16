@@ -8,6 +8,7 @@ import {
 } from "./libs/types/types";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 import { documentModel } from "~/packages/documents/document.model";
+import { spaceModel } from "~/packages/spaces/space.model";
 import { userModel } from "~/packages/users/user.model";
 
 type Member = {
@@ -41,24 +42,42 @@ class DocumentSharingRepository {
   }
 
   // The members in the order they joined; the primary key
-  // (document_id, user_id) finds them.
+  // (document_id, user_id) finds them. A member of the document's space
+  // carries the space (`space`), the source of the role besides `directRole`
+  // (ADR-0020, decision 1).
   public async findMembers(
     documentId: string,
   ): Promise<DocumentMemberObject[]> {
-    return await this.client
-      .select({
-        userId: documentMemberModel.userId,
-        email: userModel.email,
-        role: documentMemberModel.role,
-        joinedAt: documentMemberModel.createdAt,
-      })
-      .from(documentMemberModel)
-      .innerJoin(userModel, eq(userModel.id, documentMemberModel.userId))
+    return await this.selectMembers()
       .where(eq(documentMemberModel.documentId, documentId))
       .orderBy(
         asc(documentMemberModel.createdAt),
         asc(documentMemberModel.userId),
       );
+  }
+
+  private selectMembers() {
+    return this.client
+      .select({
+        userId: documentMemberModel.userId,
+        email: userModel.email,
+        role: documentMemberModel.role,
+        directRole: documentMemberModel.directRole,
+        spaceId: sql<
+          null | string
+        >`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.id} end`,
+        spaceName: sql<
+          null | string
+        >`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.name} end`,
+        joinedAt: documentMemberModel.createdAt,
+      })
+      .from(documentMemberModel)
+      .innerJoin(userModel, eq(userModel.id, documentMemberModel.userId))
+      .leftJoin(
+        documentModel,
+        eq(documentModel.id, documentMemberModel.documentId),
+      )
+      .leftJoin(spaceModel, eq(spaceModel.id, documentModel.spaceId));
   }
 
   // Creates the link with `token`, or changes the role of the one there
@@ -133,14 +152,20 @@ class DocumentSharingRepository {
           eq(userModel.id, documentMemberModel.userId),
         ),
       )
-      .returning({
-        userId: documentMemberModel.userId,
-        email: userModel.email,
-        role: documentMemberModel.role,
-        joinedAt: documentMemberModel.createdAt,
-      });
+      .returning({ userId: documentMemberModel.userId });
 
-    return row ?? null;
+    if (row === undefined) {
+      return null;
+    }
+
+    const [member] = await this.selectMembers().where(
+      and(
+        eq(documentMemberModel.documentId, documentId),
+        eq(documentMemberModel.userId, userId),
+      ),
+    );
+
+    return member ?? null;
   }
 
   // Clears the member's direct role (ADR-0020, decision 1). A member of the
