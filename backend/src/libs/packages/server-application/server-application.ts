@@ -13,6 +13,7 @@ import {
 } from "~/packages/document-sharing/document-sharing";
 import { documentVersionController } from "~/packages/document-versions/document-versions";
 import { documentController } from "~/packages/documents/documents";
+import { notificationController } from "~/packages/notifications/notifications";
 import { spaceController, spaceLinkController } from "~/packages/spaces/spaces";
 
 const serverApp = new ServerApplication({
@@ -30,6 +31,8 @@ const serverApp = new ServerApplication({
       documentVersionController,
       documentCommentController,
     ],
+    // The caller's notifications and preferences (ADR-0021).
+    [ApiPath.NOTIFICATIONS]: notificationController,
     [ApiPath.SHARE_LINKS]: shareLinkController,
     // The owner's spaces and folders (ADR-0020).
     [ApiPath.SPACES]: spaceController,
