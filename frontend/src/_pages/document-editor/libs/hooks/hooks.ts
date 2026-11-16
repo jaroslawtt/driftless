@@ -1,3 +1,4 @@
 export { useSaveAsCopy } from "./use-save-as-copy.hook";
 export { useDocumentVersionHistory } from "./use-document-version-history.hook";
 export { useDocumentComments } from "./use-document-comments.hook";
+export { useMentionCandidates } from "./use-mention-candidates.hook";

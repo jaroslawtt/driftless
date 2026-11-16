@@ -6,6 +6,7 @@ import {
   type DocumentCommentsContext,
   useDocumentCommentsContext,
 } from "./document-comments-provider";
+import { getSentMessage } from "./get-comment-failure-message.helper";
 import {
   Button,
   Sheet,
@@ -186,7 +187,7 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
                     submitLabel="Comment"
                     pendingLabel="Sending…"
                     hasRequestId
-                    onSubmit={async (body, requestId) => {
+                    onSubmit={async (body, requestId, mentions) => {
                       const generation = comments.getGeneration();
 
                       if (generation === null) {
@@ -203,6 +204,7 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
                         anchor: newThread.anchor,
                         quote: newThread.quote,
                         body,
+                        mentions,
                       });
 
                       if (result.status === "success") {
@@ -211,8 +213,11 @@ const CommentsPanelContent: FC<ContentProperties> = ({ comments, isSheet }) => {
 
                       return result;
                     }}
-                    onSent={() => {
-                      announce(setNotice, "Thread added.");
+                    onSent={(removed) => {
+                      announce(
+                        setNotice,
+                        getSentMessage("Thread added.", removed),
+                      );
                       comments.discardNewThread();
                     }}
                     onCancel={comments.discardNewThread}

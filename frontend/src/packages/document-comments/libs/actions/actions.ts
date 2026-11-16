@@ -8,3 +8,4 @@ export {
 export { documentCommentThreadCreateAction } from "./document-comment-thread-create.action";
 export { documentCommentThreadGetAction } from "./document-comment-thread-get.action";
 export { documentCommentsListAction } from "./document-comments-list.action";
+export { documentCommentsMentionableAction } from "./document-comments-mentionable.action";

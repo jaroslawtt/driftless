@@ -8,6 +8,7 @@ export {
   documentCommentReplyAction,
   documentCommentResolveAction,
   documentCommentsListAction,
+  documentCommentsMentionableAction,
   documentCommentThreadCreateAction,
   documentCommentThreadGetAction,
 } from "./libs/actions/actions";

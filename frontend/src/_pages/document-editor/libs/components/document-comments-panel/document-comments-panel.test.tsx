@@ -46,6 +46,7 @@ vi.mock("~/packages/document-comments/document-comments", () => ({
   documentCommentReplyAction: vi.fn(),
   documentCommentResolveAction: vi.fn(),
   documentCommentsListAction: vi.fn(),
+  documentCommentsMentionableAction: vi.fn(),
   documentCommentThreadCreateAction: vi.fn(),
   documentCommentThreadGetAction: vi.fn(),
 }));
@@ -801,7 +802,8 @@ describe("replies and edits", () => {
       DOCUMENT_ID,
       mineThread.id,
       mineThread.firstComment.id,
-      { body: "Fixed" },
+      // An edit always carries the current set of mentions.
+      { body: "Fixed", mentions: [] },
     );
     expect(screen.getByText("Fixed")).toBeVisible();
     expect(setHasUnsentCommentText).toHaveBeenLastCalledWith(false);

@@ -10,6 +10,7 @@ import {
 import { documentCommentThreadCreateAction } from "./document-comment-thread-create.action";
 import { documentCommentThreadGetAction } from "./document-comment-thread-get.action";
 import { documentCommentsListAction } from "./document-comments-list.action";
+import { documentCommentsMentionableAction } from "./document-comments-mentionable.action";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -315,5 +316,143 @@ describe("document comment actions", () => {
     await expect(
       documentCommentThreadGetAction(DOCUMENT_ID, THREAD_ID),
     ).rejects.toThrow("NEXT_REDIRECT /session-expired");
+  });
+
+  describe("mentions", () => {
+    const ALAN_ID = "22222222-2222-4222-8222-222222222222";
+
+    it("reads the people an @ may name, with q as one query value", async () => {
+      const fetchMock = stubFetch(200, {
+        items: [{ id: ALAN_ID, fullName: "Alan Turing" }],
+      });
+
+      const result = await documentCommentsMentionableAction(
+        DOCUMENT_ID,
+        "Al&x=1 é",
+      );
+
+      expect(getRequest(fetchMock)).toMatchObject({
+        url: `http://localhost:3001/documents/${DOCUMENT_ID}/mentionable?q=Al%26x%3D1+%C3%A9`,
+        method: "GET",
+      });
+      expect(result).toEqual({
+        status: "success",
+        data: { items: [{ id: ALAN_ID, fullName: "Alan Turing" }] },
+      });
+    });
+
+    it("refuses a bad id or a bad q without a request", async () => {
+      const fetchMock = stubFetch(200, { items: [] });
+
+      expect(
+        await documentCommentsMentionableAction("not-a-uuid", ""),
+      ).toMatchObject({ status: "error", reason: "invalid" });
+      expect(
+        await documentCommentsMentionableAction(DOCUMENT_ID, "a".repeat(101)),
+      ).toMatchObject({ status: "error", reason: "invalid" });
+      expect(
+        await documentCommentsMentionableAction(DOCUMENT_ID, "a\nb"),
+      ).toMatchObject({ status: "error", reason: "invalid" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps an email out of the answer: an extra field is an error", async () => {
+      stubFetch(200, {
+        items: [{ id: ALAN_ID, fullName: "Alan", email: "a@b.c" }],
+      });
+
+      expect(
+        await documentCommentsMentionableAction(DOCUMENT_ID, ""),
+      ).toMatchObject({ status: "error", reason: "error" });
+    });
+
+    it("hands on the seconds of a 429's Retry-After", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() =>
+          Promise.resolve(
+            Response.json(
+              { message: "Too many requests" },
+              { status: 429, headers: { "Retry-After": "1" } },
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        await documentCommentsMentionableAction(DOCUMENT_ID, "a"),
+      ).toMatchObject({
+        status: "error",
+        reason: "rate-limited",
+        retryAfterSeconds: 1,
+      });
+    });
+
+    it("sends the mentions of a thread, a reply and an edit", async () => {
+      const mentions = [{ userId: ALAN_ID, start: 0, end: 5 }];
+
+      const created = stubFetch(201, DETAIL);
+
+      await documentCommentThreadCreateAction(DOCUMENT_ID, {
+        ...createPayload,
+        body: "@Alan hi",
+        mentions,
+      });
+      expect(getRequest(created).body).toMatchObject({ mentions });
+
+      const replied = stubFetch(201, DETAIL);
+
+      await documentCommentReplyAction(DOCUMENT_ID, THREAD_ID, {
+        requestId: REQUEST_ID,
+        body: "@Alan hi",
+        mentions,
+      });
+      expect(getRequest(replied).body).toMatchObject({ mentions });
+
+      const edited = stubFetch(200, DETAIL);
+
+      await documentCommentEditAction(DOCUMENT_ID, THREAD_ID, COMMENT_ID, {
+        body: "@Alan hi",
+        mentions,
+      });
+      expect(getRequest(edited).body).toEqual({
+        body: "@Alan hi",
+        mentions,
+      });
+    });
+
+    it("refuses mentions outside the body before any request", async () => {
+      const fetchMock = stubFetch(200, DETAIL);
+
+      expect(
+        await documentCommentEditAction(DOCUMENT_ID, THREAD_ID, COMMENT_ID, {
+          body: "hi",
+          mentions: [{ userId: ALAN_ID, start: 0, end: 9 }],
+        }),
+      ).toMatchObject({ status: "error", reason: "invalid" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("names a 422 invalid-mention by its code, not as a plain invalid", async () => {
+      stubFetch(422, {
+        code: "invalid-mention",
+        message: "Not everyone you mentioned can see this document",
+      });
+
+      expect(
+        await documentCommentReplyAction(DOCUMENT_ID, THREAD_ID, {
+          requestId: REQUEST_ID,
+          body: "hi",
+        }),
+      ).toMatchObject({ status: "error", reason: "invalid-mention" });
+
+      stubFetch(422, { message: "Invalid comment" });
+      expect(
+        await documentCommentReplyAction(DOCUMENT_ID, THREAD_ID, {
+          requestId: REQUEST_ID,
+          body: "hi",
+        }),
+      ).toMatchObject({ status: "error", reason: "invalid" });
+    });
   });
 });
