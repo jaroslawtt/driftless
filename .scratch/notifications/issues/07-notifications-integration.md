@@ -3,21 +3,20 @@
 Type: task
 Status: open 2026-11-16T00:00Z
 Branch: notifications/07
-Blocked by: 04, 05, 06
+Blocked by: 03, 05, 06
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
 
 ## Суть
 
-Проверить эпик целиком на отдельном процессе backend и в браузере: производители, приватность, опрос, упоминания и почта.
+Проверить эпик целиком на отдельном процессе backend и в браузере: производители, приватность, опрос и упоминания.
 
 ## Срез работ
 
-1. `backend/src/packages/notifications/notifications-process.test.ts`: отдельный процесс backend на `driftless_test` (образец `collaboration-comments-process.test.ts`, HTTP и y-websocket клиенты): упоминание и ответ другому участнику, вход по ссылкам документа и пространства, восстановление версии (строгий режим), счётчик и список; потеря доступа, Trash, purge, удаление из пространства убирают элемент; ни название, ни текст чужого документа не в ответе; настройка отключает тип; слияние ответов; очистка.
-2. Тот же тест с фейковым SMTP-приёмником (TCP-сокет, без Mailpit в CI): письмо уходит по непрочитанному, не уходит по прочитанному; в письме нет текста комментария.
-3. `e2e/notifications/` (`playwright.config.ts`, `global-teardown.ts`, `notifications.e2e.ts`) по образцу `e2e/spaces/` и `e2e/comments/`: порты 3100/3101, пользователи с префиксом `e2e-notifications-<tag>-`, удаление в `backend/src/scripts/e2e-notifications-database.ts`, снимки в `e2e/notifications/results/` (в `.gitignore`). Сценарий: владелец и зритель, зритель без открытого документа видит колокол с числом после упоминания и ответа, открывает, число падает; повышение роли; потеря доступа убирает элемент.
-4. Скрипт `e2e:notifications` в корневом `package.json`.
-5. Замер: опрос `GET /notifications/unread-count` и список на пользователе с 500 уведомлениями (`bench:notifications`, строки с меткой, удаляются в конце); результат записать в тикет.
-6. `CLAUDE.md`: «Verification of notifications».
+1. `backend/src/packages/notifications/notifications-process.test.ts`: отдельный процесс backend на `driftless_test` (образец `collaboration-comments-process.test.ts`, HTTP и y-websocket клиенты): упоминание и ответ другому участнику, вход по ссылкам документа и пространства (один `space-access` на вход), понижение роли без уведомления, восстановление версии (строгий режим), счётчик и список; потеря доступа, Trash, purge, удаление из пространства убирают элемент; ни название, ни текст чужого документа не в ответе; настройка отключает тип; слияние ответов; очистка.
+2. `e2e/notifications/` (`playwright.config.ts`, `global-teardown.ts`, `notifications.e2e.ts`) по образцу `e2e/spaces/` и `e2e/comments/`: порты 3100/3101, пользователи с префиксом `e2e-notifications-<tag>-`, удаление в `backend/src/scripts/e2e-notifications-database.ts`, снимки в `e2e/notifications/results/` (в `.gitignore`). Сценарий: владелец и зритель, зритель без открытого документа видит колокол с числом после упоминания и ответа, открывает, число падает; повышение роли; потеря доступа убирает элемент.
+3. Скрипт `e2e:notifications` в корневом `package.json`.
+4. Замер: опрос `GET /notifications/unread-count` и список на пользователе с 500 уведомлениями (`bench:notifications`, строки с меткой, удаляются в конце); результат записать в тикет.
+5. `CLAUDE.md`: «Verification of notifications».
 
 ## Где в коде
 

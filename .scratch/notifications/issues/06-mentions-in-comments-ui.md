@@ -1,9 +1,9 @@
-# 05 — Упоминания в панели комментариев (frontend)
+# 06 — Упоминания в панели комментариев (frontend)
 
 Type: task
 Status: open 2026-11-16T00:00Z
-Branch: notifications/05
-Blocked by: 03
+Branch: notifications/06
+Blocked by: 04
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
 
 ## Суть

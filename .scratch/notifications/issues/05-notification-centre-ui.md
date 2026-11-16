@@ -1,8 +1,8 @@
-# 04 — Центр уведомлений: колокол, поповер, опрос и настройки (frontend)
+# 05 — Центр уведомлений: колокол, поповер, опрос и настройки (frontend)
 
 Type: task
 Status: open 2026-11-16T00:00Z
-Branch: notifications/04
+Branch: notifications/05
 Blocked by: 02
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
 
@@ -16,7 +16,7 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 2. `NotificationsBell` рядом с `UserMenu` в `AppSidebar` (`aria-label` «Notifications, N unread», число скрыто при 0, `99+`), shadcn `Popover` со списком (новые сверху, «Load older», «Mark all as read»), загрузка, пусто, ошибка с «Try again». Клик по элементу отмечает прочитанным и ведёт на `/documents/<id>` или `/?space=<id>`.
 3. Опрос счётчика раз в 30 с на видимой вкладке, сразу при `visibilitychange` и при открытии поповера; ответы после закрытия, выхода или смены пользователя отбрасываются (эпоха, как в панели комментариев); без сети молча пропускается.
 4. Элементы по типам: «Ada mentioned you», «New reply from Ada», «You were given access (Can edit)», «You joined <space>», «<doc> was restored»; название берётся из ответа, элемент без названия не показывается.
-5. Настройки: раздел внутри поповера или диалог «Notification settings» (`Switch` по типу, «In app» и «Email», почта выключена по умолчанию), одно изменение за раз, `aria-disabled`, только ответ backend.
+5. Настройки: раздел внутри поповера или диалог «Notification settings» (`Switch` по типу, «In app»), одно изменение за раз, `aria-disabled`, только ответ backend.
 6. Страницы с боковой панелью, включая редактор, синхронизируются: `COMMENTS`-сообщение комнаты через `subscribeToComments` вызывает внеочередное чтение счётчика (без нового транспорта).
 7. `CLAUDE.md`: «Notification centre».
 
