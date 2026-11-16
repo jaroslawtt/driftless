@@ -1,7 +1,7 @@
 # 04 — Мост через Next: потоковая загрузка и скачивание с сессией (frontend)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: claimed 2026-11-16T21:52Z
 Branch: attachments/04
 Blocked by: 02
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
@@ -73,3 +73,17 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 - [ ] Запрос без сессии даёт 401 без редиректа.
 - [ ] Заголовки безопасности бэкенда доходят до браузера без изменений.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
+
+## Результат
+
+Реализовано по ADR: путь `/api/documents/<id>/attachments[/<id>]` исключён из `matcher`
+прокси (тест в `proxy.test.ts`), два route handler'а в `frontend/src/app/api/documents/`,
+логика в `frontend/src/packages/attachments/api/attachments-bridge.ts`, токен только через
+`requestApiStreamWithSession` пакета `session`. `uploadAttachment` на XHR, три серверных
+действия, CLAUDE.md обновлён.
+
+Решено без владельца: `credentials: "omit"` в потоковом `fetch` (иначе на 401 undici
+пытается повторить потоковое тело и падает сетевой ошибкой, скрывая 401); 5xx бэкенда
+превращаются в 502 без деталей, 499 при обрыве клиента; таймауты 10 мин на загрузку и
+30 с на заголовки скачивания. Next не отдаёт `Content-Length` потокового ответа браузеру
+(идёт `Transfer-Encoding: chunked`), остальные заголовки доходят без изменений.
