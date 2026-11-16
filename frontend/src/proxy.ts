@@ -24,8 +24,11 @@ export const config = {
   // Everything but Next's own assets and static files, named by extension so
   // that a route with a dot in it (a future /users/ada.lovelace) still goes
   // through the proxy. The route list itself lives in APP_ROUTE_ACCESS; the
-  // matcher must be a literal Next can read at build time.
+  // matcher must be a literal Next can read at build time. The attachment
+  // route handlers are left out too (ADR-0022, decision 2): running the proxy
+  // clones the request body and cuts an upload at 10 MB, so the handlers
+  // check the session themselves (a cookie, then a Bearer the backend checks).
   matcher: [
-    "/((?!_next/static|_next/image|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
+    "/((?!_next/static|_next/image|api/documents/[^/]+/attachments|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
   ],
 };

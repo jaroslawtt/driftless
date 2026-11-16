@@ -1024,6 +1024,54 @@ and 400 have no code. `Bun.serve`'s `maxRequestBodySize` is the file limit plus
 the rename and the commit leaves a file with no row, which ticket 06's sweeper
 collects.
 
+The Next bridge for attachments (ADR-0022, decision 2 and its spike; ticket
+attachments/04; `frontend/src/packages/attachments/`,
+`frontend/src/app/api/documents/[documentId]/attachments/`). The browser never
+calls the backend, and a server action cuts a body at 2 MB
+(`serverActions.bodySizeLimit`, **not raised**) and cannot answer with a file,
+so the bytes go through two route handlers, not a server action and not a
+signed URL (which would open the backend to the browser, put a signature into
+logs and `Referer`, and need CORS). `POST /api/documents/<documentId>/attachments`
+(`postAttachmentResponse`) streams `request.body` to the backend's upload with
+`duplex: "half"`, copying only `Content-Length` and `X-Attachment-Name`: the
+browser's `Cookie`, `Authorization` and every other header stay behind, and the
+Bearer comes from the session package's `requestApiStreamWithSession` (the only
+code that reads the cookie; it takes the `fetch` of `requestApiStream`, which
+sets `credentials: "omit"`, since on a 401 undici would otherwise retry a
+streamed body and fail with a network error that hides the 401). The backend
+compares `Content-Length` with the bytes it counts, so a body cut on the way is
+refused, not saved. `GET /api/documents/<documentId>/attachments/<attachmentId>`
+(`getAttachmentResponse`) returns the backend's response body unread and only
+`Content-Type`, `Content-Length`, `Content-Disposition`, `ETag`,
+`Cache-Control`, `X-Content-Type-Options` and `Content-Security-Policy`
+(unchanged, so `private, no-cache`); `If-None-Match` goes to the backend and a
+304 comes back with no body. Both ids are checked as UUIDs (404 with no backend
+call). A refusal (400, 403, 404, 409, 411, 413, 422, 429, 503) keeps its status
+and its small JSON `{ code?, message }`, a 429 its `Retry-After`; any other
+backend answer is a 502 and a timeout a 504, both with a fixed message that
+names no address; a client that leaves aborts the backend request through
+`request.signal` (and a client that stops reading cancels the backend body).
+No session, or a backend 401, is the handler's own 401 `{ status:
+"unauthorized" }`, no redirect and the cookie kept (as the unread-count route).
+**`proxy.ts`'s `matcher` excludes `api/documents/[^/]+/attachments`**: running the
+proxy clones the body and silently cuts an upload at 10 MB (or buffers it all
+with `proxyClientMaxBodySize`), so the handlers check the session themselves; a
+test in `proxy.test.ts` holds that the two paths do not match and the pages do.
+The tests run a real `node:http` server as the backend: 25 MiB reaches it whole
+(SHA-256, and the producer never runs more than 12 MiB ahead of it), the headers
+that must not leave and the ones that must, 304, 404, abort both ways. Browser
+side, `uploadAttachment({ documentId, file, onProgress, signal })` is an
+`XMLHttpRequest` (`fetch` has no upload progress) that sends the `File` itself
+and the percent-encoded name, never rejects, and settles with `created` (the
+answer checked with `attachmentValidationSchema`), `aborted` or `error` with a
+reason (`AttachmentsFailure`: `unauthorized`, `forbidden`, `not-found`,
+`rate-limited`, `refused` with the backend's `code`, `invalid`, `unreachable`,
+`error`; `getAttachmentFailure` is shared with the actions). The small calls
+are server actions through `requestAttachments` (as `requestDocumentVersions`):
+`attachmentsListAction`, `attachmentCopyAction`, `attachmentDeleteAction`.
+`getAttachmentUrl` builds the browser's address of the upload and of a file.
+Nothing draws an upload yet (the editor's insertion UI is ticket 05).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

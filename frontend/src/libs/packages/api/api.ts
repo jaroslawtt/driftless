@@ -4,4 +4,5 @@ export {
   getCollaborationUrl,
   requestApi,
   type RequestApiOptions,
+  requestApiStream,
 } from "./api.package";

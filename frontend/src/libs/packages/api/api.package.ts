@@ -120,6 +120,26 @@ const requestApi = async (
   }
 };
 
+/**
+ * A request whose body or answer is a stream (ADR-0022: attachments), which
+ * `requestApi` cannot carry because it serializes JSON and reads the answer
+ * whole. Returns the backend's response untouched, body unread; rejects when
+ * the backend cannot be reached or `init.signal` aborts. Like `requestApi` it
+ * runs on the Next server only, and the session package adds the token.
+ */
+const requestApiStream = async (
+  path: string,
+  init: RequestInit & { duplex?: "half" },
+): Promise<Response> => {
+  const baseUrl = process.env["API_BASE_URL"] ?? DEFAULT_API_BASE_URL;
+
+  // `credentials: "omit"`: on a 401 undici would otherwise try to repeat the
+  // request with credentials and fail ("expected non-null body source") when
+  // the body is a stream, hiding the 401 behind a network error. The bridge
+  // sends its own Authorization header, so nothing is lost.
+  return await fetch(`${baseUrl}${path}`, { credentials: "omit", ...init });
+};
+
 // COLLABORATION_URL: where the browser opens the collaboration websocket
 // (ADR-0010, decision 3) — a ws: or wss: URL with no path, query or
 // fragment, the backend's websocket origin; wss: only in production, where
@@ -180,4 +200,5 @@ export {
   getCollaborationUrl,
   requestApi,
   type RequestApiOptions,
+  requestApiStream,
 };

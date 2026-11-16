@@ -11,6 +11,7 @@ import {
   type ApiResponse,
   requestApi,
   type RequestApiOptions,
+  requestApiStream,
 } from "~/libs/packages/api/api";
 
 // The only module that reads, sets or deletes the session cookie and the only
@@ -150,6 +151,42 @@ const requestApiWithSessionOrUnauthorized = async (
 };
 
 /**
+ * A backend request on behalf of the signed-in user whose body or answer is
+ * a stream (ADR-0022, decision 2: attachments). Adds the Bearer header from
+ * the cookie and nothing else of the browser's request: the caller names the
+ * headers it passes on. No cookie, and a 401 from the backend (its body is
+ * cancelled), come back as `unauthorized`: a route handler answers 401 itself,
+ * with no redirect and no cookie deleted, since the browser's `fetch` or
+ * `XMLHttpRequest` would follow a redirect silently. The response is the
+ * backend's, body unread; a backend that cannot be reached, or an abort of
+ * `init.signal`, rejects.
+ */
+const requestApiStreamWithSession = async (
+  path: string,
+  init: RequestInit & { duplex?: "half" },
+): Promise<Response | { status: "unauthorized" }> => {
+  const token = await getSessionToken();
+
+  if (token === undefined) {
+    return { status: "unauthorized" };
+  }
+
+  const headers = new Headers(init.headers);
+
+  headers.set("authorization", `Bearer ${token}`);
+
+  const response = await requestApiStream(path, { ...init, headers });
+
+  if (response.status === HTTP_UNAUTHORIZED) {
+    await response.body?.cancel().catch(() => undefined);
+
+    return { status: "unauthorized" };
+  }
+
+  return response;
+};
+
+/**
  * Signs out: revokes the session in the backend and deletes the cookie. The
  * cookie goes whatever the backend answers — a 401 means the session is
  * already gone, and if the backend is unreachable the user still expects to
@@ -241,6 +278,7 @@ export {
   closeRejectedSession,
   endSession,
   hasSessionCookie,
+  requestApiStreamWithSession,
   requestApiWithSession,
   requestApiWithSessionOrUnauthorized,
   startSession,
