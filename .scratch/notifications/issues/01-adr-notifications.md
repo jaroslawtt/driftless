@@ -1,7 +1,8 @@
 # 01 — ADR: уведомления, канал доставки, упоминания (docs)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: done 2026-11-16T13:33Z
+PR: #147
 Branch: notifications/01
 Blocked by: —
 Source: запрос владельца 2026-11-16; ../spec.md
@@ -36,9 +37,13 @@ Source: запрос владельца 2026-11-16; ../spec.md
 ## Критерии приёмки
 
 - [x] ADR решает каждую из шести развилок спеки и называет принятый вариант и отвергнутые.
+  - evidence: review pass · PR #147 · - - · 4a898e21441add9fafb0fcdd6f82c8c1d2644f35
 - [x] Указаны имена столбцов, индексов, маршрутов и кодов отказа, достаточные для тикетов 02, 03, 04.
+  - evidence: review pass · PR #147 · - - · 4a898e21441add9fafb0fcdd6f82c8c1d2644f35
 - [x] Сказано, что почта вне эпика и её строит `account` после подтверждения email.
+  - evidence: review pass · PR #147 · - - · 4a898e21441add9fafb0fcdd6f82c8c1d2644f35
 - [x] Номер ADR взят свободный, в `spec.md` проставлена ссылка.
+  - evidence: review pass · PR #147 · - - · 4a898e21441add9fafb0fcdd6f82c8c1d2644f35
 
 ## Результат
 
@@ -111,3 +116,5 @@ old.role` на PostgreSQL 18.6 (`driftless_test`, временная табли�
 возвращает старую роль для существующей строки и `NULL` для вставленной.
 
 gate: `[gate] green (fast): lint typecheck test`, EXIT=0 (docs-only ветка, PR без CI).
+
+gate: VERIFIED — PR #147, merge-коммит ea346b9 (проверка verify-01, второй круг; первый круг REJECTED: 2 med, 6 low, исправлены в 4a898e2).
