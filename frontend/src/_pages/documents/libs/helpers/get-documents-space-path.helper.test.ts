@@ -17,6 +17,8 @@ const SPACES = [
     name: "Plans",
     createdAt: NOW,
     updatedAt: NOW,
+    access: "owner" as const,
+    owner: { fullName: "Ada Lovelace" },
     folders: [{ id: FOLDER, name: "Q4", createdAt: NOW, updatedAt: NOW }],
   },
 ];

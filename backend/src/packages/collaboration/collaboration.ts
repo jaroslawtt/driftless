@@ -28,6 +28,7 @@ import {
 } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { sessionService } from "~/packages/sessions/sessions";
+import { spaceAccessService } from "~/packages/spaces/spaces";
 
 // Real-time editing (ADR-0010): tickets, the websocket transport, the room
 // registry and the Yjs protocol. Collaboration depends on documents and
@@ -60,6 +61,8 @@ documentService.setLifecycleListener(collaborationRooms);
 // decision 3).
 documentCommentService.setChangeListener(collaborationRooms);
 documentSharingService.setAccessListener(collaborationRooms);
+// The same listener for roles that come from a space (ADR-0020, decision 1).
+spaceAccessService.setAccessListener(collaborationRooms);
 sessionService.setRevocationListener(collaborationRooms);
 
 const collaborationService = new CollaborationService({

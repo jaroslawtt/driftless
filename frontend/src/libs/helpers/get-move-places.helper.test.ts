@@ -17,6 +17,8 @@ const SPACES: SpaceDto[] = [
     name: "Plans",
     createdAt: NOW,
     updatedAt: NOW,
+    access: "owner",
+    owner: { fullName: "Ada Lovelace" },
     folders: [folder("f1", "Q4"), folder("f2", "Roadmap")],
   },
   {
@@ -24,6 +26,8 @@ const SPACES: SpaceDto[] = [
     name: "Notes",
     createdAt: NOW,
     updatedAt: NOW,
+    access: "owner",
+    owner: { fullName: "Ada Lovelace" },
     folders: [folder("f3", "Roadmap ideas")],
   },
 ];

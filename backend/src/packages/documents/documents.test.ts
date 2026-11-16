@@ -41,6 +41,7 @@ import {
   startTrashPurger,
 } from "~/packages/documents/libs/packages/trash-purger/trash-purger";
 import { SpaceRepository } from "~/packages/spaces/space.repository";
+import { spaceAccessService } from "~/packages/spaces/spaces";
 import { userModel } from "~/packages/users/user.model";
 
 // Response texts are a contract with the frontend: literals, so a silent
@@ -1268,7 +1269,7 @@ describe("GET /documents", () => {
     ): Promise<void> => {
       await database.client
         .insert(documentMemberModel)
-        .values({ documentId, userId: member.id, role });
+        .values({ documentId, directRole: role, userId: member.id, role });
     };
 
     const query = (parameters: Record<string, string>): string => {
@@ -3134,6 +3135,7 @@ describe("archive and Trash", () => {
     const service = new DocumentService({
       database,
       documentRepository: new DocumentRepository(database.client),
+      spaceAccessService,
       spaceRepository: new SpaceRepository(database.client),
     });
     const logged = spyOn(console, "error").mockImplementation(() => {});

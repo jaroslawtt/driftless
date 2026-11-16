@@ -660,9 +660,12 @@ describe("POST /documents/move", () => {
     const trashed = await createDocument(owner);
     const theirs = await createDocument(stranger);
     const shared = await createDocument(stranger);
-    await database.client
-      .insert(documentMemberModel)
-      .values({ documentId: shared.id, userId: owner.id, role: "editor" });
+    await database.client.insert(documentMemberModel).values({
+      documentId: shared.id,
+      directRole: "editor",
+      userId: owner.id,
+      role: "editor",
+    });
     await request({
       method: "POST",
       path: "/documents/trash",
@@ -1095,9 +1098,12 @@ describe("the place in the document lists and answers", () => {
       spaceId: space.id,
       folderId: folder.id,
     });
-    await database.client
-      .insert(documentMemberModel)
-      .values({ documentId: document.id, userId: member.id, role: "editor" });
+    await database.client.insert(documentMemberModel).values({
+      documentId: document.id,
+      directRole: "editor",
+      userId: member.id,
+      role: "editor",
+    });
 
     const memberList = await listBody(member);
     const memberFiltered = await request({

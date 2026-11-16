@@ -126,6 +126,8 @@ describe("responses", () => {
             name: "Work",
             createdAt: now,
             updatedAt: now,
+            access: "owner",
+            owner: { fullName: "Ada Lovelace" },
             folders: [
               { id: OTHER, name: "Plans", createdAt: now, updatedAt: now },
             ],

@@ -45,7 +45,11 @@ import {
   type Database,
   type DatabaseExecutor,
 } from "~/libs/packages/database/database";
-import { SpaceError, type SpaceRepository } from "~/packages/spaces/spaces";
+import {
+  SpaceError,
+  type SpaceAccessService,
+  type SpaceRepository,
+} from "~/packages/spaces/spaces";
 
 type Constructor = {
   database: Pick<Database, "transaction">;
@@ -58,15 +62,31 @@ type Constructor = {
     | "findAccessible"
     | "findLifecycleForUpdate"
     | "findOwnedPage"
+    | "findOwnedPlaces"
     | "findSnippetHeadlines"
     | "updateLifecycle"
     | "updatePlacement"
   >;
+  spaceAccessService: Pick<
+    SpaceAccessService,
+    "announce" | "recomputeDocuments"
+  >;
   spaceRepository: Pick<
     SpaceRepository,
-    "countDocuments" | "findFolder" | "findOneOwned"
+    | "countDocuments"
+    | "findAccessibleOne"
+    | "findFolder"
+    | "findOneOwned"
+    | "lockOwned"
   >;
 };
+
+// Thrown inside a move's transaction when a document's space changed between
+// the unlocked read that chose the spaces to lock and the document's lock:
+// the transaction ends and the move starts again.
+class PlacementChangedError extends Error {}
+
+const MOVE_ATTEMPTS = 3;
 
 // Archive, unarchive, trash, restore or purge of documents by one user.
 type LifecycleChange = DocumentBulkRequestDto & { userId: string };
@@ -197,6 +217,8 @@ class DocumentService {
 
   private readonly documentRepository: Constructor["documentRepository"];
 
+  private readonly spaceAccessService: Constructor["spaceAccessService"];
+
   private readonly spaceRepository: Constructor["spaceRepository"];
 
   private lifecycleListener: IDocumentLifecycleListener = NO_LIFECYCLE_LISTENER;
@@ -206,10 +228,12 @@ class DocumentService {
   public constructor({
     database,
     documentRepository,
+    spaceAccessService,
     spaceRepository,
   }: Constructor) {
     this.database = database;
     this.documentRepository = documentRepository;
+    this.spaceAccessService = spaceAccessService;
     this.spaceRepository = spaceRepository;
   }
 
@@ -297,64 +321,129 @@ class DocumentService {
   // DocumentNotFoundError, one they do not own DocumentForbiddenError, one in
   // Trash SpaceError "document-in-trash", then a space that would hold more than
   // SpaceRule.DOCUMENTS_MAX documents is SpaceError "document-limit". Nothing
-  // is written then. The target's row is locked FOR UPDATE before the
-  // documents', under which its documents are counted; a repeat writes
-  // nothing. Neither `updated_at` nor `version` changes.
+  // is written then. Locks follow the ADR's order: every space the move
+  // touches, the target and the sources, FOR UPDATE in id order (a count of
+  // the target's documents and the sources' members stay still under them),
+  // then the documents, then the member rows the recompute writes. A document
+  // that changed space is recomputed in the same transaction and the room
+  // registry is told after the commit. A repeat writes nothing. Neither
+  // `updated_at` nor `version` changes.
   public async move({
     folderId,
     ids,
     spaceId,
     userId,
   }: DocumentMoveRequestDto & { userId: string }): Promise<void> {
-    await this.database.transaction(async (executor) => {
-      if (spaceId !== null) {
-        const space = await this.spaceRepository.findOneOwned(
-          { id: spaceId, ownerId: userId },
-          executor,
-          { lock: true },
-        );
-
-        if (space === null) {
-          throw new SpaceError("not-found");
-        }
-
-        if (
-          folderId !== null &&
-          (await this.spaceRepository.findFolder(
-            { id: folderId, spaceId },
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const changes = await this.database.transaction(async (executor) => {
+          return await this.moveOnce(
+            { folderId, ids, spaceId, userId },
             executor,
-          )) === null
-        ) {
-          throw new SpaceError("folder-not-found");
-        }
-      }
+          );
+        });
 
-      const found = await this.lockOwned({ ids, userId }, executor);
+        this.spaceAccessService.announce(changes);
 
-      if (found.some(({ trashedAt }) => trashedAt !== null)) {
-        throw new SpaceError(SpaceErrorCode.DOCUMENT_IN_TRASH);
-      }
-
-      if (spaceId !== null) {
-        const incoming = found.filter(
-          (document) => document.spaceId !== spaceId,
-        ).length;
-
+        return;
+      } catch (error: unknown) {
         if (
-          incoming > 0 &&
-          (await this.spaceRepository.countDocuments(spaceId, executor)) +
-            incoming >
-            SpaceRule.DOCUMENTS_MAX
+          !(error instanceof PlacementChangedError) ||
+          attempt >= MOVE_ATTEMPTS
         ) {
-          throw new SpaceError(SpaceErrorCode.DOCUMENT_LIMIT);
+          throw error;
         }
       }
+    }
+  }
 
-      await this.documentRepository.updatePlacement(
-        { folderId, ids, ownerId: userId, spaceId },
+  private async moveOnce(
+    {
+      folderId,
+      ids,
+      spaceId,
+      userId,
+    }: DocumentMoveRequestDto & { userId: string },
+    executor: DatabaseExecutor,
+  ): Promise<Awaited<ReturnType<SpaceAccessService["recomputeDocuments"]>>> {
+    // The spaces the documents stand in now, read before any lock: they join
+    // the target in the spaces to lock. Rechecked once the documents are held.
+    const places = await this.documentRepository.findOwnedPlaces(
+      { ids, ownerId: userId },
+      executor,
+    );
+    const toLock = new Set<string>();
+
+    if (spaceId !== null) {
+      toLock.add(spaceId);
+    }
+
+    for (const place of places) {
+      if (place.spaceId !== null) {
+        toLock.add(place.spaceId);
+      }
+    }
+
+    const locked = new Set(
+      await this.spaceRepository.lockOwned(
+        { ids: [...toLock], ownerId: userId },
         executor,
-      );
-    });
+      ),
+    );
+
+    if (spaceId !== null) {
+      if (!locked.has(spaceId)) {
+        throw new SpaceError("not-found");
+      }
+
+      if (
+        folderId !== null &&
+        (await this.spaceRepository.findFolder(
+          { id: folderId, spaceId },
+          executor,
+        )) === null
+      ) {
+        throw new SpaceError("folder-not-found");
+      }
+    }
+
+    const found = await this.lockOwned({ ids, userId }, executor);
+
+    if (
+      found.some(
+        (document) =>
+          document.spaceId !== null && !locked.has(document.spaceId),
+      )
+    ) {
+      throw new PlacementChangedError();
+    }
+
+    if (found.some(({ trashedAt }) => trashedAt !== null)) {
+      throw new SpaceError(SpaceErrorCode.DOCUMENT_IN_TRASH);
+    }
+
+    const moved = found.filter((document) => document.spaceId !== spaceId);
+
+    if (
+      spaceId !== null &&
+      moved.length > 0 &&
+      (await this.spaceRepository.countDocuments(spaceId, executor)) +
+        moved.length >
+        SpaceRule.DOCUMENTS_MAX
+    ) {
+      throw new SpaceError(SpaceErrorCode.DOCUMENT_LIMIT);
+    }
+
+    await this.documentRepository.updatePlacement(
+      { folderId, ids, ownerId: userId, spaceId },
+      executor,
+    );
+
+    // A move into another folder of the same space changes no access.
+    return await this.spaceAccessService.recomputeDocuments(
+      moved.map(({ id }) => id),
+      executor,
+    );
   }
 
   public async create({
@@ -439,8 +528,8 @@ class DocumentService {
       async (executor) => {
         if (space !== undefined) {
           if (
-            (await this.spaceRepository.findOneOwned(
-              { id: space, ownerId: userId },
+            (await this.spaceRepository.findAccessibleOne(
+              { id: space, userId },
               executor,
             )) === null
           ) {

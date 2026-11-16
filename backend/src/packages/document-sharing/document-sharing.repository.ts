@@ -1,5 +1,5 @@
 import { DocumentRole, type DocumentRoleValue } from "@shared/index";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { documentMemberModel } from "./document-member.model";
 import { documentShareLinkModel } from "./document-share-link.model";
 import {
@@ -108,7 +108,10 @@ class DocumentSharingRepository {
       .where(eq(documentShareLinkModel.documentId, documentId));
   }
 
-  // The member with the new role, or null when the user is not a member.
+  // The member with the new direct role, or null when the user is not a
+  // member (ADR-0020, decision 1). The role of the space is kept: the
+  // effective `role` is the higher of the two sources, so a member of the
+  // space who is made a viewer here and an editor there stays an editor.
   public async updateMemberRole({
     documentId,
     role,
@@ -118,7 +121,10 @@ class DocumentSharingRepository {
   }): Promise<DocumentMemberObject | null> {
     const [row] = await this.client
       .update(documentMemberModel)
-      .set({ role })
+      .set({
+        directRole: role,
+        role: sql`case when ${role} = ${DocumentRole.EDITOR} or ${documentMemberModel.spaceRole} = ${DocumentRole.EDITOR} then ${DocumentRole.EDITOR} else ${DocumentRole.VIEWER} end`,
+      })
       .from(userModel)
       .where(
         and(
@@ -137,7 +143,29 @@ class DocumentSharingRepository {
     return row ?? null;
   }
 
-  public async deleteMember({ documentId, userId }: Member): Promise<void> {
+  // Clears the member's direct role (ADR-0020, decision 1). A member of the
+  // document's space keeps the row with the space's role, which is returned;
+  // a row with no other source is deleted and null is returned.
+  public async deleteMember({
+    documentId,
+    userId,
+  }: Member): Promise<DocumentRoleValue | null> {
+    const [kept] = await this.client
+      .update(documentMemberModel)
+      .set({ directRole: null, role: documentMemberModel.spaceRole })
+      .where(
+        and(
+          eq(documentMemberModel.documentId, documentId),
+          eq(documentMemberModel.userId, userId),
+          isNotNull(documentMemberModel.spaceRole),
+        ),
+      )
+      .returning({ role: documentMemberModel.role });
+
+    if (kept !== undefined) {
+      return kept.role;
+    }
+
     await this.client
       .delete(documentMemberModel)
       .where(
@@ -146,6 +174,8 @@ class DocumentSharingRepository {
           eq(documentMemberModel.userId, userId),
         ),
       );
+
+    return null;
   }
 
   // Joins the user to the document of the link with `token` (ADR-0008,
@@ -177,10 +207,16 @@ class DocumentSharingRepository {
           and ${documentModel.trashedAt} is null
         for update of ${documentModel}
       )
-      insert into ${documentMemberModel} (document_id, user_id, role, history_floor)
-      select id, ${userId}::uuid, role, sequence + 1 from locked_document
+      insert into ${documentMemberModel} (document_id, user_id, role, direct_role, history_floor)
+      select id, ${userId}::uuid, role, role, sequence + 1 from locked_document
       on conflict (document_id, user_id) do update
-        set role = case
+        set direct_role = case
+          when ${documentMemberModel}.direct_role = ${DocumentRole.EDITOR}
+            or excluded.direct_role = ${DocumentRole.EDITOR}
+          then ${DocumentRole.EDITOR}
+          else ${DocumentRole.VIEWER}
+        end,
+        role = case
           when ${documentMemberModel}.role = ${DocumentRole.EDITOR}
             or excluded.role = ${DocumentRole.EDITOR}
           then ${DocumentRole.EDITOR}

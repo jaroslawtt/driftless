@@ -179,7 +179,8 @@ class DocumentSharingService {
     return toMemberResponse(member);
   }
 
-  // Removes the member; a user who is not one is left as is.
+  // Removes the member's own role; a user who is not one is left as is. A
+  // member of the document's space keeps access through the space.
   public async deleteMember({
     memberId,
     ...owned
@@ -187,15 +188,28 @@ class DocumentSharingService {
     await this.assertOwner(owned);
 
     if (memberIdSchema.safeParse(memberId).success) {
-      await this.documentSharingRepository.deleteMember({
+      const kept = await this.documentSharingRepository.deleteMember({
         documentId: owned.documentId,
         userId: memberId,
       });
       // The owner is never a member and keeps their access: their own
       // connections stay whatever the request names.
-      if (memberId !== owned.userId) {
+      if (memberId === owned.userId) {
+        return;
+      }
+
+      // A member of the document's space keeps the space's role
+      // (ADR-0020, decision 1): the connections learn that role, not a
+      // removal.
+      if (kept === null) {
         this.accessListener.onMemberRemoved({
           documentId: owned.documentId,
+          userId: memberId,
+        });
+      } else {
+        this.accessListener.onRoleChanged({
+          documentId: owned.documentId,
+          role: kept,
           userId: memberId,
         });
       }

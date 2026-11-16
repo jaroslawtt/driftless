@@ -306,7 +306,7 @@ describe("migration 0005: cascades", () => {
 
     const error: unknown = await database.client
       .execute(
-        sql`insert into document_members (document_id, user_id, role) values (${document.id}, ${user.id}, 'owner')`,
+        sql`insert into document_members (document_id, user_id, role, direct_role) values (${document.id}, ${user.id}, 'owner', 'viewer')`,
       )
       .then(
         () => null,
@@ -1043,6 +1043,8 @@ describe("DocumentSharingService and its access listener (ticket collaboration/0
         deleteLink: async () => {},
         deleteMember: async (member) => {
           deleted.push(member);
+
+          return null;
         },
         findLink: async () => null,
         findLinkDocument: async () => null,

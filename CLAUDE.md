@@ -472,8 +472,8 @@ not what a full read brought in, not a repeat). The restore dialog says
 
 Spaces and folders storage and API (ADR-0020; ticket spaces/02;
 `backend/src/packages/spaces/`, `shared/src/packages/spaces/`; migration
-`0015`). Spaces group a user's documents; at this ticket only the owner sees a
-space (members and the space link are tickets 03 and 04). Tables `spaces`
+`0015`). Spaces group a user's documents; ticket spaces/03 adds the space's
+members and link ("Space access and the recompute of roles" below). Tables `spaces`
 (`owner_id` cascades on user delete, `name`, dates) and `space_folders`
 (`space_id` cascades, `name`, dates, unique `(id, space_id)`); `documents`
 gains nullable `space_id` and `folder_id`, index `documents_space_id_index`.
@@ -504,9 +504,9 @@ under another space and a malformed id are one 404 (`Space not found` /
 `pg_advisory_xact_lock(hashtextextended('spaces:<ownerId>', 0))`), 100 folders
 and 2000 documents per space (counted under the space row `FOR UPDATE`); a
 refusal is 409 `{ code, message }` with `SpaceErrorCode` (`space-limit`,
-`folder-limit`, `member-limit` for ticket 03, `document-limit`,
+`folder-limit`, `member-limit`, `document-limit`,
 `space-not-empty`, `document-in-trash`) and nothing written. The document limit
-is one constant, `SpaceRule.DOCUMENTS_MAX`, provisional until ticket 03's
+is one constant, `SpaceRule.DOCUMENTS_MAX`, confirmed at 2000 by ticket 03's
 `bench:spaces`. `POST /documents/move { ids, spaceId, folderId }` (owner only,
 body at most 4 KiB, ids by the bulk rules, `spaceId` a UUID or `null` to take
 documents out of every space, `folderId` a UUID or `null`/absent for the
@@ -517,24 +517,102 @@ own spaces, so someone else's space, a missing one and a folder of another
 space are 404 and never 409, then a document the caller may not read; then
 403 for a document the caller is only a member of; then 409
 `document-in-trash`; then 409 `document-limit` (counting the documents that
-are not already in the target). The target's row is locked before the
-documents' (the ADR's lock order); a repeat writes no row; neither
+are not already in the target). Every space the move touches, the
+target and the spaces the documents leave, is locked `FOR UPDATE` in id order
+before the documents (the ADR's lock order; a document that changed space
+between the unlocked read that chose the spaces and its lock restarts the
+move, three attempts); a repeat writes no row; neither
 `updated_at` nor `version` changes, and restore of a history version does not
 bring the place back. `GET /documents` takes `space` and `folder` (UUIDs,
 `folder` only with `space`, else 422) beside the other filters, as the list's
-baseline, not a filter: they match the caller's own documents there, and both
+baseline, not a filter: they match the documents of that place, and both
 `total` and `unfilteredTotal` stay inside that place (`unfilteredTotal` is the
 place's documents without `edited`, `title` and `q`; an empty space is 0 and
-0). A space the caller does not own (a member's included, so nothing of a
-space leaks), a missing one, a folder not among the caller's own or a folder
-of another space is 404 `Space not found` / `Folder not found` before
+0). A space the caller neither owns nor is a member of, a missing one, a
+folder not of that space or a folder of another space is 404 `Space not found` / `Folder not found` before
 anything is read, with or without `q`. Every
 list item and `GET /documents/:id` carry `space: { id, name, folder: { id,
-name } | null } | null`, the owner's own place and `null` for everyone else;
+name } | null } | null`, the place of a space's owner or member and `null` for
+everyone else (a user who is only a member of the document);
 the response schemas read a missing key as `null`. `DocumentService.move`
 lives with the other document changes and reaches the spaces through
-`SpaceRepository`; `SpaceError` and `toSpaceHttpError` (404 or 409 with a
+`SpaceRepository`; `SpaceError` and `toSpaceHttpError` (404, 403 or 409 with a
 `code`) come from the spaces barrel.
+
+Space access and the recompute of roles (ADR-0020, decisions 1 and 4; ticket
+spaces/03; `backend/src/packages/spaces/`, `shared/src/packages/spaces/`;
+migration `0016`). A space's members get its documents through
+`document_members`, so every reader of access (documents, history, comments,
+rooms, tickets) stays as it was. A row now has two sources, `direct_role`
+(the document's link or the owner's change, ADR-0008) and `space_role` (the
+membership of the document's space), and `role` stays the effective one:
+`editor` if either is, else `viewer`. The database holds it: checks on both
+sources, "at least one source" (`document_members_has_source`) and
+`document_members_role_valid_sources` (`role` is the higher of the two; named
+to sort after `document_members_role_valid`, which PostgreSQL checks first, so
+a role outside the two roles is still refused by that one). The migration
+copies `role` into `direct_role`; a writer that sets only `role` now fails.
+Document routes change only `direct_role`: `PATCH /documents/:id/members/:userId`
+sets it (and makes a direct role for a member of the space only), a join by
+the document's link takes the higher direct role, and `DELETE` clears it —
+a member of the space keeps the row with the space's role and the connections
+get `onRoleChanged`, not a removal. Tables `space_members` `(space_id,
+user_id)`, `role`, `created_at`, index `user_id`) and `space_share_links`
+(`space_id` primary key, unique `token` from the token package, stored as
+is, `role`). The owner's routes (404 with no access, 403 for a member, `{ role
+}` bodies at most 1 KiB, `z.strictObject`): `GET /spaces/:id/sharing` (`{ link,
+members: [{ userId, email, role, joinedAt }] }`, the only place a member's
+email is read), `PUT /spaces/:id/share-link`, `POST …/share-link/regenerate`
+(404 with no link), `DELETE …/share-link` (204), `PATCH` and `DELETE
+/spaces/:id/members/:userId` (204 also for a user who is no member).
+`POST /space-links/:token/join` → `{ spaceId, access }` (a token not of the
+43-character base64url shape is 404 with no query; the owner writes nothing
+and is told `owner`; a link never lowers a role; a join with the role already
+held writes nothing); the page `/space-invite/[token]` and its `Sec-Fetch-Site`
+rule are ticket 05's. 50 members (`SpaceRule.MEMBERS_MAX`), counted under the
+space row `FOR UPDATE`; a refusal is 409 `member-limit`. `GET /spaces` now
+also lists the spaces the user is a member of, each space with `access`
+(`owner` or the member's role) and `owner: { fullName }`, never the members
+or an email.
+
+One recompute (`SpaceAccessRepository.recompute`, `SpaceAccessService`)
+writes the space role of the covered documents with set statements, not a
+loop: a join, a role change or a removal covers the documents of the space
+for one user (locked first, `FOR KEY SHARE` in id order, in a statement of its
+own so the next ones read what the writers of `last_history_sequence` have
+committed); a move between spaces covers the documents that changed space
+(held `FOR UPDATE` by the move). Rows of the covered documents are read
+`FOR UPDATE` in key order for the old roles, then `INSERT … SELECT … ON
+CONFLICT DO UPDATE` sets `space_role` (a new row takes `history_floor =
+last_history_sequence + 1`, an existing row keeps its floor), then a row with
+no direct role and no membership is deleted and one with a direct role keeps
+it; the pairs whose effective role changed are returned. After the commit
+`SpaceAccessService.announce` calls the room registry (the listener is set by
+the collaboration barrel, as document-sharing's): no role left is
+`onMemberRemoved` (4403), another role or a new row is `onRoleChanged` (4000
+where a connection had another role), the same role calls nobody, the owner
+is never called, a throwing listener is logged with `toSafeLogEntry`. `FOR
+KEY SHARE`, not `FOR UPDATE`, because the room's ordinary write must not wait
+(the reason of `document-comment.repository.ts`'s no lock): only the first
+write of an opened room (`ensureBaseline`, `FOR UPDATE`) waits for a running
+recompute. Trash and archive change no row: a member does not see a document
+in Trash (`trashed_at is null`), and it comes back with Restore. For the
+listed ids the recompute filters `document_members` by id directly:
+through `documents` the planner read all of the table once the statistics
+knew its size. Space in the lists: `space` is filled for the owner and for a
+member of the space; the filter `?space=` takes the owner or a member.
+
+Cost, measured by `pnpm --filter @driftless/backend bench:spaces` (ticket
+spaces/03, test database, 2000 documents, 50 members; the script tags its
+users and deletes only them; the ticket's result holds the output): the 50th
+member's join writes 2000 rows in 49 ms (median, p95 58), the removal takes 18
+ms; a move of 50 documents with 49 members writes 2450 rows, in 64 ms and out
+17 ms; the room's ordinary write is 0.6 ms alone and 0.7 ms (p95 1.7) while a
+join or removal runs; the first write of an opened room waits for the
+recompute, 32 ms median against 1.3 ms; 1950 `onRoleChanged` calls on the
+registry take 4 ms; `GET /documents?space=` 10 ms for the owner, 39 ms for a
+member (page of 24). So `SpaceRule.DOCUMENTS_MAX` stays 2000 and the
+recompute is not split into batches.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
@@ -1651,6 +1729,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:document-restore`      | History volume and restore time at limits    |
 | `pnpm --filter @driftless/backend bench:full-text-search`      | Search at 100 000 rows, budgets of ADR-0018  |
 | `pnpm --filter @driftless/backend bench:document-comments`     | Comments list, writes and notice cost        |
+| `pnpm --filter @driftless/backend bench:spaces`                | Space join, move and room-write cost         |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |

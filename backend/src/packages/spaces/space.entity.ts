@@ -25,13 +25,16 @@ class SpaceEntity {
   }
 
   public toDto(): SpaceDto {
-    const { createdAt, id, name, updatedAt } = this.space;
+    const { access, createdAt, id, name, ownerFullName, updatedAt } =
+      this.space;
 
     return {
       id,
       name,
       createdAt: createdAt.toISOString(),
       updatedAt: updatedAt.toISOString(),
+      access,
+      owner: { fullName: ownerFullName },
       folders: this.folders.map((folder) => folder.toDto()),
     };
   }

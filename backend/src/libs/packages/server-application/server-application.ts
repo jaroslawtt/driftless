@@ -13,7 +13,7 @@ import {
 } from "~/packages/document-sharing/document-sharing";
 import { documentVersionController } from "~/packages/document-versions/document-versions";
 import { documentController } from "~/packages/documents/documents";
-import { spaceController } from "~/packages/spaces/spaces";
+import { spaceController, spaceLinkController } from "~/packages/spaces/spaces";
 
 const serverApp = new ServerApplication({
   controllers: {
@@ -33,6 +33,8 @@ const serverApp = new ServerApplication({
     [ApiPath.SHARE_LINKS]: shareLinkController,
     // The owner's spaces and folders (ADR-0020).
     [ApiPath.SPACES]: spaceController,
+    // The join route of a space's link (ADR-0020, decision 4).
+    [ApiPath.SPACE_LINKS]: spaceLinkController,
   },
   port: config.app.port,
 });

@@ -21,6 +21,7 @@ const appThrowing = (handler: () => Promise<never>): Hono => {
       [ApiPath.COLLABORATION]: { routes: new Hono() },
       [ApiPath.DOCUMENTS]: { routes: new Hono() },
       [ApiPath.SHARE_LINKS]: { routes: new Hono() },
+      [ApiPath.SPACE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACES]: { routes: new Hono() },
     },
     port: 0,

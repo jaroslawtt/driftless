@@ -28,6 +28,8 @@ const SPACE = {
   name: "Plans",
   createdAt: NOW,
   updatedAt: NOW,
+  access: "owner",
+  owner: { fullName: "Ada Lovelace" },
   folders: [FOLDER],
 };
 
