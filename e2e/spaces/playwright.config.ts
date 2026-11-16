@@ -62,7 +62,11 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   reporter: [["list"]],
   globalTeardown: "./global-teardown.ts",
-  use: { baseURL: FRONTEND_ORIGIN, trace: "retain-on-failure" },
+  use: {
+    actionTimeout: 20_000,
+    baseURL: FRONTEND_ORIGIN,
+    trace: "retain-on-failure",
+  },
   webServer: [
     {
       command: "bun run src/index.ts",

@@ -25,9 +25,7 @@ try {
       `Throwaway users deleted: ${String(removed.length)}\n`,
     );
   } else {
-    throw new Error(
-      "Usage: e2e-spaces-database.ts migrate | cleanup <tag>",
-    );
+    throw new Error("Usage: e2e-spaces-database.ts migrate | cleanup <tag>");
   }
 } finally {
   await database.close();

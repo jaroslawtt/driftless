@@ -253,6 +253,33 @@ light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
 
+Verification of spaces (ticket spaces/06; ADR-0020).
+`collaboration-spaces-process.test.ts` starts a separate backend process on
+`driftless_test` and drives it with HTTP and y-websocket clients: the owner
+turns the space link on and a member joins by it, a document moved into the
+space opens for the member with the space's role and is edited live by both,
+a move out closes the member's connection with 4403 and makes the document,
+`…/versions` and `…/comments` 404, lowering the space role closes an editor
+with 4000, two roles give the higher one (a direct editor keeps access after
+the member leaves the space or the document leaves it), removing the member
+closes with 4403, Trash hides the document from the member and Restore keeps
+its place, purge removes it and only then can the empty space be deleted (409
+`space-not-empty` before), and `GET /documents?space=&q=` finds words only in
+the space's documents, with no snippet of the owner's other ones. `pnpm
+e2e:spaces` (Playwright, `e2e/spaces/`, not part of `pnpm test`, the gate or
+CI; ports 3100/3101 as `e2e:history`, users `e2e-spaces-<tag>-`, deleted at the
+end by `backend/src/scripts/e2e-spaces-database.ts`; screenshots in
+`e2e/spaces/results/`) has an owner create a space and a folder in the
+sidebar, move two documents in with "Move to…" (table, then the folder), turn
+the link on in "Share space", a member open the link, see the space and edit a
+document live with the owner, the owner take it out of the space from the
+editor's menu (the member's editor shows "You no longer have access to this
+document." and the list loses it), and the owner remove the member (the
+member's open space screen goes back to the list without it, no 404 page).
+`bench:spaces` was run again on the finished epic and matches ticket 03's
+numbers (join 49.8 ms, move in 64.4 ms, room write 0.8 ms during a recompute,
+first write of an opened room 34 ms).
+
 Verification of comments (ticket comments/06; ADR-0019 budgets).
 `collaboration-comments-process.test.ts` starts a separate backend process
 (strict mode, `driftless_test`) and drives it with HTTP and y-websocket
@@ -1737,6 +1764,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
+| `pnpm e2e:spaces`                                              | Owner and member spaces run (Playwright)     |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
