@@ -375,6 +375,47 @@ the first load of the 200 threads 480-640 once; on 3 KB with 20 anchors 0.3 /
 0.1 / 0.4 / 4. The room write, history point and search numbers are those of
 their tickets (`bench:document-search-write`, `bench:document-history`).
 
+Verification of attachments (ticket attachments/07; ADR-0022).
+`collaboration-attachments-process.test.ts` starts a separate backend process
+(strict mode, `driftless_test`, an `ATTACHMENTS_DIR` of the test's own, its
+output captured) and drives it with HTTP, y-websocket clients and a TCP relay.
+It covers: the owner and an editor uploading and downloading, a viewer
+downloading and getting 403 on upload, and a node inserted into the room after
+the upload reaching all three clients and the stored content; SVG, HTML and PDF
+(whatever `Content-Type` the client names) served only as `attachment` with
+`nosniff` and the sandbox CSP, and a PNG named `x.svg` served as a PNG inline; a
+name with `../` ending as `_.._…` and never leaving the directory; Trash 404 for
+everyone, Restore bringing the file back, a removed member 404; purge deleting
+the file from the disk; a history version keeping the node, a restore over a
+deleted file leaving the document readable with a 404 download; a starting
+backend sweeping an unreferenced row older than seven days, a file with no row
+and a stale temporary file, and keeping the row a stored version names; a
+backend over a directory that does not exist yet logging no sweep failure; the
+file (413 `file-too-large`), picture (413 `image-too-large`), document (409
+`document-limit`, by count and by bytes) and owner (409 `owner-quota`) limits;
+an upload cut by the relay leaving no row and no temporary file; and a name or
+body word reaching no `documents.search_text`, excerpt, search answer or log. The
+whole file runs under advisory lock **5005004** (the sweeper tests' key), taken
+before any backend starts: a starting backend sweeps every old attachment row of
+the shared `driftless_test`, and this file seeds such rows. `document-attachments.test.ts`
+holds the two-uploads-at-once tests (one 201 and one 409 at the document's last
+place and at the owner's last byte): without `lockDocument` or `lockOwner` in
+`DocumentAttachmentService` they fail. `pnpm e2e:attachments` (Playwright,
+`e2e/attachments/`, not part of `pnpm test`, the gate or CI; ports 3100/3101 as
+`e2e:history`, an `ATTACHMENTS_DIR` made for the run under the system temporary
+directory, users `e2e-attachments-<tag>-`, deleted with the directory at the end
+by `backend/src/scripts/e2e-attachments-database.ts`; screenshots in
+`e2e/attachments/results/`) has an owner and a viewer: a picture from the "/"
+menu with its placeholder and progress (the bridge's POST held 2.5 s), the viewer
+seeing it with no reload, a text file dropped on the text becoming a card the
+viewer downloads (name and content checked), a 26 MiB file refused with the
+text unchanged, an offline drop and a drop on a draft before its first edit
+refused with their messages, the picture a 404 in Trash, and after Restore and
+the owner's delete "File unavailable" in the viewer's reloaded editor. A document
+in Trash is static text (no editor), so a broken picture there stays broken.
+The measurements of the epic (the sweeper's run on 5 000 rows and the streaming
+spike) are in `.scratch/attachments/spec.md`, "Итог эпика".
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -1035,7 +1076,8 @@ of the documents it deletes: `DocumentService.purge` reads their `storage_key`s
 (`findAttachmentStorageKeys`) in the purge's transaction, before the DELETE
 takes the rows by cascade, and removes the files after the commit; the hourly
 `DocumentTrashPurger` does the same for each batch of `deleteTrashedBefore`
-(`storageKeys`, filled after the batch commits). Both go through
+(`storageKeys`, filled after the batch commits, with the files of the documents its
+DELETE really took, by id). Both go through
 `deleteAttachmentFiles`: a failure is logged with `toSafeLogEntry` and never
 changes the 204, and a file left behind is the sweeper's. Deleting a user
 (the cascade over `owner_id`) deletes no file at once; pass 2 takes them.
@@ -1044,7 +1086,10 @@ hour after each run ends, on an unref'd `setTimeout` chain, runs never overlap
 in a process, kept under `Symbol.for("driftless.attachmentSweeper")` and
 taken over on a `bun --hot` reload by `startAttachmentSweeper`, stopped on
 SIGTERM and SIGINT by `shutDown` in `src/index.ts`; a failed run is logged and
-tried again an hour later), and a run takes
+tried again an hour later; a directory that does not exist yet, `tmp/` of a
+fresh `ATTACHMENTS_DIR` included, is an empty listing, not a failure: Bun's
+`opendir` reports it only when read, which the storage's listings treat as
+ENOENT), and a run takes
 `pg_try_advisory_xact_lock(hashtextextended('attachment-sweeper', 0))` in a
 transaction of its own that holds no row, so a second process skips its run.
 Three passes, each in steps that an error does not end (the error is logged and
@@ -1098,7 +1143,7 @@ refused, not saved. `GET /api/documents/<documentId>/attachments/<attachmentId>`
 `Content-Type`, `Content-Length`, `Content-Disposition`, `ETag`,
 `Cache-Control`, `X-Content-Type-Options` and `Content-Security-Policy`
 (unchanged, so `private, no-cache`); `If-None-Match` goes to the backend and a
-304 comes back with no body. Both ids are checked as UUIDs (404 with no backend
+304 comes back with no body (the backend's body is cancelled). Both ids are checked as UUIDs (404 with no backend
 call). A refusal (400, 403, 404, 409, 411, 413, 422, 429, 503) keeps its status
 and its small JSON `{ code?, message }`, a 429 its `Retry-After`; any other
 backend answer is a 502 and a timeout a 504, both with a fixed message that
@@ -1106,7 +1151,7 @@ names no address; a client that leaves aborts the backend request through
 `request.signal` (and a client that stops reading cancels the backend body).
 No session, or a backend 401, is the handler's own 401 `{ status:
 "unauthorized" }`, no redirect and the cookie kept (as the unread-count route).
-**`proxy.ts`'s `matcher` excludes `api/documents/[^/]+/attachments`**: running the
+**`proxy.ts`'s `matcher` excludes `api/documents/[^/]+/attachments(?:/|$)`** (anchored at the end of the segment): running the
 proxy clones the body and silently cuts an upload at 10 MB (or buffers it all
 with `proxyClientMaxBodySize`), so the handlers check the session themselves; a
 test in `proxy.test.ts` holds that the two paths do not match and the pages do.
@@ -1186,9 +1231,12 @@ file nodes whose `attachmentId` the document does not hold are copied first
 position), then the slice is inserted with the new ids; a copy that fails (or a
 draft, or offline) puts a paragraph with the file's name (the picture's alt)
 instead and says so; ids the document already holds are left to ProseMirror
-(a copy inside the document shares the file). A cut and pasted block in the
-same document is copied too, since its id is no longer there (a spare file the
-sweeper collects).
+(a copy inside the document shares the file). A block cut in this document and
+pasted back is not copied: the uploader remembers the ids a `cut` took out
+(`cutIds`, read by a capturing listener before ProseMirror deletes the
+selection), so the paste moves the block and shares its file. `destroy` removes
+the placeholders of pastes still copying (a server action cannot be aborted) and
+drops their answers.
 **Deleting.** Backspace and Delete on a selected block (a node selection) only
 take it out of the text; the file stays until the sweeper. `AttachmentNodeBar`,
 over the selected block of an editable editor, holds for a picture an "Alt text"
@@ -2329,6 +2377,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
 | `pnpm e2e:spaces`                                              | Owner and member spaces run (Playwright)     |
 | `pnpm e2e:notifications`                                       | Owner and viewer bell run (Playwright)       |
+| `pnpm e2e:attachments`                                         | Owner and viewer files run (Playwright)      |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,

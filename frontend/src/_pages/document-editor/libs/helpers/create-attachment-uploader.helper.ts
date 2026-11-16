@@ -143,6 +143,10 @@ const createAttachmentUploader = ({
 }: Options): Uploader => {
   const queue: Job[] = [];
   const running = new Set<Job>();
+  // Places of pastes that are still copying files, and ids a cut took out of
+  // the text (a paste back into this document moves the block: same file).
+  const copying = new Set<string>();
+  const cutIds = new Set<string>();
   let isDestroyed = false;
   let isDraining = false;
 
@@ -445,14 +449,14 @@ const createAttachmentUploader = ({
     const tr = state.tr.replaceRange(
       position,
       position,
-      replaceForeignAttachments(state.doc, slice, copies),
+      replaceForeignAttachments(state.doc, slice, copies, cutIds),
     );
 
     view.dispatch(withoutUploadPlace(tr, id));
   };
 
   const handleSlice = (slice: Slice, requested: null | number): boolean => {
-    const ids = getForeignAttachmentIds(editor.state.doc, slice);
+    const ids = getForeignAttachmentIds(editor.state.doc, slice, cutIds);
 
     if (ids.length === 0) {
       return false;
@@ -493,6 +497,7 @@ const createAttachmentUploader = ({
     }
 
     announce("Copying attachments.");
+    copying.add(id);
     void Promise.all(
       ids.map(async (source) => {
         const result = await copy(documentId, source);
@@ -500,6 +505,12 @@ const createAttachmentUploader = ({
         return [source, result] as const;
       }),
     ).then((results) => {
+      copying.delete(id);
+
+      if (isDestroyed) {
+        return;
+      }
+
       const copies = new Map<string, AttachmentDto>();
 
       for (const [source, result] of results) {
@@ -522,6 +533,22 @@ const createAttachmentUploader = ({
     return true;
   };
 
+  // Capturing, so it reads the selection before ProseMirror's own cut
+  // handler deletes it.
+  const onCut = (): void => {
+    editor.state.selection.content().content.descendants((node) => {
+      const attachmentId: unknown = node.attrs["attachmentId"];
+
+      if (typeof attachmentId === "string") {
+        cutIds.add(attachmentId);
+      }
+    });
+  };
+
+  if (!editor.isDestroyed) {
+    editor.view.dom.addEventListener("cut", onCut, true);
+  }
+
   const storage = getAttachmentUploadStorage(editor);
 
   if (storage !== null) {
@@ -542,6 +569,18 @@ const createAttachmentUploader = ({
       }
 
       queue.length = 0;
+
+      // A paste's copies cannot be aborted (a server action), but their
+      // placeholders go and their answers are dropped.
+      for (const id of copying) {
+        removePlace(id);
+      }
+
+      copying.clear();
+
+      if (!editor.isDestroyed) {
+        editor.view.dom.removeEventListener("cut", onCut, true);
+      }
     },
   };
 };

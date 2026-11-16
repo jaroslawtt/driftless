@@ -138,4 +138,20 @@ describe("LocalDiskAttachmentStorage", () => {
       kind: "not-found",
     });
   });
+
+  test("listing a directory with no files, or none at all, is empty", async () => {
+    const storage = new LocalDiskAttachmentStorage({ directory });
+    const missing = new LocalDiskAttachmentStorage({
+      directory: join(directory, "never-created"),
+    });
+
+    for (const subject of [storage, missing]) {
+      const listed = [];
+
+      for await (const info of subject.list()) listed.push(info);
+      for await (const info of subject.listTemporary()) listed.push(info);
+
+      expect(listed).toHaveLength(0);
+    }
+  });
 });

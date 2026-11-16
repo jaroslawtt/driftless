@@ -242,6 +242,11 @@ const getAttachmentResponse = async (
     }
   }
 
+  if (response.status === 304) {
+    // A 304 has no body to pass on: release the backend's connection.
+    await response.body?.cancel().catch(() => undefined);
+  }
+
   return new Response(response.status === 304 ? null : response.body, {
     status: response.status,
     headers: passed,
