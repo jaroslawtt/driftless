@@ -22,6 +22,8 @@ describe("DOCUMENT_INSERT_ITEMS на сервере", () => {
       "blockquote",
       "code-block",
       "table",
+      "image",
+      "file",
       "horizontal-rule",
       "info-callout",
       "warning-callout",

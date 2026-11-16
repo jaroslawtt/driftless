@@ -261,7 +261,7 @@ describe("useSaveAsCopy", () => {
 
     doc
       .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
-      .insert(0, [new Y.XmlElement("image")]);
+      .insert(0, [new Y.XmlElement("unknownBlock")]);
 
     const copy = {
       userId: USER_ID,

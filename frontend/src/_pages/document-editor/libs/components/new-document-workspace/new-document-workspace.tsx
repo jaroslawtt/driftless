@@ -1,6 +1,7 @@
 "use client";
 import { type FC, useEffect } from "react";
 import { NEW_DOCUMENT } from "../../constants/constants";
+import { AttachmentMessage } from "../../helpers/get-attachment-message.helper";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
@@ -90,6 +91,15 @@ const NewDocumentWorkspace: FC = () => {
       createdLabel={createdLabel}
       content={NEW_DOCUMENT.content}
       isEditable={isEditable}
+      documentId={document?.id ?? null}
+      attachmentsBlockedReason={
+        document === null
+          ? AttachmentMessage.DRAFT
+          : collaboration?.status === "offline"
+            ? AttachmentMessage.OFFLINE
+            : null
+      }
+      canDeleteAttachments
       autofocus
       onHeadingChange={setHeading}
       onEdit={onEdit}

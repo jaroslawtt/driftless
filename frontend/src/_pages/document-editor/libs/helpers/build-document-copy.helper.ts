@@ -32,6 +32,45 @@ const isJsonObject = (value: unknown): value is JsonObject => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 };
 
+// What an image or a file becomes in a copy (ADR-0022, decision 4): a
+// paragraph with the file's name, or the picture's alt text. The copy is
+// made from the local record before the document exists, and the source's
+// access may be gone, so no file is copied: only the words stay.
+const getAttachmentText = (node: JsonObject): string => {
+  const attrs = node["attrs"];
+  const label =
+    isJsonObject(attrs) && node["type"] === "file"
+      ? attrs["name"]
+      : isJsonObject(attrs)
+        ? attrs["alt"]
+        : undefined;
+
+  return typeof label === "string" && label.trim() !== ""
+    ? label
+    : node["type"] === "file"
+      ? "File"
+      : "Image";
+};
+
+const replaceAttachments = (node: unknown): unknown => {
+  if (!isJsonObject(node)) {
+    return node;
+  }
+
+  if (node["type"] === "image" || node["type"] === "file") {
+    return {
+      type: "paragraph",
+      content: [{ type: "text", text: getAttachmentText(node) }],
+    };
+  }
+
+  const content = node["content"];
+
+  return Array.isArray(content)
+    ? { ...node, content: content.map(replaceAttachments) }
+    : node;
+};
+
 const getChildren = (node: JsonObject): unknown[] => {
   const content = node["content"];
 
@@ -163,8 +202,10 @@ const buildDocumentCopy = (
     return null;
   }
 
-  const json = yXmlFragmentToDocumentContent(
-    source.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  const json = replaceAttachments(
+    yXmlFragmentToDocumentContent(
+      source.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    ),
   );
 
   source.destroy();

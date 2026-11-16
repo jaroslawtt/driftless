@@ -9,6 +9,9 @@ import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
 import { formatDocumentVersionBytes } from "../helpers/get-document-version-labels.helper";
 import { isAttachmentId } from "../helpers/is-attachment-id.helper";
 
+// See DocumentImage.
+type DocumentIdStorage = { documentId: null | string };
+
 type Options = {
   // See DocumentImage: the page's document, never an attribute of the node.
   documentId: null | string;
@@ -30,7 +33,7 @@ const getAttributes = (
 // name and size the node remembers as hints (the attachment's row is the
 // truth) and a "Download" link on the page's document. Like the image it
 // reads HTML only through its own data-* attributes.
-const DocumentFile = Node.create<Options>({
+const DocumentFile = Node.create<Options, DocumentIdStorage>({
   name: DocumentNodeType.FILE,
   group: "block",
   atom: true,
@@ -38,6 +41,10 @@ const DocumentFile = Node.create<Options>({
   selectable: true,
 
   addOptions() {
+    return { documentId: null };
+  },
+
+  addStorage() {
     return { documentId: null };
   },
 
@@ -73,7 +80,7 @@ const DocumentFile = Node.create<Options>({
 
   renderHTML({ node }) {
     const { attachmentId, name, size } = getAttributes(node.attrs);
-    const { documentId } = this.options;
+    const documentId = this.storage.documentId ?? this.options.documentId;
     const action: DOMOutputSpec =
       documentId === null
         ? ["span", { class: "document-file-unavailable" }, "File unavailable"]

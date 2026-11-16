@@ -1,5 +1,7 @@
 import { type ChainedCommands } from "@tiptap/react";
 import { type ComponentProps } from "react";
+import { getAttachmentUploadStorage } from "../helpers/get-attachment-upload-storage.helper";
+import { isAttachmentAllowed } from "../helpers/is-attachment-allowed.helper";
 import { isDividerAllowed } from "../helpers/is-divider-allowed.helper";
 import { isTableAllowed } from "../helpers/is-table-allowed.helper";
 import { setCallout } from "../helpers/set-callout.helper";
@@ -17,6 +19,33 @@ type InsertItemShape = {
   // would apply here: one function serves both (runInsertItem,
   // canInsertItem).
   command: (chain: ChainedCommands) => ChainedCommands;
+};
+
+// The "Image" and "File" entries (ADR-0022, decision 9): choosing one opens
+// the browser's file picker; the block itself goes in only after the server
+// has the file. They apply only where the page has an uploader (an editable
+// editor) and where the caret may hold the block. editor.can() runs the
+// command with no dispatch, which must not open a picker.
+const pickAttachment = (
+  chain: ChainedCommands,
+  kind: "file" | "image",
+): ChainedCommands => {
+  return chain.command(({ editor, state, dispatch }) => {
+    const controller = getAttachmentUploadStorage(editor)?.controller ?? null;
+
+    if (
+      controller === null ||
+      !isAttachmentAllowed(state.doc, state.selection.$from)
+    ) {
+      return false;
+    }
+
+    if (dispatch !== undefined) {
+      controller.pick(kind);
+    }
+
+    return true;
+  });
 };
 
 // The blocks the "/" menu and the toolbar's Insert menu offer, in menu
@@ -126,6 +155,22 @@ const DOCUMENT_INSERT_ITEMS = [
           commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
         );
       }),
+  },
+  {
+    id: "image",
+    label: "Image",
+    keywords: ["picture", "photo", "png", "jpeg", "upload"],
+    icon: "image",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      pickAttachment(chain, "image"),
+  },
+  {
+    id: "file",
+    label: "File",
+    keywords: ["attachment", "upload", "document", "pdf"],
+    icon: "attachment",
+    command: (chain: ChainedCommands): ChainedCommands =>
+      pickAttachment(chain, "file"),
   },
   {
     id: "horizontal-rule",

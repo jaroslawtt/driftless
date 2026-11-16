@@ -6,6 +6,10 @@ import { isAttachmentId } from "../helpers/is-attachment-id.helper";
 
 const UNAVAILABLE_TEXT = "File unavailable";
 
+// Set by setAttachmentDocumentId once a new document's id is known; read
+// when a node is drawn, before the option.
+type DocumentIdStorage = { documentId: null | string };
+
 type Options = {
   // The document the page shows (ADR-0022, decision 3): never an attribute
   // of the node, so a copy of the node in another document carries no id of
@@ -78,7 +82,7 @@ const getAttribute = (
 // data-* attributes, so a pasted <img src="https://…"> makes no node and
 // never links to an outside resource; the address is built from the page's
 // documentId option.
-const DocumentImage = Node.create<Options>({
+const DocumentImage = Node.create<Options, DocumentIdStorage>({
   name: DocumentNodeType.IMAGE,
   group: "block",
   atom: true,
@@ -86,6 +90,10 @@ const DocumentImage = Node.create<Options>({
   selectable: true,
 
   addOptions() {
+    return { documentId: null };
+  },
+
+  addStorage() {
     return { documentId: null };
   },
 
@@ -119,13 +127,18 @@ const DocumentImage = Node.create<Options>({
   renderHTML({ node }) {
     const [attachmentId, alt] = getAttribute(node.attrs);
 
-    return getImageSpec(this.options.documentId, attachmentId, alt);
+    return getImageSpec(
+      this.storage.documentId ?? this.options.documentId,
+      attachmentId,
+      alt,
+    );
   },
 
   addNodeView() {
-    const { documentId } = this.options;
+    const { options, storage } = this;
 
     return ({ node }) => {
+      const documentId = storage.documentId ?? options.documentId;
       const [attachmentId, alt] = getAttribute(node.attrs);
       const { dom } = DOMSerializer.renderSpec(
         document,
