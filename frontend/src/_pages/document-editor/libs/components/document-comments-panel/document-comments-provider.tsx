@@ -13,6 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { type CommentDraftMention } from "../../helpers/comment-mentions.helper";
 import { getCommentAnchor } from "../../helpers/get-comment-anchor.helper";
 import {
   type CommentAnchorPositions,
@@ -42,8 +43,14 @@ type NewThread = {
 
 // A text typed and not sent yet. `base` is what the field started from (an
 // edit starts from the comment's own text), so a field left as it began is
-// no unsent text.
-type CommentDraft = { text: string; base: string };
+// no unsent text. `mentions` are the people chosen from the "@" list, as
+// ranges of `text` in UTF-16 indexes (ADR-0021, decision 5): they live with
+// the text, so closing the panel loses neither.
+type CommentDraft = {
+  text: string;
+  base: string;
+  mentions: readonly CommentDraftMention[];
+};
 
 const NO_POSITIONS: CommentAnchorPositions = new Map();
 

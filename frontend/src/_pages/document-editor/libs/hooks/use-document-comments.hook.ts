@@ -1,4 +1,5 @@
 import {
+  type DocumentCommentMentionDto,
   type DocumentCommentThreadCreateRequestDto,
   type DocumentCommentThreadDetailDto,
   type DocumentCommentThreadSummaryDto,
@@ -490,12 +491,18 @@ const useDocumentComments = ({
   );
 
   const reply = useCallback(
-    (threadId: string, requestId: string, body: string) => {
+    (
+      threadId: string,
+      requestId: string,
+      body: string,
+      mentions: DocumentCommentMentionDto[],
+    ) => {
       return run(
         () =>
           documentCommentReplyAction(documentId, threadId, {
             requestId,
             body,
+            mentions,
           }),
         threadId,
       );
@@ -504,10 +511,20 @@ const useDocumentComments = ({
   );
 
   const edit = useCallback(
-    (threadId: string, commentId: string, body: string) => {
+    // An edit replaces the comment's mentions whole, so it always carries
+    // the current set (none sent is none kept; ADR-0021, decision 5).
+    (
+      threadId: string,
+      commentId: string,
+      body: string,
+      mentions: DocumentCommentMentionDto[],
+    ) => {
       return run(
         () =>
-          documentCommentEditAction(documentId, threadId, commentId, { body }),
+          documentCommentEditAction(documentId, threadId, commentId, {
+            body,
+            mentions,
+          }),
         threadId,
       );
     },

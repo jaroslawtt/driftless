@@ -1,4 +1,7 @@
-import { DocumentCommentErrorCode } from "@shared/index";
+import {
+  DocumentCommentErrorCode,
+  DocumentCommentUnprocessableCode,
+} from "@shared/index";
 import { z } from "zod";
 import {
   type DocumentCommentsActionResult,
@@ -24,10 +27,12 @@ const FAILURE_BY_STATUS_CODE: Partial<Record<number, DocumentCommentsFailure>> =
     429: "rate-limited",
   };
 
-// A 409 carries the machine-readable `code` of ADR-0019, "API".
+// A 409 carries the machine-readable `code` of ADR-0019, "API"; a 422 the
+// one of ADR-0021, decision 5.
 const FAILURE_BY_CODE: Partial<Record<string, DocumentCommentsFailure>> = {
   [DocumentCommentErrorCode.COMMENT_LIMIT]: "comment-limit",
   [DocumentCommentErrorCode.GENERATION_CHANGED]: "generation-changed",
+  [DocumentCommentUnprocessableCode.INVALID_MENTION]: "invalid-mention",
   [DocumentCommentErrorCode.OPERATION_CONFLICT]: "operation-conflict",
   [DocumentCommentErrorCode.THREAD_LIMIT]: "thread-limit",
   [DocumentCommentErrorCode.THREAD_RESOLVED]: "thread-resolved",
@@ -98,7 +103,14 @@ const requestDocumentComments = async <T>({
         ? "unreachable"
         : (FAILURE_BY_STATUS_CODE[result.statusCode] ?? "error"));
 
-    return { status: "error", reason, message: result.message };
+    return {
+      status: "error",
+      reason,
+      message: result.message,
+      ...(result.retryAfterSeconds === undefined
+        ? {}
+        : { retryAfterSeconds: result.retryAfterSeconds }),
+    };
   }
 
   const data = response.safeParse(result.data);

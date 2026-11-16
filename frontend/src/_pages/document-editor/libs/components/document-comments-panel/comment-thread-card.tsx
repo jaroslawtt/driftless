@@ -5,11 +5,16 @@ import {
   DocumentCommentStatus,
 } from "@shared/index";
 import { type FC, useEffect, useRef, useState } from "react";
+import { fromCommentMentions } from "../../helpers/comment-mentions.helper";
 import { type CommentDetachedReasonValue } from "../../helpers/resolve-comment-anchor.helper";
 import { type CommentThread } from "../../hooks/use-document-comments.hook";
+import { CommentBody } from "./comment-body";
 import { CommentField } from "./comment-field";
 import { type DocumentCommentsContext } from "./document-comments-provider";
-import { getCommentFailureMessage } from "./get-comment-failure-message.helper";
+import {
+  getCommentFailureMessage,
+  getSentMessage,
+} from "./get-comment-failure-message.helper";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -265,6 +270,10 @@ const CommentThreadCard: FC<Properties> = ({
                               setDraft(editKey, {
                                 text: comment.body,
                                 base: comment.body,
+                                mentions: fromCommentMentions(
+                                  comment.body,
+                                  comment.mentions,
+                                ),
                               });
                             }}
                           >
@@ -298,11 +307,11 @@ const CommentThreadCard: FC<Properties> = ({
                     base={comment.body}
                     hasRequestId={false}
                     autoFocus
-                    onSubmit={(body) =>
-                      comments.edit(thread.id, comment.id, body)
+                    onSubmit={(body, _requestId, mentions) =>
+                      comments.edit(thread.id, comment.id, body, mentions)
                     }
-                    onSent={() => {
-                      announce("Comment saved.");
+                    onSent={(removed) => {
+                      announce(getSentMessage("Comment saved.", removed));
                       getThreadElement(thread.id)?.focus();
                     }}
                     onCancel={() => {
@@ -311,9 +320,11 @@ const CommentThreadCard: FC<Properties> = ({
                     }}
                   />
                 ) : (
-                  <p className="text-[13px] break-words whitespace-pre-wrap">
-                    {comment.body}
-                  </p>
+                  <CommentBody
+                    body={comment.body}
+                    mentions={comment.mentions}
+                    userId={userId}
+                  />
                 )}
               </li>
             );
@@ -348,11 +359,11 @@ const CommentThreadCard: FC<Properties> = ({
             submitLabel="Reply"
             pendingLabel="Sending…"
             hasRequestId
-            onSubmit={(body, requestId) =>
-              comments.reply(thread.id, requestId, body)
+            onSubmit={(body, requestId, mentions) =>
+              comments.reply(thread.id, requestId, body, mentions)
             }
-            onSent={() => {
-              announce("Reply added.");
+            onSent={(removed) => {
+              announce(getSentMessage("Reply added.", removed));
             }}
           />
         )}

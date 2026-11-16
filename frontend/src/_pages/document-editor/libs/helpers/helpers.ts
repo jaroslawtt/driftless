@@ -39,3 +39,15 @@ export {
   resizeColumn,
 } from "./table-column-width.helper";
 export { getTrashDeletionLabel } from "./get-trash-deletion-label.helper";
+export {
+  applyMentionTextChange,
+  type CommentBodySegment,
+  type CommentDraftMention,
+  fromCommentMentions,
+  getCommentBodySegments,
+  getMentionTrigger,
+  insertMention,
+  type MentionCandidate,
+  type MentionTrigger,
+  toCommentRequestMentions,
+} from "./comment-mentions.helper";

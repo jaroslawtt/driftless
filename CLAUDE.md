@@ -485,8 +485,60 @@ as UUIDs, the body with the shared schemas and the answer with the shared
 response schema, and maps 403, 404, 413/422, 429 and the `code` of a 409 to
 `DocumentCommentsFailure` (`forbidden`, `not-found`, `invalid`,
 `rate-limited`, `generation-changed`, `thread-limit`, `total-limit`,
-`comment-limit`, `thread-resolved`, `operation-conflict`); a call that never
-reached the backend is `unreachable`, whose outcome is unknown.
+`comment-limit`, `thread-resolved`, `operation-conflict`, and, since ticket
+notifications/06, `invalid-mention`, the 422 `code` of ADR-0021); a call that
+never reached the backend is `unreachable`, whose outcome is unknown.
+
+Mentions in the comments panel (ADR-0021, decision 5; ticket notifications/06;
+`comment-field.tsx`, `comment-mention-list.tsx`, `comment-body.tsx` in
+`document-comments-panel/`, `libs/helpers/comment-mentions.helper.ts`,
+`libs/hooks/use-mention-candidates.hook.ts`). The body stays plain text; no
+Tiptap node and no change to the document schema or `getDocumentExtensions`.
+"@" at the start of a text or after whitespace, in any comment field (a new
+thread, a reply, an edit; a viewer's too), opens a list of the people
+`mentionable` returns (`documentCommentsMentionableAction`: the id checked as
+a UUID, `q` with the shared schema, the answer with the shared one, the
+seconds of a 429's `Retry-After` carried as `retryAfterSeconds`). The list is
+the editor's "/" menu pattern: a shadcn `Popover` on the field, focus never
+leaves the text, the field keeps its `textbox` role and gets `aria-controls`,
+`aria-autocomplete="list"` and `aria-activedescendant` while it is open, the
+arrows move the choice around the ends, Enter or a click chooses (Mod-Enter
+still sends), Escape closes it and keeps the typed text (and the "@" stays
+closed until the caret leaves that word), and a polite line says "N people
+found" / "No one found". The query is what stands between the "@" and the
+caret, no whitespace allowed (a name is found by the start of any of its
+words), at most 100 code points; it is asked 200 ms after the last keystroke
+(`COMMENT_MENTION_RULE.SEARCH_DELAY_MS`), and only the answer to the query on
+screen counts (while a newer one waits the list is "Searching…" and empty, so
+Enter never picks from an older query). A 429 is shown as nothing: the same
+query is asked again after the `Retry-After` seconds (100 ms to 5 s, five
+times at most, then "Couldn't load people"). A choice writes `@Full Name ` and
+keeps a mention over the name; the person's email is never seen. The mentions
+live with the text in the provider's drafts (`CommentDraft.mentions`, ranges in
+UTF-16 indexes of the field's text, so closing the panel loses neither), and
+`applyMentionTextChange` keeps them in step with every change: text typed or
+deleted inside a range, a selection replaced over it, or a letter or digit
+joined to its end drops that mention (`@name` typed with no choice never was
+one), text before it only moves it. A send converts them
+(`toCommentRequestMentions`): the body is trimmed first, as the schema does,
+and every range is in **code points** of the trimmed body (a surrogate pair is
+one point), so an emoji and leading spaces do not shift a mention. Create,
+reply and edit all send `mentions`; an edit always sends the current set,
+starting from the comment's own (`fromCommentMentions`), since an edit with no
+`mentions` wipes the stored ones. A retry after `unreachable` sends the same
+body, mentions and request id. A 422 `invalid-mention` names nobody, so the
+field asks again who may be mentioned (`pruneInvalidMentions`: one search per
+person, by the name written in the text; the caller is never searched, since
+`mentionable` leaves them out), drops every mention of a person the answer
+does not hold, takes a new request id and sends once more, the text untouched;
+when nothing was dropped, or the check itself failed (a 429 is waited out
+once), the field shows "Not everyone you mentioned can see this document" and
+keeps the text and the mentions. A comment that went through with mentions
+dropped says so in the polite line. A sent comment draws the mentioned text
+as `<mark>`s by the ranges of the answer (`CommentBody`, `white-space:
+pre-wrap`, the text cut into React text nodes, never HTML), the signed-in
+user's own mention yellow and bold (`data-mention="self"`), the others blue;
+forced colours use `Mark` / `MarkText`.
 
 Comment anchors in the text (ADR-0019, decisions 2 and 13; ticket comments/05;
 `libs/extensions/document-comment-anchors.extension.ts`,

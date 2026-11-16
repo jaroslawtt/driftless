@@ -5,6 +5,8 @@
 // restored since the page's Y.Doc was made), `thread-limit`, `total-limit`,
 // `comment-limit`, `thread-resolved` (a reply to a resolved thread) and
 // `operation-conflict` (the same request id with another body).
+// `invalid-mention` is the 422 `code` of ADR-0021, decision 5: someone the
+// comment mentions cannot read the document now (the answer names nobody).
 // `rate-limited` is the 429 of the writes' bucket, `invalid` a body or id the
 // schema or the backend refuses (413, 422), `error` anything else, and
 // `unreachable` a call whose outcome is unknown (the backend was not reached,
@@ -15,6 +17,7 @@ type DocumentCommentsFailure =
   | "forbidden"
   | "generation-changed"
   | "invalid"
+  | "invalid-mention"
   | "not-found"
   | "operation-conflict"
   | "rate-limited"
@@ -24,7 +27,13 @@ type DocumentCommentsFailure =
   | "unreachable";
 
 type DocumentCommentsActionResult<T> =
-  | { status: "error"; reason: DocumentCommentsFailure; message: string }
+  | {
+      status: "error";
+      reason: DocumentCommentsFailure;
+      message: string;
+      // The seconds a 429 asks to wait, when its `Retry-After` names them.
+      retryAfterSeconds?: number;
+    }
   | { status: "success"; data: T };
 
 export { type DocumentCommentsActionResult, type DocumentCommentsFailure };
