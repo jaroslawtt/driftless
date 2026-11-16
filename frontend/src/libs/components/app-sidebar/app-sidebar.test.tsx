@@ -219,3 +219,29 @@ describe("AppSidebar: последний вошедший пользовател
     });
   });
 });
+
+// The notification centre's bell sits beside the user menu in the footer
+// (ADR-0021; ticket notifications/05) and starts its poll with the sidebar.
+describe("AppSidebar: the notification bell", () => {
+  it("draws the bell next to the user menu and polls the route handler", async () => {
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(Response.json({ unreadCount: 4 })),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+    renderSidebar();
+
+    const bell = await screen.findByRole("button", {
+      name: "Notifications, 4 unread",
+    });
+    const userMenu = screen.getByRole("button", { name: /Grace/u });
+
+    // One footer row holds both.
+    expect(bell.parentElement).toContainElement(userMenu);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/notifications/unread-count",
+      expect.objectContaining({ method: "GET" }),
+    );
+    vi.unstubAllGlobals();
+  });
+});

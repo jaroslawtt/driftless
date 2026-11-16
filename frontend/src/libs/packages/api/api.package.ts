@@ -30,6 +30,9 @@ type ApiResponse =
       // The backend's machine-readable `code` next to the message, where the
       // answer has one (a restore refusal, a ticket refusal); absent else.
       code?: string;
+      // The seconds a 429's `Retry-After` names, where the answer has a
+      // whole number of them (a route handler that passes a 429 on).
+      retryAfterSeconds?: number;
     };
 
 type ErrorBody = {
@@ -90,10 +93,15 @@ const requestApi = async (
   }
 
   if (!response.ok) {
+    const retryAfter = response.headers.get("retry-after");
+
     return {
       status: "error",
       statusCode: response.status,
       ...(await readErrorBody(response)),
+      ...(retryAfter !== null && /^\d{1,6}$/u.test(retryAfter)
+        ? { retryAfterSeconds: Number(retryAfter) }
+        : {}),
     };
   }
 

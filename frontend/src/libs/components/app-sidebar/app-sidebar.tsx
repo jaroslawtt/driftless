@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
+import { NotificationsBell } from "../notifications-bell/notifications-bell";
 import { SidebarSearch } from "../sidebar-search/sidebar-search";
 import { Button } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
@@ -64,14 +65,19 @@ const AppSidebar: FC<Properties> = ({
 
       {children}
 
-      <div className="mt-auto border-t border-sidebar-border pt-2.5">
-        <UserMenu
-          userId={userId}
-          fullName={fullName}
-          email={email}
-          signOutAction={signOutAction}
-          sessionUserAction={sessionUserAction}
-        />
+      <div className="mt-auto flex items-center gap-1 border-t border-sidebar-border pt-2.5">
+        <div className="min-w-0 flex-1">
+          <UserMenu
+            userId={userId}
+            fullName={fullName}
+            email={email}
+            signOutAction={signOutAction}
+            sessionUserAction={sessionUserAction}
+          />
+        </div>
+        {/* Keyed by the user: a page drawn for another user starts a new
+            poll (ADR-0021). */}
+        <NotificationsBell key={userId} userId={userId} />
       </div>
     </aside>
   );

@@ -16,6 +16,7 @@ import {
   DraftDocumentTitle,
   EditorTopBar,
   NewDocumentWorkspace,
+  NotificationsCommentRefresh,
   PendingDocumentWorkspace,
   RecentDocumentsNav,
   TrashedDocumentBanner,
@@ -147,6 +148,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       isArchived={document.archivedAt !== null}
     >
       <DocumentCommentsProvider isDisabled={isTrashed}>
+        <NotificationsCommentRefresh />
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar
             userId={userId}

@@ -723,6 +723,74 @@ and `already-current` do not), to the members whose effective role is `editor`
 except the actor, in one `recordMany`; a viewer and the owner get nothing.
 Preferences apply as in `recordMany`: a type turned off makes no row.
 
+Notification centre (ADR-0021, decision 1; ticket notifications/05;
+`frontend/src/libs/components/notifications-bell/`,
+`frontend/src/packages/notifications/`,
+`frontend/src/app/api/notifications/unread-count/route.ts`). `AppSidebar`'s
+footer holds `NotificationsBell` beside the user menu, keyed by the user, on
+every screen with the sidebar (the Documents screen, the editor, a draft). The
+bell's name carries the count, "Notifications, N unread" (plain "Notifications"
+until the first read); the badge is hidden at 0 and reads `99+` past 99. **The
+count is polled through a route handler, not a server action** (Next runs a
+client's server actions one at a time, so a slow poll would hold up the user's
+own action): `getUnreadCountResponse` (`packages/notifications/api/`) asks
+`GET /notifications/unread-count` with `requestApiWithSessionOrUnauthorized`
+and answers `{ unreadCount }` (checked with the shared schema, `Cache-Control:
+no-store`), its own 401 `{ status: "unauthorized" }` with no redirect (a
+`fetch` would follow one silently and return the sign-in page's HTML), a 429 as
+it is with the backend's `Retry-After` (`requestApi`'s error carries
+`retryAfterSeconds` for a whole-number header), and a 502 for anything else.
+`createUnreadCountPoller` (plain TypeScript, `libs/helpers/`) reads at once on
+mount and then every 30 s while the tab is visible (a hidden tab has no timer),
+at `visibilitychange` to visible and `focus`, when the popover opens and when
+`requestNotificationRefresh()` is called, never closer than 5 s to the previous
+read: requests inside the gap make one read taken when it is over. A failed or
+lost read, and a 429, are skipped silently (a 429 until its `Retry-After`, 5 s
+without one) and the shown count stays; a 401 stops the poll and calls
+`router.push("/session-expired?next=<current path and query>")`; `stop` bumps a
+generation so an answer still out when the page, the user or the bell goes away
+applies nothing. Sign out, here or in another tab (`listenForLocalCopyChanges`'
+`onSignedOut`, ADR-0014 decision 7), stops the poll and removes the bell. The
+editor's `NotificationsCommentRefresh` (inside `DocumentSaveProvider`) turns
+every room comment notice and sync, through `subscribeToComments`, into
+`requestNotificationRefresh()` (`libs/packages/notification-refresh/`, a small
+module-level listener set, no transport of its own). The popover
+(`Popover`, `role="dialog"` named by its heading) mounts its panel only while
+open, so each opening reads the list (`notificationsListAction`, pages of the
+server's size, "Load older"), and a closed popover holds nothing; its
+answers carry the same epoch rule as the comments panel, so one that returns
+after the popover closed changes nothing, and its `unreadCount` replaces the
+bell's and supersedes a poll still out. Rows are links to `/documents/<id>` or
+`/?space=<id>` (ids only; no comment text exists) with the sentences "Ada
+mentioned you" (a gone actor is "Someone"), "New reply from Ada" / "3 new
+replies from Ada", "You were given access (Can edit)", "You joined <space>" and
+"<doc> was restored", a second line (the title, the role, "Restored by Ada")
+and `getRelativeTimeLabel`; a row whose answer has no document or space name is
+not drawn. Unread rows have a dot and a hidden "Unread: ". **What shows comes
+only from the server's answers**: a click on an unread row sends
+`notificationReadAction`, reads the first page again and only then calls
+`router.push` (a navigation dispatched beside the list read stayed pending in
+the browser: Next queues an action and a navigation, so the target opens after
+the answers), whatever the answers were; a read row opens at once; a click with
+a modifier is left to the browser and only marks the row. "Mark all as read"
+(`notificationsReadAllAction`) is `aria-disabled` at 0 unread; one write at a
+time; the list read after a write is what the user sees, announced in a
+persistent polite `role="status"` line ("Notification marked as read", "All
+notifications marked as read"); a refusal is a `role="alert"` line. Loading,
+empty ("No notifications yet") and error with "Try again" are drawn. The gear
+switches the panel to "Notification settings" (`useNotificationPreferences`:
+`GET /notifications/preferences`, a `Switch` "In app" per type, one change at a
+time with every switch `aria-disabled` meanwhile, `PUT` with that one type, the
+switches redrawn only from the answer, a refusal shown and the switch left as it
+was); the heading takes focus when the view changes, and Escape closes the
+popover with focus back on the bell. The server actions (`notificationsListAction`,
+`notificationReadAction`, `notificationsReadAllAction`,
+`notificationPreferencesGetAction`, `notificationPreferencesUpdateAction`) go
+through `requestNotifications`, which checks the id as a UUID, the answer with
+the shared schemas and maps 404, 413/422, 429 to `NotificationsFailure`
+(`not-found`, `invalid`, `rate-limited`; `error`, `unreachable`); a 401
+redirects to `/session-expired`.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
