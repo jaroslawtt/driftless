@@ -79,14 +79,21 @@ Source: запрос владельца 2026-11-16; ../spec.md
 ## Критерии приёмки
 
 - [x] Спайк выполнен до ADR; в ADR измеренные пиковая память, буферизация и время, выбранный путь и запасной путь.
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] Записан контракт `documentId` (URL и источник id) и решение по версии схемы.
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] ADR принят владельцем, номер взят следующим свободным при постановке. (в смысле стоящего правила владельца: развилки решаем сами и записываем; статус «Принято (решено без владельца — подтвердить)», как у ADR-0020 и 0021.)
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] Для каждой из пяти развилок спеки записан выбранный вариант и причина
       отказа от остальных.
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] Записано ограничение «один процесс, один диск» и что ломается при
       нескольких процессах.
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] Записаны пределы и коды отказов, совпадающие с тикетом 02.
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 - [x] Записано, что содержимое вложений не индексируется поиском (ADR-0018).
+  - evidence: commit pass · docs(attachments): ADR-0022 document attachments, streaming spike (attachments/01) · - - · b59ef651c4df09c9fe2c615c1bde389b8b56645f
 
 ## Результат
 
