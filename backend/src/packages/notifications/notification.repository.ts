@@ -319,6 +319,34 @@ class NotificationRepository {
     return rows.map((row) => row.user_id);
   }
 
+  // Of `userIds`, the ones who may read the document now: it is not in
+  // Trash (the owner's either) and each is its owner or a member (a member
+  // through a space is a member row). A mentioned user who lost access
+  // since the comment was checked is dropped here (ADR-0021, decision 4).
+  public async findReadableUserIds(
+    { documentId, userIds }: { documentId: string; userIds: readonly string[] },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<string[]> {
+    if (userIds.length === 0) return [];
+
+    const rows = await executor.execute<{ user_id: string }>(sql`
+      select x.id as user_id
+      from users x
+      inner join documents d on d.id = ${documentId}::uuid
+      where x.id = any(${uuidArray(userIds)})
+        and d.trashed_at is null
+        and (
+          d.owner_id = x.id
+          or exists (
+            select 1 from document_members m
+            where m.document_id = d.id and m.user_id = x.id
+          )
+        )
+    `);
+
+    return rows.map((row) => row.user_id);
+  }
+
   // The members whose effective role is `editor`, not `actorId`, of a
   // document not in Trash (ADR-0021, decision 4). The owner is never a member
   // row; a viewer is not here.

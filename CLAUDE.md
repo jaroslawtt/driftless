@@ -364,6 +364,53 @@ room registry with `setChangeListener` since ticket 03, which sends the
 `toSafeLogEntry` and changes no answer). Answers carry `author: { id,
 fullName } | null`, never an email.
 
+Mentions in comments (ADR-0021, decision 5; ticket notifications/04; table
+`document_comment_mentions`, migration `0018`, model
+`document-comment-mention.model.ts`). The body stays plain text with the
+`@Name` as typed. The thread-create, reply and edit requests take an optional
+`mentions: [{ userId, start, end }]` (`z.strictObject`, at most
+`DocumentCommentLimit.MENTIONS_MAX` = 20, `[start, end)` in **code points of
+the trimmed body**, none empty, none overlapping, all inside the body; a
+violation is the schema's 422 `{ message: "Invalid comment payload" }`, no
+`code`); a missing field is no mentions, and an edit **replaces** the
+comment's mentions whole (no field clears them). Every comment of an answer
+carries `mentions: [{ userId, start, end }]` (ids and ranges, no name or
+email). The table is `(comment_id, user_id, range_start, range_end)` with a
+primary key `(comment_id, range_start)`, an index `(user_id)`, cascades on the
+comment and the user and `check (range_start >= 0 and range_end > range_start
+and range_end <= 2000)`; one user may stand in several ranges. The service
+checks, in the write's transaction, after the repeat and limit checks and
+without locking the document row, that **every** `userId` of the request
+reads the document now (the owner or a `document_members` row, a member
+through a space included): otherwise 422 `{ code: "invalid-mention", message }`
+through `DocumentCommentUnprocessableCode` (`shared`, a list apart from
+`DocumentCommentErrorCode`, whose every value the controller answers as 409; the
+controller answers the new one as 422 through `HTTPException` and keeps it
+out of `CODES`). The message names no document and says nothing about whether
+such a user exists: "no such user" and "no access" are one answer, and
+nothing is written. The mentions are written (`replaceMentions`: delete, then
+insert) in the comment's transaction under the same locks. The service
+computes `addedMentionIds` itself (a thread and a reply: every distinct
+mentioned user; an edit: the users in the new set and not in the old one) and
+passes it in `onCommentWritten`; a repeated request writes and tells nothing.
+`GET /documents/:id/mentionable?q=` (`DocumentCommentService.mentionable`, the
+comments controller; every role with access, a viewer too; Trash, an unknown
+and a malformed id 404): `{ items: [{ id, fullName }] }`, never an email, at
+most `NotificationLimit.MENTIONABLE_MAX` = 10, the owner and the members
+without the caller, whose `full_name` has a **word starting with `q`**
+(`ilike 'q%' or ilike '% q%'`, `escapeLikePattern`, so `%` and `_` are
+literal), ordered by `full_name collate "und-x-icu"`, then `id`; `q` is 0–100
+code points without control characters, absent or empty lists the first ten,
+a bad or repeated `q` or any other key is 422 `{ message: "Invalid mention
+query" }`. Its limiter, 120 a minute per user (`NotificationLimit.
+MENTIONABLE_PER_MINUTE`), is the comments package's: a second bucket map next to
+the write buckets in `DocumentCommentService`, 429 with `Retry-After: 1`
+(`DocumentCommentError` carries `retryAfterSeconds`, 2 for a write); the order
+of refusals is the schema (422), the limiter (429), access (404). An edit
+that keeps a mention of someone who has since lost access is refused as a
+new one would be (every `userId` is checked, not only the new ones).
+The comment response schema now requires `mentions`, so deploy the backend and the frontend together.
+
 Comments panel (ADR-0019; ticket comments/04;
 `frontend/src/_pages/document-editor/libs/components/document-comments-panel/`,
 `frontend/src/packages/document-comments/`). The top bar has a "Comments"
@@ -712,10 +759,24 @@ are unchanged). `IDocumentCommentWriteListener.onCommentWritten`
 (`document-comments`, `setWriteListener`; `IDocumentCommentListener` stays the
 room registry's): called beside `announce` for a new thread, a new reply and an
 edit, never for a repeated request; `insertComment` returns the comment's id;
-`addedMentionIds` is empty until the mentions ticket. Only a `reply` makes
-`comment-reply`: the authors of the thread's other comments who may read the
-document now (not Trash, owner or member), never the reply's author, never an
-owner who did not write in the thread. `IDocumentRestoreListener.onDocumentRestored`
+`addedMentionIds` is the comments service's own count (the users a write
+mentioned for the first time, "Mentions in comments" above). A `mention`
+(ticket notifications/04) goes to each of them who is not the author (a
+mention of oneself is allowed and silent), may read the document now
+(`NotificationRepository.findReadableUserIds`: not in Trash, owner or member,
+checked again by the producer, since access can change after the comment was
+checked) and has the type on; one row per comment and person
+(`unique (user_id, comment_id) where type = 'mention'`, so a repeated event
+adds nothing), kind `thread`, `reply` or `edit` alike, and an edit's only for
+the newly added, never revoked when a later edit drops the mention.
+`recordMany` answers the users the `mention` reached (a row made, or already
+there; not those who turned it off); only a `reply` makes `comment-reply`:
+the authors of the thread's other comments who may read the document now (not
+Trash, owner or member), never the reply's author, never an owner who did not
+write in the thread, and **minus exactly the users the mention write reported
+as told** for that comment (its own run: if it fails nobody counts as told and
+the replies go to everyone): a mentioned thread author with `mention` on gets one row, with
+`mention` off (and `comment-reply` on) gets the `comment-reply`. `IDocumentRestoreListener.onDocumentRestored`
 (`document-versions`, `setRestoreListener`): called after
 `restoreCoordinator.exclusive` returns and only when the commit callback of
 `room.replace` committed with `replaced: true` (a stored retry of an operation

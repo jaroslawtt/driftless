@@ -1,4 +1,7 @@
-import { DocumentCommentErrorCode } from "@shared/index";
+import {
+  DocumentCommentErrorCode,
+  DocumentCommentUnprocessableCode,
+} from "@shared/index";
 
 type DocumentCommentErrorKind =
   | "comment-not-found"
@@ -11,6 +14,9 @@ type DocumentCommentErrorKind =
 type DocumentCommentRefusal =
   (typeof DocumentCommentErrorCode)[keyof typeof DocumentCommentErrorCode];
 
+type DocumentCommentUnprocessable =
+  (typeof DocumentCommentUnprocessableCode)[keyof typeof DocumentCommentUnprocessableCode];
+
 const messages = {
   "comment-not-found": "Comment not found",
   forbidden: "You do not have permission to do this with the comment",
@@ -18,6 +24,9 @@ const messages = {
   "not-found": "Document not found",
   "rate-limited": "Too many comment changes; try again shortly",
   "thread-not-found": "Comment thread not found",
+  // No name of the document, no hint whether such a user exists.
+  [DocumentCommentUnprocessableCode.INVALID_MENTION]:
+    "A mentioned person cannot be mentioned in this comment",
   [DocumentCommentErrorCode.GENERATION_CHANGED]:
     "The document was restored since this page was opened; reload it",
   [DocumentCommentErrorCode.THREAD_LIMIT]:
@@ -32,13 +41,23 @@ const messages = {
 } as const;
 
 // A refusal of a comment operation. `code` is a plain kind (404, 403, 422,
-// 429) or one of ADR-0019's 409 codes. Services know nothing about HTTP.
+// 429), one of ADR-0019's 409 codes or ADR-0021's 422 one. Services know
+// nothing about HTTP. `retryAfterSeconds` is set for "rate-limited".
 class DocumentCommentError extends Error {
-  public readonly code: DocumentCommentErrorKind | DocumentCommentRefusal;
+  public readonly code:
+    | DocumentCommentErrorKind
+    | DocumentCommentRefusal
+    | DocumentCommentUnprocessable;
 
-  public constructor(code: DocumentCommentError["code"]) {
+  public readonly retryAfterSeconds: number | undefined;
+
+  public constructor(
+    code: DocumentCommentError["code"],
+    retryAfterSeconds?: number,
+  ) {
     super(messages[code]);
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

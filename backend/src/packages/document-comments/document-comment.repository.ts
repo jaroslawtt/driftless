@@ -1,4 +1,9 @@
-import { DocumentAccess, DocumentCommentStatus } from "@shared/index";
+import {
+  DocumentAccess,
+  type DocumentCommentMentionDto,
+  DocumentCommentStatus,
+  NotificationLimit,
+} from "@shared/index";
 import {
   and,
   asc,
@@ -15,6 +20,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { documentModel } from "../documents/document.model";
 import { userModel } from "../users/user.model";
+import { documentCommentMentionModel as mentions } from "./document-comment-mention.model";
 import { documentCommentThreadModel as threads } from "./document-comment-thread.model";
 import { documentCommentModel as comments } from "./document-comment.model";
 import { DocumentCommentError } from "./libs/exceptions/exceptions";
@@ -26,6 +32,7 @@ import {
   type CommentWithAuthor,
   type ThreadWithPeople,
 } from "./libs/types/types";
+import { escapeLikePattern } from "~/libs/helpers/helpers";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
 type Accessed = { documentId: string; userId: string };
@@ -254,10 +261,160 @@ class DocumentCommentRepository {
       .where(eq(comments.threadId, threadId))
       .orderBy(asc(comments.createdAt), asc(comments.id));
 
+    const found = await this.findMentions(
+      rows.map(({ comment }) => comment.id),
+    );
+
     return rows.map((row) => ({
       comment: row.comment,
       author: toPerson(row.authorId, row.authorName),
+      mentions: found.get(row.comment.id) ?? [],
     }));
+  }
+
+  // The mentions of the comments, each list by position in the text.
+  public async findMentions(
+    commentIds: readonly string[],
+  ): Promise<Map<string, DocumentCommentMentionDto[]>> {
+    const result = new Map<string, DocumentCommentMentionDto[]>();
+
+    if (commentIds.length === 0) return result;
+
+    const rows = await this.client
+      .select()
+      .from(mentions)
+      .where(inArray(mentions.commentId, [...commentIds]))
+      .orderBy(asc(mentions.commentId), asc(mentions.rangeStart));
+
+    for (const row of rows) {
+      const list = result.get(row.commentId) ?? [];
+
+      list.push({
+        userId: row.userId,
+        start: row.rangeStart,
+        end: row.rangeEnd,
+      });
+      result.set(row.commentId, list);
+    }
+
+    return result;
+  }
+
+  // Replaces the comment's mentions with `next` and answers the users who
+  // were not mentioned before (the ones to notify). One user may stand in
+  // several ranges.
+  public async replaceMentions({
+    commentId,
+    next,
+  }: {
+    commentId: string;
+    next: readonly { end: number; start: number; userId: string }[];
+  }): Promise<string[]> {
+    const before = await this.client
+      .select({ userId: mentions.userId })
+      .from(mentions)
+      .where(eq(mentions.commentId, commentId));
+    const known = new Set(before.map(({ userId }) => userId));
+
+    if (before.length > 0) {
+      await this.client
+        .delete(mentions)
+        .where(eq(mentions.commentId, commentId));
+    }
+
+    if (next.length > 0) {
+      await this.client.insert(mentions).values(
+        next.map(({ end, start, userId }) => ({
+          commentId,
+          userId,
+          rangeStart: start,
+          rangeEnd: end,
+        })),
+      );
+    }
+
+    return [...new Set(next.map(({ userId }) => userId))].filter(
+      (userId) => !known.has(userId),
+    );
+  }
+
+  // Of `userIds`, the ones who may read the document now: its owner or a
+  // member (a member through a space is a member row, ADR-0020). Who exists
+  // and who merely lacks access are not told apart.
+  public async findReadableUserIds({
+    documentId,
+    ownerId,
+    userIds,
+  }: {
+    documentId: string;
+    ownerId: string;
+    userIds: readonly string[];
+  }): Promise<Set<string>> {
+    if (userIds.length === 0) return new Set();
+
+    const rows = await this.client
+      .select({ id: userModel.id })
+      .from(userModel)
+      .where(
+        and(
+          inArray(userModel.id, [...userIds]),
+          or(
+            eq(userModel.id, ownerId),
+            sql`exists (
+              select 1 from ${documentMemberModel}
+              where ${documentMemberModel.documentId} = ${documentId}::uuid
+                and ${documentMemberModel.userId} = ${userModel.id}
+            )`,
+          ),
+        ),
+      );
+
+    return new Set(rows.map(({ id }) => id));
+  }
+
+  // The people who may be mentioned: the owner and the members, not the
+  // caller, whose name has a word starting with `q` (ADR-0021, decision 5).
+  // No email leaves the query.
+  public async findMentionable({
+    documentId,
+    ownerId,
+    q,
+    userId,
+  }: {
+    documentId: string;
+    ownerId: string;
+    q: string;
+    userId: string;
+  }): Promise<{ fullName: string; id: string }[]> {
+    const pattern = escapeLikePattern(q);
+
+    return await this.client
+      .select({ id: userModel.id, fullName: userModel.fullName })
+      .from(userModel)
+      .where(
+        and(
+          ne(userModel.id, userId),
+          or(
+            eq(userModel.id, ownerId),
+            sql`exists (
+              select 1 from ${documentMemberModel}
+              where ${documentMemberModel.documentId} = ${documentId}::uuid
+                and ${documentMemberModel.userId} = ${userModel.id}
+            )`,
+          ),
+          q === ""
+            ? undefined
+            : or(
+                sql`${userModel.fullName} ilike ${`${pattern}%`}`,
+                sql`${userModel.fullName} ilike ${`% ${pattern}%`}`,
+              ),
+        ),
+      )
+      .orderBy(
+        sql`${userModel.fullName} collate "und-x-icu"`,
+        asc(userModel.id),
+      )
+      .limit(NotificationLimit.MENTIONABLE_MAX);
   }
 
   // Open threads whole (at most 200 by the limit), by creation order.
@@ -337,6 +494,10 @@ class DocumentCommentRepository {
       .where(inArray(comments.threadId, threadIds))
       .orderBy(comments.threadId, asc(comments.createdAt), asc(comments.id));
 
+    const found = await this.findMentions(
+      firsts.map(({ comment }) => comment.id),
+    );
+
     for (const first of firsts) {
       result.set(first.comment.threadId, {
         count:
@@ -345,6 +506,7 @@ class DocumentCommentRepository {
         first: {
           comment: first.comment,
           author: toPerson(first.authorId, first.authorName),
+          mentions: found.get(first.comment.id) ?? [],
         },
       });
     }

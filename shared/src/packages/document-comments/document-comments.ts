@@ -2,6 +2,7 @@ export {
   DocumentCommentErrorCode,
   DocumentCommentLimit,
   DocumentCommentStatus,
+  DocumentCommentUnprocessableCode,
   DocumentCommentsApiPath,
 } from "./libs/constants/constants";
 export {
@@ -11,6 +12,8 @@ export {
   documentCommentErrorValidationSchema,
   documentCommentListQueryValidationSchema,
   documentCommentListValidationSchema,
+  documentCommentMentionsValidationSchema,
+  documentCommentMentionValidationSchema,
   documentCommentPositionValidationSchema,
   documentCommentQuoteValidationSchema,
   documentCommentReplyValidationSchema,
@@ -19,6 +22,8 @@ export {
   documentCommentThreadDetailValidationSchema,
   documentCommentThreadSummaryValidationSchema,
   documentCommentValidationSchema,
+  documentMentionableQueryValidationSchema,
+  documentMentionableValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";
 export {
   type DocumentCommentDto,
@@ -27,9 +32,13 @@ export {
   type DocumentCommentErrorResponseDto,
   type DocumentCommentListQueryDto,
   type DocumentCommentListResponseDto,
+  type DocumentCommentMentionDto,
   type DocumentCommentReplyRequestDto,
   type DocumentCommentStatusValue,
   type DocumentCommentThreadCreateRequestDto,
   type DocumentCommentThreadDetailDto,
   type DocumentCommentThreadSummaryDto,
+  type DocumentCommentUnprocessableCodeValue,
+  type DocumentMentionableQueryDto,
+  type DocumentMentionableResponseDto,
 } from "./libs/types/types";

@@ -3,12 +3,15 @@ import {
   DocumentCommentErrorCode,
   DocumentCommentLimit,
   DocumentCommentStatus,
+  DocumentCommentUnprocessableCode,
+  NotificationLimit,
   type DocumentCommentEditRequestDto,
   type DocumentCommentListQueryDto,
   type DocumentCommentListResponseDto,
   type DocumentCommentReplyRequestDto,
   type DocumentCommentThreadCreateRequestDto,
   type DocumentCommentThreadDetailDto,
+  type DocumentMentionableResponseDto,
 } from "@shared/index";
 import { DocumentCommentThreadEntity } from "./document-comment.entity";
 import { type DocumentCommentRepository } from "./document-comment.repository";
@@ -41,8 +44,13 @@ type Written = {
   change: { deleted: boolean; version: number } | null;
   // The comment this call wrote or edited, for the write listener; null for
   // a repeat and for the writes that touch no comment text.
-  comment: Pick<DocumentCommentWrite, "commentId" | "kind"> | null;
+  comment: Pick<
+    DocumentCommentWrite,
+    "addedMentionIds" | "commentId" | "kind"
+  > | null;
 };
+
+type Mentions = DocumentCommentThreadCreateRequestDto["mentions"];
 
 const requireDetail = (written: Written): DocumentCommentThreadDetailDto => {
   if (written.detail === null) throw new Error("Thread detail is missing");
@@ -52,10 +60,14 @@ const requireDetail = (written: Written): DocumentCommentThreadDetailDto => {
 
 // A bucket full again after a minute is the same as none: idle ones go.
 const BUCKET_IDLE_MS = 60_000;
-// The seconds until one more write is allowed at the refill rate below.
-const RETRY_AFTER_SECONDS = Math.ceil(
-  60 / DocumentCommentLimit.WRITES_PER_MINUTE,
+// The seconds until one more request is allowed at the refill rate.
+const retryAfter = (perMinute: number): number => Math.ceil(60 / perMinute);
+const RETRY_AFTER_SECONDS = retryAfter(DocumentCommentLimit.WRITES_PER_MINUTE);
+const MENTIONABLE_RETRY_AFTER_SECONDS = retryAfter(
+  NotificationLimit.MENTIONABLE_PER_MINUTE,
 );
+
+type Buckets = Map<string, { bucket: TokenBucket; usedAt: number }>;
 
 // No-op until the collaboration barrel hands over its room registry.
 const NO_LISTENER: IDocumentCommentListener = {
@@ -66,12 +78,11 @@ const NO_WRITE_LISTENER: IDocumentCommentWriteListener = {
 };
 
 class DocumentCommentService {
-  public static readonly retryAfterSeconds = RETRY_AFTER_SECONDS;
+  // Comment writes, and `mentionable` reads (ADR-0021, decision 9): the
+  // limiter of that route belongs to this package.
+  private readonly buckets: Buckets = new Map();
 
-  private readonly buckets = new Map<
-    string,
-    { bucket: TokenBucket; usedAt: number }
-  >();
+  private readonly mentionableBuckets: Buckets = new Map();
 
   private listener: IDocumentCommentListener = NO_LISTENER;
 
@@ -166,6 +177,29 @@ class DocumentCommentService {
     );
   }
 
+  // The people the caller may mention: the owner and the members, not the
+  // caller (ADR-0021, decision 5). Open to every role; the limiter comes
+  // before the access check (decision 8's order of refusals).
+  public async mentionable({
+    documentId,
+    q,
+    userId,
+  }: Actor & { q: string }): Promise<DocumentMentionableResponseDto> {
+    this.takeMentionableToken(userId);
+
+    return await this.repository.withAccess(
+      { documentId, userId },
+      async (access, repository) => ({
+        items: await repository.findMentionable({
+          documentId,
+          ownerId: access.ownerId,
+          q,
+          userId,
+        }),
+      }),
+    );
+  }
+
   public async createThread({
     documentId,
     payload,
@@ -225,6 +259,12 @@ class DocumentCommentService {
           throw new DocumentCommentError(DocumentCommentErrorCode.THREAD_LIMIT);
         }
 
+        await this.checkMentions({
+          access,
+          mentions: payload.mentions,
+          repository,
+        });
+
         const threadId = await repository.insertThread({
           anchorEnd: end,
           anchorStart: start,
@@ -241,6 +281,10 @@ class DocumentCommentService {
           requestId: payload.requestId,
           threadId,
         });
+        const addedMentionIds = await repository.replaceMentions({
+          commentId,
+          next: payload.mentions ?? [],
+        });
 
         const thread = await repository.findThread({ documentId, threadId });
 
@@ -250,7 +294,7 @@ class DocumentCommentService {
           detail: await this.detail(thread, repository),
           created: true,
           change: { deleted: false, version: thread.thread.version },
-          comment: { commentId, kind: "thread" },
+          comment: { addedMentionIds, commentId, kind: "thread" },
         };
       },
     );
@@ -283,7 +327,7 @@ class DocumentCommentService {
 
     const written = await this.writeThread(
       { documentId, threadId, userId },
-      async ({ repository, thread }) => {
+      async ({ access, repository, thread }) => {
         const repeat = await repository.findCommentByRequest({
           authorId: userId,
           requestId: payload.requestId,
@@ -315,11 +359,21 @@ class DocumentCommentService {
           );
         }
 
+        await this.checkMentions({
+          access,
+          mentions: payload.mentions,
+          repository,
+        });
+
         const commentId = await repository.insertComment({
           authorId: userId,
           body: payload.body,
           requestId: payload.requestId,
           threadId,
+        });
+        const addedMentionIds = await repository.replaceMentions({
+          commentId,
+          next: payload.mentions ?? [],
         });
 
         return {
@@ -328,7 +382,7 @@ class DocumentCommentService {
             deleted: false,
             version: await repository.touchThread(threadId),
           },
-          comment: { commentId, kind: "reply" },
+          comment: { addedMentionIds, commentId, kind: "reply" },
           thread,
         };
       },
@@ -355,7 +409,7 @@ class DocumentCommentService {
 
     const written = await this.writeThread(
       { documentId, threadId, userId },
-      async ({ repository, thread }) => {
+      async ({ access, repository, thread }) => {
         const comment = await repository.findComment({ commentId, threadId });
 
         if (comment === null)
@@ -366,7 +420,19 @@ class DocumentCommentService {
           throw new DocumentCommentError("forbidden");
         }
 
+        await this.checkMentions({
+          access,
+          mentions: payload.mentions,
+          repository,
+        });
         await repository.updateCommentBody({ body: payload.body, commentId });
+
+        // The mentions are replaced whole; only the people new to the
+        // comment are told (ADR-0021, decision 4).
+        const addedMentionIds = await repository.replaceMentions({
+          commentId,
+          next: payload.mentions ?? [],
+        });
 
         return {
           created: false,
@@ -374,7 +440,7 @@ class DocumentCommentService {
             deleted: false,
             version: await repository.touchThread(threadId),
           },
-          comment: { commentId, kind: "edit" },
+          comment: { addedMentionIds, commentId, kind: "edit" },
           thread,
         };
       },
@@ -595,11 +661,11 @@ class DocumentCommentService {
   }): void {
     if (written.comment === null) return;
 
-    const { commentId, kind } = written.comment;
+    const { addedMentionIds, commentId, kind } = written.comment;
 
     notifyDetached("Telling a comment write failed", () =>
       this.writeListener.onCommentWritten({
-        addedMentionIds: [],
+        addedMentionIds,
         authorId,
         commentId,
         documentId,
@@ -636,31 +702,92 @@ class DocumentCommentService {
     }
   }
 
+  // Every mentioned user must read the document now, else 422 with no word
+  // on who exists (ADR-0021, decision 5). Inside the write's transaction and
+  // without locking the document row, as the access check is.
+  private async checkMentions({
+    access,
+    mentions,
+    repository,
+  }: {
+    access: CommentAccess;
+    mentions: Mentions;
+    repository: DocumentCommentRepository;
+  }): Promise<void> {
+    const userIds = [...new Set((mentions ?? []).map(({ userId }) => userId))];
+    const readable = await repository.findReadableUserIds({
+      documentId: access.documentId,
+      ownerId: access.ownerId,
+      userIds,
+    });
+
+    if (userIds.some((userId) => !readable.has(userId))) {
+      throw new DocumentCommentError(
+        DocumentCommentUnprocessableCode.INVALID_MENTION,
+      );
+    }
+  }
+
   // 30 writes a minute per user, in this process (ADR-0019, decision 7).
   private takeWriteToken(userId: string): void {
+    if (
+      !this.takeToken(
+        this.buckets,
+        userId,
+        DocumentCommentLimit.WRITES_PER_MINUTE,
+      )
+    ) {
+      throw new DocumentCommentError("rate-limited", RETRY_AFTER_SECONDS);
+    }
+  }
+
+  // 120 `mentionable` requests a minute per user, in this process (ADR-0021,
+  // decision 9).
+  private takeMentionableToken(userId: string): void {
+    if (
+      !this.takeToken(
+        this.mentionableBuckets,
+        userId,
+        NotificationLimit.MENTIONABLE_PER_MINUTE,
+      )
+    ) {
+      throw new DocumentCommentError(
+        "rate-limited",
+        MENTIONABLE_RETRY_AFTER_SECONDS,
+      );
+    }
+  }
+
+  private takeToken(
+    buckets: Buckets,
+    userId: string,
+    perMinute: number,
+  ): boolean {
     const now = this.now();
 
     if (now - this.sweptAt >= BUCKET_IDLE_MS) {
-      for (const [id, { usedAt }] of this.buckets) {
-        if (now - usedAt >= BUCKET_IDLE_MS) this.buckets.delete(id);
+      for (const map of [this.buckets, this.mentionableBuckets]) {
+        for (const [id, { usedAt }] of map) {
+          if (now - usedAt >= BUCKET_IDLE_MS) map.delete(id);
+        }
       }
 
       this.sweptAt = now;
     }
 
-    const entry = this.buckets.get(userId) ?? {
+    const entry = buckets.get(userId) ?? {
       bucket: new TokenBucket({
-        capacity: DocumentCommentLimit.WRITES_PER_MINUTE,
+        capacity: perMinute,
         now: this.now,
-        rate: DocumentCommentLimit.WRITES_PER_MINUTE / 60,
+        rate: perMinute / 60,
       }),
       usedAt: now,
     };
 
     entry.usedAt = now;
-    this.buckets.set(userId, entry);
+    buckets.set(userId, entry);
 
-    if (!entry.bucket.take(1)) throw new DocumentCommentError("rate-limited");
+    return entry.bucket.take(1);
   }
 }
 
