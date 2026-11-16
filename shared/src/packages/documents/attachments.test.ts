@@ -278,6 +278,10 @@ describe("версия схемы и принятые прежние верси�
     expect(previous).toBe("9bca6e84");
     expect(ACCEPTED_PREVIOUS_SCHEMA_VERSIONS).toEqual([previous]);
     expect(getDocumentSchemaVersion()).not.toBe(previous);
+    // Pinned: a later change of the node or mark types changes this value
+    // and fails here, which forces a decision about
+    // ACCEPTED_PREVIOUS_SCHEMA_VERSIONS (it holds only the previous one).
+    expect(getDocumentSchemaVersion()).toBe("27efd735");
   });
 
   it("принимает текущую и прежнюю версии и никакую другую", () => {

@@ -1,4 +1,8 @@
-import { DocumentNodeType } from "@shared/index";
+import {
+  DocumentNodeType,
+  normalizeAttachmentName,
+  normalizeAttachmentSize,
+} from "@shared/index";
 import { type DOMOutputSpec } from "@tiptap/pm/model";
 import { Node } from "@tiptap/react";
 import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
@@ -56,8 +60,10 @@ const DocumentFile = Node.create<Options>({
           return isAttachmentId(attachmentId)
             ? {
                 attachmentId,
-                name: element.getAttribute("data-name") ?? "",
-                size: Number.isSafeInteger(size) && size >= 0 ? size : 0,
+                name: normalizeAttachmentName(
+                  element.getAttribute("data-name") ?? "",
+                ),
+                size: normalizeAttachmentSize(size),
               }
             : false;
         },

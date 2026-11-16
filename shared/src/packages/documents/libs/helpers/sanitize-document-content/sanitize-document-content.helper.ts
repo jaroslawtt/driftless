@@ -3,7 +3,6 @@ import {
   CODE_BLOCK_LANGUAGES,
   type TextAlignment,
 } from "../../constants/constants";
-import { DocumentValidationRule } from "../../enums/enums";
 import {
   type DocumentBlockNode,
   type DocumentContent,
@@ -14,6 +13,10 @@ import {
   type DocumentParagraphNode,
 } from "../../types/types";
 import { getLinkHref } from "../get-link-href/get-link-href.helper";
+import {
+  normalizeAttachmentAlt,
+  normalizeAttachmentName,
+} from "../normalize-attachment-text/normalize-attachment-text.helper";
 
 type BlockPayload = DocumentContentPayload["content"][number];
 
@@ -107,39 +110,6 @@ const sanitizeParagraph = (node: ParagraphPayload): DocumentParagraphNode => {
     ...(textAlign === undefined ? {} : { attrs: { textAlign } }),
     ...sanitizeInlineContent(node.content),
   };
-};
-
-const limitBytes = (value: string, maxBytes: number): string => {
-  const encoder = new TextEncoder();
-  let result = "";
-  let bytes = 0;
-
-  for (const point of value) {
-    bytes += encoder.encode(point).length;
-
-    if (bytes > maxBytes) {
-      break;
-    }
-
-    result += point;
-  }
-
-  return result;
-};
-
-// The hints of attachment nodes are stored in NFC and cut to their limits,
-// so the stored value passes the content schema again (idempotent).
-const sanitizeAlt = (alt: string | undefined): string => {
-  return Array.from(alt?.normalize("NFC") ?? "")
-    .slice(0, DocumentValidationRule.ATTACHMENT_ALT_MAX_LENGTH)
-    .join("");
-};
-
-const sanitizeAttachmentName = (name: string): string => {
-  return limitBytes(
-    name.normalize("NFC"),
-    DocumentValidationRule.ATTACHMENT_NAME_MAX_BYTES,
-  );
 };
 
 const sanitizeListItem = (node: ListItemPayload): DocumentListItemNode => {
@@ -262,7 +232,7 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
         type: "image",
         attrs: {
           attachmentId: node.attrs.attachmentId,
-          alt: sanitizeAlt(node.attrs.alt),
+          alt: normalizeAttachmentAlt(node.attrs.alt),
         },
       };
     }
@@ -272,7 +242,7 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
         type: "file",
         attrs: {
           attachmentId: node.attrs.attachmentId,
-          name: sanitizeAttachmentName(node.attrs.name),
+          name: normalizeAttachmentName(node.attrs.name),
           size: node.attrs.size,
         },
       };

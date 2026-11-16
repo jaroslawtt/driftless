@@ -1,4 +1,4 @@
-import { DocumentNodeType } from "@shared/index";
+import { DocumentNodeType, normalizeAttachmentAlt } from "@shared/index";
 import { type DOMOutputSpec, DOMSerializer } from "@tiptap/pm/model";
 import { Node } from "@tiptap/react";
 import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
@@ -104,7 +104,12 @@ const DocumentImage = Node.create<Options>({
           const attachmentId = element.getAttribute("data-attachment-id");
 
           return isAttachmentId(attachmentId)
-            ? { attachmentId, alt: element.getAttribute("data-alt") ?? "" }
+            ? {
+                attachmentId,
+                alt: normalizeAttachmentAlt(
+                  element.getAttribute("data-alt") ?? "",
+                ),
+              }
             : false;
         },
       },

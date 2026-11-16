@@ -1,3 +1,4 @@
+import { documentContentValidationSchema } from "@shared/index";
 import { type Extensions, Editor, type JSONContent } from "@tiptap/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
@@ -140,6 +141,66 @@ describe("DocumentImage и DocumentFile", () => {
         attrs: { attachmentId: FILE_ID, name: "a.txt", size: 0 },
       },
     ]);
+  });
+
+  describe("вставка приводит значения к схеме содержимого", () => {
+    const pasteFile = (name: string, size: string): Editor => {
+      return createEditor(
+        `<div ${attribute("data-type", "file")} ${attribute("data-attachment-id", FILE_ID)} ${attribute("data-name", name)} ${attribute("data-size", size)}></div>`,
+      );
+    };
+
+    const expectValid = (editor: Editor): void => {
+      const result = documentContentValidationSchema.safeParse(
+        editor.getJSON(),
+      );
+
+      expect(result.error?.issues).toBeUndefined();
+      expect(result.success).toBe(true);
+    };
+
+    it("alt длиннее 200 кодовых точек обрезается", () => {
+      const editor = createEditor(
+        `<div ${attribute("data-type", "image")} ${attribute("data-attachment-id", IMAGE_ID)} ${attribute("data-alt", "😀".repeat(300))}></div>`,
+      );
+
+      expect(editor.getJSON().content?.[0]?.attrs?.["alt"]).toBe(
+        "😀".repeat(200),
+      );
+      expectValid(editor);
+    });
+
+    it("имя в 5 КБ обрезается до 255 байт по границе кодовой точки", () => {
+      const editor = pasteFile("я".repeat(2500), "1");
+      const name = editor.getJSON().content?.[0]?.attrs?.["name"];
+
+      expect(new TextEncoder().encode(String(name)).length).toBeLessThanOrEqual(
+        255,
+      );
+      expectValid(editor);
+    });
+
+    it("перевод строки и управляющие символы в имени удаляются", () => {
+      const editor = pasteFile("a&#10;b&#9;c&#1;d.txt", "1");
+
+      expect(editor.getJSON().content?.[0]?.attrs?.["name"]).toBe("abcd.txt");
+      expectValid(editor);
+    });
+
+    it("огромный, отрицательный и дробный размер приводятся к 0..25 MiB", () => {
+      const huge = pasteFile("a.txt", "999999999999");
+
+      expect(huge.getJSON().content?.[0]?.attrs?.["size"]).toBe(
+        25 * 1024 * 1024,
+      );
+      expectValid(huge);
+      expect(
+        pasteFile("a.txt", "-5").getJSON().content?.[0]?.attrs?.["size"],
+      ).toBe(0);
+      expect(
+        pasteFile("a.txt", "1.5").getJSON().content?.[0]?.attrs?.["size"],
+      ).toBe(0);
+    });
   });
 
   it("ошибка загрузки картинки заменяет её на «File unavailable»", () => {
