@@ -5,6 +5,10 @@ import {
   collaborationWebsocket,
 } from "~/packages/collaboration/collaboration";
 import {
+  attachmentSweeper,
+  startAttachmentSweeper,
+} from "~/packages/document-attachments/document-attachments";
+import {
   documentTrashPurger,
   startTrashPurger,
 } from "~/packages/documents/documents";
@@ -24,6 +28,7 @@ const SHUTDOWN_TIMEOUT = 10_000;
 const shutDown = (): void => {
   documentTrashPurger.stop();
   notificationPurger.stop();
+  attachmentSweeper.stop();
   setTimeout(() => {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT).unref();
@@ -62,6 +67,16 @@ startNotificationPurger({
   purger: notificationPurger,
 });
 Reflect.set(globalThis, NOTIFICATION_PURGER_KEY, notificationPurger);
+
+// The sweeper of unreferenced attachments and orphan files (ADR-0022,
+// decision 6), on the same footing as the purgers above.
+const ATTACHMENT_SWEEPER_KEY = Symbol.for("driftless.attachmentSweeper");
+
+startAttachmentSweeper({
+  previous: Reflect.get(globalThis, ATTACHMENT_SWEEPER_KEY),
+  sweeper: attachmentSweeper,
+});
+Reflect.set(globalThis, ATTACHMENT_SWEEPER_KEY, attachmentSweeper);
 
 // Bun.serve reads `websocket` next to `fetch`: the collaboration route
 // upgrades through the server Bun passes to `fetch` (ADR-0010, decision 2).

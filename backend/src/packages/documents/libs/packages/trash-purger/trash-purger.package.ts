@@ -1,10 +1,13 @@
 import { DOCUMENT_TRASH_RETENTION_DAYS } from "@shared/index";
 import { type DocumentRepository } from "../../../document.repository";
+import { deleteAttachmentFiles } from "../../helpers/delete-attachment-files/delete-attachment-files.helper";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 
 const DAY = 86_400_000;
 
 type Constructor = {
+  // Removes one attachment file after a batch commits (ADR-0022, decision 6).
+  deleteAttachmentFile?: (key: string) => Promise<void>;
   // Rows one DELETE takes at most.
   batchSize: number;
   documentRepository: Pick<DocumentRepository, "deleteTrashedBefore">;
@@ -42,6 +45,8 @@ class DocumentTrashPurger {
   // after it) sets no second timer.
   private chain = 0;
 
+  private readonly deleteAttachmentFile: Constructor["deleteAttachmentFile"];
+
   private readonly documentRepository: Constructor["documentRepository"];
 
   private readonly interval: number;
@@ -57,11 +62,13 @@ class DocumentTrashPurger {
 
   public constructor({
     batchSize,
+    deleteAttachmentFile,
     documentRepository,
     interval,
     now = () => new Date(),
   }: Constructor) {
     this.batchSize = batchSize;
+    this.deleteAttachmentFile = deleteAttachmentFile;
     this.documentRepository = documentRepository;
     this.interval = interval;
     this.now = now;
@@ -89,10 +96,17 @@ class DocumentTrashPurger {
     let deleted = 0;
 
     do {
+      const storageKeys: string[] = [];
+
       deleted = await this.documentRepository.deleteTrashedBefore({
         cutoff,
         limit: this.batchSize,
+        ...(this.deleteAttachmentFile === undefined ? {} : { storageKeys }),
       });
+
+      if (this.deleteAttachmentFile !== undefined) {
+        await deleteAttachmentFiles(this.deleteAttachmentFile, storageKeys);
+      }
       total += deleted;
     } while (deleted >= this.batchSize);
 

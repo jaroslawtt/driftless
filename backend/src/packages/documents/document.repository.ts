@@ -27,6 +27,7 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
+import { documentAttachmentModel } from "../document-attachments/document-attachment.model";
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import {
   DocumentVersionError,
@@ -1059,6 +1060,23 @@ class DocumentRepository implements Pick<
       );
   }
 
+  // The storage keys of the attachments of these documents, read in the
+  // purge's transaction before the DELETE takes the rows (ADR-0022, decision
+  // 6); the files are deleted after the commit.
+  public async findAttachmentStorageKeys(
+    ids: readonly string[],
+    executor: DatabaseExecutor,
+  ): Promise<string[]> {
+    if (ids.length === 0) return [];
+
+    const rows = await executor
+      .select({ storageKey: documentAttachmentModel.storageKey })
+      .from(documentAttachmentModel)
+      .where(inArray(documentAttachmentModel.documentId, [...ids]));
+
+    return rows.map(({ storageKey }) => storageKey);
+  }
+
   // One batch of the purge (ADR-0011, decision 7): at most `limit` rows
   // trashed before `cutoff`, oldest first, through the partial index on
   // trashed_at; returns how many went. One transaction of two statements:
@@ -1070,16 +1088,21 @@ class DocumentRepository implements Pick<
   // row, and every rerun skips the rows this statement already deleted and
   // returns the next ones, past the limit. The condition stands on the
   // DELETE as well, as a second guard against a restored document.
+  // `storageKeys`, when given, receives the keys of the deleted documents'
+  // attachments, filled only once the batch has committed.
   public async deleteTrashedBefore({
     cutoff,
     limit,
+    storageKeys,
   }: {
     cutoff: Date;
     limit: number;
+    storageKeys?: string[];
   }): Promise<number> {
     const isExpired = lt(documentModel.trashedAt, cutoff);
 
-    return await this.client.transaction(async (executor) => {
+    const collected: string[] = [];
+    const deleted = await this.client.transaction(async (executor) => {
       const batch = await executor
         .select({ id: documentModel.id })
         .from(documentModel)
@@ -1092,7 +1115,14 @@ class DocumentRepository implements Pick<
         return 0;
       }
 
-      const deleted = await executor
+      const keys =
+        storageKeys === undefined
+          ? []
+          : await this.findAttachmentStorageKeys(
+              batch.map(({ id }) => id),
+              executor,
+            );
+      const removed = await executor
         .delete(documentModel)
         .where(
           and(
@@ -1105,8 +1135,15 @@ class DocumentRepository implements Pick<
         )
         .returning({ id: documentModel.id });
 
-      return deleted.length;
+      // Only for the rows this DELETE really took (a restored one is not).
+      if (removed.length === batch.length) collected.push(...keys);
+
+      return removed.length;
     });
+
+    storageKeys?.push(...collected);
+
+    return deleted;
   }
 }
 

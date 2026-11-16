@@ -191,6 +191,42 @@ class LocalDiskAttachmentStorage implements IAttachmentStorage {
     }
   }
 
+  public async *listTemporary(): AsyncIterable<IStoredAttachmentInfo> {
+    let directory;
+
+    try {
+      directory = await opendir(join(this.directory, TEMPORARY_DIRECTORY));
+    } catch {
+      return;
+    }
+
+    for await (const file of directory) {
+      if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
+
+      try {
+        const info = await stat(
+          join(this.directory, TEMPORARY_DIRECTORY, file.name),
+        );
+
+        yield { key: file.name, modifiedAt: info.mtime, size: info.size };
+      } catch {
+        // Renamed or discarded since the directory was read.
+      }
+    }
+  }
+
+  public async deleteTemporary(key: string): Promise<void> {
+    assertKey(key);
+
+    await unlink(join(this.directory, TEMPORARY_DIRECTORY, key)).catch(
+      (error: unknown) => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+
+        throw new AttachmentStorageError("unavailable");
+      },
+    );
+  }
+
   private pathOf(key: string): string {
     return join(this.directory, key.slice(0, 2), key.slice(2, 4), key);
   }

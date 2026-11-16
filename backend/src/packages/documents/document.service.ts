@@ -28,6 +28,7 @@ import {
   DocumentNotInTrashError,
   DocumentStateInvalidError,
 } from "./libs/exceptions/exceptions";
+import { deleteAttachmentFiles } from "./libs/helpers/delete-attachment-files/delete-attachment-files.helper";
 import { getDocumentSearchFields } from "./libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 import { parseSnippet } from "./libs/helpers/parse-snippet/parse-snippet.helper";
 import { readDocumentState } from "./libs/helpers/read-document-state/read-document-state.helper";
@@ -52,6 +53,9 @@ import {
 } from "~/packages/spaces/spaces";
 
 type Constructor = {
+  // Removes one attachment file (ADR-0022, decision 6); a service built
+  // without it leaves the files to the sweeper.
+  deleteAttachmentFile?: (key: string) => Promise<void>;
   database: Pick<Database, "transaction">;
   documentRepository: Pick<
     DocumentRepository,
@@ -59,6 +63,7 @@ type Constructor = {
     | "create"
     | "createForDraft"
     | "deleteTrashed"
+    | "findAttachmentStorageKeys"
     | "findAccessible"
     | "findLifecycleForUpdate"
     | "findOwnedPage"
@@ -215,6 +220,8 @@ const toStored = ({ state }: DocumentCreateRequestDto) => {
 class DocumentService {
   private readonly database: Constructor["database"];
 
+  private readonly deleteAttachmentFile: Constructor["deleteAttachmentFile"];
+
   private readonly documentRepository: Constructor["documentRepository"];
 
   private readonly spaceAccessService: Constructor["spaceAccessService"];
@@ -227,11 +234,13 @@ class DocumentService {
 
   public constructor({
     database,
+    deleteAttachmentFile,
     documentRepository,
     spaceAccessService,
     spaceRepository,
   }: Constructor) {
     this.database = database;
+    this.deleteAttachmentFile = deleteAttachmentFile;
     this.documentRepository = documentRepository;
     this.spaceAccessService = spaceAccessService;
     this.spaceRepository = spaceRepository;
@@ -295,19 +304,34 @@ class DocumentService {
   // document in Trash has no open room (it closed on trash and none
   // opens), so no listener is told; were one left open, its next write
   // finds no row and closes everyone with 4404 (ADR-0010).
+  // The attachments' rows go with the documents by cascade; their files are
+  // deleted after the commit, a failure logged and never changing the 204
+  // (ADR-0022, decision 6).
   public async purge({ ids, userId }: LifecycleChange): Promise<void> {
-    await this.database.transaction(async (executor) => {
+    const storageKeys = await this.database.transaction(async (executor) => {
       const found = await this.lockOwned({ ids, userId }, executor);
 
       if (found.some(({ trashedAt }) => trashedAt === null)) {
         throw new DocumentNotInTrashError();
       }
 
+      const keys = await this.documentRepository.findAttachmentStorageKeys(
+        found.map(({ id }) => id),
+        executor,
+      );
+
       await this.documentRepository.deleteTrashed(
         { ids, ownerId: userId },
         executor,
       );
+
+      return keys;
     });
+
+    if (this.deleteAttachmentFile !== undefined) {
+      await deleteAttachmentFiles(this.deleteAttachmentFile, storageKeys);
+    }
+
     await this.lifecycleListener.onDocumentsPurged(ids);
   }
 

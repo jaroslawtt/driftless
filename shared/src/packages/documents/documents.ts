@@ -24,6 +24,7 @@ export {
 } from "./libs/enums/enums";
 export {
   getDefaultDocumentListSort,
+  getDocumentAttachmentIds,
   getDocumentExcerpt,
   getDocumentSearchText,
   getDocumentTitle,
