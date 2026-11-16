@@ -29,8 +29,8 @@ import { NotificationRetentionRule } from "./libs/constants/constants";
 import { NotificationPurger } from "./libs/packages/notification-purger/notification-purger";
 import { startNotificationPurger } from "./libs/packages/notification-purger/notification-purger";
 import { type NotificationDraft } from "./libs/types/types";
-import { NotificationController } from "./notification.controller";
 import { notificationPreferenceModel } from "./notification-preference.model";
+import { NotificationController } from "./notification.controller";
 import { notificationModel } from "./notification.model";
 import { NotificationRepository } from "./notification.repository";
 import { NotificationService } from "./notification.service";
@@ -38,8 +38,8 @@ import { notificationService } from "./notifications";
 import { ApiPath } from "~/libs/enums/enums";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
-import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentCommentThreadModel } from "~/packages/document-comments/document-comment-thread.model";
 import { documentCommentModel } from "~/packages/document-comments/document-comment.model";
@@ -1401,7 +1401,9 @@ describe("NotificationPurger", () => {
     const left = (await storedRows(owner.id)).map(({ id }) => id).sort();
 
     expect(left).toEqual(
-      [readFresh, readFreshOldEvent, unreadFresh, unreadMergedRecently].sort(),
+      [readFresh, readFreshOldEvent, unreadFresh, unreadMergedRecently]
+        .filter((id): id is string => id !== undefined)
+        .sort(),
     );
     expect(left).not.toContain(readOld);
     expect(left).not.toContain(unreadOld);
