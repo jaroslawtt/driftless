@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 const ORIGIN = "http://localhost:3000";
 
@@ -28,5 +28,31 @@ describe("proxy", () => {
     expect(getLocation("/sign-in?next=%2Fshare%2Fabc", "session=token")).toBe(
       `${ORIGIN}/`,
     );
+  });
+
+  // ADR-0022, decision 2: the proxy clones a request body and cuts it at
+  // 10 MB, so the attachment route handlers must stay outside the matcher.
+  // Next anchors a matcher entry; so does this check.
+  describe("matcher", () => {
+    const DOCUMENT_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+    const ATTACHMENT_ID = "3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b";
+    const matcher = new RegExp(`^${config.matcher[0]}$`, "u");
+
+    it("does not run for the attachment upload and download paths", () => {
+      expect(matcher.test(`/api/documents/${DOCUMENT_ID}/attachments`)).toBe(
+        false,
+      );
+      expect(
+        matcher.test(
+          `/api/documents/${DOCUMENT_ID}/attachments/${ATTACHMENT_ID}`,
+        ),
+      ).toBe(false);
+    });
+
+    it("still runs for the pages", () => {
+      expect(matcher.test(`/documents/${DOCUMENT_ID}`)).toBe(true);
+      expect(matcher.test("/")).toBe(true);
+      expect(matcher.test("/api/notifications/unread-count")).toBe(true);
+    });
   });
 });

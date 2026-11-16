@@ -2,6 +2,7 @@ export {
   closeRejectedSession,
   endSession,
   hasSessionCookie,
+  requestApiStreamWithSession,
   requestApiWithSession,
   requestApiWithSessionOrUnauthorized,
   startSession,
