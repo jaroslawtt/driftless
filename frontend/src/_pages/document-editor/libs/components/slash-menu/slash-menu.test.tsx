@@ -96,6 +96,8 @@ const ALL_ITEMS = [
   "Quote",
   "Code block",
   "Table",
+  "Image",
+  "File",
   "Divider",
   "Info callout",
   "Warning callout",
@@ -219,7 +221,7 @@ describe("Меню «/»", () => {
     expect(listbox).not.toContainElement(
       document.activeElement as HTMLElement | null,
     );
-    expect(screen.getByText("13 results")).toHaveAttribute(
+    expect(screen.getByText("15 results")).toHaveAttribute(
       "aria-live",
       "polite",
     );

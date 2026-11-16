@@ -1123,7 +1123,85 @@ reason (`AttachmentsFailure`: `unauthorized`, `forbidden`, `not-found`,
 are server actions through `requestAttachments` (as `requestDocumentVersions`):
 `attachmentsListAction`, `attachmentCopyAction`, `attachmentDeleteAction`.
 `getAttachmentUrl` builds the browser's address of the upload and of a file.
-Nothing draws an upload yet (the editor's insertion UI is ticket 05).
+The editor's insertion UI is "Inserting attachments" below (ticket 05).
+
+Inserting attachments (ADR-0022, decisions 4 and 9; ticket attachments/05;
+`frontend/src/_pages/document-editor/libs/`: `extensions/attachment-upload.extension.ts`,
+`helpers/create-attachment-uploader.helper.ts`, `hooks/use-attachment-upload.hook.ts`,
+`components/attachment-tools/`). **A node enters the document only from the
+server's `created` answer.** Until then the uploader (and nobody else) sees a
+local placeholder: a widget decoration kept in the `AttachmentUpload` plugin's
+state, a name, a `<progress>` and "Cancel", never a node of the Y.Doc, so no
+co-author, local copy or history point ever holds a block without its file. The
+placeholder follows the text through edits: a local one maps it with
+`tr.mapping`, a change from the Y.Doc (y-tiptap replaces the whole document in
+one step) moves it by the difference of the two documents (`getChangeMap`,
+shared with the comment anchors); the node goes in with `replaceWith` at that
+position, removing the placeholder and selecting the new block in the same
+transaction (focus goes there unless the user moved it elsewhere). If the
+position is gone or cannot hold the block it is added at the end and the
+polite line says so. Progress is written into the placeholder's DOM, not
+dispatched. The "Image" and "File" entries are `DOCUMENT_INSERT_ITEMS` entries
+(`pickAttachment`: the command only asks `getAttachmentUploadStorage(editor)`,
+a types-and-accessor helper, so the constants barrel loads no extension or
+`"use client"` module): they apply only where the page has an uploader
+(`AttachmentUpload` is added with the other editing extensions, so a viewer's
+editor has neither entries nor handlers) and not in the title, a table cell, a
+callout, a checklist item or a code block (`isAttachmentAllowed`);
+`editor.can()` runs the command with no `dispatch`, which never opens the
+picker. A file dropped on the text or pasted goes to the same uploader
+(`handleDrop` ignores a block moved inside the text; `handlePaste` takes the
+clipboard's files unless it also holds an HTML `<table>`, since a spreadsheet
+range brings a picture of itself): images (by the first bytes, on the server;
+the picker's `accept` is the list of picture types) become `image`, everything
+else `file`, a pasted `<img src>` is never read. The block goes after the
+top-level block that holds the caret, or replaces the empty paragraph "/image"
+leaves (`getAttachmentInsertPosition`); several files upload one at a time in
+order (a waiting placeholder says "Waiting…", the later ones go after the
+earlier block, in front of the editor's trailing empty paragraph). A picture's
+`alt` starts as the file name without its extension.
+`createAttachmentUploader` is plain TypeScript (the hook only wires it to React
+state; `upload` and `copy` are injected, so tests need no network): **nothing
+is queued** (ADR-0014): a draft before its first edit says "Save the document
+first: make a change, then add the file.", a page whose connection is "offline"
+says "Uploading isn't available without a connection.", a read-only editor
+"You can only view this document."; an empty file, one over 25 MB, or a picture
+over 10 MB is refused before any byte is sent; the server's refusals are text
+by `code` (`getAttachmentMessage`: 413 `file-too-large` / `image-too-large`,
+409 `document-limit` / `owner-quota`, 422 `invalid-image` / `image-dimensions`
+/ `invalid-name`, 503 `storage-unavailable`) or by reason ("No connection",
+429, 403, 404), never the backend's own message, prefixed with the file's name;
+a 401 goes to `/session-expired?next=`. A refusal removes the placeholder and
+leaves the document as it was. `AttachmentTools` (in the workspace column of an
+editable editor) draws a persistent polite `role="status"` line ("Uploading
+photo.png, 50%." at each quarter, "photo.png added.", "Upload of … canceled.")
+and a persistent `role="alert"` area with the refusal and "Dismiss". The new
+document's page passes `documentId` once the first edit created it
+(`setAttachmentDocumentId` tells the image and file nodes, which read the option
+when drawn), the stored page's workspace passes the offline reason and whether
+the user is the owner.
+**A node pasted or dropped from another document** (`handleSlice`): image and
+file nodes whose `attachmentId` the document does not hold are copied first
+(`attachmentCopyAction`, one request per id, a placeholder "Copying…" at the
+position), then the slice is inserted with the new ids; a copy that fails (or a
+draft, or offline) puts a paragraph with the file's name (the picture's alt)
+instead and says so; ids the document already holds are left to ProseMirror
+(a copy inside the document shares the file). A cut and pasted block in the
+same document is copied too, since its id is no longer there (a spare file the
+sweeper collects).
+**Deleting.** Backspace and Delete on a selected block (a node selection) only
+take it out of the text; the file stays until the sweeper. `AttachmentNodeBar`,
+over the selected block of an editable editor, holds for a picture an "Alt text"
+field (described by "Describe the picture for people who can't see it."; saved
+on blur or Enter as one change of the node) and, for the owner,
+"Delete attachment" behind an `AlertDialog` (deleted from the server for good,
+every use shows "File unavailable"): `attachmentDeleteAction` first, the block
+leaves the text only after its answer, a refusal stays in the dialog.
+**"Save as a copy"** (`buildDocumentCopy`) replaces every `image` and `file`
+with a paragraph holding the file's name (the picture's alt text, else "Image" /
+"File"), since the copy is built from the local record before the document
+exists and access to the source may be gone; the status that offers the button
+says "Images and files aren't copied, only their names."
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

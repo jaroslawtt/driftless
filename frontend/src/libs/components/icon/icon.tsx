@@ -286,6 +286,18 @@ const ICON_PATHS = {
       <path d="M15 9.5V20" />
     </>
   ),
+  // A picture in a frame: the Image insert entry.
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="m21 16-5-5-9 9" />
+    </>
+  ),
+  // A paperclip: the File insert entry.
+  attachment: (
+    <path d="m20 11-8.6 8.6a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.6 8.6a2 2 0 0 1-3-3L14 7" />
+  ),
   link: (
     <>
       <path d="M10 13a4 4 0 0 0 5.7.4l2.6-2.6a4 4 0 0 0-5.7-5.7l-1.4 1.4" />

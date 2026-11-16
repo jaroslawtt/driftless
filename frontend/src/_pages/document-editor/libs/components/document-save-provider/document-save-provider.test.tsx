@@ -2540,7 +2540,7 @@ describe("DocumentSaveProvider: Save as a copy", () => {
     Y.applyUpdate(previous, Y.encodeStateAsUpdate(room));
     previous
       .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
-      .insert(0, [new Y.XmlElement("image")]);
+      .insert(0, [new Y.XmlElement("unknownBlock")]);
     await createLocalCopy({
       userId: USER.id,
       documentKey: DOCUMENT_KEY,

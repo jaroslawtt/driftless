@@ -183,7 +183,7 @@ describe("buildDocumentCopy", () => {
 
     doc
       .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
-      .insert(0, [new Y.XmlElement("image")]);
+      .insert(0, [new Y.XmlElement("unknownBlock")]);
 
     expect(buildDocumentCopy([toRecord(doc)])).toBeNull();
   });
@@ -234,5 +234,46 @@ describe("buildDocumentCopy", () => {
       documentCreateValidationSchema.safeParse({ state: copy?.state }).success,
     ).toBe(true);
     expect(getTitle(copy?.state ?? "")).toBe("Copy of Big");
+  });
+
+  it("replaces an image and a file with paragraphs of their names (ADR-0022)", () => {
+    const heading = {
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text: "Report" }],
+    };
+    const doc = createDoc({
+      type: "doc",
+      content: [
+        heading,
+        {
+          type: "image",
+          attrs: {
+            attachmentId: "0b3a5c1e-8f0e-4c1a-9a53-2f6f3a9d4e10",
+            alt: "A chart",
+          },
+        },
+        {
+          type: "file",
+          attrs: {
+            attachmentId: "6d1d4c2a-3c5b-4f57-8d58-1c0c7a6e8b21",
+            name: "report.pdf",
+            size: 2048,
+          },
+        },
+        { type: "paragraph" },
+      ],
+    });
+    const copy = buildDocumentCopy([toRecord(doc)]);
+
+    expect(copy).not.toBeNull();
+
+    const json = JSON.stringify(readCopy(copy?.state ?? ""));
+
+    expect(json).not.toContain("attachmentId");
+    expect(json).not.toMatch(/"type":"image"/);
+    expect(json).not.toMatch(/"type":"file"/);
+    expect(json).toContain("A chart");
+    expect(json).toContain("report.pdf");
   });
 });

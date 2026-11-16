@@ -22,6 +22,7 @@ import {
   countWords,
   isDocumentBlank,
 } from "../../helpers/helpers";
+import { AttachmentTools } from "../attachment-tools/attachment-tools";
 import { DocumentBody } from "../document-body/document-body";
 import { DocumentCommentsPanel } from "../document-comments-panel/document-comments-panel";
 import { useRegisterCommentsEditor } from "../document-comments-panel/document-comments-provider";
@@ -50,6 +51,12 @@ type Properties = {
   // false for a viewer (ADR-0008): the text cannot be changed, there is no
   // formatting toolbar and no "Untitled" / "Start writing" hints.
   isEditable?: boolean;
+  // Why a file cannot be uploaded now (the connection is down), null when
+  // it can; a draft with no document has no `documentId` (ADR-0022,
+  // decision 9).
+  attachmentsBlockedReason?: null | string;
+  // The owner may delete an attachment from its block's bar.
+  canDeleteAttachments?: boolean;
   // Put the caret at the start of the text once the editor exists: a new
   // document starts in its title.
   autofocus?: boolean;
@@ -126,6 +133,9 @@ type FrameProperties = Pick<
   content: JSONContent;
   initialSummary: DocumentSummary;
   isEditable: boolean;
+  documentId: null | string;
+  attachmentsBlockedReason: null | string;
+  canDeleteAttachments: boolean;
   renderEmptyState?: Properties["renderEmptyState"] | undefined;
   className?: string | undefined;
   scrollAreaRef?: Properties["scrollAreaRef"];
@@ -170,6 +180,9 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
   editedLabel,
   createdLabel,
   isEditable,
+  documentId,
+  attachmentsBlockedReason,
+  canDeleteAttachments,
   renderEmptyState,
   className,
   scrollAreaRef,
@@ -220,6 +233,14 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
               hasPlaceholders={isEditable}
             />
             {isEditable && editor !== null && <SlashMenu editor={editor} />}
+            {isEditable && editor !== null && (
+              <AttachmentTools
+                editor={editor}
+                documentId={documentId}
+                blockedReason={attachmentsBlockedReason}
+                canDelete={canDeleteAttachments}
+              />
+            )}
             {hasEmptyState && renderEmptyState(editor)}
           </div>
         </div>
@@ -252,6 +273,8 @@ const DocumentWorkspace: FC<Properties> = ({
   content,
   documentId = null,
   isEditable = true,
+  attachmentsBlockedReason = null,
+  canDeleteAttachments = false,
   autofocus = false,
   onHeadingChange,
   onEdit,
@@ -327,6 +350,9 @@ const DocumentWorkspace: FC<Properties> = ({
       editedLabel={editedLabel}
       createdLabel={createdLabel}
       isEditable={isEditable}
+      documentId={documentId}
+      attachmentsBlockedReason={attachmentsBlockedReason}
+      canDeleteAttachments={canDeleteAttachments}
       renderEmptyState={renderEmptyState}
       className={className}
       scrollAreaRef={scrollAreaRef}
@@ -382,6 +408,9 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
       editedLabel={editedLabel}
       createdLabel={createdLabel}
       isEditable={isEditable}
+      documentId={documentId}
+      attachmentsBlockedReason={null}
+      canDeleteAttachments={false}
       renderEmptyState={renderEmptyState}
       className={className}
       scrollAreaRef={scrollAreaRef}

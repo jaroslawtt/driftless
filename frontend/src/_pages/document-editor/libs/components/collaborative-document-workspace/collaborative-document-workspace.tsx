@@ -2,6 +2,7 @@
 import { DocumentAccess } from "@shared/index";
 import { type JSONContent } from "@tiptap/react";
 import { type FC, useCallback, useRef } from "react";
+import { AttachmentMessage } from "../../helpers/get-attachment-message.helper";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import {
@@ -93,6 +94,10 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
       content={content}
       documentId={documentId}
       isEditable={isEditable}
+      attachmentsBlockedReason={
+        collaboration.status === "offline" ? AttachmentMessage.OFFLINE : null
+      }
+      canDeleteAttachments={access === DocumentAccess.OWNER}
       autofocus={isTextFocusRequested}
       scrollAreaRef={preserveScrollPosition}
       collaboration={{

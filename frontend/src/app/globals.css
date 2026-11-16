@@ -626,6 +626,26 @@
       @apply shrink-0 rounded-sm font-medium text-primary underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring;
     }
 
+    & .attachment-upload {
+      @apply mb-5 flex items-center gap-3 rounded-md border border-dashed border-muted-foreground/40 bg-muted px-4 py-3 font-sans text-sm;
+    }
+
+    & .attachment-upload-name {
+      @apply min-w-0 flex-1 truncate font-medium;
+    }
+
+    & .attachment-upload-progress {
+      @apply h-1.5 w-32 shrink-0;
+    }
+
+    & .attachment-upload-state {
+      @apply w-16 shrink-0 text-right text-foreground-600;
+    }
+
+    & .attachment-upload-cancel {
+      @apply shrink-0 rounded-sm font-medium text-primary underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring;
+    }
+
     & .document-image.ProseMirror-selectednode,
     & .document-file.ProseMirror-selectednode {
       @apply outline-2 outline-offset-2 outline-foreground-600;
@@ -633,6 +653,7 @@
 
     @media (forced-colors: active) {
       & .document-image[data-unavailable="true"],
+      & .attachment-upload,
       & .document-file {
         border-color: CanvasText;
       }

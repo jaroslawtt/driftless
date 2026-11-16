@@ -10,6 +10,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { type Awareness } from "y-protocols/awareness";
 import { type Doc } from "yjs";
 import { getBlockPlaceholder } from "../helpers/helpers";
+import { AttachmentUpload } from "./attachment-upload.extension";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
 import { ChecklistItem } from "./checklist-item.extension";
@@ -59,7 +60,8 @@ import { SlashMenu } from "./slash-menu.extension";
 // that starts there.
 //
 // The controls that change the document live only in an editable one:
-// isEditable adds the "/" menu (SlashMenu). They add no node or mark, so
+// isEditable adds the "/" menu (SlashMenu) and the drop and paste of files
+// (AttachmentUpload, ADR-0022). They add no node or mark, so
 // the schema, the static render and the plain text are the same either way;
 // a viewer's editor (ADR-0008) and the server's render leave it out. The
 // code block's language picker is drawn by its node view, which asks
@@ -93,7 +95,7 @@ const getDocumentExtensions = (
     };
   } = {},
 ): Extensions => {
-  const editingExtensions = isEditable ? [SlashMenu] : [];
+  const editingExtensions = isEditable ? [SlashMenu, AttachmentUpload] : [];
   const collaborationExtensions =
     collaboration === null
       ? []
