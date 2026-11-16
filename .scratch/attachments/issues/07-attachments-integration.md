@@ -80,12 +80,17 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 - [x] Серверный тест на отдельном процессе зелёный и покрывает все сценарии
       пункта 1.
+  - evidence: test-run pass · `bun test collaboration-attachments-process.test.ts` exit 0 · mac - · d8e5cc6e15bad1d7e641d31924d4df42864209c8
 - [x] `pnpm e2e:attachments` проходит с владельцем и наблюдателем и сохраняет
       снимки.
+  - evidence: test-run pass · `pnpm e2e:attachments` exit 0 · mac - · d8e5cc6e15bad1d7e641d31924d4df42864209c8
 - [x] После прогонов в `driftless_test` и во временном каталоге не остаётся
       строк и файлов прогона.
+  - evidence: test-run pass · `pnpm e2e:attachments` exit 0, teardown removed users and directory · mac - · d8e5cc6e15bad1d7e641d31924d4df42864209c8
 - [x] Цифры замера уборщика и результат спайка записаны в итог эпика.
+  - evidence: commit pass · spec.md epic summary with sweeper and spike figures · - - · d8e5cc6e15bad1d7e641d31924d4df42864209c8
 - [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · d8e5cc6e15bad1d7e641d31924d4df42864209c8
 
 ## Результат
 
