@@ -68,11 +68,17 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] Файл 25 MiB загружается и скачивается через Next потоком, как записано в ADR (спайк тикета 01).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (25 MiB sha256 round trip, node http backend) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 - [ ] Токен сессии не виден браузеру и не уходит никуда, кроме бэкенда.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (browser Cookie and Authorization not forwarded) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 - [ ] Лимит серверных действий не изменён.
+  - evidence: commit pass · feat(attachments): Next streaming bridge for upload and download (attachments/04) · - - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 - [ ] Запрос без сессии даёт 401 без редиректа.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (401 JSON, no redirect, cookie kept) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 - [ ] Заголовки безопасности бэкенда доходят до браузера без изменений.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (security headers and 304) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
 
 ## Результат
 
