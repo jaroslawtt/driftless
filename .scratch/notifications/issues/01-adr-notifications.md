@@ -103,4 +103,4 @@ commentId, authorId, kind, addedMentionIds })`, а не `onCommentCreated` в
 old.role` на PostgreSQL 18.6 (`driftless_test`, временная таблица, откат)
 возвращает старую роль для существующей строки и `NULL` для вставленной.
 
-gate: см. отчёт тикета (docs-only, `gate fast`).
+gate: `[gate] green (fast): lint typecheck test`, EXIT=0 (docs-only ветка, PR без CI).
