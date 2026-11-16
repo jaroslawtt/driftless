@@ -3,6 +3,8 @@ const ApiPath = {
   // The websocket endpoint of real-time editing (ADR-0010).
   COLLABORATION: "/collaboration",
   DOCUMENTS: "/documents",
+  // The caller's notifications and their preferences (ADR-0021).
+  NOTIFICATIONS: "/notifications",
   SHARE_LINKS: "/share-links",
   // The join route of a space's share link (ADR-0020, decision 4).
   SPACE_LINKS: "/space-links",

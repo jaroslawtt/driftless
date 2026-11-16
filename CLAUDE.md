@@ -641,6 +641,48 @@ registry take 4 ms; `GET /documents?space=` 10 ms for the owner, 39 ms for a
 member (page of 24). So `SpaceRule.DOCUMENTS_MAX` stays 2000 and the
 recompute is not split into batches.
 
+Notifications storage and API (ADR-0021; ticket notifications/02;
+`backend/src/packages/notifications/`, `shared/src/packages/notifications/`;
+migration `0017`). Tables `notifications` (ids only: `user_id`, `type` from
+`NotificationType` (`mention`, `comment-reply`, `document-access`,
+`space-access`, `document-restored`), `document_id`, `space_id`, `actor_id`
+(`SET NULL`), `thread_id`, `comment_id`, `role`, `count`, `created_at`,
+`last_at`, `read_at`; one `check` fixes which ids a type carries; no comment
+text, title, name or email) and `notification_preferences` (`(user_id, type)`,
+`in_app`; no row means on). Routes under `/notifications`, behind
+`sessionPlugin`: `GET /?before=&pageSize=` (`{ items, nextCursor,
+unreadCount }`, `last_at desc, id desc`, opaque `(last_at, id)` cursor,
+`pageSize` 1-50, default 20, the count in the same read-only REPEATABLE READ
+transaction), `GET /unread-count`, `POST /:id/read` (204; read stays read, a
+repeat writes nothing), `POST /read-all` (204, every unread row of the
+caller, hidden ones too), `GET` and `PUT /preferences` (all five types in
+order; `PUT` takes 1-5 distinct types). **Access is checked again at every
+read**: the list and the count are one query that keeps a row only while its
+document exists, is not in Trash (the owner's too) and the caller owns it or
+has a `document_members` row, or the caller owns or is a member of its space;
+`title`, `name` and `actor { id, fullName }` are read there. A hidden row
+lives until the purger and returns with its access. A foreign, missing,
+hidden or malformed id is 404 `Notification not found`; a bad query or body
+422, a body over 4 KiB 413, in that order before the limiter (429 with
+`Retry-After`: reads 60 a minute and 1 s, read / read-all / `PUT`
+preferences 30 and 2 s, per user in this process by `UserRateLimiter` on
+`TokenBucket`; `GET /preferences` has none) and before the 404. There is no
+409 and no `code`. Producers (ticket 03) call `NotificationService.record` /
+`recordMany({ draft, userIds })` after their own commit: one transaction takes
+the users' `pg_advisory_xact_lock(hashtextextended('notifications:<userId>',
+0))` in ascending key order (so overlapping multi-recipient writes cannot
+deadlock), skips users who turned the type off, inserts with `INSERT ... ON
+CONFLICT` (an unread reply of the same thread merges: `count + 1`, `last_at`,
+`actor_id`; a mention for the same comment and person is left as it is), and
+evicts what is over 500 per user, read rows first, oldest first. It answers
+the user ids the draft reached and does not check access: that is the
+producer's. `NotificationPurger` (`libs/packages/notification-purger/`, the
+`DocumentTrashPurger` chain: hourly, unref'd timers, batches of 100 by
+`FOR UPDATE SKIP LOCKED`, started and stopped in `src/index.ts` under
+`Symbol.for("driftless.notificationPurger")`) deletes read rows 30 days after
+`read_at` and unread ones 90 days after `last_at`. Its tests run under an
+advisory lock (key 5005003) like the Trash purger's.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

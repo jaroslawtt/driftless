@@ -33,10 +33,57 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 ## Критерии приёмки
 
-- [ ] Миграция сгенерирована `db:generate`, таблицы и индексы по ADR.
-- [ ] Список и счётчик не содержат элементов недоступных документов и пространств.
-- [ ] Прочитанное не возвращается в непрочитанное повторной отметкой; `read-all` меняет только строки вызывающего.
-- [ ] `PUT /notifications/preferences` отключает тип; строка не создаётся.
-- [ ] Очистка удаляет по срокам и не трогает свежие строки.
-- [ ] Список несёт `unreadCount`; предел 500 вытесняет, а не отказывает; ответы 429 несут `Retry-After`.
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные.
+- [x] Миграция сгенерирована `db:generate`, таблицы и индексы по ADR.
+  - evidence: commit pass · feat(notifications): tables, migration 0017 and shared contracts (notifications/02) · - - · 274a3b7
+- [x] Список и счётчик не содержат элементов недоступных документов и пространств.
+  - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+- [x] Прочитанное не возвращается в непрочитанное повторной отметкой; `read-all` меняет только строки вызывающего.
+  - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+- [x] `PUT /notifications/preferences` отключает тип; строка не создаётся.
+  - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+- [x] Очистка удаляет по срокам и не трогает свежие строки.
+  - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+- [x] Список несёт `unreadCount`; предел 500 вытесняет, а не отказывает; ответы 429 несут `Retry-After`.
+  - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+
+## Результат
+
+Таблицы `notifications` и `notification_preferences`, миграция `0017_low_mysterio`
+(из `db:generate`), контракты `shared/src/packages/notifications/` и пакет
+`backend/src/packages/notifications/`: репозиторий, сущность, сервис, контроллер
+под `ApiPath.NOTIFICATIONS`, `NotificationPurger`, запуск и остановка в
+`src/index.ts`; раздел «Notifications storage and API» в `CLAUDE.md`.
+
+Решено при реализации (ADR молчал или допускал два прочтения):
+
+1. `record` / `recordMany({ draft, userIds })` принимают `NotificationDraft` —
+   объединение по типу, так что форма строки проверяется компилятором до
+   `check` в базе. Ответ — id пользователей, до которых дошёл черновик (строка
+   создана, слита или у `mention` уже была); отключивший тип в него не входит.
+   Доступ производитель проверяет сам (ADR, решение 4).
+2. Вытеснение (`evictOverLimit`) идёт только для тех, кому строка вставлена, не
+   слита (`xmax = 0` в `RETURNING`): слитая строка предел не меняет.
+3. Порядок отказов — схема (413, 422), ограничитель (429), доступ (404): для
+   `POST /:id/read` ограничитель берётся до разбора id, так что нечитаемый id при
+   исчерпанном пределе — 429. `GET /preferences` ограничителя не имеет (в таблице
+   ADR у него нет 429).
+4. `pageSize` разбирается как строка из цифр (`1e1`, `1.0`, пустая — 422), как у
+   списка документов, а не `z.coerce`, как у страниц комментариев.
+5. `created_at` и `last_at` новой строки — одно чтение `clock_timestamp()` на
+   вставку; слияние ставит `last_at = excluded.last_at`.
+6. Добавлены `check`: `role in ('viewer','editor')` и `count >= 1`; замены в
+   двух тестах, строящих `ServerApplication` (`ApiPath.NOTIFICATIONS` теперь
+   обязательный ключ).
+7. Ключ блокировки тестов сборщика — 5005003 (миграционная — 5005001, Trash — 5005002).
+
+Проверено: `bun test src/packages/notifications` в `backend/` — 45 тестов, в том
+числе две одновременные записи ответа (одна строка, `count` 2), три
+многоадресатные записи с пересекающимися адресатами в разном порядке (15 кругов,
+без взаимоблокировки; при `order by random()` вместо `order by key` тест
+падает), потеря доступа / Trash / purge / выход из пространства, 429 с
+`Retry-After` 1 и 2 на подменённых часах, сборщик по реальным часам под своей
+блокировкой; `vitest run shared/src/packages/notifications` — 20 тестов.
+
+gate: `[gate] green (fast): lint typecheck test`, EXIT=0.

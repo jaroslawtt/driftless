@@ -7,6 +7,10 @@ import {
   documentTrashPurger,
   startTrashPurger,
 } from "~/packages/documents/documents";
+import {
+  notificationPurger,
+  startNotificationPurger,
+} from "~/packages/notifications/notifications";
 
 // Rooms hold changes the database has not got yet (up to 10 s of typing):
 // on SIGTERM, and on SIGINT (Ctrl+C of the dev server), the registry stops
@@ -18,6 +22,7 @@ const SHUTDOWN_TIMEOUT = 10_000;
 
 const shutDown = (): void => {
   documentTrashPurger.stop();
+  notificationPurger.stop();
   setTimeout(() => {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT).unref();
@@ -45,6 +50,17 @@ startTrashPurger({
   purger: documentTrashPurger,
 });
 Reflect.set(globalThis, TRASH_PURGER_KEY, documentTrashPurger);
+
+// The retention purge of notifications (ADR-0021, decision 9), on the same
+// footing: at once, then hourly, and a `bun --hot` reload takes the schedule
+// of the previous evaluation's purger.
+const NOTIFICATION_PURGER_KEY = Symbol.for("driftless.notificationPurger");
+
+startNotificationPurger({
+  previous: Reflect.get(globalThis, NOTIFICATION_PURGER_KEY),
+  purger: notificationPurger,
+});
+Reflect.set(globalThis, NOTIFICATION_PURGER_KEY, notificationPurger);
 
 // Bun.serve reads `websocket` next to `fetch`: the collaboration route
 // upgrades through the server Bun passes to `fetch` (ADR-0010, decision 2).
