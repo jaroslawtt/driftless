@@ -12,6 +12,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { Icon } from "../icon/icon";
+import { SpaceShareDialog } from "../space-share-dialog/space-share-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,11 +52,13 @@ import {
 type CurrentPlace = { spaceId: string; folderId: string | null };
 
 type Properties = {
-  // The user's own spaces with their folders, oldest first (GET /spaces).
+  // The user's own spaces and those they were invited to, with their
+  // folders, oldest first (GET /spaces); `access` tells them apart.
   spaces: readonly SpaceDto[];
   // The space or folder the screen shows (`?space=&folder=`), or `null`.
   current: CurrentPlace | null;
-  // The owner may create, rename and delete (the Documents screen). The
+  // The owner may create, rename, share and delete (the Documents screen);
+  // a member's space has no menu. The
   // editor's sidebar only links: a refresh there would draw the [id] page in
   // place of a draft that was just created.
   canManage: boolean;
@@ -66,6 +69,7 @@ type DialogState =
   | { kind: "rename-space"; space: SpaceDto }
   | { kind: "create-folder"; space: SpaceDto }
   | { kind: "rename-folder"; space: SpaceDto; folder: SpaceFolderDto }
+  | { kind: "share-space"; space: SpaceDto }
   | { kind: "delete-space"; space: SpaceDto }
   | { kind: "delete-folder"; space: SpaceDto; folder: SpaceFolderDto };
 
@@ -567,6 +571,15 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
           />
         );
       }
+      case "share-space": {
+        return (
+          <SpaceShareDialog
+            space={dialog.space}
+            onClose={close}
+            onCloseAutoFocus={handleCloseAutoFocus}
+          />
+        );
+      }
       case "delete-space": {
         const { space } = dialog;
 
@@ -666,6 +679,9 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
             const foldersId = `spaces-nav-folders-${space.id}`;
             const isSpaceCurrent =
               current?.spaceId === space.id && current.folderId === null;
+            // A space the user was invited to (ADR-0020, decision 4): the
+            // owner's menu and the folders' menus are the owner's.
+            const canManageSpace = canManage && space.access === "owner";
 
             return (
               <li key={space.id}>
@@ -707,6 +723,11 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
                   )}
                   <Link
                     href={getSpacePath(space.id)}
+                    title={
+                      space.access === "owner"
+                        ? undefined
+                        : `${space.name} · shared by ${space.owner.fullName}`
+                    }
                     aria-current={isSpaceCurrent ? "page" : undefined}
                     className={cn(LINK_CLASS, "pl-1.5")}
                   >
@@ -717,7 +738,7 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
                     />
                     <span className="truncate">{space.name}</span>
                   </Link>
-                  {canManage && (
+                  {canManageSpace && (
                     <PlaceMenu
                       label={`More options for ${space.name}`}
                       isDisabled={isPending}
@@ -726,6 +747,12 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
                           label: "New folder",
                           onSelect: (trigger) => {
                             open({ kind: "create-folder", space }, trigger);
+                          },
+                        },
+                        {
+                          label: "Share",
+                          onSelect: (trigger) => {
+                            open({ kind: "share-space", space }, trigger);
                           },
                         },
                         {
@@ -776,7 +803,7 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
                               />
                               <span className="truncate">{folder.name}</span>
                             </Link>
-                            {canManage && (
+                            {canManageSpace && (
                               <PlaceMenu
                                 label={`More options for ${folder.name}`}
                                 isDisabled={isPending}

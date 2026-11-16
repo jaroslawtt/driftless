@@ -9,9 +9,17 @@ export {
   spaceFolderCreateAction,
   spaceFolderDeleteAction,
   spaceFolderRenameAction,
+  spaceLinkJoinAction,
+  spaceMemberDeleteAction,
+  spaceMemberUpdateAction,
   spaceRenameAction,
+  spaceShareLinkDeleteAction,
+  spaceShareLinkRegenerateAction,
+  spaceShareLinkUpdateAction,
+  spaceSharingGetAction,
 } from "./libs/actions/actions";
 export {
+  type SpaceLinkJoinActionState,
   type SpacesActionResult,
   type SpacesFailure,
 } from "./libs/types/types";

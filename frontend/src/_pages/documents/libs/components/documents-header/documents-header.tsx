@@ -16,6 +16,7 @@ import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
+import { SpaceShareButton } from "../space-share-button/space-share-button";
 import { cn, getSpacePath } from "~/libs/helpers/helpers";
 
 const TOOL_BUTTON_CLASS =
@@ -96,9 +97,18 @@ const DocumentsHeader: FC<Properties> = ({
           {hasDocumentsFilters(query)
             ? `${String(documentCount)} of ${getCountLabel(unfilteredCount)}`
             : getCountLabel(unfilteredCount)}
+          {place !== null && place.space.access !== "owner" && (
+            <>
+              {" · "}Shared by {place.space.owner.fullName},{" "}
+              {place.space.access === "editor" ? "can edit" : "can view"}
+            </>
+          )}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {place?.space.access === "owner" && (
+          <SpaceShareButton space={place.space} className={TOOL_BUTTON_CLASS} />
+        )}
         <DocumentsSearchChip tab={tab} view={view} query={query} />
         <DocumentsFilter
           tab={tab}

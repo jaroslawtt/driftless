@@ -7,8 +7,10 @@ const toDocumentSharingMember = ({
   userId,
   email,
   role,
+  directRole,
+  space,
 }: DocumentMemberResponseDto): DocumentSharingMember => {
-  return { userId, email, role };
+  return { userId, email, role, directRole, space };
 };
 
 export { toDocumentSharingMember };

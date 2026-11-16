@@ -17,6 +17,7 @@ import {
   spaceFolderDeleteAction,
   spaceFolderRenameAction,
   spaceRenameAction,
+  spaceSharingGetAction,
 } from "~/packages/spaces/spaces";
 
 const router = vi.hoisted(() => ({
@@ -40,6 +41,12 @@ vi.mock("~/packages/spaces/spaces", () => ({
   spaceFolderDeleteAction: vi.fn(),
   spaceFolderRenameAction: vi.fn(),
   spaceRenameAction: vi.fn(),
+  spaceSharingGetAction: vi.fn(),
+  spaceShareLinkUpdateAction: vi.fn(),
+  spaceShareLinkDeleteAction: vi.fn(),
+  spaceShareLinkRegenerateAction: vi.fn(),
+  spaceMemberUpdateAction: vi.fn(),
+  spaceMemberDeleteAction: vi.fn(),
 }));
 
 const NOW = "2026-11-15T10:00:00.000Z";
@@ -440,5 +447,63 @@ describe("SpacesNav", () => {
         expect(router.refresh).toHaveBeenCalledTimes(1);
       });
     });
+  });
+
+  describe("a space the user was invited to", () => {
+    const INVITED: SpaceDto = {
+      ...NOTES,
+      id: "44444444-1111-4111-8111-111111111111",
+      name: "Grace's plans",
+      access: "viewer",
+      owner: { fullName: "Grace Hopper" },
+      folders: [folder("55555555-1111-4111-8111-111111111111", "Shared Q1")],
+    };
+
+    it("is listed with the owner's name in its title and has no management menus", () => {
+      renderNav({
+        spaces: [PLANS, INVITED],
+        current: { spaceId: INVITED.id, folderId: null },
+      });
+
+      expect(
+        screen.getByRole("link", { name: "Grace's plans" }),
+      ).toHaveAttribute("title", "Grace's plans · shared by Grace Hopper");
+      expect(
+        screen.getByRole("link", { name: "Shared Q1" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", {
+          name: "More options for Grace's plans",
+        }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "More options for Shared Q1" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More options for Plans" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Plans" })).not.toHaveAttribute(
+        "title",
+      );
+    });
+  });
+
+  it("the owner's menu has Share, which opens the dialog and reads the sharing", async () => {
+    vi.mocked(spaceSharingGetAction).mockResolvedValue({
+      status: "success",
+      data: { link: null, members: [] },
+    });
+    renderNav();
+
+    await choose("More options for Plans", "Share");
+
+    const dialog = await screen.findByRole("dialog", { name: "Share “Plans”" });
+
+    expect(spaceSharingGetAction).toHaveBeenCalledWith(PLANS.id);
+    expect(
+      await within(dialog).findByRole("switch", {
+        name: "Anyone with the link",
+      }),
+    ).toBeInTheDocument();
   });
 });

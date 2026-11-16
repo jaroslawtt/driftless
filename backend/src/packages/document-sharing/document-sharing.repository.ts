@@ -63,8 +63,12 @@ class DocumentSharingRepository {
         email: userModel.email,
         role: documentMemberModel.role,
         directRole: documentMemberModel.directRole,
-        spaceId: sql<null | string>`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.id} end`,
-        spaceName: sql<null | string>`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.name} end`,
+        spaceId: sql<
+          null | string
+        >`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.id} end`,
+        spaceName: sql<
+          null | string
+        >`case when ${documentMemberModel.spaceRole} is not null then ${spaceModel.name} end`,
         joinedAt: documentMemberModel.createdAt,
       })
       .from(documentMemberModel)

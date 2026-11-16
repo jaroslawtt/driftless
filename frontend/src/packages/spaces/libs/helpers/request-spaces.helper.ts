@@ -21,6 +21,7 @@ const FAILURE_BY_CODE: Partial<Record<string, SpacesFailure>> = {
   [SpaceErrorCode.DOCUMENT_IN_TRASH]: "document-in-trash",
   [SpaceErrorCode.DOCUMENT_LIMIT]: "document-limit",
   [SpaceErrorCode.FOLDER_LIMIT]: "folder-limit",
+  [SpaceErrorCode.MEMBER_LIMIT]: "member-limit",
   [SpaceErrorCode.SPACE_LIMIT]: "space-limit",
   [SpaceErrorCode.SPACE_NOT_EMPTY]: "space-not-empty",
 };

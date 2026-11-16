@@ -39,6 +39,8 @@ describe("getAccessRedirect", () => {
     // Ссылка доступа (ADR-0008): без сессии — вход и возврат по той же ссылке.
     ["/share/abc", false, "/sign-in?next=%2Fshare%2Fabc"],
     ["/share/abc", true, null],
+    ["/space-invite/abc", false, "/sign-in?next=%2Fspace-invite%2Fabc"],
+    ["/space-invite/abc", true, null],
     ["/share", false, null],
     ["/share/abc/extra", false, null],
   ] as const)("%s, cookie: %s → %s", (pathname, hasSession, expected) => {

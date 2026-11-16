@@ -569,7 +569,7 @@ email is read), `PUT /spaces/:id/share-link`, `POST …/share-link/regenerate`
 43-character base64url shape is 404 with no query; the owner writes nothing
 and is told `owner`; a link never lowers a role; a join with the role already
 held writes nothing); the page `/space-invite/[token]` and its `Sec-Fetch-Site`
-rule are ticket 05's. 50 members (`SpaceRule.MEMBERS_MAX`), counted under the
+rule are ticket 05's ("Space access in the interface" below). 50 members (`SpaceRule.MEMBERS_MAX`), counted under the
 space row `FOR UPDATE`; a refusal is 409 `member-limit`. `GET /spaces` now
 also lists the spaces the user is a member of, each space with `access`
 (`owner` or the member's role) and `owner: { fullName }`, never the members
@@ -1408,7 +1408,11 @@ Both tables cascade on document delete, members also on user delete. The
 owner is never a member row. Owner-only routes, all behind
 `sessionPlugin`, 404 without access and 403 `{ message }` for a member:
 `GET /documents/:id/sharing` → `{ link: { token, role } | null, members:
-[{ userId, email, role, joinedAt }] }` in join order;
+[{ userId, email, role, directRole, space, joinedAt }] }` in join order
+(`role` is the effective one; `directRole` the owner's or the link's, `null`
+for a member who only has the space's role; `space: { id, name }` names the
+document's space when the member's membership of it is a source of the role,
+ticket spaces/05; the same fields come back from `PATCH`);
 `PUT /documents/:id/share-link { role }` creates the link or changes its
 role and keeps the token; `POST /documents/:id/share-link/regenerate` → a
 new token, same role (no link: 404 `{ message: "Share link not found" }`);
@@ -2817,7 +2821,8 @@ the current item.
 Spaces on the Documents screen and in the editor (ADR-0020; ticket
 spaces/04; `frontend/src/packages/spaces/`, `libs/components/spaces-nav/`,
 `libs/components/move-documents-dialog/`, `get-documents-place.helper.ts`).
-The owner's part only: members' spaces and sharing are tickets 03 and 05.
+The owner's part; a space the user was invited to and sharing are ticket 05
+("Space access in the interface" below).
 Server actions (`documentsMoveAction`, `spaceCreateAction`,
 `spaceRenameAction`, `spaceDeleteAction`, `spaceFolderCreateAction`,
 `…RenameAction`, `…DeleteAction`) go through `requestSpaces`: ids checked as
@@ -2853,6 +2858,59 @@ locked as for archive actions and the dialog does not close. A 404, 403 or
 it reads as before with the column shown), the place with a link to its
 screen, empty for a document in no space. The editor's breadcrumbs read
 "Documents › Space › Folder ›" with links to those screens.
+
+Space access in the interface (ADR-0020, decision 4; ticket spaces/05;
+`frontend/src/libs/components/space-share-dialog/`, `frontend/src/_pages/space-invite/`,
+`frontend/src/packages/spaces/`). "Share space" (`SpaceShareDialog`, a shadcn
+`Dialog`, for the owner only) opens from the space's "…" menu in the sidebar
+("Share") and from the "Share" button in the header of the space's screen
+(`SpaceShareButton`); it is mounted to open, so every opening reads
+`GET /spaces/:id/sharing` (`spaceSharingGetAction`), and it is built as the
+editor's Share dialog: "Anyone with the link" (`Switch`; turning off asks in
+an `AlertDialog`), the link's role (`Select`), the absolute link
+(`window.location.origin` + `getSpaceInvitePath`, `/space-invite/<token>`) with
+"Copy link", "Reset link" behind an `AlertDialog`, and the members with a role
+`Select` and "Remove". Remove asks first: the member loses access to every
+document of the space except those shared with them separately. One change at
+a time: while a request is out every control that changes the sharing, and
+"Copy link", is `aria-disabled` and ignored, the notice line says "Saving…",
+the dialog does not close (Escape and the close button are ignored), and it
+shows only what the backend answered; a refusal (`member-limit`, 403, 404) is
+in a `role="alert"` and changes nothing. Focus: the dialog on open, the switch
+once loaded, the list's heading after Remove. The server actions
+(`spaceShareLinkUpdateAction`, `…RegenerateAction`, `…DeleteAction`,
+`spaceMemberUpdateAction`, `…DeleteAction`) go through `requestSpaces`, which
+checks every id as a UUID, and `member-limit` is a reason of its own.
+`/space-invite/[token]` (`AppRoute.SPACE_INVITE`, signed-in in
+`APP_ROUTE_ACCESS`: a signed-out visitor goes to `/sign-in?next=`) is a server
+component built as `/share/[token]`: it joins at once, `joinSpaceLink`
+(`POST /space-links/:token/join`), only when `Sec-Fetch-Site` is
+`same-origin` or `none` and redirects to `/?space=<id>`; `cross-site`,
+`same-site` and no header get "You've been invited to a space" with "Open
+space", a form posting `spaceLinkJoinAction` (token bound on the server and
+checked again against the 43-character shape; Next's Origin check guards it);
+a 404 is "This link no longer works" with status 200; a 401 goes to
+`/session-expired?next=/space-invite/<token>`. A member's view: `GET /spaces`
+also answers the spaces the user was invited to, and `SpacesNav` lists them
+with `title` "<name> · shared by <owner>", with folders, but without the "…"
+menus and "New folder"; their screen (`/?space=<id>`) opens as for the owner,
+without "Share" and with "Shared by <owner>, can view / can edit" beside the
+count; "Move to…" lists only the user's own spaces (`getMovePlaces`), and
+the backend already refuses the rest. A document the member reads carries its
+place in the lists and in `GET /documents/:id`; a user who is only a member of
+the document gets none. The editor's Share dialog marks a member whose role
+comes in part from the space: "Via <space>", with a line that says "Remove"
+takes away only the role given there (`directRole`), and a member with no
+direct role has no "Remove" at all ("Access comes from the space; remove them
+there"). "Move to…" warns before the request when a source space has members
+(`spaceSharingGetAction` of each source space, read when the dialog opens): "N
+people have access to “<space>” and will lose access to the moved documents,
+except those shared with them separately", not shown for a move inside the
+same space or into the same one, and a cautious line when the members could
+not be read. Losing access: an open editor gets the existing final status
+`access-revoked` (4403, "Save as a copy" for a local copy, ADR-0014); an open
+space screen loads again to the screen without the space (the stale-place
+redirect of `getDocumentsPlace`, as for a deleted space).
 
 Archive and Trash in the editor (ADR-0011, decisions 6 and 9; ticket
 archive-and-trash/03, its «Решения»). Server actions
