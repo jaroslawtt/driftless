@@ -301,9 +301,10 @@ title absent from the answer, the rows back after a restore from Trash, gone
 with the purge); a disabled type making no row while the others still come; a
 gone actor leaving the item with no name; and the retention purge of a
 starting backend deleting expired rows and keeping the rest, under advisory
-lock 5005003 (the lock of every test that seeds expired notifications, and
-held while the test's backends start, since a starting backend purges at
-once). The debt of ticket 03 is covered there too: with a document in Trash
+lock 5005003 (the lock of every test that seeds expired notifications; the
+file's backends are also started under it, since a starting backend purges at
+once, and it is let go when the backend first answers, not when its boot purge
+ends: a short window, not a guarantee). The debt of ticket 03 is covered there too: with a document in Trash
 the test calls the real producer in its own process for a reply, a mention
 and a restore and finds no row, then restores the document from Trash and
 still finds none (the list hides a Trash document's rows, so only a restore

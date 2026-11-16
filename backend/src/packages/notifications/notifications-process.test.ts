@@ -63,10 +63,16 @@ const QUIET = 800;
 const POLL_TIMEOUT = 5000;
 const POLL_INTERVAL = 200;
 const DAY = 86_400_000;
-// Retention purges delete every expired row, not only this test's: the
-// tests that start a backend, and the one that seeds expired rows, run under
-// this session-level advisory lock (the purge tests of the notifications
-// package hold the same key).
+// The slow tests take 4-6 s; bun's default of 5 s would be too tight.
+const TEST_TIMEOUT = 30_000;
+// Retention purges delete every expired row, not only this test's. A backend
+// purges once at boot, so every backend this file starts is started while
+// this session-level advisory lock is held (the purge tests of the
+// notifications package hold the same key), and the test that seeds expired
+// rows holds it from the seeding to its end. The lock is let go when the
+// started backend first answers a request: nothing tells this file when the
+// boot purge itself has ended, so it relies on that purge running at once
+// and being short, not on a guarantee.
 const PURGE_LOCK_KEY = 5_005_003;
 
 const userIds: string[] = [];
@@ -170,7 +176,8 @@ const unlockPurges = async (): Promise<void> => {
 
 let shared: Backend;
 
-// Starting a backend runs the retention purge at once: do it under the lock.
+// A starting backend runs the retention purge at once: start it under the
+// lock. The lock is released when `/auth/me` answers, not when the purge ends.
 const startBackend = async (): Promise<Backend> => {
   const backend = new Backend();
 
@@ -751,570 +758,639 @@ const forget = async (...users: User[]): Promise<void> => {
 };
 
 describe("notifications on a real backend process", () => {
-  test("a mention and replies reach participants with nothing open; replies merge; reading and the count follow", async () => {
-    const owner = await signUp("Ada");
-    const editor = await signUp("Eve");
-    const viewer = await signUp("Vera");
-    const title = `Plan ${uniqueWord()}`;
-    const documentId = await createDocument(owner, title);
+  test(
+    "a mention and replies reach participants with nothing open; replies merge; reading and the count follow",
+    async () => {
+      const owner = await signUp("Ada");
+      const editor = await signUp("Eve");
+      const viewer = await signUp("Vera");
+      const title = `Plan ${uniqueWord()}`;
+      const documentId = await createDocument(owner, title);
 
-    await share(owner, documentId, editor, "editor");
-    await share(owner, documentId, viewer, "viewer");
+      await share(owner, documentId, editor, "editor");
+      await share(owner, documentId, viewer, "viewer");
 
-    // The invitations arrive first; the viewer reads them away.
-    const invited = await waitList(viewer, (list) => list.unreadCount === 1);
+      // The invitations arrive first; the viewer reads them away.
+      const invited = await waitList(viewer, (list) => list.unreadCount === 1);
 
-    expect(invited.items[0]).toMatchObject({
-      type: "document-access",
-      role: "viewer",
-      document: { id: documentId, title },
-      actor: { id: owner.id, fullName: "Ada" },
-    });
-    expect(await postStatus(viewer, "/notifications/read-all")).toBe(204);
-    await waitList(editor, (list) => list.unreadCount === 1);
-    expect(await postStatus(editor, "/notifications/read-all")).toBe(204);
-    expect(await unreadCountOf(viewer)).toBe(0);
-    expect(await unreadCountOf(editor)).toBe(0);
+      expect(invited.items[0]).toMatchObject({
+        type: "document-access",
+        role: "viewer",
+        document: { id: documentId, title },
+        actor: { id: owner.id, fullName: "Ada" },
+      });
+      expect(await postStatus(viewer, "/notifications/read-all")).toBe(204);
+      await waitList(editor, (list) => list.unreadCount === 1);
+      expect(await postStatus(editor, "/notifications/read-all")).toBe(204);
+      expect(await unreadCountOf(viewer)).toBe(0);
+      expect(await unreadCountOf(editor)).toBe(0);
 
-    // The editor starts a thread and mentions the viewer.
-    const { commentId, threadId } = await startThread(editor, documentId, {
-      mentions: [viewer],
-      secret: uniqueWord(),
-    });
-    const mentioned = await waitList(
-      viewer,
-      (list) => itemsOf(list, "mention").length === 1,
-    );
-    const [mention] = itemsOf(mentioned, "mention");
+      // The editor starts a thread and mentions the viewer.
+      const { commentId, threadId } = await startThread(editor, documentId, {
+        mentions: [viewer],
+        secret: uniqueWord(),
+      });
+      const mentioned = await waitList(
+        viewer,
+        (list) => itemsOf(list, "mention").length === 1,
+      );
+      const [mention] = itemsOf(mentioned, "mention");
 
-    expect(mention).toMatchObject({
-      actor: { id: editor.id, fullName: "Eve" },
-      commentId,
-      count: 1,
-      document: { id: documentId, title },
-      readAt: null,
-      threadId,
-    });
-    expect(mentioned.unreadCount).toBe(1);
-    expect(await unreadCountOf(viewer)).toBe(1);
-    // The author is told nothing about their own thread.
-    expect(await unreadCountOf(editor)).toBe(0);
-    expect(itemsOf(await listOf(editor), "mention")).toEqual([]);
+      expect(mention).toMatchObject({
+        actor: { id: editor.id, fullName: "Eve" },
+        commentId,
+        count: 1,
+        document: { id: documentId, title },
+        readAt: null,
+        threadId,
+      });
+      expect(mentioned.unreadCount).toBe(1);
+      expect(await unreadCountOf(viewer)).toBe(1);
+      // The author is told nothing about their own thread.
+      expect(await unreadCountOf(editor)).toBe(0);
+      expect(itemsOf(await listOf(editor), "mention")).toEqual([]);
 
-    // The viewer replies: the thread's author is told, the viewer is not.
-    await reply(viewer, documentId, threadId, uniqueWord());
+      // The viewer replies: the thread's author is told, the viewer is not.
+      await reply(viewer, documentId, threadId, uniqueWord());
 
-    const firstReply = await waitList(
-      editor,
-      (list) => itemsOf(list, "comment-reply").length === 1,
-    );
-
-    expect(itemsOf(firstReply, "comment-reply")[0]).toMatchObject({
-      actor: { id: viewer.id, fullName: "Vera" },
-      count: 1,
-      threadId,
-    });
-    expect(itemsOf(await listOf(viewer), "comment-reply")).toEqual([]);
-
-    // The owner replies twice: the thread's two authors are told, and the
-    // unread rows of the thread merge into one with a count.
-    await reply(owner, documentId, threadId, uniqueWord());
-    await reply(owner, documentId, threadId, uniqueWord());
-
-    const merged = await waitList(editor, (list) =>
-      itemsOf(list, "comment-reply").some(({ count }) => count === 3),
-    );
-
-    expect(itemsOf(merged, "comment-reply")).toHaveLength(1);
-    expect(itemsOf(merged, "comment-reply")[0]).toMatchObject({
-      actor: { id: owner.id },
-      count: 3,
-    });
-    expect(merged.unreadCount).toBe(1);
-
-    const viewerMerged = await waitList(viewer, (list) =>
-      itemsOf(list, "comment-reply").some(({ count }) => count === 2),
-    );
-
-    // The viewer has a mention and a merged reply, both unread.
-    expect(viewerMerged.unreadCount).toBe(2);
-    expect(itemsOf(viewerMerged, "mention")).toHaveLength(1);
-
-    // The owner never wrote before: nothing came to them about their own
-    // replies.
-    expect((await listOf(owner)).items).toEqual([]);
-
-    // Reading one row lowers the count and keeps the row; a later reply
-    // starts a new row, not a merge into the read one.
-    const [replyRow] = itemsOf(merged, "comment-reply");
-
-    expect(
-      await postStatus(editor, `/notifications/${replyRow?.id}/read`),
-    ).toBe(204);
-    expect(await unreadCountOf(editor)).toBe(0);
-    await reply(owner, documentId, threadId, uniqueWord());
-
-    const split = await waitList(
-      editor,
-      (list) => itemsOf(list, "comment-reply").length === 2,
-    );
-
-    expect(
-      itemsOf(split, "comment-reply")
-        .map(({ count, readAt }) => [count, readAt === null])
-        .sort(),
-    ).toEqual([
-      [1, true],
-      [3, false],
-    ]);
-    expect(split.unreadCount).toBe(1);
-    expect(await postStatus(editor, "/notifications/read-all")).toBe(204);
-    expect(await unreadCountOf(editor)).toBe(0);
-  });
-
-  test("a document link and a space link each tell once; a lowering or a repeat tells nothing; one space join is one space-access", async () => {
-    const owner = await signUp("Ada");
-    const guest = await signUp("Gus");
-    const member = await signUp("Mia");
-    const documentId = await createDocument(owner, `Linked ${uniqueWord()}`);
-
-    // The document link: a first access, then a raise by the link.
-    await join(guest, await linkToken(owner, documentId, "viewer"));
-    await waitList(
-      guest,
-      (list) => itemsOf(list, "document-access").length === 1,
-    );
-    await join(guest, await linkToken(owner, documentId, "editor"));
-
-    const raised = await waitList(
-      guest,
-      (list) => itemsOf(list, "document-access").length === 2,
-    );
-
-    expect(
-      itemsOf(raised, "document-access")
-        .map(({ role }) => role)
-        .sort(),
-    ).toEqual(["editor", "viewer"]);
-
-    // A lowered role, the same role again and a repeated join tell nothing.
-    await setMemberRole(owner, documentId, guest, "viewer");
-    await setMemberRole(owner, documentId, guest, "viewer");
-    await join(guest, await linkToken(owner, documentId, "viewer"));
-    expect(itemsOf(await quietList(guest), "document-access")).toHaveLength(2);
-    expect((await listOf(owner)).items).toEqual([]);
-
-    // The space link: ten documents move in, one join is one space-access.
-    const spaceName = `Team ${uniqueWord()}`;
-    const spaceId = await createSpace(owner, spaceName);
-    const ids: string[] = [];
-
-    for (let index = 0; index < 10; index += 1) {
-      ids.push(await createDocument(owner, `Space doc ${index}`));
-    }
-
-    const moved = await call(shared, "POST", "/documents/move", owner.token, {
-      ids,
-      spaceId,
-    });
-
-    expect(moved.status).toBe(204);
-    await joinSpace(member, await setSpaceLink(owner, spaceId, "viewer"));
-
-    const joined = await waitList(
-      member,
-      (list) => itemsOf(list, "space-access").length === 1,
-    );
-    const settledList = await quietList(member);
-
-    expect(joined.items).toHaveLength(1);
-    expect(settledList.items).toHaveLength(1);
-    expect(settledList.items[0]).toMatchObject({
-      type: "space-access",
-      role: "viewer",
-      space: { id: spaceId, name: spaceName },
-      document: null,
-      actor: { id: owner.id },
-    });
-    expect(itemsOf(settledList, "document-access")).toEqual([]);
-
-    // A lowering and a repeat of the same role tell nothing.
-    const patch = async (role: Role) =>
-      await call(
-        shared,
-        "PATCH",
-        `/spaces/${spaceId}/members/${member.id}`,
-        owner.token,
-        { role },
+      const firstReply = await waitList(
+        editor,
+        (list) => itemsOf(list, "comment-reply").length === 1,
       );
 
-    expect((await patch("viewer")).status).toBe(200);
-    expect((await patch("viewer")).status).toBe(200);
-    expect((await quietList(member)).items).toHaveLength(1);
-
-    // Removed from the space: the item goes, with the space's name.
-    const removed = await call(
-      shared,
-      "DELETE",
-      `/spaces/${spaceId}/members/${member.id}`,
-      owner.token,
-    );
-
-    expect(removed.status).toBe(204);
-
-    const after = await waitList(member, (list) => list.items.length === 0);
-
-    expect(after.unreadCount).toBe(0);
-    expect(after.raw).not.toContain(spaceName);
-    expect(await unreadCountOf(member)).toBe(0);
-  });
-
-  test("a restore in strict mode tells the editors only; an already-current repeat tells no one", async () => {
-    const owner = await signUp("Ada");
-    const editor = await signUp("Eve");
-    const viewer = await signUp("Vera");
-    const title = `Restorable ${uniqueWord()}`;
-    const documentId = await createDocument(owner, title);
-
-    await share(owner, documentId, editor, "editor");
-    await share(owner, documentId, viewer, "viewer");
-    await waitList(editor, (list) => list.unreadCount === 1);
-    await waitList(viewer, (list) => list.unreadCount === 1);
-    await forget(editor, viewer);
-
-    const versionId = await checkpoint(owner, documentId, "Before");
-
-    // The document must differ from the version, or a restore is a no-op.
-    const typed = uniqueWord();
-    const client = await connect(documentId, owner);
-    const added = new Y.XmlElement("paragraph");
-
-    added.insert(0, [new Y.XmlText(`typed ${typed}`)]);
-    fragmentOf(client.doc).insert(0, [added]);
-    await waitFor(async () => (await searchTotal(owner, typed)) > 0);
-
-    expect(await restoreTo(owner, documentId, versionId)).toBe("restored");
-
-    const told = await waitList(
-      editor,
-      (list) => itemsOf(list, "document-restored").length === 1,
-    );
-
-    expect(told.items[0]).toMatchObject({
-      type: "document-restored",
-      actor: { id: owner.id, fullName: "Ada" },
-      document: { id: documentId, title },
-      count: 1,
-    });
-    // The viewer and the owner who restored are not told.
-    expect((await quietList(viewer)).items).toEqual([]);
-    expect((await listOf(owner)).items).toEqual([]);
-
-    // The same version again is already current: no safeguard, no notice.
-    expect(await restoreTo(owner, documentId, versionId)).toBe(
-      "already-current",
-    );
-    expect(itemsOf(await quietList(editor), "document-restored")).toHaveLength(
-      1,
-    );
-  });
-
-  test("losing access, Trash and purge take the items away and leave nothing that names the document", async () => {
-    const owner = await signUp("Ada");
-    const member = await signUp("Eve");
-    const title = `Vanishing ${uniqueWord()}`;
-    const documentId = await createDocument(owner, title);
-    const secret = uniqueWord();
-
-    await share(owner, documentId, member, "editor");
-
-    const { threadId } = await startThread(owner, documentId, {
-      mentions: [member],
-      secret,
-    });
-
-    await reply(member, documentId, threadId, uniqueWord());
-
-    const seen = await waitList(
-      owner,
-      (list) => itemsOf(list, "comment-reply").length === 1,
-    );
-    const memberSeen = await waitList(
-      member,
-      (list) =>
-        itemsOf(list, "mention").length === 1 &&
-        itemsOf(list, "document-access").length === 1,
-    );
-
-    expect(seen.raw).toContain(title);
-    expect(memberSeen.unreadCount).toBe(2);
-
-    // Trash: the owner's and the member's items go, and the counts agree.
-    await lifecycle(owner, "trash", documentId);
-
-    for (const user of [owner, member]) {
-      const list = await waitList(user, (found) => found.items.length === 0);
-
-      expect(list.unreadCount).toBe(0);
-      expect(list.raw).not.toContain(title);
-      expect(await unreadCountOf(user)).toBe(0);
-    }
-
-    // Restored, the rows are read again: nothing was written or lost in
-    // Trash.
-    await lifecycle(owner, "restore", documentId);
-    expect((await listOf(owner)).items).toHaveLength(1);
-    expect((await listOf(member)).items).toHaveLength(2);
-
-    // The owner removes the member: the member's items go, the owner's stay.
-    await removeMember(owner, documentId, member);
-
-    const lost = await waitList(member, (list) => list.items.length === 0);
-
-    expect(lost.raw).not.toContain(title);
-    expect(await unreadCountOf(member)).toBe(0);
-    expect((await listOf(owner)).items).toHaveLength(1);
-
-    // Purge: the document and every row that named it are gone.
-    await lifecycle(owner, "trash", documentId);
-    await lifecycle(owner, "purge", documentId);
-
-    for (const user of [owner, member]) {
-      expect(await rowsOf(user.id)).toEqual([]);
-      expect((await listOf(user)).items).toEqual([]);
-    }
-  });
-
-  test("a disabled type makes no row; the others still come; turned on again it comes", async () => {
-    const owner = await signUp("Ada");
-    const reader = await signUp("Rae");
-    const documentId = await createDocument(owner, `Prefs ${uniqueWord()}`);
-
-    await share(owner, documentId, reader, "viewer");
-    await waitList(reader, (list) => list.unreadCount === 1);
-    await disable(reader, "mention");
-
-    const preferences = z
-      .object({
-        preferences: z.array(
-          z.object({ type: z.string(), inApp: z.boolean() }),
-        ),
-      })
-      .parse(
-        (await readJson(reader, "/notifications/preferences")).body,
-      ).preferences;
-
-    expect(preferences.find(({ type }) => type === "mention")?.inApp).toBe(
-      false,
-    );
-    expect(
-      preferences.filter(({ inApp }) => !inApp).map(({ type }) => type),
-    ).toEqual(["mention"]);
-
-    const first = await startThread(reader, documentId, {
-      secret: uniqueWord(),
-    });
-    const second = await startThread(owner, documentId, {
-      mentions: [reader],
-      secret: uniqueWord(),
-    });
-
-    // The mention is silent; a reply to the reader's own thread is not.
-    await reply(owner, documentId, first.threadId, uniqueWord());
-    await waitList(
-      reader,
-      (list) => itemsOf(list, "comment-reply").length === 1,
-    );
-
-    const quiet = await quietList(reader);
-
-    expect(itemsOf(quiet, "mention")).toEqual([]);
-    expect(second.threadId).not.toBe(first.threadId);
-
-    const enable = await call(
-      shared,
-      "PUT",
-      "/notifications/preferences",
-      reader.token,
-      { preferences: [{ type: "mention", inApp: true }] },
-    );
-
-    expect(enable.status).toBe(200);
-    await startThread(owner, documentId, {
-      mentions: [reader],
-      secret: uniqueWord(),
-    });
-    await waitList(reader, (list) => itemsOf(list, "mention").length === 1);
-  });
-
-  test("a reply or a restore written while the document is in Trash makes no row, even once it is back", async () => {
-    // The producers' queries leave Trash out (`findReplyRecipientIds`,
-    // `findReadableUserIds`, `findEditorIds`), but the list hides the rows of
-    // a document in Trash too, so only a restore from Trash can show a row
-    // that was wrongly written. The producer is called here, in this process,
-    // on a document the real backend has put in Trash.
-    const owner = await signUp("Ada");
-    const author = await signUp("Eve");
-    const replier = await signUp("Rob");
-    const documentId = await createDocument(owner, `Gap ${uniqueWord()}`);
-
-    await share(owner, documentId, author, "editor");
-    await share(owner, documentId, replier, "editor");
-
-    const { commentId, threadId } = await startThread(author, documentId, {
-      secret: uniqueWord(),
-    });
-
-    await waitList(author, (list) => list.unreadCount === 1);
-    await waitList(replier, (list) => list.unreadCount === 1);
-    await quietList(owner);
-    await forget(owner, author, replier);
-
-    await lifecycle(owner, "trash", documentId);
-
-    // The three producers a document in Trash must not feed: a reply, a
-    // mention (an edit that adds one) and a restore.
-    const fire = async (): Promise<void> => {
-      notificationProducer.onCommentWritten({
-        addedMentionIds: [],
-        authorId: replier.id,
-        commentId,
-        documentId,
-        kind: "reply",
+      expect(itemsOf(firstReply, "comment-reply")[0]).toMatchObject({
+        actor: { id: viewer.id, fullName: "Vera" },
+        count: 1,
         threadId,
       });
-      notificationProducer.onCommentWritten({
-        addedMentionIds: [replier.id],
-        authorId: author.id,
-        commentId,
-        documentId,
-        kind: "edit",
-        threadId,
+      expect(itemsOf(await listOf(viewer), "comment-reply")).toEqual([]);
+
+      // The owner replies twice: the thread's two authors are told, and the
+      // unread rows of the thread merge into one with a count.
+      await reply(owner, documentId, threadId, uniqueWord());
+      await reply(owner, documentId, threadId, uniqueWord());
+
+      const merged = await waitList(editor, (list) =>
+        itemsOf(list, "comment-reply").some(({ count }) => count === 3),
+      );
+
+      expect(itemsOf(merged, "comment-reply")).toHaveLength(1);
+      expect(itemsOf(merged, "comment-reply")[0]).toMatchObject({
+        actor: { id: owner.id },
+        count: 3,
       });
-      notificationProducer.onDocumentRestored({
-        actorId: owner.id,
-        documentId,
-      });
-      await notificationProducer.settled();
-    };
+      expect(merged.unreadCount).toBe(1);
 
-    await fire();
+      const viewerMerged = await waitList(viewer, (list) =>
+        itemsOf(list, "comment-reply").some(({ count }) => count === 2),
+      );
 
-    for (const user of [owner, author, replier]) {
-      expect(await rowsOf(user.id)).toEqual([]);
-    }
+      // The viewer has a mention and a merged reply, both unread.
+      expect(viewerMerged.unreadCount).toBe(2);
+      expect(itemsOf(viewerMerged, "mention")).toHaveLength(1);
 
-    await lifecycle(owner, "restore", documentId);
+      // The owner never wrote before: nothing came to them about their own
+      // replies.
+      expect((await listOf(owner)).items).toEqual([]);
 
-    for (const user of [owner, author, replier]) {
-      expect((await quietList(user)).items).toEqual([]);
-    }
+      // Reading one row lowers the count and keeps the row; a later reply
+      // starts a new row, not a merge into the read one.
+      const [replyRow] = itemsOf(merged, "comment-reply");
 
-    // The same calls on the document that is active again do write: the
-    // empty answers above are the effect of Trash, not of a dead producer.
-    await fire();
+      expect(
+        await postStatus(editor, `/notifications/${replyRow?.id}/read`),
+      ).toBe(204);
+      expect(await unreadCountOf(editor)).toBe(0);
+      await reply(owner, documentId, threadId, uniqueWord());
 
-    const authorList = await waitList(
-      author,
-      (list) => list.items.length === 2,
-    );
-    const replierList = await waitList(
-      replier,
-      (list) => list.items.length === 2,
-    );
+      const split = await waitList(
+        editor,
+        (list) => itemsOf(list, "comment-reply").length === 2,
+      );
 
-    expect(authorList.items.map(({ type }) => type).sort()).toEqual([
-      "comment-reply",
-      "document-restored",
-    ]);
-    expect(replierList.items.map(({ type }) => type).sort()).toEqual([
-      "document-restored",
-      "mention",
-    ]);
-    expect((await quietList(owner)).items).toEqual([]);
-  });
+      expect(
+        itemsOf(split, "comment-reply")
+          .map(({ count, readAt }) => [count, readAt === null])
+          .sort(),
+      ).toEqual([
+        [1, true],
+        [3, false],
+      ]);
+      expect(split.unreadCount).toBe(1);
+      expect(await postStatus(editor, "/notifications/read-all")).toBe(204);
+      expect(await unreadCountOf(editor)).toBe(0);
+    },
+    TEST_TIMEOUT,
+  );
 
-  test("the retention purge of a starting backend deletes expired rows and keeps the rest", async () => {
-    const owner = await signUp("Ada");
-    const reader = await signUp("Rae");
-    const documentId = await createDocument(owner, `Purge ${uniqueWord()}`);
+  test(
+    "a document link and a space link each tell once; a lowering or a repeat tells nothing; one space join is one space-access",
+    async () => {
+      const owner = await signUp("Ada");
+      const guest = await signUp("Gus");
+      const late = await signUp("Lia");
+      const member = await signUp("Mia");
+      const documentId = await createDocument(owner, `Linked ${uniqueWord()}`);
 
-    await share(owner, documentId, reader, "viewer");
-    await waitList(reader, (list) => list.unreadCount === 1);
-    await forget(reader);
+      // The document link: a first access, then a raise by the link.
+      await join(guest, await linkToken(owner, documentId, "viewer"));
+      await waitList(
+        guest,
+        (list) => itemsOf(list, "document-access").length === 1,
+      );
+      await join(guest, await linkToken(owner, documentId, "editor"));
 
-    // A purge deletes every expired row of the table: hold the lock from the
-    // seeding to the end of this test.
-    await lockPurges();
+      const raised = await waitList(
+        guest,
+        (list) => itemsOf(list, "document-access").length === 2,
+      );
 
-    try {
-      const seed = async (lastDays: number, readDays: null | number) => {
-        const [row] = await database.client
-          .insert(notificationModel)
-          .values({
-            type: "document-restored",
-            actorId: owner.id,
-            createdAt: new Date(Date.now() - lastDays * DAY),
-            documentId,
-            lastAt: new Date(Date.now() - lastDays * DAY),
-            readAt:
-              readDays === null ? null : new Date(Date.now() - readDays * DAY),
-            userId: reader.id,
-          })
-          .returning({ id: notificationModel.id });
+      expect(
+        itemsOf(raised, "document-access")
+          .map(({ role }) => role)
+          .sort(),
+      ).toEqual(["editor", "viewer"]);
 
-        return row?.id ?? "";
-      };
-      const expired = [await seed(40, 31), await seed(100, null)];
-      const kept = [await seed(40, 29), await seed(80, null)];
-      const second = new Backend();
+      // A lowered role, the same role again and a repeated join tell nothing.
+      await setMemberRole(owner, documentId, guest, "viewer");
+      await setMemberRole(owner, documentId, guest, "viewer");
+      await join(guest, await linkToken(owner, documentId, "viewer"));
 
-      backends.push(second);
+      // The owner opens their own document link: the join writes nothing and
+      // tells nobody. Another guest's join on the same link is the control that
+      // the producers run, so the owner's empty list is not a vacuous check.
+      const ownLink = await linkToken(owner, documentId, "viewer");
 
-      try {
-        await second.start();
-        await waitFor(async () => {
-          const rows = await rowsOf(reader.id);
+      await join(owner, ownLink);
+      await join(late, ownLink);
+      await waitList(
+        late,
+        (list) => itemsOf(list, "document-access").length === 1,
+      );
 
-          return !rows.some(({ id }) => expired.includes(id));
-        });
-      } finally {
-        await second.stop();
+      const [guestList, ownerAfterLink] = await Promise.all([
+        quietList(guest),
+        quietList(owner),
+      ]);
+
+      expect(itemsOf(guestList, "document-access")).toHaveLength(2);
+      expect(ownerAfterLink.items).toEqual([]);
+
+      // The space link: ten documents move in, one join is one space-access.
+      const spaceName = `Team ${uniqueWord()}`;
+      const spaceId = await createSpace(owner, spaceName);
+      const ids: string[] = [];
+
+      for (let index = 0; index < 10; index += 1) {
+        ids.push(await createDocument(owner, `Space doc ${index}`));
       }
 
-      expect((await rowsOf(reader.id)).map(({ id }) => id).sort()).toEqual(
-        kept.sort(),
+      const moved = await call(shared, "POST", "/documents/move", owner.token, {
+        ids,
+        spaceId,
+      });
+
+      expect(moved.status).toBe(204);
+
+      // The owner opens their own space link too (a join that writes nothing);
+      // the member's join on the same link is the control.
+      const spaceToken = await setSpaceLink(owner, spaceId, "viewer");
+
+      await joinSpace(owner, spaceToken);
+      await joinSpace(member, spaceToken);
+
+      const joined = await waitList(
+        member,
+        (list) => itemsOf(list, "space-access").length === 1,
       );
-    } finally {
-      await unlockPurges();
-    }
-  });
+      const settledList = await quietList(member);
 
-  test("a gone actor leaves the item with no name; the rows go with their user", async () => {
-    const owner = await signUp("Ada");
-    const editor = await signUp("Eve");
-    const viewer = await signUp("Vera");
-    const documentId = await createDocument(owner, `Cleanup ${uniqueWord()}`);
+      expect(joined.items).toHaveLength(1);
+      expect(settledList.items).toHaveLength(1);
+      expect(settledList.items[0]).toMatchObject({
+        type: "space-access",
+        role: "viewer",
+        space: { id: spaceId, name: spaceName },
+        document: null,
+        actor: { id: owner.id },
+      });
+      expect(itemsOf(settledList, "document-access")).toEqual([]);
+      expect((await listOf(owner)).items).toEqual([]);
 
-    await share(owner, documentId, editor, "editor");
-    await share(owner, documentId, viewer, "viewer");
-    await waitList(viewer, (list) => list.unreadCount === 1);
-    await startThread(editor, documentId, {
-      mentions: [viewer],
-      secret: uniqueWord(),
-    });
-    await waitList(viewer, (list) => itemsOf(list, "mention").length === 1);
+      // A lowering and a repeat of the same role tell nothing.
+      const patch = async (role: Role) =>
+        await call(
+          shared,
+          "PATCH",
+          `/spaces/${spaceId}/members/${member.id}`,
+          owner.token,
+          { role },
+        );
 
-    // The actor's account is deleted: the row stays and names no one.
-    await database.client.delete(userModel).where(eq(userModel.id, editor.id));
-    userIds.splice(userIds.indexOf(editor.id), 1);
+      expect((await patch("viewer")).status).toBe(200);
+      expect((await patch("viewer")).status).toBe(200);
+      expect((await quietList(member)).items).toHaveLength(1);
 
-    const list = await listOf(viewer);
+      // Removed from the space: the item goes, with the space's name.
+      const removed = await call(
+        shared,
+        "DELETE",
+        `/spaces/${spaceId}/members/${member.id}`,
+        owner.token,
+      );
 
-    expect(itemsOf(list, "mention")[0]?.actor).toBeNull();
-    expect(list.raw).not.toContain("Eve");
+      expect(removed.status).toBe(204);
 
-    // The user's own rows go with the user (afterEach checks the table).
-    expect(await rowsOf(viewer.id)).toHaveLength(2);
-  });
+      const after = await waitList(member, (list) => list.items.length === 0);
+
+      expect(after.unreadCount).toBe(0);
+      expect(after.raw).not.toContain(spaceName);
+      expect(await unreadCountOf(member)).toBe(0);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "a restore in strict mode tells the editors only; an already-current repeat tells no one",
+    async () => {
+      const owner = await signUp("Ada");
+      const editor = await signUp("Eve");
+      const viewer = await signUp("Vera");
+      const title = `Restorable ${uniqueWord()}`;
+      const documentId = await createDocument(owner, title);
+
+      await share(owner, documentId, editor, "editor");
+      await share(owner, documentId, viewer, "viewer");
+      await waitList(editor, (list) => list.unreadCount === 1);
+      await waitList(viewer, (list) => list.unreadCount === 1);
+      await forget(editor, viewer);
+
+      const versionId = await checkpoint(owner, documentId, "Before");
+
+      // The document must differ from the version, or a restore is a no-op.
+      const typed = uniqueWord();
+      const client = await connect(documentId, owner);
+      const added = new Y.XmlElement("paragraph");
+
+      added.insert(0, [new Y.XmlText(`typed ${typed}`)]);
+      fragmentOf(client.doc).insert(0, [added]);
+      await waitFor(async () => (await searchTotal(owner, typed)) > 0);
+
+      expect(await restoreTo(owner, documentId, versionId)).toBe("restored");
+
+      const told = await waitList(
+        editor,
+        (list) => itemsOf(list, "document-restored").length === 1,
+      );
+
+      expect(told.items[0]).toMatchObject({
+        type: "document-restored",
+        actor: { id: owner.id, fullName: "Ada" },
+        document: { id: documentId, title },
+        count: 1,
+      });
+      // The viewer and the owner who restored are not told.
+      const [viewerList, ownerList] = await Promise.all([
+        quietList(viewer),
+        quietList(owner),
+      ]);
+
+      expect(viewerList.items).toEqual([]);
+      expect(ownerList.items).toEqual([]);
+
+      // The same version again is already current: no safeguard, no notice.
+      expect(await restoreTo(owner, documentId, versionId)).toBe(
+        "already-current",
+      );
+      expect(
+        itemsOf(await quietList(editor), "document-restored"),
+      ).toHaveLength(1);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "losing access, Trash and purge take the items away and leave nothing that names the document",
+    async () => {
+      const owner = await signUp("Ada");
+      const member = await signUp("Eve");
+      const title = `Vanishing ${uniqueWord()}`;
+      const documentId = await createDocument(owner, title);
+      const secret = uniqueWord();
+
+      await share(owner, documentId, member, "editor");
+
+      const { threadId } = await startThread(owner, documentId, {
+        mentions: [member],
+        secret,
+      });
+
+      await reply(member, documentId, threadId, uniqueWord());
+
+      const seen = await waitList(
+        owner,
+        (list) => itemsOf(list, "comment-reply").length === 1,
+      );
+      const memberSeen = await waitList(
+        member,
+        (list) =>
+          itemsOf(list, "mention").length === 1 &&
+          itemsOf(list, "document-access").length === 1,
+      );
+
+      expect(seen.raw).toContain(title);
+      expect(memberSeen.unreadCount).toBe(2);
+
+      // Trash: the owner's and the member's items go, and the counts agree.
+      await lifecycle(owner, "trash", documentId);
+
+      for (const user of [owner, member]) {
+        const list = await waitList(user, (found) => found.items.length === 0);
+
+        expect(list.unreadCount).toBe(0);
+        expect(list.raw).not.toContain(title);
+        expect(await unreadCountOf(user)).toBe(0);
+      }
+
+      // Restored, the rows are read again: nothing was written or lost in
+      // Trash.
+      await lifecycle(owner, "restore", documentId);
+      expect((await listOf(owner)).items).toHaveLength(1);
+      expect((await listOf(member)).items).toHaveLength(2);
+
+      // The owner removes the member: the member's items go, the owner's stay.
+      await removeMember(owner, documentId, member);
+
+      const lost = await waitList(member, (list) => list.items.length === 0);
+
+      expect(lost.raw).not.toContain(title);
+      expect(await unreadCountOf(member)).toBe(0);
+      expect((await listOf(owner)).items).toHaveLength(1);
+
+      // Purge: the document and every row that named it are gone.
+      await lifecycle(owner, "trash", documentId);
+      await lifecycle(owner, "purge", documentId);
+
+      for (const user of [owner, member]) {
+        expect(await rowsOf(user.id)).toEqual([]);
+        expect((await listOf(user)).items).toEqual([]);
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "a disabled type makes no row; the others still come; turned on again it comes",
+    async () => {
+      const owner = await signUp("Ada");
+      const reader = await signUp("Rae");
+      const documentId = await createDocument(owner, `Prefs ${uniqueWord()}`);
+
+      await share(owner, documentId, reader, "viewer");
+      await waitList(reader, (list) => list.unreadCount === 1);
+      await disable(reader, "mention");
+
+      const preferences = z
+        .object({
+          preferences: z.array(
+            z.object({ type: z.string(), inApp: z.boolean() }),
+          ),
+        })
+        .parse(
+          (await readJson(reader, "/notifications/preferences")).body,
+        ).preferences;
+
+      expect(preferences.find(({ type }) => type === "mention")?.inApp).toBe(
+        false,
+      );
+      expect(
+        preferences.filter(({ inApp }) => !inApp).map(({ type }) => type),
+      ).toEqual(["mention"]);
+
+      const first = await startThread(reader, documentId, {
+        secret: uniqueWord(),
+      });
+      const second = await startThread(owner, documentId, {
+        mentions: [reader],
+        secret: uniqueWord(),
+      });
+
+      // The mention is silent; a reply to the reader's own thread is not.
+      await reply(owner, documentId, first.threadId, uniqueWord());
+      await waitList(
+        reader,
+        (list) => itemsOf(list, "comment-reply").length === 1,
+      );
+
+      const quiet = await quietList(reader);
+
+      expect(itemsOf(quiet, "mention")).toEqual([]);
+      expect(second.threadId).not.toBe(first.threadId);
+
+      const enable = await call(
+        shared,
+        "PUT",
+        "/notifications/preferences",
+        reader.token,
+        { preferences: [{ type: "mention", inApp: true }] },
+      );
+
+      expect(enable.status).toBe(200);
+      await startThread(owner, documentId, {
+        mentions: [reader],
+        secret: uniqueWord(),
+      });
+      await waitList(reader, (list) => itemsOf(list, "mention").length === 1);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "a reply or a restore written while the document is in Trash makes no row, even once it is back",
+    async () => {
+      // The producers' queries leave Trash out (`findReplyRecipientIds`,
+      // `findReadableUserIds`, `findEditorIds`), but the list hides the rows of
+      // a document in Trash too, so only a restore from Trash can show a row
+      // that was wrongly written. The producer is called here, in this process,
+      // on a document the real backend has put in Trash.
+      const owner = await signUp("Ada");
+      const author = await signUp("Eve");
+      const replier = await signUp("Rob");
+      const documentId = await createDocument(owner, `Gap ${uniqueWord()}`);
+
+      await share(owner, documentId, author, "editor");
+      await share(owner, documentId, replier, "editor");
+
+      const { commentId, threadId } = await startThread(author, documentId, {
+        secret: uniqueWord(),
+      });
+
+      await waitList(author, (list) => list.unreadCount === 1);
+      await waitList(replier, (list) => list.unreadCount === 1);
+      await quietList(owner);
+      await forget(owner, author, replier);
+
+      await lifecycle(owner, "trash", documentId);
+
+      // The three producers a document in Trash must not feed: a reply, a
+      // mention (an edit that adds one) and a restore.
+      const fire = async (): Promise<void> => {
+        notificationProducer.onCommentWritten({
+          addedMentionIds: [],
+          authorId: replier.id,
+          commentId,
+          documentId,
+          kind: "reply",
+          threadId,
+        });
+        notificationProducer.onCommentWritten({
+          addedMentionIds: [replier.id],
+          authorId: author.id,
+          commentId,
+          documentId,
+          kind: "edit",
+          threadId,
+        });
+        notificationProducer.onDocumentRestored({
+          actorId: owner.id,
+          documentId,
+        });
+        await notificationProducer.settled();
+      };
+
+      await fire();
+
+      for (const user of [owner, author, replier]) {
+        expect(await rowsOf(user.id)).toEqual([]);
+      }
+
+      await lifecycle(owner, "restore", documentId);
+
+      for (const list of await Promise.all(
+        [owner, author, replier].map(quietList),
+      )) {
+        expect(list.items).toEqual([]);
+      }
+
+      // The same calls on the document that is active again do write: the
+      // empty answers above are the effect of Trash, not of a dead producer.
+      await fire();
+
+      const authorList = await waitList(
+        author,
+        (list) => list.items.length === 2,
+      );
+      const replierList = await waitList(
+        replier,
+        (list) => list.items.length === 2,
+      );
+
+      expect(authorList.items.map(({ type }) => type).sort()).toEqual([
+        "comment-reply",
+        "document-restored",
+      ]);
+      expect(replierList.items.map(({ type }) => type).sort()).toEqual([
+        "document-restored",
+        "mention",
+      ]);
+      expect((await quietList(owner)).items).toEqual([]);
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "the retention purge of a starting backend deletes expired rows and keeps the rest",
+    async () => {
+      const owner = await signUp("Ada");
+      const reader = await signUp("Rae");
+      const documentId = await createDocument(owner, `Purge ${uniqueWord()}`);
+
+      await share(owner, documentId, reader, "viewer");
+      await waitList(reader, (list) => list.unreadCount === 1);
+      await forget(reader);
+
+      // A purge deletes every expired row of the table: hold the lock from the
+      // seeding to the end of this test.
+      await lockPurges();
+
+      try {
+        const seed = async (lastDays: number, readDays: null | number) => {
+          const [row] = await database.client
+            .insert(notificationModel)
+            .values({
+              type: "document-restored",
+              actorId: owner.id,
+              createdAt: new Date(Date.now() - lastDays * DAY),
+              documentId,
+              lastAt: new Date(Date.now() - lastDays * DAY),
+              readAt:
+                readDays === null
+                  ? null
+                  : new Date(Date.now() - readDays * DAY),
+              userId: reader.id,
+            })
+            .returning({ id: notificationModel.id });
+
+          return row?.id ?? "";
+        };
+        const expired = [await seed(40, 31), await seed(100, null)];
+        const kept = [await seed(40, 29), await seed(80, null)];
+        const second = new Backend();
+
+        backends.push(second);
+
+        try {
+          await second.start();
+          await waitFor(async () => {
+            const rows = await rowsOf(reader.id);
+
+            return !rows.some(({ id }) => expired.includes(id));
+          });
+        } finally {
+          await second.stop();
+        }
+
+        expect((await rowsOf(reader.id)).map(({ id }) => id).sort()).toEqual(
+          kept.sort(),
+        );
+      } finally {
+        await unlockPurges();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "a gone actor leaves the item with no name; the rows go with their user",
+    async () => {
+      const owner = await signUp("Ada");
+      const editor = await signUp("Eve");
+      const viewer = await signUp("Vera");
+      const documentId = await createDocument(owner, `Cleanup ${uniqueWord()}`);
+
+      await share(owner, documentId, editor, "editor");
+      await share(owner, documentId, viewer, "viewer");
+      await waitList(viewer, (list) => list.unreadCount === 1);
+      await startThread(editor, documentId, {
+        mentions: [viewer],
+        secret: uniqueWord(),
+      });
+      await waitList(viewer, (list) => itemsOf(list, "mention").length === 1);
+
+      // The actor's account is deleted: the row stays and names no one.
+      await database.client
+        .delete(userModel)
+        .where(eq(userModel.id, editor.id));
+      userIds.splice(userIds.indexOf(editor.id), 1);
+
+      const list = await listOf(viewer);
+
+      expect(itemsOf(list, "mention")[0]?.actor).toBeNull();
+      expect(list.raw).not.toContain("Eve");
+
+      // The user's own rows go with the user (afterEach checks the table).
+      expect(await rowsOf(viewer.id)).toHaveLength(2);
+    },
+    TEST_TIMEOUT,
+  );
 });

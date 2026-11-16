@@ -368,6 +368,15 @@ test("a viewer who never opened the document is told of a mention, a reply, a ra
     ).status,
   ).toBe(204);
   await expectBell(viewerPage, "Notifications, 0 unread");
+
+  // A fresh load of the Documents screen: the card of the document is gone
+  // from the list too, and the empty bell stands on a screen that never
+  // held it.
+  await viewerPage.reload();
+  await expect(
+    viewerPage.getByRole("heading", { name: "All documents" }),
+  ).toBeVisible();
+  await expect(viewerPage.getByRole("link", { name: title })).toHaveCount(0);
   await openBell(viewerPage);
   await expect(popoverOf(viewerPage)).toContainText("No notifications yet");
   await expect(popoverOf(viewerPage)).not.toContainText(title);
