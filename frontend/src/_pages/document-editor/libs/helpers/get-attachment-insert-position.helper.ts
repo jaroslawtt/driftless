@@ -18,9 +18,16 @@ const getAttachmentInsertPosition = (
   const $position = document.resolve(
     Math.max(0, Math.min(position, document.content.size)),
   );
+  // Never in front of the title: the first line, while it is a heading.
+  const { firstChild } = document;
+  const titleEnd =
+    firstChild?.type.name === "heading" ? firstChild.nodeSize : 0;
 
   if ($position.depth === 0) {
-    return { position: $position.pos, replacesEmpty: false };
+    return {
+      position: Math.max($position.pos, titleEnd),
+      replacesEmpty: false,
+    };
   }
 
   const block = $position.node(1);

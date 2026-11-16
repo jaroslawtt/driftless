@@ -205,21 +205,40 @@ const AttachmentNodeBar: FC<Properties> = ({
 
     setIsOpen(false);
 
-    if (!editor.isDestroyed) {
-      const { state } = editor;
-      const node = state.doc.nodeAt(selected.position);
+    let removed = 0;
 
-      if (node?.attrs["attachmentId"] === selected.attachmentId) {
-        editor.view.dispatch(
-          state.tr.delete(selected.position, selected.position + node.nodeSize),
-        );
+    if (!editor.isDestroyed) {
+      // The block may have moved while the request was out (a co-author's
+      // edit): look for it by id in the document as it is now, and take out
+      // every block of that file in one transaction.
+      const { state } = editor;
+      const { tr } = state;
+      const found: { from: number; to: number }[] = [];
+
+      state.doc.descendants((node, position) => {
+        if (node.attrs["attachmentId"] === selected.attachmentId) {
+          found.push({ from: position, to: position + node.nodeSize });
+        }
+      });
+
+      for (const { from, to } of found.reverse()) {
+        tr.delete(from, to);
+        removed += 1;
+      }
+
+      if (removed > 0) {
+        editor.view.dispatch(tr);
       }
 
       editor.view.focus();
     }
 
+    const label = selected.type === "image" ? "Image" : selected.name;
+
     announce(
-      `${selected.type === "image" ? "Image" : selected.name} deleted from the document and the server.`,
+      removed > 0
+        ? `${label} deleted from the document and the server.`
+        : `${label} deleted from the server. It was no longer in the text.`,
     );
   };
 

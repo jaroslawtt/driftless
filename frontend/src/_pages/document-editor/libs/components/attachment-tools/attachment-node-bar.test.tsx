@@ -163,4 +163,46 @@ describe("AttachmentNodeBar", () => {
     });
     expect(countImages(editor)).toBe(1);
   });
+
+  it("removes the block where it is now when a co-author moved it during the request", async () => {
+    const editor = setup({ canDelete: true });
+    let finish: (value: unknown) => void = () => undefined;
+
+    mocks.deleteAction.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete attachment" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete attachment" }),
+    );
+
+    // A paragraph arrives from the Y.Doc side above the block.
+    act(() => {
+      editor.view.dispatch(
+        editor.state.tr.insert(
+          editor.state.doc.child(0).nodeSize,
+          editor.schema.nodes["paragraph"]?.create(
+            null,
+            editor.schema.text("From a co-author"),
+          ) as never,
+        ),
+      );
+    });
+
+    expect(countImages(editor)).toBe(1);
+
+    await act(async () => {
+      finish({ status: "success", data: null });
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(countImages(editor)).toBe(0);
+    });
+    expect(editor.state.doc.textContent).toContain("From a co-author");
+  });
 });
