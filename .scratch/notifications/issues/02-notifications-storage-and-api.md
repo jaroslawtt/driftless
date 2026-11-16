@@ -1,7 +1,8 @@
 # 02 — Хранилище уведомлений, настройки и API (backend)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: done 2026-11-16T13:58Z
+PR: #149
 Branch: notifications/02
 Blocked by: 01
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
@@ -35,18 +36,25 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 - [x] Миграция сгенерирована `db:generate`, таблицы и индексы по ADR.
   - evidence: commit pass · feat(notifications): tables, migration 0017 and shared contracts (notifications/02) · - - · 274a3b7
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] Список и счётчик не содержат элементов недоступных документов и пространств.
   - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] Прочитанное не возвращается в непрочитанное повторной отметкой; `read-all` меняет только строки вызывающего.
   - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] `PUT /notifications/preferences` отключает тип; строка не создаётся.
   - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] Очистка удаляет по срокам и не трогает свежие строки.
   - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] Список несёт `unreadCount`; предел 500 вытесняет, а не отказывает; ответы 429 несут `Retry-After`.
   - evidence: test-run pass · `bun test src/packages/notifications` in backend exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 - [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 8b4e81ce0120e1b548e395b227d7f93f962eb8fb
+  - evidence: review pass · PR #149 · - - · e09b21d
 
 ## Результат
 
@@ -87,3 +95,5 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 блокировкой; `vitest run shared/src/packages/notifications` — 20 тестов.
 
 gate: `[gate] green (fast): lint typecheck test`, EXIT=0.
+
+gate: VERIFIED — PR #149, merge-коммит 07149d3 (verify-02 с первого круга: гейт fast зелёный, 45 тестов, мутация порядка блокировок `random()` поймана).
