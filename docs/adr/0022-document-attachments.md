@@ -49,7 +49,8 @@
   «Comments storage and API»).
 - Серверные действия ограничены телом 2 MB
   (`experimental.serverActions.bodySizeLimit: "2mb"` в `frontend/next.config.ts`).
-  Единственный route handler сегодня — `frontend/src/app/api/notifications/unread-count/route.ts`.
+  Единственный route handler под `/api` сегодня — `frontend/src/app/api/notifications/unread-count/route.ts`
+  (вне `/api` есть ещё `frontend/src/app/session-expired/route.ts`).
 - `frontend/src/proxy.ts` (Next 16.2.9) стоит перед всеми путями, кроме `_next/static`,
   `_next/image` и файлов по расширению; в `APP_ROUTE_ACCESS` пути `/api/…` нет, поэтому
   прокси такой запрос пропускает (`NextResponse.next()`), но **сам запуск прокси
@@ -154,7 +155,8 @@ curl -H "Cookie: session=FAKETOKEN123" [--limit-rate 2M] [--max-time 3] <url>/<a
 
 `GET /api/documents/<documentId>/attachments/<attachmentId>` возвращает
 `new Response(upstream.body, { status, headers })`; переносятся `Content-Type`,
-`Content-Length`, `Content-Disposition`, `ETag`, `X-Content-Type-Options`.
+`Content-Length`, `Content-Disposition`, `ETag`, `X-Content-Type-Options` (спайк проверял
+эти пять; `Cache-Control` и `Content-Security-Policy` из решения 7 переносятся так же).
 
 - Быстро: 25 MiB за 44 мс, первый байт за 12 мс, RSS 184,7 → 202,5 MiB, 26 214 400
   байт на выходе, заголовки целы.

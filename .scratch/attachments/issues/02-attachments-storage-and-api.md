@@ -39,7 +39,9 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
    владельца документа) и список `ATTACHMENT_IMAGE_TYPES`.
 5. Маршруты за `sessionPlugin`, под `/documents/:id/attachments`:
    - `POST /` — сырое тело, имя в `X-Attachment-Name` (UTF-8, percent-encoded);
-     доступ проверяется до чтения тела; нужен `Content-Length`; ответ 201
+     доступ проверяется до чтения тела; нужен `Content-Length`: без него 411 без
+     `code`, а тело короче или длиннее заголовка обрывает приём и ничего не
+     записывает (ADR-0022, решение 2); ответ 201
      `{ id, kind, name, size, contentType, width, height }`.
    - `GET /` — список вложений документа (любая роль).
    - `GET /:attachmentId` — поток файла (мост Next отдаёт его по адресу
