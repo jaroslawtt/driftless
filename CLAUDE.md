@@ -280,6 +280,64 @@ member's open space screen goes back to the list without it, no 404 page).
 numbers (join 49.8 ms, move in 64.4 ms, room write 0.8 ms during a recompute,
 first write of an opened room 34 ms).
 
+Verification of notifications (ticket notifications/07; ADR-0021).
+`notifications-process.test.ts` (in `backend/src/packages/notifications/`)
+starts a separate backend process in strict mode on `driftless_test` and
+drives it with HTTP and y-websocket clients. A separate process has no
+`settled()`, so a row is awaited by polling `GET /notifications` (every 200 ms,
+5 s at most) and "nothing came" is one read after 800 ms; a read the limiter
+refuses with 429 is waited out. Every list the test reads is also checked for
+the texts of the comments it wrote, so no answer may carry one. It covers: a
+mention and replies reaching a viewer and an editor with no document open,
+unread replies of one thread merging into one row with a count and a reply
+after a read starting a new row, reading one row and all rows and the count
+following; a document link and a raise telling the member once each, a
+lowering, a repeat and the owner's own join telling nothing; a space with ten
+documents making one `space-access` and no `document-access`, and the removal
+from the space taking the item away; a restore in strict mode telling the
+editors only (not the viewer, not the owner) and an `already-current` repeat
+telling no one; losing access, Trash and purge taking the items away (the
+title absent from the answer, the rows back after a restore from Trash, gone
+with the purge); a disabled type making no row while the others still come; a
+gone actor leaving the item with no name; and the retention purge of a
+starting backend deleting expired rows and keeping the rest, under advisory
+lock 5005003 (the lock of every test that seeds expired notifications; the
+file's backends are also started under it, since a starting backend purges at
+once, and it is let go when the backend first answers, not when its boot purge
+ends: a short window, not a guarantee). The debt of ticket 03 is covered there too: with a document in Trash
+the test calls the real producer in its own process for a reply, a mention
+and a restore and finds no row, then restores the document from Trash and
+still finds none (the list hides a Trash document's rows, so only a restore
+shows a row written wrongly), then calls the same producer on the active
+document and finds the rows (the control); removing `trashed_at is null` from
+`findReplyRecipientIds`, `findReadableUserIds` or `findEditorIds` makes it
+fail. `pnpm e2e:notifications` (Playwright, `e2e/notifications/`, not part of
+`pnpm test`, the gate or CI; ports 3100/3101 as `e2e:history`, users
+`e2e-notifications-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-notifications-database.ts`; screenshots in
+`e2e/notifications/results/`) has an owner and a viewer: the viewer joins by
+the document link and the Documents screen's bell shows the access, "Mark all
+as read" empties the badge, the owner selects a phrase and types "@Ev" in a
+new comment, picks the viewer from the list and sends, the viewer's bell shows
+the mention by its own 30 s timer (nothing nudges a page with no document
+open), the viewer replies and the owner replies twice (the window gets focus,
+as a user coming back to it) and the bell shows "2 new replies from Ada
+Owner", opening the mention row marks it read and opens the document, a raise
+to editor adds one item with the role, and after the owner removes the viewer
+the bell is 0, the popover says "No notifications yet" and neither it nor
+`GET /notifications` names the title. `pnpm --filter @driftless/backend
+bench:notifications` (labelled users, deleted at the end; needs
+`TEST_DATABASE_URL` exported, as the other `bench:*` scripts) gives the reader
+500 notifications (450 unread) over 300 documents and 50 spaces in a database
+of 100 000 more documents and 100 000 more notifications, and measures the
+routes with the read limiter fed a moving clock. Figures of the run (median /
+p95, ms): `GET /notifications/unread-count` 2.46 / 3.44 one at a time and 4.64
+/ 6.16 with 8 in flight (1634 requests a second, the ADR's 1000 tabs ask for
+about 33); `GET /notifications` 6.00 / 7.51 for a page of 20 and 6.48 / 8.56
+for 50; `repository.countUnread` 1.35 / 1.94; a write at the cap (insert and
+eviction) 3.30 / 5.78. The ADR's target, p95 of the unread count under 10 ms,
+holds; the plan reads `notifications_user_unread_index`.
+
 Verification of comments (ticket comments/06; ADR-0019 budgets).
 `collaboration-comments-process.test.ts` starts a separate backend process
 (strict mode, `driftless_test`) and drives it with HTTP and y-websocket
@@ -2024,10 +2082,12 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:full-text-search`      | Search at 100 000 rows, budgets of ADR-0018  |
 | `pnpm --filter @driftless/backend bench:document-comments`     | Comments list, writes and notice cost        |
 | `pnpm --filter @driftless/backend bench:spaces`                | Space join, move and room-write cost         |
+| `pnpm --filter @driftless/backend bench:notifications`         | Unread-count and list cost at 500 rows       |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
 | `pnpm e2e:spaces`                                              | Owner and member spaces run (Playwright)     |
+| `pnpm e2e:notifications`                                       | Owner and viewer bell run (Playwright)       |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
