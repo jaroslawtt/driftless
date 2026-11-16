@@ -1,0 +1,170 @@
+import { NotificationType } from "@shared/index";
+import { type NotificationRepository } from "../../../notification.repository";
+import { type NotificationService } from "../../../notification.service";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import {
+  type DocumentCommentWrite,
+  type IDocumentCommentWriteListener,
+} from "~/packages/document-comments/document-comments";
+import {
+  type DocumentAccessGrant,
+  type IDocumentAccessGrantListener,
+} from "~/packages/document-sharing/document-sharing";
+import {
+  type DocumentRestore,
+  type IDocumentRestoreListener,
+} from "~/packages/document-versions/document-versions";
+import {
+  type ISpaceAccessGrantListener,
+  type SpaceAccessGrant,
+} from "~/packages/spaces/spaces";
+
+type Constructor = {
+  notificationService: Pick<NotificationService, "record" | "recordMany">;
+  repository: Pick<
+    NotificationRepository,
+    "findEditorIds" | "findReplyRecipientIds"
+  >;
+};
+
+// The producers of ADR-0021, decisions 2-4: one listener object for the four
+// domain events. Each method answers at once and does its work in a task of
+// its own; `settled()` waits for the tasks still running, which is how the
+// tests wait. A failed task is logged with `toSafeLogEntry` and lost
+// (decision 2, point 4: no outbox).
+class NotificationProducer
+  implements
+    IDocumentAccessGrantListener,
+    IDocumentCommentWriteListener,
+    IDocumentRestoreListener,
+    ISpaceAccessGrantListener
+{
+  private readonly notificationService: Constructor["notificationService"];
+
+  private readonly pending = new Set<Promise<void>>();
+
+  private readonly repository: Constructor["repository"];
+
+  public constructor({ notificationService, repository }: Constructor) {
+    this.notificationService = notificationService;
+    this.repository = repository;
+  }
+
+  // The first access or a raised role: the one who got it is told. The
+  // domain service has already left out a lowered or unchanged role.
+  public onDocumentAccessGranted({
+    actorId,
+    documentId,
+    role,
+    userId,
+  }: DocumentAccessGrant): void {
+    this.run("document access", async () => {
+      await this.notificationService.record({
+        draft: {
+          type: NotificationType.DOCUMENT_ACCESS,
+          actorId,
+          documentId,
+          role,
+        },
+        userId,
+      });
+    });
+  }
+
+  // One notification for the join or the role change, never one per document
+  // of the space (decision 3.2).
+  public onSpaceAccessGranted({
+    actorId,
+    role,
+    spaceId,
+    userId,
+  }: SpaceAccessGrant): void {
+    this.run("space access", async () => {
+      await this.notificationService.record({
+        draft: {
+          type: NotificationType.SPACE_ACCESS,
+          actorId,
+          role,
+          spaceId,
+        },
+        userId,
+      });
+    });
+  }
+
+  // A reply goes to the authors of the thread's other comments. A new thread
+  // and an edit have no `comment-reply` recipients; their mentions are the
+  // mentions ticket's (`addedMentionIds` is empty until then, so there is
+  // nothing to subtract from the recipients yet).
+  public onCommentWritten({
+    authorId,
+    documentId,
+    kind,
+    threadId,
+  }: DocumentCommentWrite): void {
+    if (kind !== "reply") return;
+
+    this.run("comment reply", async () => {
+      const userIds = await this.repository.findReplyRecipientIds({
+        actorId: authorId,
+        documentId,
+        threadId,
+      });
+
+      await this.notificationService.recordMany({
+        draft: {
+          type: NotificationType.COMMENT_REPLY,
+          actorId: authorId,
+          documentId,
+          threadId,
+        },
+        userIds,
+      });
+    });
+  }
+
+  // Only the editors; the actor, the viewers and the owner who is not a
+  // member row are not told (decision 4).
+  public onDocumentRestored({ actorId, documentId }: DocumentRestore): void {
+    this.run("document restore", async () => {
+      const userIds = await this.repository.findEditorIds({
+        actorId,
+        documentId,
+      });
+
+      await this.notificationService.recordMany({
+        draft: {
+          type: NotificationType.DOCUMENT_RESTORED,
+          actorId,
+          documentId,
+        },
+        userIds,
+      });
+    });
+  }
+
+  // Resolves when every write started so far, and any started meanwhile, is
+  // done. Never rejects: a failure was logged by its task.
+  public async settled(): Promise<void> {
+    while (this.pending.size > 0) {
+      await Promise.allSettled([...this.pending]);
+    }
+  }
+
+  private run(label: string, work: () => Promise<void>): void {
+    const task: Promise<void> = work()
+      .catch((error: unknown) => {
+        console.error(
+          `Writing a ${label} notification failed`,
+          toSafeLogEntry(error),
+        );
+      })
+      .finally(() => {
+        this.pending.delete(task);
+      });
+
+    this.pending.add(task);
+  }
+}
+
+export { NotificationProducer };

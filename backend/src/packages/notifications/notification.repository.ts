@@ -1,4 +1,5 @@
 import {
+  DocumentRole,
   NOTIFICATION_TYPES,
   NotificationLimit,
   NotificationType,
@@ -282,6 +283,66 @@ class NotificationRepository {
       );
 
     return new Set(rows.map(({ userId }) => userId));
+  }
+
+  // The authors of the thread's other comments who may read the document
+  // now (ADR-0021, decision 4): not `actorId`, not a deleted user, and the
+  // document not in Trash (the owner's either) with the author its owner or a
+  // member. An owner who never wrote in the thread is not among them.
+  public async findReplyRecipientIds(
+    {
+      actorId,
+      documentId,
+      threadId,
+    }: { actorId: string; documentId: string; threadId: string },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<string[]> {
+    const rows = await executor.execute<{ user_id: string }>(sql`
+      select distinct c.author_id as user_id
+      from document_comment_threads t
+      inner join document_comments c on c.thread_id = t.id
+      inner join documents d on d.id = t.document_id
+      where t.id = ${threadId}::uuid
+        and t.document_id = ${documentId}::uuid
+        and c.author_id is not null
+        and c.author_id <> ${actorId}::uuid
+        and d.trashed_at is null
+        and (
+          d.owner_id = c.author_id
+          or exists (
+            select 1 from document_members m
+            where m.document_id = d.id and m.user_id = c.author_id
+          )
+        )
+    `);
+
+    return rows.map((row) => row.user_id);
+  }
+
+  // The members whose effective role is `editor`, not `actorId`, of a
+  // document not in Trash (ADR-0021, decision 4). The owner is never a member
+  // row; a viewer is not here.
+  public async findEditorIds(
+    { actorId, documentId }: { actorId: string; documentId: string },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<string[]> {
+    const rows = await executor
+      .select({ userId: documentMemberModel.userId })
+      .from(documentMemberModel)
+      .innerJoin(
+        documentModel,
+        eq(documentModel.id, documentMemberModel.documentId),
+      )
+      .where(
+        and(
+          eq(documentMemberModel.documentId, documentId),
+          eq(documentMemberModel.role, DocumentRole.EDITOR),
+          sql`${documentMemberModel.userId} <> ${actorId}::uuid`,
+          isNull(documentModel.trashedAt),
+        ),
+      );
+
+    return rows.map((row) => row.userId);
   }
 
   // Takes the users' write locks in ascending order of the lock key, and

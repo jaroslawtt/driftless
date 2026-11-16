@@ -683,6 +683,46 @@ producer's. `NotificationPurger` (`libs/packages/notification-purger/`, the
 `read_at` and unread ones 90 days after `last_at`. Its tests run under an
 advisory lock (key 5005003) like the Trash purger's.
 
+Notification producers (ADR-0021, decisions 2-4; ticket notifications/03;
+`backend/src/packages/notifications/libs/packages/notification-producer/`).
+Four after-commit listeners, each a narrow interface in the producing package
+with its own setter, wired in the `notifications` barrel; `document-sharing`,
+`spaces`, `document-comments` and `document-versions` never import
+`notifications`. The services call them through `notifyDetached`
+(`backend/src/libs/helpers/`): **not awaited**, a synchronous throw or a
+rejection is logged with `toSafeLogEntry` and changes no answer, so a reply,
+a join or a restore never waits for the notification writes.
+`NotificationProducer` answers at once and writes in a task of its own;
+`notificationProducer.settled()` (barrel) waits for the tasks still running,
+which is how tests wait (a write not finished when the process exits is lost,
+ADR-0021, decision 2). Services built directly in a test are wired to nothing
+and write no notification. `IDocumentAccessGrantListener.onDocumentAccessGranted`
+(`document-sharing`, `setAccessGrantListener`): `join` and `updateMember` call it
+only for a first access (`previousRole === null`) or a viewer made an editor;
+`previousRole` is the **effective** role (`document_members.role`) read in the
+same statement (`RETURNING old.role`; `join` also returns the owner through
+`(select owner_id from locked_document)`), so a direct `editor` role over a
+space `editor` role, a lowering, a repeat, `deleteMember` and the owner's own
+join notify no one. `ISpaceAccessGrantListener.onSpaceAccessGranted`
+(`spaces`, `SpaceService.setAccessGrantListener`): once per `join` or role
+change, by the same rule, with `previousRole` from `findMemberRole` in the
+transaction; the 10 documents of the space make one `space-access` and no
+`document-access` (`SpaceAccessService.announce` and `IDocumentAccessListener`
+are unchanged). `IDocumentCommentWriteListener.onCommentWritten`
+(`document-comments`, `setWriteListener`; `IDocumentCommentListener` stays the
+room registry's): called beside `announce` for a new thread, a new reply and an
+edit, never for a repeated request; `insertComment` returns the comment's id;
+`addedMentionIds` is empty until the mentions ticket. Only a `reply` makes
+`comment-reply`: the authors of the thread's other comments who may read the
+document now (not Trash, owner or member), never the reply's author, never an
+owner who did not write in the thread. `IDocumentRestoreListener.onDocumentRestored`
+(`document-versions`, `setRestoreListener`): called after
+`restoreCoordinator.exclusive` returns and only when the commit callback of
+`room.replace` committed with `replaced: true` (a stored retry of an operation
+and `already-current` do not), to the members whose effective role is `editor`
+except the actor, in one `recordMany`; a viewer and the owner get nothing.
+Preferences apply as in `recordMany`: a type turned off makes no row.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

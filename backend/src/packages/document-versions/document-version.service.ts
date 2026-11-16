@@ -32,11 +32,13 @@ import {
   prepareDocumentSnapshot,
 } from "./libs/helpers/helpers";
 import {
+  type IDocumentRestoreListener,
   type IRestoreCoordinator,
   RestoreStateChangedError,
 } from "./libs/interfaces/interfaces";
 import { RestoreTokenStore } from "./libs/packages/packages";
 import { type LockedDocument } from "./libs/types/types";
+import { notifyDetached } from "~/libs/helpers/helpers";
 import { token } from "~/libs/packages/token/token";
 import { type ILiveDocumentSource } from "~/packages/documents/documents";
 
@@ -59,11 +61,16 @@ const NO_RESTORE_COORDINATOR: IRestoreCoordinator = {
     }),
 };
 
+const NO_RESTORE_LISTENER: IDocumentRestoreListener = {
+  onDocumentRestored: () => {},
+};
+
 class DocumentVersionService {
   private readonly now: () => Date;
   private readonly repository: DocumentVersionRepository;
   private readonly restoreEnabled: boolean;
   private restoreCoordinator: IRestoreCoordinator = NO_RESTORE_COORDINATOR;
+  private restoreListener: IDocumentRestoreListener = NO_RESTORE_LISTENER;
   private readonly restoreTokens: RestoreTokenStore;
   private liveDocuments: Pick<ILiveDocumentSource, "withCurrentSnapshot"> = {
     withCurrentSnapshot: async (_id, callback) => await callback(() => null),
@@ -86,6 +93,10 @@ class DocumentVersionService {
   }
   public setRestoreCoordinator(coordinator: IRestoreCoordinator): void {
     this.restoreCoordinator = coordinator;
+  }
+  // Called once, by the notifications barrel (ADR-0021, decision 3.4).
+  public setRestoreListener(listener: IDocumentRestoreListener): void {
+    this.restoreListener = listener;
   }
   public setLiveDocumentSource(
     source: Pick<ILiveDocumentSource, "withCurrentSnapshot">,
@@ -380,7 +391,11 @@ class DocumentVersionService {
     await this.repository.withDocument(accessed, async (document) => {
       this.checkRestorable(document);
     });
-    return await this.restoreCoordinator.exclusive(
+    // Set by the commit callback once its transaction has committed with
+    // `replaced: true`: this call replaced the document. The answer does not
+    // tell: the stored retry of an operation answers `restored` too.
+    let hasReplaced = false;
+    const response = await this.restoreCoordinator.exclusive(
       accessed.documentId,
       async (room) => {
         const retention = (): Date =>
@@ -411,8 +426,8 @@ class DocumentVersionService {
               acceptedChanges: binding.acceptedChanges,
               instanceId: binding.instanceId,
             },
-            async () =>
-              await this.repository.withDocument(
+            async () => {
+              const outcome = await this.repository.withDocument(
                 accessed,
                 async (document, repository) => {
                   this.checkRestorable(document);
@@ -516,7 +531,12 @@ class DocumentVersionService {
                   );
                   return { replaced: true, value: this.toRestoreResponse(row) };
                 },
-              ),
+              );
+
+              hasReplaced = outcome.replaced;
+
+              return outcome;
+            },
           );
           this.restoreTokens.consume(restoreToken);
           return response;
@@ -527,6 +547,19 @@ class DocumentVersionService {
         }
       },
     );
+
+    // After the room is released, so writing the notifications never holds
+    // it, and not awaited (ADR-0021, decision 2).
+    if (hasReplaced) {
+      notifyDetached("Telling a document restore failed", () =>
+        this.restoreListener.onDocumentRestored({
+          actorId: accessed.userId,
+          documentId: accessed.documentId,
+        }),
+      );
+    }
+
+    return response;
   }
 
   private toRestoreResponse(

@@ -36,3 +36,7 @@ export { SpaceError } from "./libs/exceptions/exceptions";
 export { toSpaceHttpError } from "./libs/helpers/helpers";
 export { type SpaceAccessService } from "./space-access.service";
 export { type SpaceRepository } from "./space.repository";
+export {
+  type ISpaceAccessGrantListener,
+  type SpaceAccessGrant,
+} from "./libs/interfaces/interfaces";
