@@ -3,6 +3,7 @@ export { CollaboratorAvatars } from "./collaborator-avatars/collaborator-avatars
 export { DisabledLink } from "./disabled-link/disabled-link";
 export { Icon, type IconName } from "./icon/icon";
 export { MoveDocumentsDialog } from "./move-documents-dialog/move-documents-dialog";
+export { NotificationsBell } from "./notifications-bell/notifications-bell";
 export { PasswordInput } from "./password-input/password-input";
 export { SectionHeading } from "./section-heading/section-heading";
 export { SIDEBAR_SEARCH_INPUT_ID } from "./sidebar-search/sidebar-search";

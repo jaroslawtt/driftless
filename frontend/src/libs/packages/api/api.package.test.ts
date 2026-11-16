@@ -83,6 +83,42 @@ describe("requestApi", () => {
     });
   });
 
+  it("a 429 carries the seconds of its Retry-After, and only a whole number", async () => {
+    stubFetch(
+      Response.json(
+        { message: "Slow down" },
+        { status: 429, headers: { "Retry-After": "2" } },
+      ),
+    );
+
+    await expect(
+      requestApi("/notifications", { method: "GET" }),
+    ).resolves.toEqual({
+      status: "error",
+      statusCode: 429,
+      message: "Slow down",
+      retryAfterSeconds: 2,
+    });
+
+    stubFetch(
+      Response.json(
+        { message: "Slow down" },
+        {
+          status: 429,
+          headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" },
+        },
+      ),
+    );
+
+    await expect(
+      requestApi("/notifications", { method: "GET" }),
+    ).resolves.toEqual({
+      status: "error",
+      statusCode: 429,
+      message: "Slow down",
+    });
+  });
+
   it("ошибку без JSON-тела отдаёт с общим сообщением", async () => {
     stubFetch(new Response("Internal Server Error", { status: 500 }));
 
