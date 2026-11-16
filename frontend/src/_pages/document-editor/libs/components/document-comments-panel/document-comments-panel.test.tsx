@@ -101,6 +101,7 @@ const makeComment = (
     body,
     createdAt: "2026-11-01T10:00:00.000Z",
     editedAt,
+    mentions: [],
   };
 };
 

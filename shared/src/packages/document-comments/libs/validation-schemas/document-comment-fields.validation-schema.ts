@@ -55,7 +55,64 @@ const documentCommentAnchorValidationSchema = z.strictObject({
   end: documentCommentPositionValidationSchema,
 });
 
+// One mention: `[start, end)` in code points of the (trimmed) body (ADR-0021,
+// decision 5). The text is not compared with the name.
+const documentCommentMentionValidationSchema = z
+  .strictObject({
+    userId: z.guid(),
+    start: z
+      .number()
+      .int()
+      .min(0)
+      .max(DocumentCommentLimit.BODY_MAX_CODE_POINTS),
+    end: z.number().int().min(1).max(DocumentCommentLimit.BODY_MAX_CODE_POINTS),
+  })
+  .refine(({ end, start }) => end > start, "A mention must not be empty");
+
+// At most 20, ranges inside the body, none overlapping; absent means none.
+const documentCommentMentionsValidationSchema = z
+  .array(documentCommentMentionValidationSchema)
+  .max(DocumentCommentLimit.MENTIONS_MAX)
+  .optional();
+
+type MentionRange = { end: number; start: number };
+
+// Whether the ranges lie inside a body of `length` code points and none
+// overlaps another. Used by the request schemas, which know the body.
+const areMentionRangesValid = (
+  mentions: readonly MentionRange[],
+  length: number,
+): boolean => {
+  const sorted = [...mentions].sort((a, b) => a.start - b.start);
+
+  return sorted.every(
+    (mention, index) =>
+      mention.end <= length &&
+      (index === 0 || (sorted[index - 1]?.end ?? 0) <= mention.start),
+  );
+};
+
+// `q` of `GET /documents/:id/mentionable`: 0–100 code points, no control
+// characters, empty allowed (the first candidates).
+const documentMentionableQueryValidationSchema = z.strictObject({
+  q: z
+    .string()
+    .refine(
+      (q) =>
+        q.isWellFormed() &&
+        countCodePoints(q) <=
+          DocumentCommentLimit.MENTIONABLE_QUERY_MAX_CODE_POINTS &&
+        !/\p{Cc}/u.test(q),
+      "q must be at most 100 characters without control characters",
+    )
+    .default(""),
+});
+
 export {
+  areMentionRangesValid,
+  documentCommentMentionValidationSchema,
+  documentCommentMentionsValidationSchema,
+  documentMentionableQueryValidationSchema,
   documentCommentAnchorValidationSchema,
   documentCommentBodyValidationSchema,
   documentCommentPositionValidationSchema,

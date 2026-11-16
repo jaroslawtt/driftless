@@ -20,12 +20,14 @@ type Constructor = {
 const toCommentDto = ({
   author,
   comment,
+  mentions,
 }: CommentWithAuthor): DocumentCommentDto => ({
   id: comment.id,
   author,
   body: comment.body,
   createdAt: comment.createdAt.toISOString(),
   editedAt: comment.editedAt?.toISOString() ?? null,
+  mentions,
 });
 
 class DocumentCommentThreadEntity {

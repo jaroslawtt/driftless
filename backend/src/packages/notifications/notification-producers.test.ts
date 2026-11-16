@@ -599,6 +599,354 @@ describe("comment-reply", () => {
   });
 });
 
+describe("mention", () => {
+  type Mention = { end: number; start: number; userId: string };
+
+  const position = (): string => {
+    const fragment = new Y.Doc().getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+    return Buffer.from(
+      Y.encodeRelativePosition(
+        Y.createRelativePositionFromTypeIndex(fragment, 0),
+      ),
+    ).toString("base64");
+  };
+  const mentionOf = (user: Actor, start = 0): Mention => ({
+    userId: user.id,
+    start,
+    end: start + 3,
+  });
+  const startThread = async (
+    author: Actor,
+    documentId: string,
+    mentions: Mention[] = [],
+  ): Promise<{ commentId: string; threadId: string }> => {
+    const [row] = await database.client
+      .select({ generation: documentModel.generation })
+      .from(documentModel)
+      .where(eq(documentModel.id, documentId));
+    const response = await request(
+      author,
+      `/documents/${documentId}/comments`,
+      {
+        method: "POST",
+        body: {
+          requestId: crypto.randomUUID(),
+          generation: row?.generation,
+          anchor: { start: position(), end: position() },
+          quote: "Quarterly",
+          body: "@A1 @B2 first",
+          mentions,
+        },
+      },
+    );
+
+    expect(response.status).toBe(201);
+
+    const detail = documentCommentThreadDetailValidationSchema.parse(
+      await response.json(),
+    );
+
+    return { commentId: detail.comments[0]?.id ?? "", threadId: detail.id };
+  };
+  const reply = async (
+    author: Actor,
+    documentId: string,
+    threadId: string,
+    mentions: Mention[] = [],
+    requestId: string = crypto.randomUUID(),
+  ): Promise<Response> =>
+    await request(
+      author,
+      `/documents/${documentId}/comments/${threadId}/comments`,
+      {
+        method: "POST",
+        body: { requestId, body: "@A1 @B2 reply", mentions },
+      },
+    );
+  const edit = async (
+    author: Actor,
+    documentId: string,
+    threadId: string,
+    commentId: string,
+    mentions: Mention[],
+  ): Promise<void> => {
+    const response = await request(
+      author,
+      `/documents/${documentId}/comments/${threadId}/comments/${commentId}`,
+      { method: "PATCH", body: { body: "@A1 @B2 edited", mentions } },
+    );
+
+    expect(response.status).toBe(200);
+  };
+
+  test("a new thread mentions people and tells only them; the author's own mention is silent", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const viewer = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, editor, "editor");
+    await share(owner, documentId, viewer, "viewer");
+
+    const { commentId, threadId } = await startThread(editor, documentId, [
+      mentionOf(viewer),
+      mentionOf(owner, 4),
+      mentionOf(editor, 8),
+    ]);
+    const [row] = await rowsOf(viewer.id, "mention");
+
+    // A viewer is told, with ids only.
+    expect(row).toMatchObject({
+      actorId: editor.id,
+      commentId,
+      count: 1,
+      documentId,
+      readAt: null,
+      threadId,
+    });
+    expect(await rowsOf(owner.id, "mention")).toHaveLength(1);
+    // Mentioning oneself is allowed and tells no one.
+    expect(await rowsOf(editor.id)).toEqual([]);
+    expect(await rowsOf(viewer.id, "comment-reply")).toEqual([]);
+  });
+
+  test("a mentioned thread author gets one mention and no comment-reply; the others get the reply", async () => {
+    const owner = await signUp();
+    const first = await signUp();
+    const second = await signUp();
+    const third = await signUp();
+    const documentId = await createDocument(owner);
+
+    for (const member of [first, second, third]) {
+      await share(owner, documentId, member, "editor");
+    }
+
+    const { threadId } = await startThread(first, documentId);
+
+    await reply(second, documentId, threadId);
+    await notificationProducer.settled();
+    await database.client
+      .delete(notificationModel)
+      .where(inArray(notificationModel.userId, [first.id, second.id]));
+
+    // `third` replies, mentioning `first`; `second` wrote in the thread too.
+    expect(
+      (await reply(third, documentId, threadId, [mentionOf(first)])).status,
+    ).toBe(201);
+
+    const mentions = await rowsOf(first.id, "mention");
+
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0]).toMatchObject({ actorId: third.id, threadId });
+    expect(await rowsOf(first.id, "comment-reply")).toEqual([]);
+    expect(await rowsOf(second.id, "comment-reply")).toHaveLength(1);
+    expect(await rowsOf(second.id, "mention")).toEqual([]);
+  });
+
+  test("with mention off and comment-reply on, the mentioned thread author gets comment-reply", async () => {
+    const owner = await signUp();
+    const first = await signUp();
+    const second = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, first, "editor");
+    await share(owner, documentId, second, "editor");
+
+    const { threadId } = await startThread(first, documentId);
+
+    await disable(first, "mention");
+    expect(
+      (await reply(second, documentId, threadId, [mentionOf(first)])).status,
+    ).toBe(201);
+
+    expect(await rowsOf(first.id, "mention")).toEqual([]);
+
+    const replies = await rowsOf(first.id, "comment-reply");
+
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({ actorId: second.id, threadId });
+  });
+
+  test("with both types off, nothing; with comment-reply off the mention still comes", async () => {
+    const owner = await signUp();
+    const first = await signUp();
+    const second = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, first, "editor");
+    await share(owner, documentId, second, "editor");
+
+    const { threadId } = await startThread(first, documentId);
+
+    await disable(first, "comment-reply");
+    await reply(second, documentId, threadId, [mentionOf(first)]);
+    expect(await rowsOf(first.id, "mention")).toHaveLength(1);
+    expect(await rowsOf(first.id, "comment-reply")).toEqual([]);
+
+    await disable(first, "mention");
+    await database.client
+      .delete(notificationModel)
+      .where(eq(notificationModel.userId, first.id));
+    await reply(second, documentId, threadId, [mentionOf(first)]);
+    expect(await rowsOf(first.id)).toEqual([]);
+  });
+
+  test("an edit tells only the users it newly mentions, once", async () => {
+    const owner = await signUp();
+    const first = await signUp();
+    const second = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, first, "editor");
+    await share(owner, documentId, second, "editor");
+
+    const { commentId, threadId } = await startThread(owner, documentId, [
+      mentionOf(first),
+    ]);
+
+    expect(await rowsOf(first.id, "mention")).toHaveLength(1);
+
+    // Same mention again, with a new one: only `second` is new.
+    await edit(owner, documentId, threadId, commentId, [
+      mentionOf(first),
+      mentionOf(second, 4),
+    ]);
+    expect(await rowsOf(first.id, "mention")).toHaveLength(1);
+    expect(await rowsOf(second.id, "mention")).toHaveLength(1);
+
+    // Dropping a mention revokes nothing; editing the same set adds nothing.
+    await edit(owner, documentId, threadId, commentId, [mentionOf(second)]);
+    await edit(owner, documentId, threadId, commentId, [mentionOf(second)]);
+    expect(await rowsOf(first.id, "mention")).toHaveLength(1);
+    expect(await rowsOf(second.id, "mention")).toHaveLength(1);
+    // An edit never makes a comment-reply.
+    expect(await rowsOf(first.id, "comment-reply")).toEqual([]);
+    expect(await rowsOf(second.id, "comment-reply")).toEqual([]);
+  });
+
+  test("a repeated request and a repeated event make no second mention", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, member, "editor");
+
+    const { commentId, threadId } = await startThread(owner, documentId);
+    const requestId = crypto.randomUUID();
+
+    expect(
+      (await reply(owner, documentId, threadId, [mentionOf(member)], requestId))
+        .status,
+    ).toBe(201);
+    expect(
+      (await reply(owner, documentId, threadId, [mentionOf(member)], requestId))
+        .status,
+    ).toBe(200);
+    expect(await rowsOf(member.id, "mention")).toHaveLength(1);
+
+    // The event delivered twice is one row (the partial unique index).
+    notificationProducer.onCommentWritten({
+      addedMentionIds: [member.id],
+      authorId: owner.id,
+      commentId,
+      documentId,
+      kind: "edit",
+      threadId,
+    });
+    notificationProducer.onCommentWritten({
+      addedMentionIds: [member.id],
+      authorId: owner.id,
+      commentId,
+      documentId,
+      kind: "edit",
+      threadId,
+    });
+    expect(
+      (await rowsOf(member.id, "mention")).filter(
+        (row) => row.commentId === commentId,
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("a user who lost access since the comment was checked is not told", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const stranger = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, member, "viewer");
+
+    const { commentId, threadId } = await startThread(owner, documentId);
+
+    await database.client
+      .delete(documentMemberModel)
+      .where(eq(documentMemberModel.userId, member.id));
+    notificationProducer.onCommentWritten({
+      addedMentionIds: [member.id, stranger.id],
+      authorId: owner.id,
+      commentId,
+      documentId,
+      kind: "thread",
+      threadId,
+    });
+
+    expect(await rowsOf(member.id)).toEqual([]);
+    expect(await rowsOf(stranger.id)).toEqual([]);
+
+    // The same event for a document in Trash tells no one either.
+    await share(owner, documentId, member, "viewer");
+    await request(owner, "/documents/trash", {
+      method: "POST",
+      body: { ids: [documentId] },
+    });
+    notificationProducer.onCommentWritten({
+      addedMentionIds: [member.id],
+      authorId: owner.id,
+      commentId,
+      documentId,
+      kind: "thread",
+      threadId,
+    });
+    expect(await rowsOf(member.id, "mention")).toEqual([]);
+  });
+
+  test("the answer does not wait for the mention to be written", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, member, "editor");
+
+    const hanging = new Promise<void>(() => {});
+    const service = new DocumentCommentService({
+      repository: new DocumentCommentRepository(database.client),
+    });
+
+    service.setWriteListener({ onCommentWritten: () => hanging });
+
+    const [row] = await database.client
+      .select({ generation: documentModel.generation })
+      .from(documentModel)
+      .where(eq(documentModel.id, documentId));
+    const result = await service.createThread({
+      documentId,
+      payload: {
+        requestId: crypto.randomUUID(),
+        generation: row?.generation ?? "",
+        anchor: { start: position(), end: position() },
+        quote: "Quarterly",
+        body: "@A1",
+        mentions: [mentionOf(member)],
+      },
+      userId: owner.id,
+    });
+
+    expect(result.created).toBe(true);
+    expect(await rowsOf(member.id)).toEqual([]);
+  });
+});
+
 describe("document-restored", () => {
   const content = (text: string): DocumentContent => ({
     type: "doc",

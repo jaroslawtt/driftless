@@ -6,12 +6,14 @@ import {
   documentCommentReplyValidationSchema,
   documentCommentThreadCreateValidationSchema,
   DocumentCommentErrorCode,
+  DocumentCommentUnprocessableCode,
+  documentMentionableQueryValidationSchema,
 } from "@shared/index";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { DocumentCommentService } from "./document-comment.service";
+import { type DocumentCommentService } from "./document-comment.service";
 import { DocumentCommentError } from "./libs/exceptions/exceptions";
 import { HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
@@ -28,6 +30,7 @@ type Constructor = {
     | "deleteComment"
     | "resolve"
     | "reopen"
+    | "mentionable"
   >;
   sessionPlugin: SessionPlugin;
 };
@@ -51,7 +54,12 @@ const STATUS = {
   "thread-not-found": HttpCode.NOT_FOUND,
 } as const;
 
+// Every value of `DocumentCommentErrorCode` is a 409; ADR-0021's 422 code is
+// kept apart so it never lands in this set.
 const CODES = new Set<string>(Object.values(DocumentCommentErrorCode));
+const UNPROCESSABLE_CODES = new Set<string>(
+  Object.values(DocumentCommentUnprocessableCode),
+);
 
 const invalid = (context: Context): Response =>
   context.json(
@@ -59,7 +67,8 @@ const invalid = (context: Context): Response =>
     HttpCode.UNPROCESSABLE_ENTITY,
   );
 
-// 409 carries a machine-readable `code` next to the message (ADR-0019, "API");
+// 409 and the 422 of a mention carry a machine-readable `code` next to the
+// message (ADR-0019, "API"; ADR-0021, decision 5);
 // HttpError answers `{ message }` only, so the code goes through Hono's
 // HTTPException, which the server application lets through as it is.
 const mapError = (error: unknown): never => {
@@ -75,18 +84,24 @@ const mapError = (error: unknown): never => {
     });
   }
 
+  if (UNPROCESSABLE_CODES.has(error.code)) {
+    throw new HTTPException(HttpCode.UNPROCESSABLE_ENTITY, {
+      res: Response.json(
+        { code: error.code, message: error.message },
+        { status: HttpCode.UNPROCESSABLE_ENTITY },
+      ),
+      cause: error,
+    });
+  }
+
   const status = STATUS[error.code as keyof typeof STATUS];
 
   throw new HttpError({
     message: error.message,
     status,
-    ...(error.code === "rate-limited"
-      ? {
-          headers: {
-            "Retry-After": String(DocumentCommentService.retryAfterSeconds),
-          },
-        }
-      : {}),
+    ...(error.retryAfterSeconds === undefined
+      ? {}
+      : { headers: { "Retry-After": String(error.retryAfterSeconds) } }),
     cause: error,
   });
 };
@@ -131,6 +146,39 @@ class DocumentCommentController {
             .list({
               documentId: readId(context.req.param("id"), "Document not found"),
               query: query.data,
+              userId: context.get("user").id,
+            })
+            .catch(mapError),
+        );
+      },
+    );
+
+    // The candidates of an "@" (ADR-0021, decision 5): every role, no email.
+    this.routes.get(
+      DocumentCommentsApiPath.MENTIONABLE,
+      sessionPlugin,
+      async (context) => {
+        const query = documentMentionableQueryValidationSchema.safeParse(
+          context.req.query(),
+        );
+
+        if (
+          !query.success ||
+          Object.values(context.req.queries()).some(
+            (values) => values.length > 1,
+          )
+        ) {
+          return context.json(
+            { message: "Invalid mention query" },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        return context.json(
+          await service
+            .mentionable({
+              documentId: readId(context.req.param("id"), "Document not found"),
+              q: query.data.q,
               userId: context.get("user").id,
             })
             .catch(mapError),

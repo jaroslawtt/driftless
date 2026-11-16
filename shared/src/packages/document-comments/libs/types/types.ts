@@ -5,9 +5,13 @@ export {
   type DocumentCommentErrorResponseDto,
   type DocumentCommentListQueryDto,
   type DocumentCommentListResponseDto,
+  type DocumentCommentMentionDto,
   type DocumentCommentReplyRequestDto,
   type DocumentCommentStatusValue,
   type DocumentCommentThreadCreateRequestDto,
   type DocumentCommentThreadDetailDto,
   type DocumentCommentThreadSummaryDto,
+  type DocumentCommentUnprocessableCodeValue,
+  type DocumentMentionableQueryDto,
+  type DocumentMentionableResponseDto,
 } from "./document-comment-dto.type";

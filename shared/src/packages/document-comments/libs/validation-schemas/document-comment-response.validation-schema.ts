@@ -3,7 +3,10 @@ import {
   DocumentCommentErrorCode,
   DocumentCommentStatus,
 } from "../constants/constants";
-import { documentCommentAnchorValidationSchema } from "./document-comment-fields.validation-schema";
+import {
+  documentCommentAnchorValidationSchema,
+  documentCommentMentionValidationSchema,
+} from "./document-comment-fields.validation-schema";
 
 // Never an email: only the owner reads member emails (ADR-0019, decision 4).
 const documentCommentAuthorValidationSchema = z
@@ -16,6 +19,12 @@ const documentCommentValidationSchema = z.strictObject({
   body: z.string(),
   createdAt: z.iso.datetime(),
   editedAt: z.iso.datetime().nullable(),
+  // Ids and ranges only: no names, no emails (ADR-0021, decision 5).
+  mentions: z.array(documentCommentMentionValidationSchema),
+});
+
+const documentMentionableValidationSchema = z.strictObject({
+  items: z.array(z.strictObject({ id: z.guid(), fullName: z.string() })),
 });
 
 const threadFields = {
@@ -61,6 +70,7 @@ const documentCommentErrorValidationSchema = z.object({
 });
 
 export {
+  documentMentionableValidationSchema,
   documentCommentErrorValidationSchema,
   documentCommentListValidationSchema,
   documentCommentThreadDetailValidationSchema,

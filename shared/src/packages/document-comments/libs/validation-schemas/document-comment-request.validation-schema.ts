@@ -4,28 +4,52 @@ import {
   DocumentCommentStatus,
 } from "../constants/constants";
 import {
+  areMentionRangesValid,
   documentCommentAnchorValidationSchema,
   documentCommentBodyValidationSchema,
+  documentCommentMentionsValidationSchema,
   documentCommentQuoteValidationSchema,
   documentCommentRequestIdValidationSchema,
 } from "./document-comment-fields.validation-schema";
 
-const documentCommentThreadCreateValidationSchema = z.strictObject({
-  requestId: documentCommentRequestIdValidationSchema,
-  generation: z.guid(),
-  anchor: documentCommentAnchorValidationSchema,
-  quote: documentCommentQuoteValidationSchema,
-  body: documentCommentBodyValidationSchema,
-});
+const MENTIONS_INSIDE_BODY =
+  "Mentions must lie inside the text and not overlap";
 
-const documentCommentReplyValidationSchema = z.strictObject({
-  requestId: documentCommentRequestIdValidationSchema,
-  body: documentCommentBodyValidationSchema,
-});
+// The ranges are in code points of the body as trimmed here.
+const mentionsFitBody = ({
+  body,
+  mentions,
+}: {
+  body: string;
+  mentions?: { end: number; start: number }[] | undefined;
+}): boolean => areMentionRangesValid(mentions ?? [], Array.from(body).length);
 
-const documentCommentEditValidationSchema = z.strictObject({
-  body: documentCommentBodyValidationSchema,
-});
+const documentCommentThreadCreateValidationSchema = z
+  .strictObject({
+    requestId: documentCommentRequestIdValidationSchema,
+    generation: z.guid(),
+    anchor: documentCommentAnchorValidationSchema,
+    quote: documentCommentQuoteValidationSchema,
+    body: documentCommentBodyValidationSchema,
+    mentions: documentCommentMentionsValidationSchema,
+  })
+  .refine(mentionsFitBody, MENTIONS_INSIDE_BODY);
+
+const documentCommentReplyValidationSchema = z
+  .strictObject({
+    requestId: documentCommentRequestIdValidationSchema,
+    body: documentCommentBodyValidationSchema,
+    mentions: documentCommentMentionsValidationSchema,
+  })
+  .refine(mentionsFitBody, MENTIONS_INSIDE_BODY);
+
+// The edit replaces the comment's mentions whole: none sent, none kept.
+const documentCommentEditValidationSchema = z
+  .strictObject({
+    body: documentCommentBodyValidationSchema,
+    mentions: documentCommentMentionsValidationSchema,
+  })
+  .refine(mentionsFitBody, MENTIONS_INSIDE_BODY);
 
 // The cursor of the resolved pages: the last row's `updated_at` (with its
 // microseconds), an underscore and its id. Only for `status=resolved`.

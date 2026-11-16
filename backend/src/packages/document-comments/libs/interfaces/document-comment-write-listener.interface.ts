@@ -1,6 +1,6 @@
 type DocumentCommentWrite = {
   // Whom this write mentioned for the first time: all of them on a create,
-  // the difference on an edit. Empty until the mentions exist (ticket 04).
+  // the difference on an edit (the users new to the comment).
   addedMentionIds: readonly string[];
   authorId: string;
   commentId: string;

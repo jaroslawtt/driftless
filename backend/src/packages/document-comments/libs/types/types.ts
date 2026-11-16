@@ -1,4 +1,7 @@
-import { type DocumentAccessValue } from "@shared/index";
+import {
+  type DocumentAccessValue,
+  type DocumentCommentMentionDto,
+} from "@shared/index";
 import { type documentCommentThreadModel } from "../../document-comment-thread.model";
 import { type documentCommentModel } from "../../document-comment.model";
 
@@ -12,7 +15,11 @@ type ThreadWithPeople = {
   // `updated_at` with its microseconds, the cursor of the resolved pages.
   cursor: string;
 };
-type CommentWithAuthor = { comment: CommentRow; author: CommentPerson };
+type CommentWithAuthor = {
+  comment: CommentRow;
+  author: CommentPerson;
+  mentions: DocumentCommentMentionDto[];
+};
 type CommentAccess = {
   documentId: string;
   ownerId: string;

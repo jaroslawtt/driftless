@@ -23,7 +23,7 @@ type Constructor = {
   notificationService: Pick<NotificationService, "record" | "recordMany">;
   repository: Pick<
     NotificationRepository,
-    "findEditorIds" | "findReplyRecipientIds"
+    "findEditorIds" | "findReadableUserIds" | "findReplyRecipientIds"
   >;
 };
 
@@ -92,19 +92,44 @@ class NotificationProducer
     });
   }
 
-  // A reply goes to the authors of the thread's other comments. A new thread
-  // and an edit have no `comment-reply` recipients; their mentions are the
-  // mentions ticket's (`addedMentionIds` is empty until then, so there is
-  // nothing to subtract from the recipients yet).
+  // The mentions of a write first (ADR-0021, decisions 4 and 5): each user
+  // newly mentioned, not the author, who may read the document now and has
+  // `mention` on gets one. A reply then goes to the authors of the thread's
+  // other comments, minus exactly those who got a `mention`: a mentioned
+  // person with `mention` off still gets the reply. A new thread and an edit
+  // have no `comment-reply` recipients.
   public onCommentWritten({
+    addedMentionIds,
     authorId,
+    commentId,
     documentId,
     kind,
     threadId,
   }: DocumentCommentWrite): void {
-    if (kind !== "reply") return;
+    const mentioned = addedMentionIds.filter((userId) => userId !== authorId);
 
-    this.run("comment reply", async () => {
+    if (kind !== "reply" && mentioned.length === 0) return;
+
+    this.run("comment", async () => {
+      const readable = await this.repository.findReadableUserIds({
+        documentId,
+        userIds: mentioned,
+      });
+      const told = new Set(
+        await this.notificationService.recordMany({
+          draft: {
+            type: NotificationType.MENTION,
+            actorId: authorId,
+            commentId,
+            documentId,
+            threadId,
+          },
+          userIds: readable,
+        }),
+      );
+
+      if (kind !== "reply") return;
+
       const userIds = await this.repository.findReplyRecipientIds({
         actorId: authorId,
         documentId,
@@ -118,7 +143,7 @@ class NotificationProducer
           documentId,
           threadId,
         },
-        userIds,
+        userIds: userIds.filter((userId) => !told.has(userId)),
       });
     });
   }
