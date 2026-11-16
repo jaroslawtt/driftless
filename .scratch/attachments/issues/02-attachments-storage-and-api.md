@@ -42,7 +42,9 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
      доступ проверяется до чтения тела; нужен `Content-Length`; ответ 201
      `{ id, kind, name, size, contentType, width, height }`.
    - `GET /` — список вложений документа (любая роль).
-   - `GET /:attachmentId` — поток файла; заголовки по спеке
+   - `GET /:attachmentId` — поток файла (мост Next отдаёт его по адресу
+     `/api/documents/<documentId>/attachments/<attachmentId>`, тот же id
+     документа, контракт ADR тикета 01); заголовки по спеке
      (`nosniff`, `Content-Security-Policy`, `ETag`, `Cache-Control: private,
      no-cache`, `Content-Disposition: attachment` кроме картинок из списка,
      `filename*=`); `If-None-Match` → 304 после повторной проверки доступа.

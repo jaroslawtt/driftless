@@ -14,22 +14,18 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 ## Срез работ
 
-1. Спайк первым делом, результат — в описание PR и в ADR (тикет 01): проходит
-   ли тело 25 MiB через `frontend/src/proxy.ts` и route handler потоком, без
-   буферизации в память и без отказа по размеру (в Next 16 у `proxy` есть
-   собственный предел клонируемого тела; проверить в
-   `node_modules/next/dist/docs/` и руками). Если путь `/api/attachments`
-   нужно исключить из `matcher` прокси, исключить: защита остаётся в самом
-   обработчике. Если потоковая передача невозможна, остановиться и вернуть
-   решение владельцу (решение 1 спеки).
-2. `POST /api/attachments?documentId=<uuid>`: идентификатор проверяется как UUID;
+1. Спайк здесь не делается: он выполнен в тикете 01, результат записан в ADR.
+   Реализовать путь, который выбрал ADR. Если ADR велит исключить путь
+   `/api/documents/…/attachments` из `matcher` прокси, исключить: защита
+   остаётся в самом обработчике.
+2. `POST /api/documents/<documentId>/attachments`: идентификатор документа из пути проверяется как UUID;
    токен берётся только из `frontend/src/libs/packages/session/` (новая функция
    рядом с `requestApiWithSessionOrUnauthorized`, принимающая поток и
    возвращающая ответ без разбора тела); `request.body` передаётся в бэкенд как
    `ReadableStream` с `duplex: "half"`, заголовки `Content-Length` и
    `X-Attachment-Name` копируются, остальные заголовки клиента не
    переправляются. 401 — ответ 401 без редиректа и без удаления куки.
-3. `GET /api/attachments/<id>?documentId=<uuid>`: стримит ответ бэкенда;
+3. `GET /api/documents/<documentId>/attachments/<attachmentId>`: оба id проверяются как UUID; стримит ответ бэкенда;
    переносит только `Content-Type`, `Content-Length`, `Content-Disposition`,
    `ETag`, `Cache-Control`, `X-Content-Type-Options`,
    `Content-Security-Policy`; `If-None-Match` уходит в бэкенд; 404/403 — как
@@ -49,8 +45,8 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 ## Где в коде
 
-- новый `frontend/src/app/api/attachments/route.ts` и
-  `frontend/src/app/api/attachments/[id]/route.ts` (по образцу
+- новый `frontend/src/app/api/documents/[documentId]/attachments/route.ts` и
+  `frontend/src/app/api/documents/[documentId]/attachments/[attachmentId]/route.ts` (по образцу
   `frontend/src/app/api/notifications/unread-count/route.ts`).
 - `frontend/src/libs/packages/session/session.package.ts` и `session.ts` —
   единственное место, которое читает куку.
@@ -71,8 +67,7 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 ## Критерии приёмки
 
-- [ ] Файл 25 MiB загружается и скачивается через Next потоком; результат
-      спайка записан.
+- [ ] Файл 25 MiB загружается и скачивается через Next потоком, как записано в ADR (спайк тикета 01).
 - [ ] Токен сессии не виден браузеру и не уходит никуда, кроме бэкенда.
 - [ ] Лимит серверных действий не изменён.
 - [ ] Запрос без сессии даёт 401 без редиректа.
