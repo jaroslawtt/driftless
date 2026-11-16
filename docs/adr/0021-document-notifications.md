@@ -648,7 +648,7 @@ count, createdAt, lastAt, readAt }`, `document: { id, title } | null`,
 `PER_USER_MAX`, `READ_RETENTION_DAYS`, `UNREAD_RETENTION_DAYS`, `PAGE_SIZE`,
 `PAGE_SIZE_MAX`, `REQUEST_BODY_MAX_BYTES`, `READS_PER_MINUTE`, `WRITES_PER_MINUTE`,
 `MENTIONABLE_MAX`, `MENTIONABLE_PER_MINUTE`) и `DocumentCommentLimit.MENTIONS_MAX`.
-Ограничители чтений и записей `/notifications` принадлежит пакету `notifications`;
+Ограничители чтений и записей `/notifications` принадлежат пакету `notifications`;
 ограничитель `mentionable` — пакету `document-comments` (маршрут живёт в его
 контроллере, свои корзины рядом с корзинами записей комментариев); тикет 02 и 07 подтверждают или меняют их по
 замеру, противоречие ADR выносится владельцу вопросом.
