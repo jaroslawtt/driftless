@@ -5,6 +5,7 @@
 export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
 export { createDraftKey } from "./create-draft-key.helper";
+export { getAttachmentUrl } from "./get-attachment-url.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
@@ -18,6 +19,7 @@ export {
 } from "./get-document-version-labels.helper";
 export { getPresenceUsers } from "./get-presence-users.helper";
 export { canInsertItem, getInsertItems } from "./get-insert-items.helper";
+export { isAttachmentId } from "./is-attachment-id.helper";
 export { isCollaborationFinal } from "./is-collaboration-final.helper";
 export { isDividerAllowed } from "./is-divider-allowed.helper";
 export { isDocumentBlank } from "./is-document-blank.helper";

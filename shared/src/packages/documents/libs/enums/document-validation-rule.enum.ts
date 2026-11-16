@@ -36,6 +36,14 @@ const DocumentValidationRule = {
   // A column width in a cell's colwidth, in pixels: a whole number up to
   // this. 0 is a column without a width (see the content schema).
   TABLE_COLUMN_WIDTH_MAX: 2000,
+  // The `alt` of an image node, in code points (ADR-0022, decision 3).
+  ATTACHMENT_ALT_MAX_LENGTH: 200,
+  // The `name` hint of a file node, in UTF-8 bytes: the attachment name
+  // limit of the storage (AttachmentLimit.NAME_MAX_BYTES).
+  ATTACHMENT_NAME_MAX_BYTES: 255,
+  // The `size` hint of a file node, in bytes: the file limit of the storage
+  // (AttachmentLimit.FILE_MAX_BYTES, 25 MiB).
+  ATTACHMENT_SIZE_MAX: 26_214_400,
   // A longer title is cut to this many characters when stored.
   TITLE_MAX_LENGTH: 200,
 } as const;

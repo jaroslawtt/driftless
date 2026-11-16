@@ -16,6 +16,8 @@ type Properties = {
   // The document as GET /documents/:id read it: the static HTML until the
   // first sync.
   content: JSONContent;
+  // The stored document's id: images and files are served under it.
+  documentId: string;
 };
 
 // The document editor on a document the backend has, edited live in its
@@ -36,6 +38,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
   editedLabel,
   createdLabel,
   content,
+  documentId,
 }) => {
   const {
     access,
@@ -75,6 +78,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
         editedLabel={editedLabel}
         createdLabel={createdLabel}
         content={content}
+        documentId={documentId}
         isEditable={isEditable}
         scrollAreaRef={preserveScrollPosition}
       />
@@ -87,6 +91,7 @@ const CollaborativeDocumentWorkspace: FC<Properties> = ({
       editedLabel={collaboration.hasChanged ? "Edited just now" : editedLabel}
       createdLabel={createdLabel}
       content={content}
+      documentId={documentId}
       isEditable={isEditable}
       autofocus={isTextFocusRequested}
       scrollAreaRef={preserveScrollPosition}

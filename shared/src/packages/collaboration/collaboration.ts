@@ -11,6 +11,7 @@ export {
   CollaborationYjsMessageType,
 } from "./libs/enums/enums";
 export {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
   applyDocumentContentRepairs,
   checkYjsDocument,
   decodeCollaborationState,
@@ -19,6 +20,7 @@ export {
   getDocumentContentRepairs,
   getDocumentSchemaVersion,
   getPresenceColor,
+  isDocumentSchemaVersionAccepted,
   repairDocumentContent,
   yXmlFragmentToDocumentContent,
 } from "./libs/helpers/helpers";

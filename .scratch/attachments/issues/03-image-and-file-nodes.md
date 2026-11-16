@@ -1,7 +1,7 @@
 # 03 — Узлы image и file: схема, санитайзер, проверка Y.Doc, редактор и рендер (shared)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: claimed 2026-11-16T20:03Z
 Branch: attachments/03
 Blocked by: 02
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
@@ -113,3 +113,23 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 - [ ] `document-schema-sync.test.ts` зелёный; статический рендер не двигает
       вёрстку при монтировании.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
+
+### Результат (реализация)
+
+- Узлы `image` и `file`: `DocumentNodeType`, схема содержимого (`z.strictObject`,
+  `attachmentId` — UUID строчными, любой другой атрибут отказ), санитайзер
+  (`alt: ""` по умолчанию, NFC, обрезка), `getDocumentTitle` / excerpt /
+  search text пропускают оба узла; `checkYjsDocument` и конвертеры Y.Doc
+  менять не пришлось (они общие), тесты фиксируют 4422 на лишний атрибут.
+- Расширения `DocumentImage` / `DocumentFile`, опция `documentId` у
+  `getDocumentExtensions`, проводка `documentId` через `DocumentWorkspace`,
+  `PendingDocumentWorkspace` и `CollaborativeDocumentWorkspace`. Страница
+  черновика и предпросмотр версии `documentId` не передают («File unavailable»).
+- `ACCEPTED_PREVIOUS_SCHEMA_VERSIONS = ["9bca6e84"]` и
+  `isDocumentSchemaVersionAccepted` (shared); использованы в
+  `document-version.service.ts` (чтение и восстановление) и в
+  `document-save-provider.tsx` (применение копий и признак «устаревшей»).
+  Билет и upgrade комнаты не менялись (строгое равенство, 4426).
+- Решено без владельца: ошибка загрузки картинки подменяет блок на
+  «File unavailable» в DOM узла-вида (статический рендер этого не умеет, он
+  без JS); `download` в ссылке файла ставится из подсказки `name`.

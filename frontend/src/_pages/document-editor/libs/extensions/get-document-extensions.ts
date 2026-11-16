@@ -19,7 +19,9 @@ import { DividerInputGuard } from "./divider-input-guard.extension";
 import { DocumentCodeBlock } from "./document-code-block.extension";
 import { getDocumentCollaborationCaret } from "./document-collaboration-caret.extension";
 import { DocumentCommentAnchors } from "./document-comment-anchors.extension";
+import { DocumentFile } from "./document-file.extension";
 import { DocumentHighlight } from "./document-highlight.extension";
+import { DocumentImage } from "./document-image.extension";
 import { DocumentLink } from "./document-link.extension";
 import { DocumentOrderedList } from "./document-ordered-list.extension";
 import {
@@ -79,8 +81,12 @@ const getDocumentExtensions = (
   {
     isEditable = false,
     collaboration = null,
+    documentId = null,
   }: {
     isEditable?: boolean;
+    // The document the page shows, for the address of image and file nodes
+    // (ADR-0022, decision 3). Without it they read "File unavailable".
+    documentId?: null | string;
     collaboration?: null | {
       document: Doc;
       presence?: null | { awareness: Awareness; user: CollaborationUser };
@@ -125,6 +131,8 @@ const getDocumentExtensions = (
     ChecklistItem,
     DocumentCodeBlock,
     Callout,
+    DocumentImage.configure({ documentId }),
+    DocumentFile.configure({ documentId }),
     DocumentTable,
     DocumentTableRow,
     DocumentTableHeader,

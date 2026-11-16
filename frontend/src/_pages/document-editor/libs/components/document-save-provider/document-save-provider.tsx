@@ -10,6 +10,7 @@ import {
   encodeCollaborationState,
   getDocumentSchemaVersion,
   getPresenceColor,
+  isDocumentSchemaVersionAccepted,
 } from "@shared/index";
 import { type Editor } from "@tiptap/react";
 import { useRouter } from "next/navigation";
@@ -383,12 +384,11 @@ const applyLocalCopies = (
   document: Doc,
   copies: readonly LocalCopy[],
 ): { applied: LocalCopy[]; rejected: LocalCopy[] } => {
-  const schemaVersion = getDocumentSchemaVersion();
   const applied: LocalCopy[] = [];
   const rejected: LocalCopy[] = [];
 
   for (const copy of copies) {
-    if (copy.schemaVersion !== schemaVersion) {
+    if (!isDocumentSchemaVersionAccepted(copy.schemaVersion)) {
       continue;
     }
 
@@ -1392,11 +1392,11 @@ const DocumentSaveProvider: FC<Properties> = ({
           return;
         }
 
-        const schemaVersion = getDocumentSchemaVersion();
-
         if (
           !read.isApplied &&
-          copies?.some((copy) => copy.schemaVersion !== schemaVersion) === true
+          copies?.some(
+            (copy) => !isDocumentSchemaVersionAccepted(copy.schemaVersion),
+          ) === true
         ) {
           read.isApplied = true;
           read.isOutdated = true;

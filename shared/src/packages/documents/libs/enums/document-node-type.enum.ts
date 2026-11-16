@@ -23,6 +23,8 @@ const DocumentNodeType = {
   TABLE_ROW: "tableRow",
   TABLE_HEADER: "tableHeader",
   TABLE_CELL: "tableCell",
+  IMAGE: "image",
+  FILE: "file",
 } as const;
 
 export { DocumentNodeType };

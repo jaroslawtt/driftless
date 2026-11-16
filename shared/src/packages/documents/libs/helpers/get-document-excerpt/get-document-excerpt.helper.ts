@@ -33,8 +33,10 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
     // A code block is skipped whole (ADR-0009, decision 8): code without
     // its line breaks is unreadable in a list row.
     case "codeBlock":
+    case "file":
     case "heading":
     case "horizontalRule":
+    case "image":
     case "paragraph": {
       return [];
     }
