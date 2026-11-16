@@ -409,6 +409,7 @@ the write buckets in `DocumentCommentService`, 429 with `Retry-After: 1`
 of refusals is the schema (422), the limiter (429), access (404). An edit
 that keeps a mention of someone who has since lost access is refused as a
 new one would be (every `userId` is checked, not only the new ones).
+The comment response schema now requires `mentions`, so deploy the backend and the frontend together.
 
 Comments panel (ADR-0019; ticket comments/04;
 `frontend/src/_pages/document-editor/libs/components/document-comments-panel/`,
@@ -772,8 +773,9 @@ the newly added, never revoked when a later edit drops the mention.
 there; not those who turned it off); only a `reply` makes `comment-reply`:
 the authors of the thread's other comments who may read the document now (not
 Trash, owner or member), never the reply's author, never an owner who did not
-write in the thread, and **minus exactly the users who got a `mention`** for
-that comment: a mentioned thread author with `mention` on gets one row, with
+write in the thread, and **minus exactly the users the mention write reported
+as told** for that comment (its own run: if it fails nobody counts as told and
+the replies go to everyone): a mentioned thread author with `mention` on gets one row, with
 `mention` off (and `comment-reply` on) gets the `comment-reply`. `IDocumentRestoreListener.onDocumentRestored`
 (`document-versions`, `setRestoreListener`): called after
 `restoreCoordinator.exclusive` returns and only when the commit callback of

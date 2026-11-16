@@ -11,8 +11,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
+import { NotificationProducer } from "./libs/packages/notification-producer/notification-producer";
 import { notificationModel } from "./notification.model";
-import { notificationProducer } from "./notifications";
+import { NotificationRepository } from "./notification.repository";
+import { notificationProducer, notificationService } from "./notifications";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { token } from "~/libs/packages/token/token";
@@ -909,6 +911,51 @@ describe("mention", () => {
       threadId,
     });
     expect(await rowsOf(member.id, "mention")).toEqual([]);
+  });
+
+  test("a failed mention write does not drop the reply notifications", async () => {
+    const owner = await signUp();
+    const first = await signUp();
+    const second = await signUp();
+    const documentId = await createDocument(owner);
+
+    await share(owner, documentId, first, "editor");
+    await share(owner, documentId, second, "editor");
+
+    const { commentId, threadId } = await startThread(first, documentId);
+
+    await reply(second, documentId, threadId);
+    await notificationProducer.settled();
+    await database.client
+      .delete(notificationModel)
+      .where(eq(notificationModel.userId, first.id));
+
+    // A producer whose mention writes throw and whose other writes are real.
+    const failing = new NotificationProducer({
+      notificationService: {
+        record: notificationService.record.bind(notificationService),
+        recordMany: async (input) => {
+          if (input.draft.type === "mention") throw new Error("mention down");
+
+          return await notificationService.recordMany(input);
+        },
+      },
+      repository: new NotificationRepository(database.client),
+    });
+
+    failing.onCommentWritten({
+      addedMentionIds: [first.id],
+      authorId: second.id,
+      commentId,
+      documentId,
+      kind: "reply",
+      threadId,
+    });
+    await failing.settled();
+
+    // Nobody counts as told: the mentioned thread author still gets the reply.
+    expect(await rowsOf(first.id, "mention")).toEqual([]);
+    expect(await rowsOf(first.id, "comment-reply")).toHaveLength(1);
   });
 
   test("the answer does not wait for the mention to be written", async () => {

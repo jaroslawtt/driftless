@@ -110,25 +110,36 @@ class NotificationProducer
 
     if (kind !== "reply" && mentioned.length === 0) return;
 
-    this.run("comment", async () => {
-      const readable = await this.repository.findReadableUserIds({
-        documentId,
-        userIds: mentioned,
-      });
-      const told = new Set(
-        await this.notificationService.recordMany({
-          draft: {
-            type: NotificationType.MENTION,
-            actorId: authorId,
-            commentId,
-            documentId,
-            threadId,
-          },
-          userIds: readable,
-        }),
-      );
+    // Told: the users the mention write reached. Its own run, so a failed
+    // mention write leaves the set empty and the replies still go to all.
+    let told = new Set<string>();
+    const mentions =
+      mentioned.length === 0
+        ? Promise.resolve()
+        : this.run("mention", async () => {
+            const readable = await this.repository.findReadableUserIds({
+              documentId,
+              userIds: mentioned,
+            });
 
-      if (kind !== "reply") return;
+            told = new Set(
+              await this.notificationService.recordMany({
+                draft: {
+                  type: NotificationType.MENTION,
+                  actorId: authorId,
+                  commentId,
+                  documentId,
+                  threadId,
+                },
+                userIds: readable,
+              }),
+            );
+          });
+
+    if (kind !== "reply") return;
+
+    this.run("comment reply", async () => {
+      await mentions;
 
       const userIds = await this.repository.findReplyRecipientIds({
         actorId: authorId,
@@ -176,7 +187,7 @@ class NotificationProducer
     }
   }
 
-  private run(label: string, work: () => Promise<void>): void {
+  private run(label: string, work: () => Promise<void>): Promise<void> {
     const task: Promise<void> = work()
       .catch((error: unknown) => {
         console.error(
@@ -189,6 +200,8 @@ class NotificationProducer
       });
 
     this.pending.add(task);
+
+    return task;
   }
 }
 

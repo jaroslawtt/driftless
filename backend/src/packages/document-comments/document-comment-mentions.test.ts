@@ -11,15 +11,19 @@ import {
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
+import { Hono } from "hono";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentCommentMentionModel } from "./document-comment-mention.model";
+import { DocumentCommentController } from "./document-comment.controller";
 import { documentCommentModel } from "./document-comment.model";
 import { DocumentCommentRepository } from "./document-comment.repository";
 import { DocumentCommentService } from "./document-comment.service";
 import { type DocumentCommentWrite } from "./libs/interfaces/interfaces";
+import { HttpError } from "~/libs/exceptions/exceptions";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { sessionPlugin } from "~/packages/auth/auth";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
@@ -881,27 +885,58 @@ describe("mentionable", () => {
 
   test("429 past 120 requests a minute carries Retry-After and counts per user", async () => {
     const { documentId, editor, owner } = await setup();
+    // A frozen clock: no token comes back while the test runs. The handler
+    // is the server application's for an HttpError.
+    const app = new Hono();
+
+    app.onError((error, context) =>
+      error instanceof HttpError
+        ? context.json({ message: error.message }, error.status, error.headers)
+        : context.text("Internal Server Error", 500),
+    );
+    app.route(
+      "/documents",
+      new DocumentCommentController({
+        documentCommentService: new DocumentCommentService({
+          now: () => 1_000_000,
+          repository: new DocumentCommentRepository(database.client),
+        }),
+        sessionPlugin,
+      }).routes,
+    );
+    const call = async (actor: Actor, init: RequestInit = {}) =>
+      await app.request(`/documents/${documentId}/mentionable`, {
+        ...init,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${actor.token}`,
+        },
+      });
 
     for (
       let index = 0;
       index < NotificationLimit.MENTIONABLE_PER_MINUTE;
       index += 1
     ) {
-      expect((await find(owner, documentId)).status).toBe(200);
+      expect((await call(owner)).status).toBe(200);
     }
 
-    const refused = await find(owner, documentId);
+    const refused = await call(owner);
 
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBe("1");
     expect(await refused.json()).toHaveProperty("message");
     // Another user is not affected, and the write bucket is a separate one.
-    expect((await find(editor, documentId)).status).toBe(200);
+    expect((await call(editor)).status).toBe(200);
     expect(
       (
-        await request(owner, path(documentId), {
+        await app.request(path(documentId), {
           method: "POST",
-          body: await threadBody(documentId, { mentions: [] }),
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${owner.token}`,
+          },
+          body: JSON.stringify(await threadBody(documentId, { mentions: [] })),
         })
       ).status,
     ).toBe(201);
