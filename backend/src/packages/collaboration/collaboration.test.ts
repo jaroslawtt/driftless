@@ -1,4 +1,5 @@
 import {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
   ApiPath,
   COLLABORATION_FRAGMENT_NAME,
   DocumentValidationRule,
@@ -559,6 +560,24 @@ describe("GET /collaboration/:protocol/:documentId — refusals before the upgra
 
     expect(client.closes).toEqual([CollaborationCloseCode.SCHEMA_MISMATCH]);
     expect(client.provider.synced).toBe(false);
+  });
+
+  // ADR-0022, decision 5: the previous schema is readable in history and
+  // local copies, but a live editor on it would delete the nodes it does not
+  // know, so the room keeps strict equality.
+  test("the previous schema version is still closed with 4426 on a live connection", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const ticket = await issueTicket({
+      documentId,
+      schemaVersion: ACCEPTED_PREVIOUS_SCHEMA_VERSIONS[0] ?? "",
+      user: owner,
+    });
+    const client = open({ documentId, ticket });
+
+    await waitFor(() => client.closes.length > 0);
+
+    expect(client.closes).toEqual([CollaborationCloseCode.SCHEMA_MISMATCH]);
   });
 });
 

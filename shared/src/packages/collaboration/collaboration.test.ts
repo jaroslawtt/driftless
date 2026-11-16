@@ -115,6 +115,18 @@ const EVERY_BLOCK_AND_MARK = {
     },
     { type: "horizontalRule" },
     {
+      type: "image",
+      attrs: { attachmentId: "0b3a5c1e-8f0e-4c1a-9a53-2f6f3a9d4e10", alt: "" },
+    },
+    {
+      type: "file",
+      attrs: {
+        attachmentId: "6d1d4c2a-3c5b-4f57-8d58-1c0c7a6e8b21",
+        name: "report.pdf",
+        size: 2048,
+      },
+    },
+    {
       type: "callout",
       attrs: { variant: "info" },
       content: [

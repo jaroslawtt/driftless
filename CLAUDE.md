@@ -2588,6 +2588,46 @@ row `muted` and semibold, `.selectedCell` tinted with a 2px
 `foreground-600` frame inside, `.column-resize-handle` in
 `foreground-600`; `isDocumentBlank` treats an empty table as written.
 
+Attachment nodes (ADR-0022, decisions 3 and 5; ticket attachments/03;
+`DocumentImage`, `DocumentFile` in `libs/extensions/`). Two block atoms with
+no content: `image` (`attrs: { attachmentId, alt }`) and `file` (`attrs: {
+attachmentId, name, size }`), `DocumentNodeType.IMAGE` / `FILE`. Allowed where
+a block may stand (top level, quote, list item) and nowhere a callout, a
+checklist item or a table cell takes only paragraphs. The schema is
+`z.strictObject`: `attachmentId` a lower-case UUID, `alt` at most 200 code
+points (`DocumentValidationRule.ATTACHMENT_ALT_MAX_LENGTH`; may be left out),
+`name` at most 255 UTF-8 bytes and `size` a whole number 0 to 25 MiB, no
+control characters, **no other attribute** (`src`, `documentId` and `url` are
+refused: 422 on `POST /documents`, 4422 in a room). `sanitizeDocumentContent`
+writes `alt: ""` by default and keeps `alt` and `name` in NFC;
+`getDocumentTitle`, `getDocumentExcerpt` and `getDocumentSearchText` skip both
+nodes (attachments are not search-indexed, ADR-0022, decision 10). The server
+never checks that the file exists: a node whose attachment was deleted is
+valid and draws "File unavailable". Repairs (`getDocumentContentRepairs`) do
+not touch them. **The document's id is never an attribute**: the page passes
+it as the extension option, `getDocumentExtensions(…, { documentId })`
+(`DocumentWorkspace` / `PendingDocumentWorkspace` take `documentId`, the
+stored document's page gives `document.id`), and it builds
+`/api/documents/<documentId>/attachments/<attachmentId>` (the Next bridge
+behind it is ticket attachments/04); without it (the version preview, a
+draft) the image reads "File unavailable" and a file has no link. The
+editor's `div.document-image > img[loading=lazy]` replaces itself with the
+same unavailable block when the file fails to load; a file is
+`div.document-file` with the name, the size (`formatDocumentVersionBytes`) and
+a "Download" link; the static render draws both through `renderHTML`, the
+same HTML as the node view (no shift at mount). `parseHTML` reads only the
+node's own `div[data-type][data-attachment-id]` and its `data-alt`,
+`data-name`, `data-size`: a pasted `<img src="https://…">` makes no node and
+no outside address. Nothing inserts the nodes yet (no `DOCUMENT_INSERT_ITEMS`
+entry: ticket 05). The schema version changed with them (the node list):
+`ACCEPTED_PREVIOUS_SCHEMA_VERSIONS` (`9bca6e84`, the list before `image` and
+`file`) and `isDocumentSchemaVersionAccepted` (shared) let history reads and
+restores (`DocumentVersionService`) and the local copies of the editor
+(`applyLocalCopies`, `hasOutdatedCopy`) take the previous schema, since the
+new one is a strict superset (the content is still checked by the schema); the
+ticket and the room's upgrade keep strict equality (4426, an older open
+client reloads).
+
 Live editing (ADR-0010; ticket collaboration/02, its «Решения»).
 `/documents/[id]` has no autosave: the document is edited in its room on
 the backend. `DocumentSaveProvider` creates the page's `Y.Doc` and, in an

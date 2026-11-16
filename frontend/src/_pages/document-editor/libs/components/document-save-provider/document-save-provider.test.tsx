@@ -1,4 +1,5 @@
 import {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
   COLLABORATION_FRAGMENT_NAME,
   decodeCollaborationState,
   documentContentToYXmlFragment,
@@ -1671,6 +1672,27 @@ describe("DocumentSaveProvider: локальная копия — края", () 
 
     expect(copies.map(({ pageId }) => pageId)).toEqual(["old-schema"]);
     expect(copies[0]?.revision).toBe(before?.revision);
+  });
+
+  it("копия прошлой схемы (до image и file) применяется, а не считается устаревшей (ADR-0022, решение 5)", async () => {
+    const room = createRoom();
+
+    await seedCopy(
+      "previous-schema",
+      room,
+      " world",
+      ACCEPTED_PREVIOUS_SCHEMA_VERSIONS[0],
+    );
+
+    renderPage();
+    await waitFor(() => {
+      expect(getConnections()).toHaveLength(1);
+    });
+
+    expect(getLastConnection().textAtOpen).toBe("Hello world");
+    expect(
+      screen.queryByRole("button", { name: "Discard changes" }),
+    ).toBeNull();
   });
 
   it("запись, которую Yjs не читает целиком (обрезана или ждёт чужих structs), не попадает в Y.Doc и удаляется", async () => {

@@ -13,6 +13,10 @@ import {
   type DocumentParagraphNode,
 } from "../../types/types";
 import { getLinkHref } from "../get-link-href/get-link-href.helper";
+import {
+  normalizeAttachmentAlt,
+  normalizeAttachmentName,
+} from "../normalize-attachment-text/normalize-attachment-text.helper";
 
 type BlockPayload = DocumentContentPayload["content"][number];
 
@@ -220,6 +224,27 @@ const sanitizeBlock = (node: BlockPayload): DocumentBlockNode => {
               : {}),
           };
         }),
+      };
+    }
+
+    case "image": {
+      return {
+        type: "image",
+        attrs: {
+          attachmentId: node.attrs.attachmentId,
+          alt: normalizeAttachmentAlt(node.attrs.alt),
+        },
+      };
+    }
+
+    case "file": {
+      return {
+        type: "file",
+        attrs: {
+          attachmentId: node.attrs.attachmentId,
+          name: normalizeAttachmentName(node.attrs.name),
+          size: node.attrs.size,
+        },
       };
     }
 

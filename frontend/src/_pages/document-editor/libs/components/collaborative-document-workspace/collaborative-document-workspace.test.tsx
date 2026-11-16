@@ -37,6 +37,7 @@ const props = {
   content: WEEKLY_PLAN_CONTENT,
   editedLabel: "Edited 2 minutes ago",
   createdLabel: "Created today",
+  documentId: "11111111-2222-4333-8444-555555555555",
 };
 
 const getScrollArea = (): HTMLElement => {

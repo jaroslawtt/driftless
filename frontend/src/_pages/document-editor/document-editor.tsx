@@ -188,6 +188,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
                 editedLabel={editedLabel}
                 createdLabel={createdLabel}
                 content={document.content}
+                documentId={document.id}
               />
             ) : (
               <>
@@ -201,6 +202,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
                   editedLabel={editedLabel}
                   createdLabel={createdLabel}
                   content={document.content}
+                  documentId={document.id}
                   isEditable={false}
                 />
               </>

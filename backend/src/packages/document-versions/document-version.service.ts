@@ -22,7 +22,7 @@ import {
   documentVersionDeleteValidationSchema,
   documentVersionDetailValidationSchema,
   documentVersionListValidationSchema,
-  getDocumentSchemaVersion,
+  isDocumentSchemaVersionAccepted,
 } from "@shared/index";
 import { getDocumentSearchFields } from "../documents/libs/helpers/get-document-search-fields/get-document-search-fields.helper";
 import { type DocumentVersionRepository } from "./document-version.repository";
@@ -209,7 +209,7 @@ class DocumentVersionService {
         const { content, schemaVersion, contentHash, contentBytes } =
           entity.toObject();
         const version = entity.toMetadata();
-        if (schemaVersion !== getDocumentSchemaVersion())
+        if (!isDocumentSchemaVersionAccepted(schemaVersion))
           return documentVersionDetailValidationSchema.parse({
             version,
             compatible: false,
@@ -440,7 +440,7 @@ class DocumentVersionService {
                   if (entity === null)
                     throw new DocumentVersionError("not-found");
                   const version = entity.toObject();
-                  if (version.schemaVersion !== getDocumentSchemaVersion())
+                  if (!isDocumentSchemaVersionAccepted(version.schemaVersion))
                     throw new DocumentVersionError("incompatible");
                   const target = prepareDocumentSnapshot(version.content);
                   if (

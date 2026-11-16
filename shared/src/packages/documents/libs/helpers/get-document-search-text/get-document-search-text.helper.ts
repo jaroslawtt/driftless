@@ -38,8 +38,10 @@ const getChildren = (block: DocumentBlockNode): DocumentBlockNode[] => {
     }
 
     case "codeBlock":
+    case "file":
     case "heading":
     case "horizontalRule":
+    case "image":
     case "paragraph": {
       return [];
     }

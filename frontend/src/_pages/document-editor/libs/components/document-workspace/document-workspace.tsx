@@ -44,6 +44,9 @@ type Properties = {
   editedLabel: string;
   createdLabel: string;
   content: JSONContent;
+  // The stored document's id, for the address of its images and files
+  // (ADR-0022); a draft has none yet.
+  documentId?: null | string;
   // false for a viewer (ADR-0008): the text cannot be changed, there is no
   // formatting toolbar and no "Untitled" / "Start writing" hints.
   isEditable?: boolean;
@@ -247,6 +250,7 @@ const DocumentWorkspace: FC<Properties> = ({
   editedLabel,
   createdLabel,
   content,
+  documentId = null,
   isEditable = true,
   autofocus = false,
   onHeadingChange,
@@ -262,6 +266,7 @@ const DocumentWorkspace: FC<Properties> = ({
   const [extensions] = useState(() => {
     return getDocumentExtensions(editedLabel, {
       isEditable,
+      documentId,
       collaboration:
         collaboration === undefined
           ? null
@@ -334,6 +339,7 @@ type PendingProperties = Pick<
   | "className"
   | "content"
   | "createdLabel"
+  | "documentId"
   | "editedLabel"
   | "renderEmptyState"
   | "title"
@@ -352,13 +358,14 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
   editedLabel,
   createdLabel,
   content,
+  documentId = null,
   isEditable,
   renderEmptyState,
   className,
   scrollAreaRef,
 }) => {
   const [extensions] = useState(() => {
-    return getDocumentExtensions(editedLabel, { isEditable });
+    return getDocumentExtensions(editedLabel, { isEditable, documentId });
   });
   const { content: documentContent, initialSummary } = useStaticWorkspace(
     content,

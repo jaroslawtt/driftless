@@ -172,6 +172,53 @@ const tableNode = z.strictObject({
     .min(1),
 });
 
+// Attachment nodes (ADR-0022, decisions 3 and 5). A node holds only the
+// attachment's id and hints for drawing it: the document's id is never an
+// attribute (the page hands it to the views), and nothing here says whether
+// the file still exists, so a node whose attachment was deleted is valid.
+const ATTACHMENT_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+const attachmentId = z.string().regex(ATTACHMENT_ID_PATTERN);
+
+const imageNode = z.strictObject({
+  type: z.literal(DocumentNodeType.IMAGE),
+  attrs: z.strictObject({
+    attachmentId,
+    alt: z
+      .string()
+      .refine(isStorableText)
+      .refine((value) => !CONTROL_CHARACTER.test(value))
+      .refine(
+        (value) =>
+          Array.from(value).length <=
+          DocumentValidationRule.ATTACHMENT_ALT_MAX_LENGTH,
+        { message: "The alt text is too long" },
+      )
+      .optional(),
+  }),
+});
+
+const fileNode = z.strictObject({
+  type: z.literal(DocumentNodeType.FILE),
+  attrs: z.strictObject({
+    attachmentId,
+    name: z
+      .string()
+      .refine(isStorableText)
+      .refine((value) => !CONTROL_CHARACTER.test(value))
+      .refine(
+        (value) =>
+          new TextEncoder().encode(value).length <=
+          DocumentValidationRule.ATTACHMENT_NAME_MAX_BYTES,
+        { message: "The file name is too long" },
+      ),
+    size: z.int().min(0).max(DocumentValidationRule.ATTACHMENT_SIZE_MAX),
+  }),
+});
+
 type ParagraphNodePayload = z.infer<typeof paragraphNode>;
 
 type ListItemNodePayload = {
@@ -204,6 +251,8 @@ type BlockNodePayload =
   | { type: "horizontalRule" }
   | z.infer<typeof codeBlockNode>
   | z.infer<typeof tableNode>
+  | z.infer<typeof imageNode>
+  | z.infer<typeof fileNode>
   | {
       attrs?: { variant?: DocumentCalloutVariant | undefined } | undefined;
       content: [ParagraphNodePayload, ...BlockNodePayload[]];
@@ -265,6 +314,8 @@ const blockNode: z.ZodType<BlockNodePayload> = z.lazy(() => {
     z.strictObject({ type: z.literal(DocumentNodeType.HORIZONTAL_RULE) }),
     codeBlockNode,
     tableNode,
+    imageNode,
+    fileNode,
     z.strictObject({
       type: z.literal(DocumentNodeType.CALLOUT),
       attrs: z

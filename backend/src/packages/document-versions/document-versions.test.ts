@@ -1,4 +1,5 @@
 import {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
   COLLABORATION_FRAGMENT_NAME,
   type DocumentContent,
   documentContentToYXmlFragment,
@@ -604,6 +605,18 @@ describe("document version API and durable storage", () => {
     ).rejects.toThrow("invalid or incompatible");
     expect(await list(owner, doc.id)).toEqual(before);
     const point = await named(owner, doc.id, "📄".repeat(120));
+    // The schema directly before image and file is still readable
+    // (ADR-0022, decision 5); any other is not.
+    await database.client
+      .update(documentVersionModel)
+      .set({ schemaVersion: ACCEPTED_PREVIOUS_SCHEMA_VERSIONS[0] ?? "" })
+      .where(eq(documentVersionModel.id, point.version.id));
+    const previous = documentVersionDetailValidationSchema.parse(
+      await (
+        await request(owner, path(doc.id) + "/" + point.version.id)
+      ).json(),
+    );
+    expect(previous.compatible).toBe(true);
     await database.client
       .update(documentVersionModel)
       .set({ schemaVersion: "unknown-schema" })

@@ -28,6 +28,9 @@ export {
   getDocumentSearchText,
   getDocumentTitle,
   getLinkHref,
+  normalizeAttachmentAlt,
+  normalizeAttachmentName,
+  normalizeAttachmentSize,
   sanitizeDocumentContent,
 } from "./libs/helpers/helpers";
 export {

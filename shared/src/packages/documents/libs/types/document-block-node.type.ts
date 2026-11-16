@@ -81,6 +81,17 @@ type DocumentBlockNode =
     }
   | { content: DocumentTableRowNode[]; type: "table" }
   | {
+      // The alt text is written out, "" by default (ADR-0022, decision 3).
+      attrs: { alt: string; attachmentId: string };
+      type: "image";
+    }
+  | {
+      // `name` and `size` are hints for drawing the card; the attachment's
+      // row is the truth.
+      attrs: { attachmentId: string; name: string; size: number };
+      type: "file";
+    }
+  | {
       attrs: { variant: DocumentCalloutVariant };
       // ProseMirror's "paragraph (paragraph | bulletList | orderedList |
       // taskList)*": a callout opens with a paragraph, and the content

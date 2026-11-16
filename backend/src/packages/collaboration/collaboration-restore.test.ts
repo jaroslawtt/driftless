@@ -1,4 +1,5 @@
 import {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
   COLLABORATION_FRAGMENT_NAME,
   COLLABORATION_PROTOCOL_VERSION,
   CollaborationCloseCode,
@@ -975,6 +976,25 @@ describe("restore of a version under a live room", () => {
     });
     expect(await readOperations(documentId)).toHaveLength(0);
     expect(await readVersions(documentId)).toHaveLength(0);
+  });
+
+  test("a version saved under the previous schema restores", async () => {
+    const { checkpoint, documentId, editor, prepare, restore } = await setup();
+    const v1 = await checkpoint("v1");
+    const first = await editor();
+
+    first.edit("one");
+    await settle();
+    await database.client
+      .update(documentVersionModel)
+      .set({ schemaVersion: ACCEPTED_PREVIOUS_SCHEMA_VERSIONS[0] ?? "" })
+      .where(eq(documentVersionModel.id, v1));
+    const preparation = await prepare();
+
+    const result = await restore(v1, preparation.token);
+
+    expect(result.outcome).toBe("restored");
+    expect((await readRow(documentId)).content).toEqual(content("initial"));
   });
 
   test("a version of another schema, a budget and a disabled server refuse before writing", async () => {

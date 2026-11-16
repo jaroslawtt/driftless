@@ -47,8 +47,10 @@ const getHeadingCandidates = (
     // A checklist item and a table cell hold only paragraphs (ADR-0009,
     // decision 7); a code block only its text.
     case "codeBlock":
+    case "file":
     case "heading":
     case "horizontalRule":
+    case "image":
     case "paragraph":
     case "table":
     case "taskList": {

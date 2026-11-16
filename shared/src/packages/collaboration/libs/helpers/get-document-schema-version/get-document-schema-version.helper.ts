@@ -49,4 +49,26 @@ const getDocumentSchemaVersion = (
   );
 };
 
-export { getDocumentSchemaVersion };
+// The schema version the node types had just before `image` and `file` were
+// added (ADR-0022, decision 5). The current schema is a strict superset of
+// it: every JSON valid then is valid now, so history versions and local
+// copies saved under it are still readable. Only the directly preceding
+// version is listed; the next schema change replaces it. The ticket and the
+// room's upgrade keep comparing the current version for equality (4426).
+const ACCEPTED_PREVIOUS_SCHEMA_VERSIONS: readonly string[] = ["9bca6e84"];
+
+// True for the current schema version or an accepted previous one. Used where
+// stored data is read (history versions, local copies); never for a live
+// connection, whose editor must hold exactly the server's node types.
+const isDocumentSchemaVersionAccepted = (version: string): boolean => {
+  return (
+    version === getDocumentSchemaVersion() ||
+    ACCEPTED_PREVIOUS_SCHEMA_VERSIONS.includes(version)
+  );
+};
+
+export {
+  ACCEPTED_PREVIOUS_SCHEMA_VERSIONS,
+  getDocumentSchemaVersion,
+  isDocumentSchemaVersionAccepted,
+};

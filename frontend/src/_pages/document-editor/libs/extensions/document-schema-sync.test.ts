@@ -65,6 +65,9 @@ const EVERY_BLOCK_AND_MARK_HTML = [
   `<li ${attribute("data-type", "taskItem")} ${attribute("data-checked", "false")}><p>To do</p></li>`,
   "</ul>",
   "<hr>",
+  // Вложения (ADR-0022): картинка и файл читаются только из своих data-*.
+  `<div ${attribute("data-type", "image")} ${attribute("data-attachment-id", "0b3a5c1e-8f0e-4c1a-9a53-2f6f3a9d4e10")} ${attribute("data-alt", "A chart")}></div>`,
+  `<div ${attribute("data-type", "file")} ${attribute("data-attachment-id", "6d1d4c2a-3c5b-4f57-8d58-1c0c7a6e8b21")} ${attribute("data-name", "report.pdf")} ${attribute("data-size", "2048")}></div>`,
   `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "info")}>`,
   "<p>Info</p><ul><li><p>In a callout</p></li></ul></aside>",
   `<aside ${attribute("data-type", "callout")} ${attribute("data-variant", "warning")}>`,

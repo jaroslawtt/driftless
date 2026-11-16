@@ -588,6 +588,61 @@
       @apply outline-2 outline-offset-2 outline-foreground-600;
     }
 
+    /* Attachment blocks (DocumentImage, DocumentFile; ADR-0022). The same
+       rules draw the editor's nodes and StaticDocumentContent's copy. A
+       picture is never wider than the column and keeps its proportions; a
+       file is a card with its name, size and a download link. A selected
+       block takes the focus ring; forced colours keep it as an outline. */
+    & .document-image {
+      @apply mb-5;
+    }
+
+    & .document-image img {
+      @apply block h-auto max-w-full rounded-md;
+    }
+
+    & .document-image-unavailable,
+    & .document-file-unavailable {
+      @apply text-sm text-foreground-600;
+    }
+
+    & .document-image[data-unavailable="true"] {
+      @apply flex min-h-24 items-center justify-center rounded-md border border-dashed border-muted-foreground/40 bg-muted;
+    }
+
+    & .document-file {
+      @apply mb-5 flex items-center gap-3 rounded-md border bg-muted px-4 py-3 font-sans text-sm;
+    }
+
+    & .document-file-name {
+      @apply min-w-0 flex-1 truncate font-medium text-primary;
+    }
+
+    & .document-file-size {
+      @apply shrink-0 text-foreground-600;
+    }
+
+    & .document-file-download {
+      @apply shrink-0 rounded-sm font-medium text-primary underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring;
+    }
+
+    & .document-image.ProseMirror-selectednode,
+    & .document-file.ProseMirror-selectednode {
+      @apply outline-2 outline-offset-2 outline-foreground-600;
+    }
+
+    @media (forced-colors: active) {
+      & .document-image[data-unavailable="true"],
+      & .document-file {
+        border-color: CanvasText;
+      }
+
+      & .document-image.ProseMirror-selectednode,
+      & .document-file.ProseMirror-selectednode {
+        outline-color: Highlight;
+      }
+    }
+
     & .document-code-block .hljs-keyword,
     & .document-code-block .hljs-doctag,
     & .document-code-block .hljs-template-tag,
