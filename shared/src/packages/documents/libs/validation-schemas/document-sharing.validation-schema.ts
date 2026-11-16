@@ -19,7 +19,14 @@ const shareLinkResponse = z.object({
 const documentMemberResponse = z.object({
   userId: z.string(),
   email: z.string(),
+  // The effective role: the higher of `directRole` and the space's.
   role: z.enum(DocumentRole),
+  // The role the owner or the document's link gave; null for a member that
+  // only has the role of the document's space. "Remove" clears this one.
+  directRole: z.enum(DocumentRole).nullable(),
+  // The space the document stands in, when the member's role comes in part
+  // from their membership of it (ADR-0020, decision 1); else null.
+  space: z.object({ id: z.string(), name: z.string() }).nullable(),
   // ISO 8601: when the user first joined.
   joinedAt: z.iso.datetime(),
 });

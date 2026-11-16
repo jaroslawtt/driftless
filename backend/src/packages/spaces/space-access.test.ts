@@ -436,6 +436,62 @@ describe("two roles in document_members (ADR-0020, decision 1)", () => {
     expect(await getStatus(member, `/documents/${id}`)).toBe(200);
   });
 
+  test("a direct editor stays editor when a viewer space role arrives or changes", async () => {
+    const owner = await signUp();
+    const member = await signUp();
+    const spaceId = await createSpace(owner);
+    const id = await createDocument(owner);
+
+    expect((await move(owner, { ids: [id], spaceId })).status).toBe(204);
+
+    // The document's own link makes the user a direct editor first.
+    const documentLink = await json<{ token: string }>(
+      await request({
+        method: "PUT",
+        path: `/documents/${id}/share-link`,
+        token: owner.token,
+        body: { role: "editor" },
+      }),
+    );
+
+    expect(
+      (
+        await request({
+          method: "POST",
+          path: `/share-links/${documentLink.token}/join`,
+          token: member.token,
+        })
+      ).status,
+    ).toBe(200);
+
+    // A viewer space role arrives on the existing row.
+    expect(
+      (await join(member, await setLink(owner, spaceId, "viewer"))).status,
+    ).toBe(200);
+    expect(await memberRow(id, member.id)).toMatchObject({
+      direct_role: "editor",
+      role: "editor",
+      space_role: "viewer",
+    });
+
+    // The space role changes to editor and back to viewer.
+    const patch = async (role: Role): Promise<Response> =>
+      await request({
+        method: "PATCH",
+        path: `/spaces/${spaceId}/members/${member.id}`,
+        token: owner.token,
+        body: { role },
+      });
+
+    expect((await patch("editor")).status).toBe(200);
+    expect((await patch("viewer")).status).toBe(200);
+    expect(await memberRow(id, member.id)).toMatchObject({
+      direct_role: "editor",
+      role: "editor",
+      space_role: "viewer",
+    });
+  });
+
   test("a document link gives a member of the space a direct role and keeps the history floor", async () => {
     const { documents, member, owner } = await joinedSpace("viewer", 1);
     const [id] = documents as [string];
@@ -481,6 +537,60 @@ describe("two roles in document_members (ADR-0020, decision 1)", () => {
     );
 
     expect(sharing.members.map(({ userId }) => userId)).toEqual([member.id]);
+  });
+
+  test("the document's sharing names the space and the direct role of each member", async () => {
+    const { documents, member, owner } = await joinedSpace("viewer", 1);
+    const [id] = documents as [string];
+    const read = async (): Promise<
+      {
+        directRole: null | Role;
+        role: Role;
+        space: { id: string; name: string } | null;
+        userId: string;
+      }[]
+    > =>
+      (
+        await json<{
+          members: {
+            directRole: null | Role;
+            role: Role;
+            space: { id: string; name: string } | null;
+            userId: string;
+          }[];
+        }>(
+          await request({
+            method: "GET",
+            path: `/documents/${id}/sharing`,
+            token: owner.token,
+          }),
+        )
+      ).members;
+
+    expect(await read()).toMatchObject([
+      {
+        userId: member.id,
+        role: "viewer",
+        directRole: null,
+        space: { name: "Work" },
+      },
+    ]);
+
+    await request({
+      method: "PATCH",
+      path: `/documents/${id}/members/${member.id}`,
+      token: owner.token,
+      body: { role: "editor" },
+    });
+
+    expect(await read()).toMatchObject([
+      {
+        userId: member.id,
+        role: "editor",
+        directRole: "editor",
+        space: { name: "Work" },
+      },
+    ]);
   });
 
   test("removing a space member, or moving the document out, deletes the rows with no direct role and keeps those with one", async () => {

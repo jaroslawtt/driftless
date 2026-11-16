@@ -59,9 +59,18 @@ const memberIdSchema = z.guid();
 
 const toMemberResponse = ({
   joinedAt,
+  spaceId,
+  spaceName,
   ...member
 }: DocumentMemberObject): DocumentMemberResponseDto => {
-  return { ...member, joinedAt: joinedAt.toISOString() };
+  return {
+    ...member,
+    space:
+      spaceId === null || spaceName === null
+        ? null
+        : { id: spaceId, name: spaceName },
+    joinedAt: joinedAt.toISOString(),
+  };
 };
 
 // Share links and members (ADR-0008). Knows nothing about HTTP. Every
