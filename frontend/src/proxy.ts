@@ -29,6 +29,6 @@ export const config = {
   // clones the request body and cuts an upload at 10 MB, so the handlers
   // check the session themselves (a cookie, then a Bearer the backend checks).
   matcher: [
-    "/((?!_next/static|_next/image|api/documents/[^/]+/attachments|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
+    "/((?!_next/static|_next/image|api/documents/[^/]+/attachments(?:/|$)|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
   ],
 };

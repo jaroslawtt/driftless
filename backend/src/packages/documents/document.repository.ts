@@ -1067,14 +1067,24 @@ class DocumentRepository implements Pick<
     ids: readonly string[],
     executor: DatabaseExecutor,
   ): Promise<string[]> {
-    if (ids.length === 0) return [];
-
-    const rows = await executor
-      .select({ storageKey: documentAttachmentModel.storageKey })
-      .from(documentAttachmentModel)
-      .where(inArray(documentAttachmentModel.documentId, [...ids]));
+    const rows = await this.findAttachmentKeyRows(ids, executor);
 
     return rows.map(({ storageKey }) => storageKey);
+  }
+
+  private async findAttachmentKeyRows(
+    ids: readonly string[],
+    executor: DatabaseExecutor,
+  ): Promise<{ documentId: string; storageKey: string }[]> {
+    if (ids.length === 0) return [];
+
+    return await executor
+      .select({
+        documentId: documentAttachmentModel.documentId,
+        storageKey: documentAttachmentModel.storageKey,
+      })
+      .from(documentAttachmentModel)
+      .where(inArray(documentAttachmentModel.documentId, [...ids]));
   }
 
   // One batch of the purge (ADR-0011, decision 7): at most `limit` rows
@@ -1115,10 +1125,10 @@ class DocumentRepository implements Pick<
         return 0;
       }
 
-      const keys =
+      const keyRows =
         storageKeys === undefined
           ? []
-          : await this.findAttachmentStorageKeys(
+          : await this.findAttachmentKeyRows(
               batch.map(({ id }) => id),
               executor,
             );
@@ -1135,8 +1145,13 @@ class DocumentRepository implements Pick<
         )
         .returning({ id: documentModel.id });
 
-      // Only for the rows this DELETE really took (a restored one is not).
-      if (removed.length === batch.length) collected.push(...keys);
+      // Only the files of the documents this DELETE really took (one that was
+      // restored meanwhile keeps its rows, and so its files).
+      const removedIds = new Set(removed.map(({ id }) => id));
+
+      for (const { documentId, storageKey } of keyRows) {
+        if (removedIds.has(documentId)) collected.push(storageKey);
+      }
 
       return removed.length;
     });

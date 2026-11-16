@@ -22,6 +22,18 @@ const TEMPORARY_DIRECTORY = "tmp";
 
 type Constructor = { directory: string };
 
+// Bun's opendir reports a missing directory only when it is read, so a listing
+// treats ENOENT, from any level, as "nothing there" (a fresh directory has no
+// tmp/ until the first upload).
+const isMissing = (error: unknown): boolean => {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
+};
+
 const assertKey = (key: string): void => {
   if (!KEY_PATTERN.test(key)) throw new AttachmentStorageError("invalid-key");
 };
@@ -162,56 +174,64 @@ class LocalDiskAttachmentStorage implements IAttachmentStorage {
   }
 
   public async *list(): AsyncIterable<IStoredAttachmentInfo> {
-    let first;
-
     try {
-      first = await opendir(this.directory);
-    } catch {
-      return;
-    }
+      let first;
 
-    for await (const a of first) {
-      if (!a.isDirectory() || !/^[0-9a-f]{2}$/.test(a.name)) continue;
+      try {
+        first = await opendir(this.directory);
+      } catch {
+        return;
+      }
 
-      for await (const b of await opendir(join(this.directory, a.name))) {
-        if (!b.isDirectory() || !/^[0-9a-f]{2}$/.test(b.name)) continue;
+      for await (const a of first) {
+        if (!a.isDirectory() || !/^[0-9a-f]{2}$/.test(a.name)) continue;
 
-        for await (const file of await opendir(
-          join(this.directory, a.name, b.name),
-        )) {
-          if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
+        for await (const b of await opendir(join(this.directory, a.name))) {
+          if (!b.isDirectory() || !/^[0-9a-f]{2}$/.test(b.name)) continue;
 
-          const info = await stat(
-            join(this.directory, a.name, b.name, file.name),
-          );
+          for await (const file of await opendir(
+            join(this.directory, a.name, b.name),
+          )) {
+            if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
 
-          yield { key: file.name, modifiedAt: info.mtime, size: info.size };
+            const info = await stat(
+              join(this.directory, a.name, b.name, file.name),
+            );
+
+            yield { key: file.name, modifiedAt: info.mtime, size: info.size };
+          }
         }
       }
+    } catch (error: unknown) {
+      if (!isMissing(error)) throw error;
     }
   }
 
   public async *listTemporary(): AsyncIterable<IStoredAttachmentInfo> {
-    let directory;
-
     try {
-      directory = await opendir(join(this.directory, TEMPORARY_DIRECTORY));
-    } catch {
-      return;
-    }
-
-    for await (const file of directory) {
-      if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
+      let directory;
 
       try {
-        const info = await stat(
-          join(this.directory, TEMPORARY_DIRECTORY, file.name),
-        );
-
-        yield { key: file.name, modifiedAt: info.mtime, size: info.size };
+        directory = await opendir(join(this.directory, TEMPORARY_DIRECTORY));
       } catch {
-        // Renamed or discarded since the directory was read.
+        return;
       }
+
+      for await (const file of directory) {
+        if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
+
+        try {
+          const info = await stat(
+            join(this.directory, TEMPORARY_DIRECTORY, file.name),
+          );
+
+          yield { key: file.name, modifiedAt: info.mtime, size: info.size };
+        } catch {
+          // Renamed or discarded since the directory was read.
+        }
+      }
+    } catch (error: unknown) {
+      if (!isMissing(error)) throw error;
     }
   }
 

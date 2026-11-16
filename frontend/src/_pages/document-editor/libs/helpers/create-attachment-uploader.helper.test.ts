@@ -471,6 +471,66 @@ describe("pasting a node of another document", () => {
     expect(copy).not.toHaveBeenCalled();
   });
 
+  it("pastes a block cut from this document back without a copy", () => {
+    const { editor, copy } = setup({
+      content: {
+        type: "doc",
+        content: [
+          TITLE,
+          { type: "image", attrs: { attachmentId: IMAGE_ID, alt: "" } },
+          paragraph(),
+        ],
+      },
+    });
+
+    // The cut: the capturing listener sees the selection, then the block goes.
+    editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+    editor.view.dom.dispatchEvent(new Event("cut", { bubbles: true }));
+    editor.commands.deleteSelection();
+
+    expect(JSON.stringify(editor.getJSON())).not.toContain(IMAGE_ID);
+    expect(
+      getController(editor)?.handleSlice(
+        getSlice(editor, { attachmentId: IMAGE_ID, alt: "" }),
+        null,
+      ),
+    ).toBe(false);
+    expect(copy).not.toHaveBeenCalled();
+  });
+
+  it("drops the placeholder and the answer of a copy when the page goes away", async () => {
+    const { editor, uploader, copy, announce } = setup();
+    let resolve: (
+      result: AttachmentsActionResult<AttachmentDto>,
+    ) => void = () => undefined;
+
+    copy.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    getController(editor)?.handleSlice(
+      getSlice(editor, { attachmentId: IMAGE_ID, alt: "A chart" }),
+      null,
+    );
+
+    expect(document.body.textContent).toContain("an attachment");
+
+    uploader.destroy();
+
+    expect(document.body.textContent).not.toContain("an attachment");
+
+    announce.mockClear();
+    resolve({
+      status: "success",
+      data: toAttachment(COPY_ID, "image"),
+    });
+    await flush();
+
+    expect(announce).not.toHaveBeenCalled();
+    expect(JSON.stringify(editor.getJSON())).not.toContain(COPY_ID);
+  });
+
   it("pastes names at once on a draft, with no copy request", () => {
     const { editor, copy, alert } = setup({
       context: { documentId: null, blockedReason: null },

@@ -29,8 +29,14 @@ const collectIds = (fragment: Fragment, ids: Set<string>): void => {
 // The attachment ids of image and file nodes in the slice that the document
 // does not hold: pasted or dropped from another document (ADR-0022,
 // decision 4). Ids the document already has stay as they are (a node copied
-// inside the document shares its file).
-const getForeignAttachmentIds = (document: Node, slice: Slice): string[] => {
+// inside the document shares its file). `held` names ids the document held a
+// moment ago and no longer does, the ones a cut took out: pasting them back
+// moves the block, it does not make a foreign one.
+const getForeignAttachmentIds = (
+  document: Node,
+  slice: Slice,
+  held: ReadonlySet<string> = new Set(),
+): string[] => {
   const inSlice = new Set<string>();
   const inDocument = new Set<string>();
 
@@ -42,7 +48,7 @@ const getForeignAttachmentIds = (document: Node, slice: Slice): string[] => {
 
   collectIds(document.content, inDocument);
 
-  return [...inSlice].filter((id) => !inDocument.has(id));
+  return [...inSlice].filter((id) => !inDocument.has(id) && !held.has(id));
 };
 
 // What a node that could not be copied becomes: a line with its name, or
@@ -79,8 +85,9 @@ const replaceForeignAttachments = (
   document: Node,
   slice: Slice,
   copies: ReadonlyMap<string, AttachmentDto>,
+  held: ReadonlySet<string> = new Set(),
 ): Slice => {
-  const foreign = new Set(getForeignAttachmentIds(document, slice));
+  const foreign = new Set(getForeignAttachmentIds(document, slice, held));
 
   const content = mapFragment(slice.content, (node) => {
     const id = getAttachmentId(node);

@@ -634,6 +634,77 @@ describe("refusals write nothing", () => {
   });
 });
 
+describe("two uploads at once at a limit", () => {
+  const seedRow = (documentId: string, sizeBytes: number) =>
+    ({
+      documentId,
+      name: "seed",
+      contentType: "application/octet-stream",
+      kind: "file",
+      sizeBytes,
+      sha256: "0".repeat(64),
+      storageKey: crypto.randomUUID(),
+    }) as const;
+
+  // Without the document's and the owner's locks both uploads read the same
+  // totals and both commit: these tests are what holds the locks in place.
+  test("one place left in the document: one 201 and one 409", async () => {
+    const { documentId, owner } = await setup();
+
+    await database.client
+      .insert(documentAttachmentModel)
+      .values(
+        Array.from({ length: AttachmentLimit.PER_DOCUMENT_COUNT - 1 }, () =>
+          seedRow(documentId, 1),
+        ),
+      );
+
+    const responses = await Promise.all([
+      upload(owner, documentId, "a"),
+      upload(owner, documentId, "b"),
+    ]);
+
+    expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+
+    const refused = responses.find(({ status }) => status === 409);
+
+    expect(await codeOf(refused as Response)).toBe("document-limit");
+    expect(await rowsOf(documentId)).toHaveLength(
+      AttachmentLimit.PER_DOCUMENT_COUNT,
+    );
+    expect(await temporaryFiles()).toHaveLength(0);
+  });
+
+  test("one byte left of the owner's quota: one 201 and one 409", async () => {
+    const { documentId, owner } = await setup();
+    const otherId = await createDocument(owner);
+
+    await database.client
+      .insert(documentAttachmentModel)
+      .values(
+        seedRow(
+          await createDocument(owner),
+          AttachmentLimit.PER_OWNER_BYTES - 1,
+        ),
+      );
+
+    const responses = await Promise.all([
+      upload(owner, documentId, "a"),
+      upload(owner, otherId, "b"),
+    ]);
+
+    expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+
+    const refused = responses.find(({ status }) => status === 409);
+
+    expect(await codeOf(refused as Response)).toBe("owner-quota");
+    expect(
+      (await rowsOf(documentId)).length + (await rowsOf(otherId)).length,
+    ).toBe(1);
+    expect(await temporaryFiles()).toHaveLength(0);
+  });
+});
+
 describe("copy", () => {
   test("a copy is a new row with its own file", async () => {
     const { documentId, owner } = await setup();
