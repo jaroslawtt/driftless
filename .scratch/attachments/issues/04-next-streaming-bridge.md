@@ -1,7 +1,8 @@
 # 04 — Мост через Next: потоковая загрузка и скачивание с сессией (frontend)
 
 Type: task
-Status: claimed 2026-11-16T21:52Z
+Status: done 2026-11-16T22:12Z
+PR: #169
 Branch: attachments/04
 Blocked by: 02
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
@@ -67,18 +68,18 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 
 ## Критерии приёмки
 
-- [ ] Файл 25 MiB загружается и скачивается через Next потоком, как записано в ADR (спайк тикета 01).
-  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (25 MiB sha256 round trip, node http backend) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
-- [ ] Токен сессии не виден браузеру и не уходит никуда, кроме бэкенда.
-  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (browser Cookie and Authorization not forwarded) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
-- [ ] Лимит серверных действий не изменён.
-  - evidence: commit pass · feat(attachments): Next streaming bridge for upload and download (attachments/04) · - - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
-- [ ] Запрос без сессии даёт 401 без редиректа.
-  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (401 JSON, no redirect, cookie kept) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
-- [ ] Заголовки безопасности бэкенда доходят до браузера без изменений.
-  - evidence: test-run pass · `pnpm exec vitest run frontend/src/packages/attachments` exit 0 (security headers and 304) · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
-  - evidence: gate pass · `gate fast` exit 0 · mac - · 904f29adebaf7b95b19c3c1ec7a85bcb438b19e0
+- [x] Файл 25 MiB загружается и скачивается через Next потоком, как записано в ADR (спайк тикета 01).
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
+- [x] Токен сессии не виден браузеру и не уходит никуда, кроме бэкенда.
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
+- [x] Лимит серверных действий не изменён.
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
+- [x] Запрос без сессии даёт 401 без редиректа.
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
+- [x] Заголовки безопасности бэкенда доходят до браузера без изменений.
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` обновлён.
+  - evidence: review pass · PR #169 · - - · ea65660217c0e18a251287ac8dbd5f77adf3361a
 
 ## Результат
 
@@ -93,3 +94,6 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 превращаются в 502 без деталей, 499 при обрыве клиента; таймауты 10 мин на загрузку и
 30 с на заголовки скачивания. Next не отдаёт `Content-Length` потокового ответа браузеру
 (идёт `Transfer-Encoding: chunked`), остальные заголовки доходят без изменений.
+
+
+Проверка (verify-04, PR #169): VERIFIED с первого круга, глубина low, линза безопасность и корректность. Группы находок: Act on — нет; Consider (долг, в тикет 07): шаблон `api/documents/[^/]+/attachments` в `matcher` (`frontend/src/proxy.ts:31`) без конца пути, так что будущий маршрут вроде `/api/documents/x/attachmentsfoo` тоже обойдёт proxy; на 304 тело ответа бэкенда не отменяется (`attachments-bridge.ts:253`), соединение ждёт сборщика мусора; POST держится на `SameSite=Lax`, как всё приложение. Noted: токен берётся только из пакета сессии, `Cookie` и `Authorization` браузера не пересылаются, id проверяются `z.guid()` до сборки пути, лимит серверных действий не менялся, proxy для `/api` проверок не делал, поэтому исключение ничего не теряет. Dismissed — нет.
