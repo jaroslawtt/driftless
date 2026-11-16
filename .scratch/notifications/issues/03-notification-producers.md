@@ -1,7 +1,8 @@
 # 03 — Производители уведомлений: доступ, пространство, ответ, восстановление (backend)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: done 2026-11-16T14:18Z
+PR: #151
 Branch: notifications/03
 Blocked by: 02
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
@@ -34,7 +35,14 @@ Source: запрос владельца 2026-11-16; ../spec.md; принятый
 ## Критерии приёмки
 
 - [ ] Четыре типа создаются по спеке, автору действия уведомления нет.
+  - evidence: review pass · PR #151 · - - · 760e4cc
 - [ ] Один вход или смена роли в пространстве даёт ровно одно `space-access`.
+  - evidence: review pass · PR #151 · - - · 760e4cc
 - [ ] `IDocumentAccessListener` и поведение комнаты при смене ролей не изменились.
+  - evidence: review pass · PR #151 · - - · 760e4cc
 - [ ] Пакеты доменов не импортируют `notifications`.
+  - evidence: review pass · PR #151 · - - · 760e4cc
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные.
+  - evidence: review pass · PR #151 · - - · 760e4cc
+
+gate: VERIFIED — PR #151, merge-коммит 30b8b58 (verify-03 с первого круга: гейт fast зелёный, 101 тест; мутанты «уведомлять при любой роли» и «уведомлять при любом restored» пойманы).
