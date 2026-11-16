@@ -1,7 +1,7 @@
 # 01 — ADR: вложения, локальное хранение, путь через Next, доступ и жизненный цикл (docs)
 
 Type: task
-Status: open 2026-11-16T00:00Z
+Status: claimed 2026-11-16T17:57Z
 Branch: attachments/01
 Blocked by: —
 Source: запрос владельца 2026-11-16; ../spec.md
