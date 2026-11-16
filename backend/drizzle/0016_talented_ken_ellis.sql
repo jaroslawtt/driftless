@@ -28,4 +28,4 @@ CREATE UNIQUE INDEX "space_share_links_token_index" ON "space_share_links" USING
 ALTER TABLE "document_members" ADD CONSTRAINT "document_members_direct_role_valid" CHECK ("document_members"."direct_role" in ('viewer', 'editor'));--> statement-breakpoint
 ALTER TABLE "document_members" ADD CONSTRAINT "document_members_space_role_valid" CHECK ("document_members"."space_role" in ('viewer', 'editor'));--> statement-breakpoint
 ALTER TABLE "document_members" ADD CONSTRAINT "document_members_has_source" CHECK ("document_members"."direct_role" is not null or "document_members"."space_role" is not null);--> statement-breakpoint
-ALTER TABLE "document_members" ADD CONSTRAINT "document_members_role_is_higher" CHECK ("document_members"."role" = case when 'editor' in ("document_members"."direct_role", "document_members"."space_role") then 'editor' else 'viewer' end);
+ALTER TABLE "document_members" ADD CONSTRAINT "document_members_role_valid_sources" CHECK ("document_members"."role" = case when 'editor' in ("document_members"."direct_role", "document_members"."space_role") then 'editor' else 'viewer' end);

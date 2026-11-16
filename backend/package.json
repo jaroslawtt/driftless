@@ -13,7 +13,8 @@
     "bench:document-comments": "DATABASE_URL=$TEST_DATABASE_URL bun run src/scripts/benchmark-document-comments.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "bench:document-restore": "DATABASE_URL=$TEST_DATABASE_URL bun run src/scripts/benchmark-document-restore.ts"
+    "bench:document-restore": "DATABASE_URL=$TEST_DATABASE_URL bun run src/scripts/benchmark-document-restore.ts",
+    "bench:spaces": "DATABASE_URL=$TEST_DATABASE_URL bun run src/scripts/benchmark-spaces.ts"
   },
   "dependencies": {
     "@driftless/shared": "workspace:*",

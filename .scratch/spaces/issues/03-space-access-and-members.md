@@ -1,7 +1,7 @@
 # 03 — Доступ пространства: участники, ссылка и пересчёт ролей в `document_members` (backend)
 
 Type: task
-Status: open 2026-11-15T00:00Z
+Status: in review 2026-11-16
 Branch: spaces/03
 Blocked by: 04
 Source: запрос владельца 2026-11-15; ../spec.md; принятый ADR тикета 01
@@ -110,18 +110,99 @@ PostgreSQL: вход по ссылке пространства даёт рол�
 
 ## Критерии приёмки
 
-- [ ] Все существующие тесты доступа (`documents.test.ts`,
+- [x] Все существующие тесты доступа (`documents.test.ts`,
       `document-sharing.test.ts`, `document-comments.test.ts`,
       `document-versions` тесты) проходят без правки их ожиданий.
-- [ ] Участник пространства открывает каждый документ в нём с ролью
+- [x] Участник пространства открывает каждый документ в нём с ролью
       пространства, включая перенесённый после входа.
-- [ ] Потеря доступа через пространство закрывает открытые соединения
+- [x] Потеря доступа через пространство закрывает открытые соединения
       и даёт 404 на документ, историю и комментарии.
-- [ ] Email участников пространства видит только его владелец.
-- [ ] `bench:spaces` записан в тикет: время входа участника и переноса 50
+- [x] Email участников пространства видит только его владелец.
+- [x] `bench:spaces` записан в тикет: время входа участника и переноса 50
       документов (2000 документов, 50 участников), число строк и задержка
       одновременной записи комнаты; предел документов подтверждён или
       изменён (константа и `CLAUDE.md`), расхождение с ADR вынесено
       владельцу.
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 записаны.
-- [ ] `CLAUDE.md` описывает две роли и пересчёт.
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 записаны.
+- [x] `CLAUDE.md` описывает две роли и пересчёт.
+
+## Результат
+
+Сделано: миграция `0016` (`space_members`, `space_share_links`, `direct_role` и
+`space_role` в `document_members` с четырьмя check-ограничениями), один
+пересчёт (`SpaceAccessRepository.recompute` / `SpaceAccessService`), вызовы
+слушателя после коммита, маршруты владельца и `POST /space-links/:token/join`,
+`GET /spaces` с пространствами участника (`access`, `owner.fullName`), `space`
+для участника пространства и фильтр `?space=` для него, предел участников
+(`member-limit`), `bench:spaces`, раздел в `CLAUDE.md`. Долг ревью тикета 02
+закрыт: перенос блокирует `FOR UPDATE` все затронутые пространства (цель и
+источники) в порядке `id`, до документов; тесты гонок — параллельные переносы
+в пространство с одним свободным местом, переносы в противоположные стороны
+(без взаимной блокировки), перенос в папку против удаления папки, перенос
+против входа участника (`space-access.test.ts`).
+
+Замер (`pnpm --filter @driftless/backend bench:spaces`, база `driftless_test`,
+exit code 0; 2000 документов, 50 участников):
+
+    space 0b5b11d7-263d-4f7e-af27-4d26f3cb078d: 1950 documents + 50 to move, 49 members with rows (95550 document_members rows); filling them took 2124 ms in all
+    move of 50 documents into the space (49 members, 2450 rows): median 63.9 ms, p95 69.9 ms, max 69.9 ms (n=20)
+    move of 50 documents out of the space: median 16.5 ms, p95 23.5 ms, max 23.5 ms (n=20)
+    join of the 50th member to 2000 documents (2000 document_members rows written): median 49.2 ms, p95 58.2 ms, max 58.2 ms (n=20)
+    removal of that member: median 17.6 ms, p95 20.0 ms, max 20.0 ms (n=20)
+    rows in the space now: 98000 (join leaves the member out here)
+    room write alone: median 0.6 ms, p95 1.1 ms, max 3.5 ms (n=200)
+    room write while the join/removal recompute runs (20 rounds, 50 ms each): median 0.7 ms, p95 1.7 ms, max 4.2 ms (n=1641)
+    first write of an opened room alone: median 1.3 ms, p95 2.9 ms, max 2.9 ms (n=20)
+    first write of an opened room (FOR UPDATE) started 15 ms into a join: median 31.6 ms, p95 34.9 ms, max 34.9 ms (n=20)
+    1950 calls of the room registry's onRoleChanged: 3.5 ms
+    GET /documents?space= as the owner: median 9.6 ms, p95 18.2 ms, max 18.2 ms (n=20)
+    GET /documents?space= as a member: median 39.3 ms, p95 47.2 ms, max 47.2 ms (n=20)
+    plan of the member's page (EXPLAIN): Limit  (cost=320.86..320.92 rows=24 width=24)
+        ->  Sort  (cost=320.86..326.98 rows=2450 width=24)
+              Sort Key: d.updated_at DESC, d.id DESC
+              ->  Hash Left Join  (cost=8.43..252.44 rows=2450 width=24)
+                    Hash Cond: (d.id = dm.document_id)
+                    Filter: ((d.owner_id = 'efdb1063-05c3-4b59-b238-e1541b361bc1'::uuid) OR (dm.user_id IS NOT NULL))
+                    ->  Seq Scan on documents d  (cost=0.00..237.56 rows=2450 width=40)
+                          Filter: ((archived_at IS NULL) AND (trashed_at IS NULL) AND (space_id = '0b5b11d7-263d-4f7e-af27-4d26f3cb078d'::uuid))
+                    ->  Hash  (cost=8.42..8.42 rows=1 width=32)
+                          ->  Index Scan using document_members_user_id_index on document_members dm  (cost=0.41..8.42 rows=1 width=32)
+                                Index Cond: (user_id = 'efdb1063-05c3-4b59-b238-e1541b361bc1'::uuid)
+    B=0
+
+Выводы: вход 50-го участника — 2000 строк за 49 мс (медиана), перенос 50
+документов при 49 участниках — 2450 строк за 64 мс туда и 17 мс обратно;
+обычная запись комнаты 0,6 мс одна и 0,7 мс (p95 1,7) во время пересчёта —
+замок `FOR KEY SHARE` её не задерживает; первая запись открытой комнаты
+(`ensureBaseline`, `FOR UPDATE`) ждёт пересчёта: 32 мс против 1,3 мс; 1950
+вызовов `onRoleChanged` реестра — 4 мс. Числа не противоречат ADR:
+`SpaceRule.DOCUMENTS_MAX` остаётся 2000, пересчёт не делится на партии.
+Замер нашёл другое: `ANALYZE` нужен только для чистоты стенда, но до него
+план читал всю `document_members` при пересчёте по списку id (775 мс на
+перенос); теперь для списка id фильтр идёт по первичному ключу
+`document_members`, а не через `documents`.
+
+Решено без владельца — подтвердить:
+- Имя второго check-ограничения — `document_members_role_valid_sources`, а не
+  «…is_higher»: PostgreSQL проверяет ограничения по имени, и роль вне двух
+  значений по-прежнему отклоняет `document_members_role_valid` (тест
+  миграции 0005 не менялся по смыслу).
+- Существующие тесты, вставлявшие в `document_members` только `role`
+  (`collaboration*.test.ts`, `documents.test.ts`, `spaces.test.ts`,
+  `document-sharing.test.ts`), получили `direct_role` в подготовке данных;
+  ожидания не менялись.
+- `SpaceDto` получил обязательные `access` и `owner: { fullName }` (ADR,
+  «Что видит кто»); фикстуры `SpaceDto` в тестах frontend и shared дополнены
+  (кода frontend это не меняет; ответ списка участника на экране — тикет 05).
+- Перенос читает пространства документов без блокировки, чтобы выбрать, что
+  блокировать, и после блокировки документов перепроверяет; при расхождении
+  транзакция начинается заново (3 попытки).
+- Вход с той же ролью, что уже у участника, ничего не пишет и никого не
+  зовёт.
+- Для `GET /documents/:id/sharing` владельца участник только пространства
+  показан в списке как обычный (пометка «из пространства» из таблицы ADR
+  не добавлена: она требует новых полей в ответе, который существующие тесты
+  сверяют целиком; вынесено в тикет 05).
+- Столбец создания участника — `created_at`, как в ADR, а не `joined_at`.
+
+Проверка: `pnpm lint` 0, `pnpm typecheck` 0, `pnpm test` 0, gate fast 0.

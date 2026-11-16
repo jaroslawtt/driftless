@@ -13,15 +13,31 @@ type RoleRow = {
   userId: string;
 };
 
+const idList = (ids: readonly string[]): SQL =>
+  sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+
+// The covered documents, as a condition on `documents d`.
 const wherePlace = (scope: RecomputeScope): SQL => {
   if ("spaceId" in scope) {
     return sql`d.space_id = ${scope.spaceId}::uuid`;
   }
 
-  return sql`d.id in (${sql.join(
-    scope.documentIds.map((id) => sql`${id}::uuid`),
-    sql`, `,
-  )})`;
+  return sql`d.id in (${idList(scope.documentIds)})`;
+};
+
+// The same documents, as a condition on `document_members dm`. For listed
+// documents the ids go straight to the primary key; going through
+// `documents` made the planner read all of `document_members` once the
+// statistics knew how large it was (bench:spaces, ticket result).
+const whereMembers = (scope: RecomputeScope): SQL => {
+  if ("spaceId" in scope) {
+    return sql`dm.document_id in (select d.id from documents d where ${wherePlace(scope)})`;
+  }
+
+  return sql`dm.document_id in (${idList(scope.documentIds)})`;
 };
 
 // The recompute of `document_members` (ADR-0020, decision 1 and the section
@@ -80,7 +96,7 @@ class SpaceAccessRepository {
     const before = await executor.execute<RoleRow>(sql`
       select dm.document_id as "documentId", dm.user_id as "userId", dm.role
       from document_members dm
-      where dm.document_id in (select d.id from documents d where ${place})
+      where ${whereMembers(scope)}
         and ${ofUser(sql`dm.user_id`)}
       order by dm.document_id, dm.user_id
       for update
@@ -110,7 +126,7 @@ class SpaceAccessRepository {
       where d2.id = dm.document_id and m.user_id = dm.user_id
     )`;
     const covered = sql`dm.space_role is not null
-      and dm.document_id in (select d.id from documents d where ${place})
+      and ${whereMembers(scope)}
       and ${ofUser(sql`dm.user_id`)}
       and ${notMember}`;
 
@@ -126,7 +142,7 @@ class SpaceAccessRepository {
     const after = await executor.execute<RoleRow>(sql`
       select dm.document_id as "documentId", dm.user_id as "userId", dm.role
       from document_members dm
-      where dm.document_id in (select d.id from documents d where ${place})
+      where ${whereMembers(scope)}
         and ${ofUser(sql`dm.user_id`)}
     `);
 

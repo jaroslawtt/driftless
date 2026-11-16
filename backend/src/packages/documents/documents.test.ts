@@ -1269,7 +1269,7 @@ describe("GET /documents", () => {
     ): Promise<void> => {
       await database.client
         .insert(documentMemberModel)
-        .values({ documentId, userId: member.id, role });
+        .values({ documentId, directRole: role, userId: member.id, role });
     };
 
     const query = (parameters: Record<string, string>): string => {

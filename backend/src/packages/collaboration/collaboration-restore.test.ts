@@ -921,9 +921,12 @@ describe("restore of a version under a live room", () => {
     await editor();
     const preparation = await prepare();
     const member = await signUp();
-    await database.client
-      .insert(documentMemberModel)
-      .values({ documentId, userId: member.id, role: "editor" });
+    await database.client.insert(documentMemberModel).values({
+      documentId,
+      directRole: "editor",
+      userId: member.id,
+      role: "editor",
+    });
 
     await expect(
       service.prepareRestore({ documentId, userId: member.id }),

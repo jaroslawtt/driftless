@@ -234,6 +234,8 @@ type TestSpace = {
   name: string;
   createdAt: string;
   updatedAt: string;
+  access: "owner";
+  owner: { fullName: string };
   folders: {
     id: string;
     name: string;
@@ -5657,6 +5659,8 @@ describe("пространства: раздел, экран места, «Move 
       name: "Plans",
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
+      access: "owner",
+      owner: { fullName: "Ada Lovelace" },
       folders: [
         { id: FOLDER_ID, name: "Q4", createdAt: NOW_ISO, updatedAt: NOW_ISO },
       ],
@@ -5666,6 +5670,8 @@ describe("пространства: раздел, экран места, «Move 
       name: "Notes",
       createdAt: NOW_ISO,
       updatedAt: NOW_ISO,
+      access: "owner",
+      owner: { fullName: "Ada Lovelace" },
       folders: [],
     },
   ];

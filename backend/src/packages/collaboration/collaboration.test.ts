@@ -230,7 +230,7 @@ const addMember = async ({
 }): Promise<void> => {
   await database.client
     .insert(documentMemberModel)
-    .values({ documentId, role, userId: user.id });
+    .values({ documentId, directRole: role, role, userId: user.id });
 };
 
 const requestTicket = async ({
@@ -2014,6 +2014,117 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
 
 // Archive and Trash (ADR-0011, decisions 3 and 6; ticket
 // archive-and-trash/01).
+describe("access through a space mid-session (ADR-0020, decision 1)", () => {
+  const spaceWithMember = async (
+    role: "editor" | "viewer",
+  ): Promise<{
+    documentId: string;
+    member: User;
+    owner: User;
+    spaceId: string;
+  }> => {
+    const owner = await signUp();
+    const member = await signUp();
+    const documentId = await createDocument(owner);
+    const space = await request({
+      method: "POST",
+      path: "/spaces",
+      token: owner.token,
+      body: { name: "Work" },
+    });
+    const { id: spaceId } = (await space.json()) as { id: string };
+
+    expect(
+      (
+        await request({
+          method: "POST",
+          path: "/documents/move",
+          token: owner.token,
+          body: { ids: [documentId], spaceId },
+        })
+      ).status,
+    ).toBe(204);
+
+    const link = await request({
+      method: "PUT",
+      path: `/spaces/${spaceId}/share-link`,
+      token: owner.token,
+      body: { role },
+    });
+    const { token } = (await link.json()) as { token: string };
+
+    expect(
+      (
+        await request({
+          method: "POST",
+          path: `/space-links/${token}/join`,
+          token: member.token,
+        })
+      ).status,
+    ).toBe(200);
+
+    return { documentId, member, owner, spaceId };
+  };
+
+  test("moving the document out of the space closes the member with 4403, never the owner", async () => {
+    const { documentId, member, owner } = await spaceWithMember("editor");
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: member });
+
+    const moved = await request({
+      method: "POST",
+      path: "/documents/move",
+      token: owner.token,
+      body: { ids: [documentId], spaceId: null },
+    });
+
+    expect(moved.status).toBe(204);
+    await waitFor(() => b.closes.length > 0);
+
+    expect(b.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+    expect(a.closes).toEqual([]);
+    expect((await requestTicket({ documentId, user: member })).status).toBe(
+      404,
+    );
+  });
+
+  test("lowering the member's space role closes the connection with 4000", async () => {
+    const { documentId, member, owner, spaceId } =
+      await spaceWithMember("editor");
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: member });
+
+    const lowered = await request({
+      method: "PATCH",
+      path: `/spaces/${spaceId}/members/${member.id}`,
+      token: owner.token,
+      body: { role: "viewer" },
+    });
+
+    expect(lowered.status).toBe(200);
+    await waitFor(() => b.closes.length > 0);
+
+    expect(b.closes).toEqual([CollaborationCloseCode.ROLE_CHANGED]);
+    expect(a.closes).toEqual([]);
+  });
+
+  test("removing the space member closes the connection with 4403", async () => {
+    const { documentId, member, owner, spaceId } =
+      await spaceWithMember("viewer");
+    const b = await connect({ documentId, user: member });
+
+    const removed = await request({
+      method: "DELETE",
+      path: `/spaces/${spaceId}/members/${member.id}`,
+      token: owner.token,
+    });
+
+    expect(removed.status).toBe(204);
+    await waitFor(() => b.closes.length > 0);
+    expect(b.closes).toEqual([CollaborationCloseCode.ACCESS_REVOKED]);
+  });
+});
+
 describe("a document moved to Trash", () => {
   const move = async (
     owner: User,

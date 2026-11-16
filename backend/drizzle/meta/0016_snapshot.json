@@ -490,8 +490,8 @@
           "name": "document_members_has_source",
           "value": "\"document_members\".\"direct_role\" is not null or \"document_members\".\"space_role\" is not null"
         },
-        "document_members_role_is_higher": {
-          "name": "document_members_role_is_higher",
+        "document_members_role_valid_sources": {
+          "name": "document_members_role_valid_sources",
           "value": "\"document_members\".\"role\" = case when 'editor' in (\"document_members\".\"direct_role\", \"document_members\".\"space_role\") then 'editor' else 'viewer' end"
         }
       },

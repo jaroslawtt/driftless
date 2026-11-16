@@ -57,6 +57,9 @@ const documentMemberModel = pgTable(
       "document_members_role_valid",
       sql`${table.role} in ('viewer', 'editor')`,
     ),
+    // Named after "document_members_role_valid" on purpose: PostgreSQL checks
+    // constraints in name order, so a role outside the two roles is refused
+    // by that one first.
     check(
       "document_members_direct_role_valid",
       sql`${table.directRole} in ('viewer', 'editor')`,
@@ -70,7 +73,7 @@ const documentMemberModel = pgTable(
       sql`${table.directRole} is not null or ${table.spaceRole} is not null`,
     ),
     check(
-      "document_members_role_is_higher",
+      "document_members_role_valid_sources",
       sql`${table.role} = case when 'editor' in (${table.directRole}, ${table.spaceRole}) then 'editor' else 'viewer' end`,
     ),
   ],
