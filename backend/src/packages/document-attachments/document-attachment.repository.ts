@@ -162,7 +162,9 @@ class DocumentAttachmentRepository {
   }
 
   public async delete(attachmentId: string): Promise<void> {
-    await this.client.delete(attachments).where(eq(attachments.id, attachmentId));
+    await this.client
+      .delete(attachments)
+      .where(eq(attachments.id, attachmentId));
   }
 }
 

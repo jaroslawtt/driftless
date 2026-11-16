@@ -29,9 +29,7 @@ const readPng = (head: Uint8Array): Dimensions | null =>
     : null;
 
 const readGif = (head: Uint8Array): Dimensions | null =>
-  head.length >= 10
-    ? { width: u16le(head, 6), height: u16le(head, 8) }
-    : null;
+  head.length >= 10 ? { width: u16le(head, 6), height: u16le(head, 8) } : null;
 
 // Start-of-frame markers: C0-CF without DHT (C4), JPG (C8) and DAC (CC).
 const isFrameMarker = (marker: number): boolean =>

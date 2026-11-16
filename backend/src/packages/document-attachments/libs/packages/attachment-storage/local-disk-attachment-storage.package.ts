@@ -181,7 +181,9 @@ class LocalDiskAttachmentStorage implements IAttachmentStorage {
         )) {
           if (!file.isFile() || !KEY_PATTERN.test(file.name)) continue;
 
-          const info = await stat(join(this.directory, a.name, b.name, file.name));
+          const info = await stat(
+            join(this.directory, a.name, b.name, file.name),
+          );
 
           yield { key: file.name, modifiedAt: info.mtime, size: info.size };
         }

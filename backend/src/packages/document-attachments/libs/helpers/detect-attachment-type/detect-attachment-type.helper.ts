@@ -35,10 +35,7 @@ const detectAttachmentType = (head: Uint8Array): DetectedType => {
 
   if (startsWith(head, [0xff, 0xd8, 0xff])) return image("image/jpeg");
 
-  if (
-    startsWith(head, ascii("GIF87a")) ||
-    startsWith(head, ascii("GIF89a"))
-  ) {
+  if (startsWith(head, ascii("GIF87a")) || startsWith(head, ascii("GIF89a"))) {
     return image("image/gif");
   }
 

@@ -28,7 +28,9 @@ const cutToBytes = (value: string, maxBytes: number): string => {
 // The name an upload is stored under (ADR-0022, decision 7): the header
 // value is percent-encoded UTF-8. The name is only ever shown, never used as
 // a path. `null` means "invalid-name".
-const sanitizeAttachmentName = (header: null | string | undefined): null | string => {
+const sanitizeAttachmentName = (
+  header: null | string | undefined,
+): null | string => {
   if (header === null || header === undefined) return null;
 
   let decoded: string;

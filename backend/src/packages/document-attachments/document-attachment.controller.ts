@@ -123,35 +123,53 @@ class DocumentAttachmentController {
     documentAttachmentService: service,
     sessionPlugin,
   }: Constructor) {
-    this.routes.get(
-      AttachmentsApiPath.ROOT,
-      sessionPlugin,
-      async (context) =>
-        context.json(
-          await service
-            .list({
-              documentId: readId(context.req.param("id"), "Document not found"),
-              userId: context.get("user").id,
-            })
-            .catch(mapError),
-        ),
+    this.routes.get(AttachmentsApiPath.ROOT, sessionPlugin, async (context) =>
+      context.json(
+        await service
+          .list({
+            documentId: readId(context.req.param("id"), "Document not found"),
+            userId: context.get("user").id,
+          })
+          .catch(mapError),
+      ),
     );
 
     // The body is read as a stream, after the access check (ADR-0022,
     // decision 8): no body parser, no `bodyLimit`.
-    this.routes.post(AttachmentsApiPath.ROOT, sessionPlugin, async (context) =>
-      context.json(
-        await service
-          .upload({
-            body: context.req.raw.body,
-            contentLength: readContentLength(context),
-            documentId: readId(context.req.param("id"), "Document not found"),
-            nameHeader: context.req.header(ATTACHMENT_NAME_HEADER),
-            userId: context.get("user").id,
-          })
-          .catch(mapError),
-        HttpCode.CREATED,
-      ),
+    this.routes.post(
+      AttachmentsApiPath.ROOT,
+      sessionPlugin,
+      async (context) => {
+        const documentId = readId(
+          context.req.param("id"),
+          "Document not found",
+        );
+        let contentLength: null | number = null;
+
+        // A malformed header is refused after the access check, like a
+        // missing one, so it is read inside the service's order of refusals.
+        let lengthError: DocumentAttachmentError | null = null;
+
+        try {
+          contentLength = readContentLength(context);
+        } catch (error) {
+          lengthError = error as DocumentAttachmentError;
+        }
+
+        return context.json(
+          await service
+            .upload({
+              body: context.req.raw.body,
+              contentLength,
+              documentId,
+              lengthError,
+              nameHeader: context.req.header(ATTACHMENT_NAME_HEADER),
+              userId: context.get("user").id,
+            })
+            .catch(mapError),
+          HttpCode.CREATED,
+        );
+      },
     );
 
     this.routes.post(

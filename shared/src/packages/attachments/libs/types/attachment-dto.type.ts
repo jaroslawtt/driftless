@@ -1,14 +1,14 @@
 import { type z } from "zod";
 import {
+  type AttachmentErrorCode,
+  type AttachmentKind,
+} from "../constants/constants";
+import {
   type attachmentCopyValidationSchema,
   type attachmentErrorValidationSchema,
   type attachmentListValidationSchema,
   type attachmentValidationSchema,
 } from "../validation-schemas/validation-schemas";
-import {
-  type AttachmentErrorCode,
-  type AttachmentKind,
-} from "../constants/constants";
 
 type AttachmentDto = z.infer<typeof attachmentValidationSchema>;
 type AttachmentListResponseDto = z.infer<typeof attachmentListValidationSchema>;

@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll } from "bun:test";
 import postgres from "postgres";
@@ -34,6 +37,12 @@ process.env["DATABASE_URL"] = testDatabaseUrl;
 // process with the flag set explicitly.
 process.env["HISTORY_RESTORE_ENABLED"] = "false";
 
+// The files of attachments (ADR-0022) go to a directory of this run, never to
+// backend/.data or whatever backend/.env names.
+const attachmentsDirectory = mkdtempSync(join(tmpdir(), "driftless-test-"));
+
+process.env["ATTACHMENTS_DIR"] = attachmentsDirectory;
+
 // Imported only after the swap: the config package reads the environment once,
 // when it is first imported.
 const { database } = await import("~/libs/packages/database/database");
@@ -57,5 +66,6 @@ try {
 }
 
 afterAll(async () => {
+  await rm(attachmentsDirectory, { force: true, recursive: true });
   await database.close();
 });

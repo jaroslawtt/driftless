@@ -19,10 +19,7 @@ import {
   type IAttachmentStorage,
   type IStagedAttachment,
 } from "./libs/interfaces/interfaces";
-import {
-  type AttachmentAccess,
-  type AttachmentRow,
-} from "./libs/types/types";
+import { type AttachmentAccess, type AttachmentRow } from "./libs/types/types";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { TokenBucket } from "~/libs/packages/token-bucket/token-bucket";
 
@@ -124,21 +121,23 @@ class DocumentAttachmentService {
     body,
     contentLength,
     documentId,
+    lengthError,
     nameHeader,
     userId,
   }: Actor & {
     body: null | ReadableStream<Uint8Array>;
     // Null when the request had no usable Content-Length.
     contentLength: null | number;
+    // A Content-Length that is not a count of bytes, found by the controller.
+    lengthError?: DocumentAttachmentError | null;
     nameHeader: null | string | undefined;
   }): Promise<AttachmentDto> {
-    await this.repository.withAccess(
-      { documentId, userId },
-      async (access) => {
-        requireWriter(access);
-      },
-    );
+    await this.repository.withAccess({ documentId, userId }, async (access) => {
+      requireWriter(access);
+    });
     this.takeWriteToken(userId);
+
+    if (lengthError !== null && lengthError !== undefined) throw lengthError;
 
     if (contentLength === null) {
       throw new DocumentAttachmentError("length-required");
@@ -187,12 +186,9 @@ class DocumentAttachmentService {
     sourceAttachmentId,
     userId,
   }: Actor & { sourceAttachmentId: string }): Promise<AttachmentDto> {
-    await this.repository.withAccess(
-      { documentId, userId },
-      async (access) => {
-        requireWriter(access);
-      },
-    );
+    await this.repository.withAccess({ documentId, userId }, async (access) => {
+      requireWriter(access);
+    });
     this.takeWriteToken(userId);
 
     // "Cannot see" and "no such attachment" are one answer.
