@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-16T22:28Z
+PR: #173
 Branch: attachments/05
 Blocked by: 03, 04
 Source: запрос владельца 2026-11-16; ../spec.md; принятый ADR тикета 01
