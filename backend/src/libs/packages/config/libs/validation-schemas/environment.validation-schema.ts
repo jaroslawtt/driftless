@@ -36,6 +36,12 @@ const environmentValidationSchema = z.object({
       })
       .default(DEFAULT_FRONTEND_ORIGIN),
   ),
+  // ADR-0022, decision 1: the directory of attachment files, one process
+  // and one disk. Not set (or an empty line): `backend/.data/attachments`.
+  ATTACHMENTS_DIR: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
   // ADR-0017, decision 6: "true" starts the strict generation-aware mode
   // (restore enabled; clients without the protocol are refused). Anything
   // else, or nothing, keeps the transitional protocol and restore off.

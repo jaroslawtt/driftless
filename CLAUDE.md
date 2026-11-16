@@ -962,6 +962,68 @@ the shared schemas and maps 404, 413/422, 429 to `NotificationsFailure`
 (`not-found`, `invalid`, `rate-limited`; `error`, `unreachable`); a 401
 redirects to `/session-expired`.
 
+Attachments storage and API (ADR-0022; ticket attachments/02;
+`backend/src/packages/document-attachments/`, `shared/src/packages/attachments/`;
+migration `0019`). The backend side only: no node in the text (ticket 03), no
+Next bridge (ticket 04), no sweeper (ticket 06) yet. Table `document_attachments`
+(`document_id` cascades, `uploader_id` `ON DELETE SET NULL`, `name`,
+`content_type`, `kind` `image` / `file` by a check, `size_bytes`, `sha256`,
+`width` / `height` nullable, `storage_key` unique, `created_at`; index
+`(document_id, created_at)`). The bytes live on the disk of this process,
+under `ATTACHMENTS_DIR` (`config.attachments.dir`; not set: `backend/.data/attachments`,
+git-ignored; the test preload points it at a temp directory removed after the
+run), behind `IAttachmentStorage` (`write`, `read`, `delete`, `exists`,
+`list`), whose one implementation is `LocalDiskAttachmentStorage`: the key is
+checked against the UUID pattern before any disk call, the path is
+`<dir>/ab/cd/<uuid>` and never holds a name, a type or a header, `write` reads
+the stream into `<dir>/tmp/<uuid>` counting bytes and hashing on the fly (past
+`maxBytes` it cuts the stream off and removes the file) and returns a staged
+object whose `commit()` renames it to the key and whose `discard()` drops it.
+The epic assumes **one backend process and one disk** (ADR-0022, decision 1).
+Routes under `/documents/:id/attachments`, behind `sessionPlugin`: `GET /`
+(`{ items }`, any role), `POST /` (raw body; the name in `X-Attachment-Name`,
+UTF-8, percent-encoded; **`Content-Length` is required**: without it 411
+`{ message }`, a body shorter or longer than the header, or a malformed header,
+400 and nothing written; 201 `{ id, kind, name, size, contentType, width,
+height }`), `POST /copy { sourceAttachmentId }` (201; a new file and a new row,
+the source must be readable by the caller or it is 404), `GET /:attachmentId`
+(the stream: `Content-Type` from the list of pictures else
+`application/octet-stream`, `Content-Disposition` `inline` for a picture and
+`attachment` for anything else, always `filename*=UTF-8''…`,
+`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none';
+sandbox`, `Cache-Control: private, no-cache`, `ETag` the quoted SHA-256, and
+`If-None-Match` answers 304 only after the access check; no `Range`) and
+`DELETE /:attachmentId` (owner only, 204, the row then the file). The
+attachment is looked up only inside the document of the address (another
+document's id is 404). Access is read in the request's transaction without
+locking `documents`: not a member and Trash are 404 for everyone (the owner
+too), a viewer reads and downloads but gets 403 on upload, copy and delete,
+an editor uploads and copies, archive changes nothing. The type is found by the
+first bytes only (`detectAttachmentType`: PNG, JPEG, GIF, WebP; SVG, HTML, PDF,
+an empty file and the rest are `file` / `application/octet-stream`), the
+pixel size by the file's header without decoding it (`readImageDimensions`, the
+first 1 MiB is kept), the name is cleaned (`sanitizeAttachmentName`: NFC,
+controls and bidi marks out, `/` and `\` become `_`, dots and spaces at the
+edges out, 255 bytes). Limits (`AttachmentLimit`): file 25 MiB; picture 10 MiB
+(a picture past it stops the upload at once), 40 megapixels and 16 384 px a
+side; 100 attachments and 200 MiB per document; 2 GiB per document owner over
+all their documents in any state; counted under
+`pg_advisory_xact_lock(hashtextextended('attachments:<documentId>', 0))`, then
+the owner's `attachments-owner:<ownerId>`, after the body is already in the
+temporary file; the rename runs inside the transaction before the commit. The
+order of refusals is access (404, 403), the write limiter (429, 30 a minute per
+user by `TokenBucket`, `Retry-After: 2`, uploads, copies and deletes), 411, 413
+by `Content-Length`, the name, the body, then 409, then the disk. A refusal
+with a code answers `{ code, message }` (`AttachmentErrorCode`: 413
+`file-too-large`, `image-too-large`; 422 `invalid-name`, `invalid-image`,
+`image-dimensions`; 409 `document-limit`, `owner-quota`; 503
+`storage-unavailable`) and removes the temporary file; 401, 403, 404, 411, 429
+and 400 have no code. `Bun.serve`'s `maxRequestBodySize` is the file limit plus
+1 MiB (the default was 128 MiB), so a file just over 25 MiB still gets the coded
+413. Logs hold ids, sizes and codes, never a name or content. A crash between
+the rename and the commit leaves a file with no row, which ticket 06's sweeper
+collects.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

@@ -1,3 +1,4 @@
+import { AttachmentLimit } from "@shared/index";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import {
   collaborationRooms,
@@ -67,5 +68,9 @@ Reflect.set(globalThis, NOTIFICATION_PURGER_KEY, notificationPurger);
 export default {
   fetch: serverApp.app.fetch,
   port: serverApp.port,
+  // Bun's default is 128 MiB. The largest body any route takes is a file
+  // (ADR-0022, decision 8); the megabyte of slack lets a file just over the
+  // limit reach the route, which answers 413 `file-too-large` with its code.
+  maxRequestBodySize: AttachmentLimit.FILE_MAX_BYTES + 1024 * 1024,
   websocket: collaborationWebsocket,
 };

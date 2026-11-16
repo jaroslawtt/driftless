@@ -13,6 +13,9 @@ out/
 .env.*
 !.env.example
 
+# Attachment files of the dev backend (ADR-0022)
+backend/.data/
+
 # Logs
 *.log
 npm-debug.log*
