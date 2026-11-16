@@ -1,5 +1,6 @@
 import {
   DocumentAccess,
+  DocumentRole,
   type DocumentRoleValue,
   SpaceErrorCode,
   type SpaceDto,
@@ -13,9 +14,14 @@ import {
 } from "@shared/index";
 import { z } from "zod";
 import { SpaceError } from "./libs/exceptions/exceptions";
+import {
+  type ISpaceAccessGrantListener,
+  type SpaceAccessGrant,
+} from "./libs/interfaces/interfaces";
 import { type SpaceMemberObject } from "./libs/types/types";
 import { type SpaceAccessService } from "./space-access.service";
 import { type SpaceRepository } from "./space.repository";
+import { notifyDetached } from "~/libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Token } from "~/libs/packages/token/token";
 
@@ -53,6 +59,19 @@ type Constructor = {
   token: Pick<Token, "generate">;
 };
 
+const NO_ACCESS_GRANT_LISTENER: ISpaceAccessGrantListener = {
+  onSpaceAccessGranted: () => {},
+};
+
+// A first join or a higher role (ADR-0021, decision 3.2): the only changes
+// that notify.
+const isGrant = ({
+  previousRole,
+  role,
+}: Pick<SpaceAccessGrant, "previousRole" | "role">): boolean =>
+  previousRole === null ||
+  (previousRole === DocumentRole.VIEWER && role === DocumentRole.EDITOR);
+
 // A member id that is not a UUID names no member; no query is run.
 const memberIdSchema = z.guid();
 
@@ -70,6 +89,9 @@ const toMemberResponse = ({
 // the ADR: the owner's advisory lock (only a create counts under it), then the
 // space's row FOR UPDATE, under which its folders and documents are counted.
 class SpaceService {
+  private accessGrantListener: ISpaceAccessGrantListener =
+    NO_ACCESS_GRANT_LISTENER;
+
   private readonly database: Constructor["database"];
 
   private readonly spaceAccessService: Constructor["spaceAccessService"];
@@ -88,6 +110,13 @@ class SpaceService {
     this.spaceAccessService = spaceAccessService;
     this.spaceRepository = spaceRepository;
     this.token = token;
+  }
+
+  // Called once, by the notifications barrel (ADR-0021, decision 3.2): a
+  // join or a raised role is told after the commit, once per action, never
+  // awaited.
+  public setAccessGrantListener(listener: ISpaceAccessGrantListener): void {
+    this.accessGrantListener = listener;
   }
 
   // The spaces the user owns and those they are a member of; members and
@@ -328,10 +357,18 @@ class SpaceService {
     spaceId: string;
     userId: string;
   }): Promise<SpaceMemberResponseDto> {
-    const { changes, member } = await this.database.transaction(
+    const { changes, member, previousRole } = await this.database.transaction(
       async (executor) => {
         await this.lockOwnedSpace({ id: spaceId, userId }, executor);
 
+        // Under the space's row lock, before the write: no one else changes
+        // the role in between.
+        const previousRole = memberIdSchema.safeParse(memberId).success
+          ? await this.spaceRepository.findMemberRole(
+              { spaceId, userId: memberId },
+              executor,
+            )
+          : null;
         const updated = memberIdSchema.safeParse(memberId).success
           ? await this.spaceRepository.updateMemberRole(
               { role, spaceId, userId: memberId },
@@ -349,11 +386,19 @@ class SpaceService {
             executor,
           ),
           member: updated,
+          previousRole,
         };
       },
     );
 
     this.spaceAccessService.announce(changes);
+    this.notifyGrant({
+      actorId: userId,
+      previousRole,
+      role: member.role,
+      spaceId,
+      userId: memberId,
+    });
 
     return toMemberResponse(member);
   }
@@ -414,7 +459,7 @@ class SpaceService {
       return { spaceId: link.spaceId, access: DocumentAccess.OWNER };
     }
 
-    const { changes, role } = await this.database.transaction(
+    const { changes, held, role } = await this.database.transaction(
       async (executor) => {
         // The link may have been reset or removed since the first read.
         const locked = await this.spaceRepository.findLinkSpace(
@@ -454,14 +499,30 @@ class SpaceService {
                   { spaceId: locked.spaceId, userId },
                   executor,
                 ),
+          held,
           role: now,
         };
       },
     );
 
     this.spaceAccessService.announce(changes);
+    this.notifyGrant({
+      actorId: link.ownerId,
+      previousRole: held,
+      role,
+      spaceId: link.spaceId,
+      userId,
+    });
 
     return { spaceId: link.spaceId, access: role };
+  }
+
+  private notifyGrant(grant: SpaceAccessGrant): void {
+    if (!isGrant(grant)) return;
+
+    notifyDetached("Telling a space access grant failed", () =>
+      this.accessGrantListener.onSpaceAccessGranted(grant),
+    );
   }
 
   // The space for the owner alone: a member is refused, anyone else gets

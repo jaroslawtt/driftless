@@ -131,13 +131,19 @@ class DocumentSharingRepository {
   // member (ADR-0020, decision 1). The role of the space is kept: the
   // effective `role` is the higher of the two sources, so a member of the
   // space who is made a viewer here and an editor there stays an editor.
+  // `previousRole` is the effective role before the statement, read with
+  // `old.role` in the same one (ADR-0021, decision 3.1), so a change of the
+  // direct role that leaves the effective one is no raise.
   public async updateMemberRole({
     documentId,
     role,
     userId,
   }: Member & {
     role: DocumentRoleValue;
-  }): Promise<DocumentMemberObject | null> {
+  }): Promise<{
+    member: DocumentMemberObject;
+    previousRole: DocumentRoleValue;
+  } | null> {
     const [row] = await this.client
       .update(documentMemberModel)
       .set({
@@ -152,7 +158,10 @@ class DocumentSharingRepository {
           eq(userModel.id, documentMemberModel.userId),
         ),
       )
-      .returning({ userId: documentMemberModel.userId });
+      .returning({
+        userId: documentMemberModel.userId,
+        previousRole: sql<DocumentRoleValue>`old.role`,
+      });
 
     if (row === undefined) {
       return null;
@@ -165,7 +174,9 @@ class DocumentSharingRepository {
       ),
     );
 
-    return member ?? null;
+    return member === undefined
+      ? null
+      : { member, previousRole: row.previousRole };
   }
 
   // Clears the member's direct role (ADR-0020, decision 1). A member of the
@@ -209,6 +220,11 @@ class DocumentSharingRepository {
   // lowers a role. Returns null and writes nothing when no link has the
   // token, the user owns the document or it is in Trash (ADR-0011,
   // decision 3: its link opens nothing until it is restored).
+  // `previousRole` is the effective role before the statement (null for a new
+  // member) and `ownerId` the document's owner, both from the same statement
+  // (ADR-0021, decision 3.1): `old.role` of the RETURNING clause, and the
+  // locked document's owner through a subselect (a CTE column is not in scope
+  // of an INSERT's RETURNING otherwise).
   public async join({
     token,
     userId,
@@ -216,15 +232,22 @@ class DocumentSharingRepository {
     token: string;
     userId: string;
   }): Promise<
-    (Pick<Member, "documentId"> & { role: DocumentRoleValue }) | null
+    | (Pick<Member, "documentId"> & {
+        ownerId: string;
+        previousRole: DocumentRoleValue | null;
+        role: DocumentRoleValue;
+      })
+    | null
   > {
     const rows = await this.client.execute<{
       documentId: string;
+      ownerId: string;
+      previousRole: DocumentRoleValue | null;
       role: DocumentRoleValue;
     }>(sql`
       with locked_document as materialized (
         select ${documentModel.id} as id, ${documentModel.lastHistorySequence} as sequence,
-          ${documentShareLinkModel.role} as role
+          ${documentShareLinkModel.role} as role, ${documentModel.ownerId} as owner_id
         from ${documentModel}
         inner join ${documentShareLinkModel} on ${documentModel.id} = ${documentShareLinkModel.documentId}
         where ${documentShareLinkModel.token} = ${token}
@@ -247,7 +270,8 @@ class DocumentSharingRepository {
           then ${DocumentRole.EDITOR}
           else ${DocumentRole.VIEWER}
         end
-      returning document_id as "documentId", role
+      returning document_id as "documentId", old.role as "previousRole", role,
+        (select owner_id from locked_document) as "ownerId"
     `);
 
     return rows[0] ?? null;

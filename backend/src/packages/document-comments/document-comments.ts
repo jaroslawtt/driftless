@@ -16,5 +16,7 @@ export { documentCommentController, documentCommentService };
 export { DocumentCommentError } from "./libs/exceptions/exceptions";
 export {
   type DocumentCommentChange,
+  type DocumentCommentWrite,
   type IDocumentCommentListener,
+  type IDocumentCommentWriteListener,
 } from "./libs/interfaces/interfaces";

@@ -14,13 +14,17 @@ import { DocumentCommentThreadEntity } from "./document-comment.entity";
 import { type DocumentCommentRepository } from "./document-comment.repository";
 import { DocumentCommentError } from "./libs/exceptions/exceptions";
 import { decodeAnchorPosition } from "./libs/helpers/helpers";
-import { type IDocumentCommentListener } from "./libs/interfaces/interfaces";
+import {
+  type DocumentCommentWrite,
+  type IDocumentCommentListener,
+  type IDocumentCommentWriteListener,
+} from "./libs/interfaces/interfaces";
 import {
   type CommentAccess,
   type CommentWithAuthor,
   type ThreadWithPeople,
 } from "./libs/types/types";
-import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import { notifyDetached, toSafeLogEntry } from "~/libs/helpers/helpers";
 import { TokenBucket } from "~/libs/packages/token-bucket/token-bucket";
 
 type Actor = { documentId: string; userId: string };
@@ -35,6 +39,9 @@ type Written = {
   created: boolean;
   // The thread's change to announce, when this call wrote anything.
   change: { deleted: boolean; version: number } | null;
+  // The comment this call wrote or edited, for the write listener; null for
+  // a repeat and for the writes that touch no comment text.
+  comment: Pick<DocumentCommentWrite, "commentId" | "kind"> | null;
 };
 
 const requireDetail = (written: Written): DocumentCommentThreadDetailDto => {
@@ -54,6 +61,9 @@ const RETRY_AFTER_SECONDS = Math.ceil(
 const NO_LISTENER: IDocumentCommentListener = {
   onCommentThreadChanged: () => {},
 };
+const NO_WRITE_LISTENER: IDocumentCommentWriteListener = {
+  onCommentWritten: () => {},
+};
 
 class DocumentCommentService {
   public static readonly retryAfterSeconds = RETRY_AFTER_SECONDS;
@@ -71,6 +81,8 @@ class DocumentCommentService {
 
   private sweptAt: number;
 
+  private writeListener: IDocumentCommentWriteListener = NO_WRITE_LISTENER;
+
   public constructor({ now = Date.now, repository }: Constructor) {
     this.now = now;
     this.repository = repository;
@@ -80,6 +92,13 @@ class DocumentCommentService {
   // Called once, by the collaboration barrel (ADR-0019, decision 3).
   public setChangeListener(listener: IDocumentCommentListener): void {
     this.listener = listener;
+  }
+
+  // Called once, by the notifications barrel (ADR-0021, decision 3.3): a
+  // written comment is told after the commit, never awaited. The room
+  // registry keeps `setChangeListener`.
+  public setWriteListener(listener: IDocumentCommentWriteListener): void {
+    this.writeListener = listener;
   }
 
   public async list({
@@ -187,7 +206,7 @@ class DocumentCommentService {
             );
           }
 
-          return { detail, created: false, change: null };
+          return { detail, created: false, change: null, comment: null };
         }
 
         if (payload.generation !== access.generation) {
@@ -216,7 +235,7 @@ class DocumentCommentService {
           requestId: payload.requestId,
         });
 
-        await repository.insertComment({
+        const commentId = await repository.insertComment({
           authorId: userId,
           body: payload.body,
           requestId: payload.requestId,
@@ -231,10 +250,17 @@ class DocumentCommentService {
           detail: await this.detail(thread, repository),
           created: true,
           change: { deleted: false, version: thread.thread.version },
+          comment: { commentId, kind: "thread" },
         };
       },
     );
 
+    this.notifyWritten({
+      authorId: userId,
+      documentId,
+      threadId: requireDetail(written).id,
+      written,
+    });
     await this.announce({
       documentId,
       threadId: requireDetail(written).id,
@@ -271,7 +297,7 @@ class DocumentCommentService {
             );
           }
 
-          return { created: false, change: null, thread };
+          return { created: false, change: null, comment: null, thread };
         }
 
         if (thread.thread.status === DocumentCommentStatus.RESOLVED) {
@@ -289,7 +315,7 @@ class DocumentCommentService {
           );
         }
 
-        await repository.insertComment({
+        const commentId = await repository.insertComment({
           authorId: userId,
           body: payload.body,
           requestId: payload.requestId,
@@ -302,11 +328,13 @@ class DocumentCommentService {
             deleted: false,
             version: await repository.touchThread(threadId),
           },
+          comment: { commentId, kind: "reply" },
           thread,
         };
       },
     );
 
+    this.notifyWritten({ authorId: userId, documentId, threadId, written });
     await this.announce({ documentId, threadId, written });
 
     return { created: written.created, detail: requireDetail(written) };
@@ -346,11 +374,13 @@ class DocumentCommentService {
             deleted: false,
             version: await repository.touchThread(threadId),
           },
+          comment: { commentId, kind: "edit" },
           thread,
         };
       },
     );
 
+    this.notifyWritten({ authorId: userId, documentId, threadId, written });
     await this.announce({ documentId, threadId, written });
 
     return requireDetail(written);
@@ -495,6 +525,7 @@ class DocumentCommentService {
       thread: ThreadWithPeople;
     }) => Promise<
       Pick<Written, "change" | "created"> & {
+        comment?: Written["comment"];
         thread: ThreadWithPeople;
       }
     >,
@@ -524,6 +555,7 @@ class DocumentCommentService {
             : await this.detail(current ?? thread, repository),
           created: result.created,
           change: result.change,
+          comment: result.comment ?? null,
         };
       },
     );
@@ -546,6 +578,35 @@ class DocumentCommentService {
       firstComment: first,
       comments,
     }).toDetail();
+  }
+
+  // After the commit, not awaited (ADR-0021, decision 2): the answer neither
+  // waits for the notifications nor changes with them.
+  private notifyWritten({
+    authorId,
+    documentId,
+    threadId,
+    written,
+  }: {
+    authorId: string;
+    documentId: string;
+    threadId: string;
+    written: Written;
+  }): void {
+    if (written.comment === null) return;
+
+    const { commentId, kind } = written.comment;
+
+    notifyDetached("Telling a comment write failed", () =>
+      this.writeListener.onCommentWritten({
+        addedMentionIds: [],
+        authorId,
+        commentId,
+        documentId,
+        kind,
+        threadId,
+      }),
+    );
   }
 
   // After the commit: a failing listener never changes the answer.

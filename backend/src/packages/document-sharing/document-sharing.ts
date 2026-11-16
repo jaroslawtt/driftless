@@ -33,5 +33,7 @@ export {
 } from "./libs/exceptions/exceptions";
 export {
   type DocumentAccessChange,
+  type DocumentAccessGrant,
+  type IDocumentAccessGrantListener,
   type IDocumentAccessListener,
 } from "./libs/interfaces/interfaces";

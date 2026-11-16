@@ -379,10 +379,16 @@ class DocumentCommentRepository {
       typeof comments.$inferInsert,
       "authorId" | "body" | "requestId" | "threadId"
     >,
-  ): Promise<void> {
-    await this.client
+  ): Promise<string> {
+    const [row] = await this.client
       .insert(comments)
-      .values({ ...values, createdAt: sql`clock_timestamp()` });
+      .values({ ...values, createdAt: sql`clock_timestamp()` })
+      .returning({ id: comments.id });
+
+    if (row === undefined)
+      throw new Error("Inserting a comment returned no row");
+
+    return row.id;
   }
 
   public async updateCommentBody({

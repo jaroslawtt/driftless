@@ -1,5 +1,6 @@
 import {
   DocumentAccess,
+  DocumentRole,
   type DocumentMemberResponseDto,
   type DocumentRoleValue,
   type DocumentSharingResponseDto,
@@ -12,8 +13,13 @@ import {
   DocumentMemberNotFoundError,
   ShareLinkNotFoundError,
 } from "./libs/exceptions/exceptions";
-import { type IDocumentAccessListener } from "./libs/interfaces/interfaces";
+import {
+  type DocumentAccessGrant,
+  type IDocumentAccessGrantListener,
+  type IDocumentAccessListener,
+} from "./libs/interfaces/interfaces";
 import { type DocumentMemberObject } from "./libs/types/types";
+import { notifyDetached } from "~/libs/helpers/helpers";
 import { type Token } from "~/libs/packages/token/token";
 import { type DocumentRepository } from "~/packages/documents/document.repository";
 import {
@@ -54,6 +60,22 @@ const NO_ACCESS_LISTENER: IDocumentAccessListener = {
   onRoleChanged: () => {},
 };
 
+const NO_ACCESS_GRANT_LISTENER: IDocumentAccessGrantListener = {
+  onDocumentAccessGranted: () => {},
+};
+
+// A first access or a higher effective role (ADR-0021, decision 3.1): the
+// only changes that notify. A lowered, an unchanged role and a removal do not.
+const isGrant = ({
+  previousRole,
+  role,
+}: {
+  previousRole: DocumentRoleValue | null;
+  role: DocumentRoleValue;
+}): boolean =>
+  previousRole === null ||
+  (previousRole === DocumentRole.VIEWER && role === DocumentRole.EDITOR);
+
 // A member id that is not a UUID names no member; the query is not run.
 const memberIdSchema = z.guid();
 
@@ -78,6 +100,9 @@ const toMemberResponse = ({
 // document rejects with DocumentNotFoundError, a member with
 // DocumentForbiddenError.
 class DocumentSharingService {
+  private accessGrantListener: IDocumentAccessGrantListener =
+    NO_ACCESS_GRANT_LISTENER;
+
   private accessListener: IDocumentAccessListener = NO_ACCESS_LISTENER;
 
   private readonly documentRepository: Constructor["documentRepository"];
@@ -102,6 +127,12 @@ class DocumentSharingService {
   // collaboration.
   public setAccessListener(listener: IDocumentAccessListener): void {
     this.accessListener = listener;
+  }
+
+  // Called once, by the notifications barrel (ADR-0021, decision 3.1): a
+  // first access or a raised role is told after the commit, never awaited.
+  public setAccessGrantListener(listener: IDocumentAccessGrantListener): void {
+    this.accessGrantListener = listener;
   }
 
   public async find(owned: OwnedDocument): Promise<DocumentSharingResponseDto> {
@@ -167,7 +198,7 @@ class DocumentSharingService {
   }): Promise<DocumentMemberResponseDto> {
     await this.assertOwner(owned);
 
-    const member = memberIdSchema.safeParse(memberId).success
+    const updated = memberIdSchema.safeParse(memberId).success
       ? await this.documentSharingRepository.updateMemberRole({
           documentId: owned.documentId,
           role,
@@ -175,12 +206,21 @@ class DocumentSharingService {
         })
       : null;
 
-    if (member === null) {
+    if (updated === null) {
       throw new DocumentMemberNotFoundError();
     }
 
+    const { member, previousRole } = updated;
+
     this.accessListener.onRoleChanged({
       documentId: owned.documentId,
+      role: member.role,
+      userId: memberId,
+    });
+    this.notifyGrant({
+      documentId: owned.documentId,
+      actorId: owned.userId,
+      previousRole,
       role: member.role,
       userId: memberId,
     });
@@ -247,6 +287,13 @@ class DocumentSharingService {
         role: joined.role,
         userId,
       });
+      this.notifyGrant({
+        documentId: joined.documentId,
+        actorId: joined.ownerId,
+        previousRole: joined.previousRole,
+        role: joined.role,
+        userId,
+      });
 
       return { documentId: joined.documentId, access: joined.role };
     }
@@ -260,6 +307,14 @@ class DocumentSharingService {
     }
 
     return { documentId: link.documentId, access: DocumentAccess.OWNER };
+  }
+
+  private notifyGrant(grant: DocumentAccessGrant): void {
+    if (!isGrant(grant)) return;
+
+    notifyDetached("Telling a document access grant failed", () =>
+      this.accessGrantListener.onDocumentAccessGranted(grant),
+    );
   }
 
   private async assertOwner({

@@ -15,6 +15,8 @@ const documentVersionController = new DocumentVersionController({
 export { documentVersionController, documentVersionService };
 export { ensureDocumentBaseline } from "./libs/helpers/helpers";
 export {
+  type DocumentRestore,
+  type IDocumentRestoreListener,
   type IRestoreCoordinator,
   type RestoreExclusiveAccess,
   type RestoreRoomState,
