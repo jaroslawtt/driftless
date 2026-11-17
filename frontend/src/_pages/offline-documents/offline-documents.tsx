@@ -1,7 +1,12 @@
 "use client";
 import { type FC, type ReactNode, useEffect, useMemo, useState } from "react";
 import { OfflineDocumentTile } from "./libs/components/offline-document-tile";
-import { getOfflineListItems } from "./libs/helpers/helpers";
+import { OfflineDraftTile } from "./libs/components/offline-draft-tile";
+import {
+  type PendingDraft,
+  getOfflineListItems,
+  getPendingDrafts,
+} from "./libs/helpers/helpers";
 import { LocalChangesProvider } from "~/_pages/documents/libs/components/local-changes-provider/local-changes-provider";
 import {
   DOCUMENT_EDITED_GROUP_LABELS,
@@ -9,7 +14,8 @@ import {
 } from "~/_pages/documents/libs/constants/constants";
 import { type DocumentListItem } from "~/_pages/documents/libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
-import { getNameParts } from "~/libs/helpers/helpers";
+import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
+import { readPendingDrafts } from "~/libs/packages/local-copies/local-copies";
 import {
   listOfflineSnapshots,
   readOfflineSessionUser,
@@ -19,7 +25,15 @@ type OfflineDocumentsState =
   | { status: "loading" }
   | { status: "expired" }
   | { status: "none" }
-  | { status: "found"; userId: string; items: DocumentListItem[] };
+  | {
+      status: "found";
+      userId: string;
+      items: DocumentListItem[];
+      drafts: PendingDraft[];
+      // The address of a fresh draft, made after mount (never in the first
+      // render, which must be the shell's own).
+      newDraftPath: string;
+    };
 
 const NOT_AVAILABLE = "Not available offline";
 
@@ -76,12 +90,17 @@ const OfflineDocuments: FC = () => {
         return { status: "none" };
       }
 
-      const snapshots = await listOfflineSnapshots(session.userId);
+      const [snapshots, drafts] = await Promise.all([
+        listOfflineSnapshots(session.userId),
+        readPendingDrafts(session.userId),
+      ]);
 
       return {
         status: "found",
         userId: session.userId,
         items: getOfflineListItems(snapshots ?? [], new Date()),
+        drafts: getPendingDrafts(drafts ?? []),
+        newDraftPath: getNewDocumentPath(crypto.randomUUID()),
       };
     };
 
@@ -131,7 +150,10 @@ const OfflineDocuments: FC = () => {
     );
   }
 
-  if (state.status === "none" || state.items.length === 0) {
+  if (
+    state.status === "none" ||
+    (state.items.length === 0 && state.drafts.length === 0)
+  ) {
     return (
       <Message title="Open the app online once to use it offline">
         Documents you open while connected are saved on this device and show up
@@ -140,7 +162,7 @@ const OfflineDocuments: FC = () => {
     );
   }
 
-  const { userId, items } = state;
+  const { userId, items, drafts, newDraftPath } = state;
 
   return (
     <LocalChangesProvider userId={userId}>
@@ -162,9 +184,29 @@ const OfflineDocuments: FC = () => {
             <DisabledControl>Sort</DisabledControl>
             <DisabledControl>Archive</DisabledControl>
             <DisabledControl>Trash</DisabledControl>
-            <DisabledControl>New document</DisabledControl>
+            <a
+              href={newDraftPath}
+              className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium"
+            >
+              New document
+            </a>
           </div>
         </header>
+        {drafts.length > 0 && (
+          <section aria-labelledby="offline-drafts">
+            <h2
+              id="offline-drafts"
+              className="mb-3 text-sm font-medium text-foreground-600"
+            >
+              Waiting to be created
+            </h2>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-4">
+              {drafts.map((draft) => (
+                <OfflineDraftTile key={draft.draftId} draft={draft} />
+              ))}
+            </ul>
+          </section>
+        )}
         {groups.map(({ group, items: groupItems }) => (
           <section key={group} aria-labelledby={`offline-${group}`}>
             <h2

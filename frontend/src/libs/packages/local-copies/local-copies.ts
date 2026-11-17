@@ -19,6 +19,7 @@ export {
   listenForLocalCopyChanges,
   readDocumentIdsWithLocalCopies,
   readLastUser,
+  readPendingDrafts,
   refreshLastUser,
   writeLastUser,
 } from "./local-copies.package";

@@ -54,6 +54,8 @@ let lastRevision = 0;
 // orders them. It starts from the clock in microseconds, so a record made
 // again under the same key never repeats a revision an earlier one had
 // (that would take more than 1000 writes a millisecond).
+const DRAFT_KEY_PREFIX = "draft:";
+
 const getNextRevision = (): number => {
   lastRevision = Math.max(Date.now() * 1000, lastRevision + 1);
 
@@ -742,6 +744,41 @@ const readDocumentIdsWithLocalCopies = (
   );
 };
 
+// The ids of the user's drafts whose record says `pendingCreate` (ADR-0023,
+// decision 9): `draft:<id>` heads only. Null when the store cannot be read.
+const readPendingDraftIds = (userId: string): Promise<null | Set<string>> => {
+  let heads: unknown[] = [];
+
+  return guard<null | Set<string>>(null, () =>
+    transactStores(
+      [COPIES_STORE],
+      "readonly",
+      (transaction) => {
+        const request = transaction
+          .objectStore(COPIES_STORE)
+          .index(USER_INDEX)
+          .getAll(userId);
+
+        request.onsuccess = (): void => {
+          heads = request.result;
+        };
+      },
+      () =>
+        new Set(
+          heads.flatMap((value) => {
+            const head = readHead(value);
+
+            return head?.userId === userId &&
+              head.documentKey.startsWith(DRAFT_KEY_PREFIX) &&
+              head.draft?.pendingCreate === true
+              ? [head.documentKey.slice(DRAFT_KEY_PREFIX.length)]
+              : [];
+          }),
+        ),
+    ),
+  );
+};
+
 // Sign out (ADR-0014, decision 7), in one transaction: every head and
 // update of the user, whatever page wrote them, and the last signed-in user
 // while it names this one. Another user's records stay. False when the
@@ -876,6 +913,7 @@ export {
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  readPendingDraftIds,
   refreshLastUser,
   writeLastUser,
 };

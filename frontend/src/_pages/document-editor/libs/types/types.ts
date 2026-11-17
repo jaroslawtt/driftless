@@ -32,7 +32,9 @@ type DocumentInsertItem = (typeof DOCUMENT_INSERT_ITEMS)[number];
 // and the draft is not created (ticket offline-resilience/02). signed-out:
 // the page's user signed out in this browser, which deleted the draft's
 // local copy; nothing more is created or written (ticket
-// offline-resilience/04).
+// offline-resilience/04). waiting: there is no network, so nothing is sent;
+// the draft's copy is marked pendingCreate and the create goes out when the
+// network returns (ADR-0023, decision 9; ticket offline-first/06).
 type DraftSaveStatus =
   | "error"
   | "idle"
@@ -40,7 +42,8 @@ type DraftSaveStatus =
   | "saving"
   | "session-changed"
   | "signed-out"
-  | "too-large";
+  | "too-large"
+  | "waiting";
 
 // Where "Save as a copy" of a page's local copy stands (ADR-0014, decision
 // 6): idle until pressed; saving while the copy is read, checked and

@@ -2277,6 +2277,165 @@ describe("DocumentSaveProvider: копия черновика", () => {
 
     await waitUntil(() => !dispatchBeforeUnload(), "запись копии");
   });
+
+  // Создание без сети (ADR-0023, решение 9; тикет offline-first/06).
+  describe("без сети", () => {
+    const setOnline = (value: boolean): void => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("правка без сети: создание не вызывается, статус «Will be created…», запись с pendingCreate", async () => {
+      setOnline(false);
+      renderDraft();
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+
+      expect(documentCreateAction).not.toHaveBeenCalled();
+      expect(screen.queryByText("Couldn't save")).toBeNull();
+
+      await waitUntil(
+        async () => (await readDraftCopies()).length > 0,
+        "запись копии",
+      );
+
+      const [copy] = await readDraftCopies();
+
+      expect(copy?.draft).toEqual({
+        draftKey: DRAFT_ID,
+        hasUncertainCreate: false,
+        draftClientId: getPage().yDocument.clientID,
+        pendingCreate: true,
+      });
+      expect(getCopyText(copy)).toBe("Hello");
+      // Запись на диске: закрытие вкладки не спрашивает.
+      await waitUntil(() => !dispatchBeforeUnload(), "запись копии");
+    });
+
+    it("перезагрузка без сети: черновик на месте, всё ещё ждёт, создание не вызывается", async () => {
+      setOnline(false);
+
+      const { unmount } = renderDraft();
+
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+      await waitUntil(
+        async () => (await readDraftCopies()).length > 0,
+        "запись копии",
+      );
+      unmount();
+      cleanup();
+      renderDraft();
+      await waitForDraft();
+      await waitForText("Will be created when you're back online");
+
+      expect(getPage().yDocument.getText("t").toString()).toBe("Hello");
+      expect(documentCreateAction).not.toHaveBeenCalled();
+    });
+
+    it("возврат сети создаёт документ под тем же draftId: 201 — один вызов, флаг pendingCreate снят", async () => {
+      setOnline(false);
+      renderDraft();
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+
+      vi.mocked(documentCreateAction).mockResolvedValue({
+        ...CREATED,
+        created: true,
+      });
+      setOnline(true);
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await waitForCreateCalls(1);
+      await waitForConnection();
+      await settle();
+
+      expect(getCreateCalls()).toEqual([DRAFT_ID]);
+    });
+
+    it("повтор с тем же draftId после потерянного ответа (200) подключается к тому же документу, второго ключа нет", async () => {
+      setOnline(false);
+      renderDraft();
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+
+      // Ответ первой попытки потерян: создание могло дойти до бэкенда.
+      vi.mocked(documentCreateAction).mockResolvedValueOnce({
+        status: "error",
+        message: "",
+      });
+      setOnline(true);
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await waitForText("Couldn't save");
+      vi.mocked(documentCreateAction).mockResolvedValue({
+        ...CREATED,
+        created: false,
+      });
+      typeInPage("!");
+      await waitForConnection();
+      await settle();
+
+      expect(getCreateCalls()).toEqual([DRAFT_ID, DRAFT_ID]);
+    });
+
+    it("страница со снятой сетью после ошибки создания ждёт сеть, а не «Couldn't save»", async () => {
+      vi.mocked(documentCreateAction).mockImplementation(() => {
+        setOnline(false);
+
+        return Promise.resolve({ status: "error", message: "" });
+      });
+      renderDraft();
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+
+      expect(screen.queryByText("Couldn't save")).toBeNull();
+    });
+
+    it("offlineDraft: действие не вызывается даже при navigator.onLine, возврат сети перезагружает страницу", async () => {
+      render(
+        <DocumentSaveProvider
+          document={null}
+          access="owner"
+          user={USER}
+          draftId={DRAFT_ID}
+          offlineDraft
+        >
+          <Probe />
+          <SaveStatus />
+        </DocumentSaveProvider>,
+      );
+      await waitForDraft();
+      typeInPage("Hello");
+      await waitForText("Will be created when you're back online");
+
+      expect(documentCreateAction).not.toHaveBeenCalled();
+
+      await waitUntil(
+        async () => (await readDraftCopies()).length > 0,
+        "запись копии",
+      );
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await waitUntil(
+        () => vi.mocked(reloadPage).mock.calls.length > 0,
+        "перезагрузка",
+      );
+
+      expect(documentCreateAction).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // «Save as a copy» (ADR-0014, решение 6; тикет offline-resilience/03): копия

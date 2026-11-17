@@ -3305,6 +3305,34 @@ the options menu; the sidebar, its Recent list and the notifications bell are
 not drawn, comments are disabled, and an image or file draws "File unavailable"
 and uploads are refused with the offline message (ADR-0022).
 
+Creating a document with no network (ADR-0023, decisions 1, 2, 9 and 10; ticket
+offline-first/06; `frontend/src/_pages/offline-draft/`). The service worker serves
+the offline shell on `/documents/new` too; after mount `app/offline-shell/page.tsx`
+reads the address (`isOfflineDraftPath`) and draws `OfflineDraft`, whose first render
+is the shell's own. The session marker says who the user is (`expired`: "Sign in to
+continue", `missing`: "Open the app online once…"); the draft id is the address's
+`?draft=` when it is a UUID, else a new one that `NewDocumentWorkspace` puts into the
+address. The editor is the online draft's `NewDocumentWorkspace` in
+`DocumentSaveProvider` with `offlineDraft`: no server action, ticket or
+`documentCreateAction`. `create` sends nothing while `offlineDraft` is set or
+`navigator.onLine` is false (and a create that failed with the network gone waits too):
+the draft's local copy (`draft:<id>`) gets `draft.pendingCreate: true` (`setDraft`, an
+optional head field, no database version change; the next real POST writes the copy
+without it), and the draft status is `waiting`, "Will be created when you're back
+online", shown as progress, not as "Couldn't save". `hasUncertainCreate` keeps its own
+meaning (a POST may have reached the backend). `beforeunload` stays quiet while the
+record is written, as for any draft. When the network returns, the shell page waits for
+the copy's write and reloads, so the online `/documents/new?draft=<id>` page restores
+the draft from its copy and creates it at once under the same key; an online page that
+lost and regained the network creates on the `online` event. `POST /documents` is
+idempotent by `draftId`: a repeat after a lost answer is a 200 with the same document,
+never a second one. The offline list enables "New document" (a plain `<a>` to
+`/documents/new?draft=<fresh uuid>`, made after mount) and shows the user's pending
+drafts (`readPendingDrafts`) as tiles "Not created yet" under "Waiting to be created".
+A draft has no offline snapshot, so snapshot eviction cannot touch it. Sign out and
+`session-changed` behave as for a draft online. An open offline *document* page that
+gets the network back is ticket 07's.
+
 The Documents list with no network (ADR-0023, decision 6; ticket
 offline-first/04; `frontend/src/_pages/offline-documents/`). The same shell serves
 `/` (any query): after mount `app/offline-shell/page.tsx` reads the address
