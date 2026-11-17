@@ -157,7 +157,7 @@ class AccountService {
 
   // Sets the caller's full name (already trimmed and checked by the shared
   // schema) and answers the account. Every live read (comment authors,
-  // notification actors, document owners, members in Share) shows it at
+  // notification actors, document and space owners) shows it at
   // once; presence takes it from the next collaboration ticket, so no
   // connection is closed for it (ADR-0024, decision 14). Rejects with
   // RateLimitedError (the profile bucket).
