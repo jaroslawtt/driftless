@@ -1,6 +1,7 @@
-import { type Metadata } from "next";
+import { type Metadata, type Viewport } from "next";
 import { Geist_Mono, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { type FC, type PropsWithChildren } from "react";
+import { ServiceWorkerRegistration } from "~/libs/components/service-worker-registration/service-worker-registration";
 import { Toaster } from "~/libs/components/ui/ui";
 
 import "./globals.css";
@@ -35,7 +36,19 @@ const geistMono = Geist_Mono({
 const metadata = {
   title: "Syncpad",
   description: "Collaborative notes that stay in sync.",
+  icons: {
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+  },
 } satisfies Metadata;
+
+// The light theme's page colour: the installed window's title bar.
+const viewport = {
+  themeColor: "#ffffff",
+} satisfies Viewport;
 
 type Properties = PropsWithChildren;
 
@@ -48,10 +61,11 @@ const RootLayout: FC<Properties> = ({ children }) => {
       <body>
         {children}
         <Toaster position="bottom-right" />
+        <ServiceWorkerRegistration />
       </body>
     </html>
   );
 };
 
-export { metadata };
+export { metadata, viewport };
 export default RootLayout;
