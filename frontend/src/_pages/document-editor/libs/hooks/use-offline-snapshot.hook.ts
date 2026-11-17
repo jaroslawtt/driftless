@@ -15,6 +15,7 @@ import {
   type CollaborationConnectionState,
   type OfflineDocumentInfo,
 } from "../types/types";
+import { readDocumentIdsWithLocalCopies } from "~/libs/packages/local-copies/local-copies";
 import {
   createOfflineSnapshotWriter,
   isOfflineStorageAvailable,
@@ -22,9 +23,8 @@ import {
   requestPersistentStorage,
   saveOfflineSnapshot,
 } from "~/libs/packages/offline-snapshots/offline-snapshots";
-import { readDocumentIdsWithLocalCopies } from "~/libs/packages/local-copies/local-copies";
 
-type Parameters_ = {
+type OfflineSnapshotHookOptions = {
   userId: string;
   // null on a draft before its first edit created the document.
   documentId: null | string;
@@ -65,7 +65,7 @@ const useOfflineSnapshot = ({
   generation,
   info,
   connection: { isSynced, status },
-}: Parameters_): void => {
+}: OfflineSnapshotHookOptions): void => {
   // The latest values, read at the time of a write without restarting it.
   const latest = useRef({ info, isArchived, access });
 

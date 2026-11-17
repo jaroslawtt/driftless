@@ -1066,8 +1066,7 @@ with a code answers `{ code, message }` (`AttachmentErrorCode`: 413
 `image-dimensions`; 409 `document-limit`, `owner-quota`; 503
 `storage-unavailable`) and removes the temporary file; 401, 403, 404, 411, 429
 and 400 have no code. `Bun.serve`'s `maxRequestBodySize` is the file limit plus
-1 MiB (the default was 128 MiB), so a file just over 25 MiB still gets the coded
-413. Logs hold ids, sizes and codes, never a name or content. A crash between
+1 MiB (the default was 128 MiB), so a file just over 25 MiB still gets the coded 413. Logs hold ids, sizes and codes, never a name or content. A crash between
 the rename and the commit leaves a file with no row, which the sweeper
 ("Attachments lifecycle" below) collects.
 
@@ -1100,6 +1099,7 @@ ENOENT), and a run takes
 transaction of its own that holds no row, so a second process skips its run.
 Three passes, each in steps that an error does not end (the error is logged and
 the rest go on; `AttachmentSweepRule`: batch 100, interval 1 hour):
+
 1. rows **older than 7 days** that the current `documents.content` and the
    `content` of **every stored version** (`document_versions`, which also holds
    what an unexpired restore reservation protects) do not name: in batches of
@@ -1114,19 +1114,19 @@ the rest go on; `AttachmentSweepRule`: batch 100, interval 1 hour):
    failed delete), checked in batches by `storage_key`;
 3. files of `<dir>/tmp` (`listTemporary` / `deleteTemporary`, names shaped like
    a key) **older than 1 day**.
-A run reads the content and the versions of a document without a lock on its
-row, so a room's write never waits for it. Tests (`attachment-sweeper.test.ts`)
-keep their files in a temporary directory of their own and run under advisory
-lock **5005004** on a session connection (a test that purges from Trash takes
-5005002 after it), because a run sweeps every old row of the shared
-`driftless_test`; the benchmark takes the same lock. Cost, measured by `pnpm
+   A run reads the content and the versions of a document without a lock on its
+   row, so a room's write never waits for it. Tests (`attachment-sweeper.test.ts`)
+   keep their files in a temporary directory of their own and run under advisory
+   lock **5005004** on a session connection (a test that purges from Trash takes
+   5005002 after it), because a run sweeps every old row of the shared
+   `driftless_test`; the benchmark takes the same lock. Cost, measured by `pnpm
 --filter @driftless/backend bench:document-attachments` (needs
-`TEST_DATABASE_URL` exported; its labelled user is deleted at the end): 5 000
-attachments (8 days old) in 500 documents, half named by their document, one
-document 955 KB whose room writes all the time. A whole run takes 3.97 s
-(2 500 rows and files of pass 1, 500 files of pass 2, 100 temporary files);
-the room's write is median 19.7 ms / p95 45.3 ms alone and median 18.4 ms / p95
-26.5 ms (max 93 ms) during the run, so the run holds up no write.
+   `TEST_DATABASE_URL` exported; its labelled user is deleted at the end): 5 000
+   attachments (8 days old) in 500 documents, half named by their document, one
+   document 955 KB whose room writes all the time. A whole run takes 3.97 s
+   (2 500 rows and files of pass 1, 500 files of pass 2, 100 temporary files);
+   the room's write is median 19.7 ms / p95 45.3 ms alone and median 18.4 ms / p95
+   26.5 ms (max 93 ms) during the run, so the run holds up no write.
 
 The Next bridge for attachments (ADR-0022, decision 2 and its spike; ticket
 attachments/04; `frontend/src/packages/attachments/`,
@@ -3198,6 +3198,74 @@ manifest and the PNG icons were already out). `app/manifest.ts` gives the
 installable app: `Syncpad`, `start_url` and `scope` `/`, `standalone`, white
 theme and background, icons 192 and 512 (`any`) and a 512 `maskable`, with
 `apple-touch-icon.png` and the viewport's `themeColor` in the root layout.
+
+Offline snapshots (ADR-0023, decisions 2, 3, 5 and 6; ticket
+offline-first/03; `frontend/src/libs/packages/offline-snapshots/`). Nothing
+reads them yet (the offline shell and the list are tickets 04 and 05). IndexedDB
+`driftless-offline` v1, its own database beside `driftless-local-copies`: store
+`heads` (key `[userId, documentId]`, index `userId`: everything but the Y.Doc,
+`bytes`, `lastOpenedAt`, `savedAt`), `states` (the `Y.encodeStateAsUpdate` under
+the same key, so eviction and the list read heads only) and `meta` (the switch
+`offlineAvailable:<userId>`, `persistAsked:<userId>`, the session marker's
+copy). A head holds `title`, `excerpt`, `owner { email, fullName } | null`,
+`access`, the dates, `archivedAt`, `trashedAt`, `space`, `generation`,
+`knownClientIds` and `schemaVersion`; what is read back goes through Zod schemas
+(`libs/validation-schemas/`), and a record off them is no snapshot. The package
+never goes to the network and is plain TypeScript (no React); every read and
+write is bounded by `settleWithin` (1.5 s) and answers a value, a failure is one
+`console.warn` per kind. `GET /documents/:id` carries no owner or excerpt: the
+page hands the owner (the user's own for an owner, else the sidebar's recent
+list, else `null`) and the dates as `offlineInfo`; the title and excerpt are read
+from the Y.Doc at write time (`getDocumentTitle` / `getDocumentExcerpt` over the
+repaired, sanitized content). **When it is written**: `useOfflineSnapshot` (in
+`DocumentSaveProvider`, through `createOfflineSnapshotWriter`) writes at the first
+sync, then at most once per `OfflineSnapshotRule.WRITE_INTERVAL` = 10 s while the
+Y.Doc changes, on `visibilitychange` to hidden and `pagehide`, and when the page is
+left; one write in flight, never awaited by the editor; not for a document in
+Trash or a draft with no document id yet. **Budget**: `min(200 MiB, what the user
+holds + half of the free quota)` (`navigator.storage.estimate()`) of summed
+`bytes` per user; one transaction puts the snapshot and evicts the least recently
+opened (`lastOpenedAt`, set only by an opening write) until it fits, never the
+document being written and never one with a record in `local-copies`
+(`readDocumentIdsWithLocalCopies`; a draft awaiting creation has no snapshot yet
+and its record moves under `document:<id>` on create); if it still does not fit the
+transaction aborts (nothing evicted for nothing), the result is `no-room` and one
+warning says so. `navigator.storage.persist()` is asked once per user after the
+first written snapshot and when the switch is turned on. **Reading**
+(`listOfflineSnapshots`, `readOfflineSnapshot`) first runs `checkOfflineSession`;
+another user's snapshot is never found, and a snapshot of another
+`getDocumentSchemaVersion()` is listed as `isOutdated` and read as `outdated`
+(head only, no Y.Doc; `ACCEPTED_PREVIOUS_SCHEMA_VERSIONS` is not used here,
+ADR-0023, decision 7). **Deleting**: a 404 of the document page
+(`AbandonedLocalCopy` on `not-found.tsx`) and the final statuses `access-revoked`,
+`deleted` and `unavailable` (a ticket refused with 404) delete that snapshot;
+"Make available offline" in the user menu (`DropdownMenuCheckboxItem`, on unless
+turned off, `meta`) erases the user's snapshots in the same transaction when turned
+off and makes later writes answer `disabled`; Sign out (`SignOutForm`) and the end
+of the session erase them too (local copies stay on expiry, Sign out's own
+deletion of them is as before). **The session marker** (decision 5): the
+non-httpOnly cookie `session-expires` (the end in milliseconds, nothing else,
+`Path=/`, `SameSite=Lax`, `Secure` outside development) is set by `startSession`
+and deleted wherever `session` is, only in `libs/packages/session/`. Sign-in and
+sign-up copy it into `meta.sessionMarker { userId, expiresAt, highWaterAt }`
+(`recordSessionMarker`); every page with `UserMenu` makes sure of it
+(`ensureSessionMarker`, `libs/helpers/`, imported from its own file): without the
+cookie (a session opened before the epic) it `POST`s `/api/session/expiry`
+(`postSessionExpiryResponse`, `packages/users/api/`: `refreshSessionExpiryMarker`
+asks `GET /auth/me`, whose answer now carries `session: { expiresAt }`, optional
+in `authMeResponse` so deploy order does not matter, sets the cookie and answers
+`{ expiresAt }`; its own 401 with no redirect, 502 when the backend sends no
+expiry; the route is behind the proxy like `/api/notifications`, no matcher
+change). `checkOfflineSession` is `valid` when the marker exists, the cookie is
+there, `now` is before the earlier of the cookie's and the copy's end and the
+clock has not stepped back more than 5 minutes behind `highWaterAt` (which only
+grows); a marker with no cookie, or any of the rest failing, is `expired`: the
+user's snapshots and the marker are erased (local copies stay); no marker is
+`missing` and erases nothing. The sign-in form runs the check once on mount, which
+is how `/session-expired` (a route handler, no client code) ends in erased
+snapshots. Cost, measured in headless Chromium and Node (ticket result): encoding
+a 955 KB document's Y.Doc (1.1 MB) takes about 5 ms, putting head and state about
+0.6 ms (default durability, so not a disk flush), a 3 KB one 0.03 and 0.1 ms.
 
 Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
 offline-resilience/04, its «Результат»), and nothing else does: an

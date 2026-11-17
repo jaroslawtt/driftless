@@ -1076,7 +1076,7 @@ describe("DocumentSaveProvider: локальная копия", () => {
     // Only the local copies' stores: the offline snapshot is another
     // database and writes by its own interval (ADR-0023).
     expect(
-      put.mock.contexts.filter(
+      (put.mock.contexts as IDBObjectStore[]).filter(
         ({ name }) => name === "copies" || name === "updates",
       ),
     ).toEqual([]);

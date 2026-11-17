@@ -14,6 +14,11 @@ import {
   readLocalCopies,
   writeLastUser,
 } from "~/libs/packages/local-copies/local-copies";
+import {
+  listOfflineSnapshots,
+  readOfflineAvailable,
+  saveOfflineSnapshot,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
 
 // Sign out в меню пользователя (тикет offline-resilience/04, ADR-0014,
 // решение 7): перед отправкой формы — копии этого пользователя; есть —
@@ -586,5 +591,67 @@ describe("UserMenu: Sign out и локальные копии", () => {
         description: "Sign in and sign out again to delete them.",
       }),
     );
+  });
+});
+
+// Offline snapshots (ADR-0023, decision 3; ticket offline-first/03): the
+// switch in the menu and what Sign out erases beside the local copies.
+describe("UserMenu: Make available offline", () => {
+  const snapshot = (userId: string, documentId: string) => ({
+    userId,
+    documentId,
+    state: new Uint8Array(10),
+    title: "T",
+    excerpt: "",
+    owner: null,
+    access: "owner" as const,
+    createdAt: "2026-11-01T10:00:00.000Z",
+    updatedAt: "2026-11-01T10:00:00.000Z",
+    archivedAt: null,
+    trashedAt: null,
+    space: null,
+    generation: null,
+    knownClientIds: [],
+    schemaVersion: "v1",
+    isOpening: true,
+  });
+  const read = (userId: string) =>
+    listOfflineSnapshots(userId, { cookieHeader: "" });
+
+  it("is checked by default; unchecking it erases this user's snapshots only", async () => {
+    await saveOfflineSnapshot(snapshot(USER.id, "d1"));
+    await saveOfflineSnapshot(snapshot(OTHER_USER_ID, "d2"));
+    await renderMenu();
+
+    const item = screen.getByRole("menuitemcheckbox", {
+      name: "Make available offline",
+    });
+
+    expect(item).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(item);
+
+    await vi.waitFor(async () => {
+      expect(await readOfflineAvailable(USER.id)).toBe(false);
+    });
+    expect(await read(USER.id)).toEqual([]);
+    expect(await read(OTHER_USER_ID)).toHaveLength(1);
+    expect(
+      screen.getByRole("menuitemcheckbox", { name: "Make available offline" }),
+    ).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("Sign out erases the snapshots of the session's user, not another's", async () => {
+    await saveOfflineSnapshot(snapshot(USER.id, "d1"));
+    await saveOfflineSnapshot(snapshot(OTHER_USER_ID, "d2"));
+
+    const signOutAction = await renderMenu();
+
+    fireEvent.click(getSignOut());
+    await vi.waitFor(() => {
+      expect(signOutAction).toHaveBeenCalledOnce();
+    });
+
+    expect(await read(USER.id)).toEqual([]);
+    expect(await read(OTHER_USER_ID)).toHaveLength(1);
   });
 });

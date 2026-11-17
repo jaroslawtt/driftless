@@ -9,7 +9,6 @@ const EXCLUDE = [
   // vendored agent skills, not project source
   "**/.agents/**",
   // рабочие деревья тикетов лежат внутри репозитория
-
 ];
 
 export default defineConfig({
