@@ -1,20 +1,35 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { type FC, useCallback, useRef, useState } from "react";
 import { type SessionsList } from "../../types/types";
+import { EmailSection } from "../email-section/email-section";
 import { PasswordSection } from "../password-section/password-section";
+import { ProfileSection } from "../profile-section/profile-section";
 import { SessionsSection } from "../sessions-section/sessions-section";
 import { accountSessionsListAction } from "~/packages/users/users";
 
 type Properties = {
+  // The account as the server read it for this page.
+  email: string;
+  fullName: string;
   // The sessions as the server read them for this page.
   initialSessions: SessionsList;
 };
 
-// The sections of /settings (ADR-0024): Password and Sessions; tickets 05-07
-// add the name and email, the deletion and the avatar. A password change ends
-// the other sessions, so it reads the list again. Only the newest read's
-// answer is drawn: an older one that comes back later is dropped.
-const AccountSettings: FC<Properties> = ({ initialSessions }) => {
+// The sections of /settings (ADR-0024): Profile, Email, Password and
+// Sessions; tickets 06-07 add the deletion and the avatar. A change of the
+// name or the email shows the server's answer here and refreshes the page,
+// so the sidebar's user menu draws the new name and email (and, mounted
+// again with them, writes the email into `meta.lastUser`). A password change
+// ends the other sessions, so it reads the list again. Only the newest
+// read's answer is drawn: an older one that comes back later is dropped.
+const AccountSettings: FC<Properties> = ({
+  email,
+  fullName,
+  initialSessions,
+}) => {
+  const router = useRouter();
+  const [account, setAccount] = useState({ email, fullName });
   const [sessions, setSessions] = useState(initialSessions);
   const readRef = useRef(0);
 
@@ -41,6 +56,20 @@ const AccountSettings: FC<Properties> = ({ initialSessions }) => {
 
   return (
     <div className="flex flex-col gap-10">
+      <ProfileSection
+        fullName={account.fullName}
+        onChanged={(user) => {
+          setAccount({ email: user.email, fullName: user.fullName });
+          router.refresh();
+        }}
+      />
+      <EmailSection
+        email={account.email}
+        onChanged={(user) => {
+          setAccount({ email: user.email, fullName: user.fullName });
+          router.refresh();
+        }}
+      />
       <PasswordSection
         onPasswordChanged={() => {
           void reloadSessions();

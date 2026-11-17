@@ -1,3 +1,8 @@
+export {
+  accountEmailChange as accountEmailChangeValidationSchema,
+  accountProfileUpdate as accountProfileUpdateValidationSchema,
+  accountUserResponse as accountUserResponseValidationSchema,
+} from "./account-profile.validation-schema";
 export { accountPasswordChange as accountPasswordChangeValidationSchema } from "./account-password-change.validation-schema";
 export {
   accountSession as accountSessionValidationSchema,

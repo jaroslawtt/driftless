@@ -48,9 +48,11 @@ const getRefusalMessage = (reason: AccountFailure): string => {
       return "Couldn't reach the server, so your password may not have changed. Check your connection and try again.";
     }
     case "current-session":
+    case "email-taken":
     case "error":
     case "invalid":
-    case "not-found": {
+    case "not-found":
+    case "same-email": {
       return GENERIC_ERROR_MESSAGE;
     }
     default: {

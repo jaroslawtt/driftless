@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountEmailChangeAction } from "./account-email-change.action";
 import { accountPasswordChangeAction } from "./account-password-change.action";
+import { accountProfileUpdateAction } from "./account-profile-update.action";
 import { accountSessionRevokeAction } from "./account-session-revoke.action";
 import { accountSessionsListAction } from "./account-sessions-list.action";
 import { accountSessionsRevokeOthersAction } from "./account-sessions-revoke-others.action";
@@ -191,5 +193,110 @@ describe("account actions", () => {
     expect(await accountSessionsRevokeOthersAction()).toMatchObject({
       reason: "unreachable",
     });
+  });
+});
+
+describe("account actions: name and email", () => {
+  const USER = {
+    id: "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d",
+    email: "grace@example.com",
+    fullName: "Grace Hopper",
+  };
+
+  it("changes the name with PATCH; the answer is checked by the shared schema", async () => {
+    const fetchMock = stubFetch(200, { user: USER });
+
+    expect(
+      await accountProfileUpdateAction({ fullName: "Grace Hopper" }),
+    ).toEqual({ status: "success", data: { user: USER } });
+    expect(getRequest(fetchMock)).toEqual({
+      url: "http://localhost:3001/account/profile",
+      method: "PATCH",
+      body: { fullName: "Grace Hopper" },
+      authorization: "Bearer raw-token",
+    });
+
+    stubFetch(200, { user: { ...USER, passwordHash: "x" } });
+    expect(
+      await accountProfileUpdateAction({ fullName: "Grace Hopper" }),
+    ).toEqual({ status: "error", reason: "error", message: GENERIC });
+
+    stubFetch(429, { message: "Too many attempts. Try again later." });
+    expect(
+      await accountProfileUpdateAction({ fullName: "Grace Hopper" }),
+    ).toMatchObject({ reason: "rate-limited" });
+  });
+
+  it("a name the rules refuse sends nothing", async () => {
+    const fetchMock = stubFetch(200, { user: USER });
+
+    for (const fullName of ["G", "A".repeat(101), "Ada\u0007"]) {
+      expect(await accountProfileUpdateAction({ fullName })).toEqual({
+        status: "error",
+        reason: "invalid",
+        message: GENERIC,
+      });
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("changes the email with POST; 403, 409 and 422 same-email are reasons of their own", async () => {
+    const payload = { email: "grace@example.com", password: "lovelace1" };
+    const fetchMock = stubFetch(200, { user: USER });
+
+    expect(await accountEmailChangeAction(payload)).toEqual({
+      status: "success",
+      data: { user: USER },
+    });
+    expect(getRequest(fetchMock)).toEqual({
+      url: "http://localhost:3001/account/email",
+      method: "POST",
+      body: payload,
+      authorization: "Bearer raw-token",
+    });
+
+    stubFetch(403, {
+      code: "wrong-password",
+      message: "The current password is incorrect",
+    });
+    expect(await accountEmailChangeAction(payload)).toMatchObject({
+      reason: "wrong-password",
+    });
+
+    stubFetch(409, { message: "An account with this email already exists" });
+    expect(await accountEmailChangeAction(payload)).toEqual({
+      status: "error",
+      reason: "email-taken",
+      message: "An account with this email already exists",
+    });
+
+    stubFetch(422, {
+      code: "same-email",
+      message: "This is already the email of your account",
+    });
+    expect(await accountEmailChangeAction(payload)).toMatchObject({
+      reason: "same-email",
+    });
+
+    stubFetch(422, { message: "Invalid email payload" });
+    expect(await accountEmailChangeAction(payload)).toMatchObject({
+      reason: "invalid",
+    });
+  });
+
+  it("an address the rules refuse, or no password, sends nothing", async () => {
+    const fetchMock = stubFetch(200, { user: USER });
+
+    expect(
+      await accountEmailChangeAction({ email: "nope", password: "lovelace1" }),
+    ).toMatchObject({ reason: "invalid" });
+    expect(
+      await accountEmailChangeAction({
+        email: "grace@example.com",
+        password: "",
+      }),
+    ).toMatchObject({ reason: "invalid" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

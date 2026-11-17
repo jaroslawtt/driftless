@@ -1428,6 +1428,57 @@ snapshots (ADR-0023) at once; its first request answered 401
 its `session-expires` cookie erases the snapshots; its local copies stay, as
 for any expired session (only Sign out deletes them).
 
+Account settings: name and email (ADR-0024, decisions 3-5, 7, 8, 14, 15;
+ticket account/05; no migration). Two more routes of the `account`
+controller, bodies `z.strictObject` at most 4 KiB (413 before the read):
+`PATCH /account/profile { fullName }` (`accountProfileUpdateValidationSchema`:
+the sign-up rule `userFullNameValidationSchema`, trimmed, 2-100 characters, no
+control characters; else 422 `{ message: "Invalid profile payload" }`) and
+`POST /account/email { email, password }` (`accountEmailChangeValidationSchema`:
+the sign-up email rule and the password by length; else 422 `{ message:
+"Invalid email payload" }`); both answer 200 `{ user: { id, email, fullName }
+}` (`accountUserResponseValidationSchema`, never the hash). The name spends the
+`PROFILE` bucket (20 per 15 minutes, shared with ending sessions, `Retry-After:
+45`) and is written by `UserRepository.updateFullName`. The email spends the
+`PASSWORD` bucket (5 per 15 minutes, **shared with the password change**, and
+ticket 06's deletion; `Retry-After: 180`; wrong guesses count), then the
+account's own address after `normalizeEmail` is 422 `{ code: "same-email",
+message: "This is already the email of your account" }` (no write, no mail),
+then a wrong password **403** `wrong-password`, then
+`UserRepository.updateEmail` in one transaction with
+`PasswordResetService.revokeAllOfUser` (the user's reset links stop working):
+it locks the row (`FOR UPDATE`) for the previous address and updates; the
+unique index `users_email_unique`, not a read beforehand, answers a taken
+address (any case) as `UserEmailTakenError`, so of two accounts racing for one
+address one gets 200 and the other **409** `{ message: "An account with this
+email already exists" }` (sign-up's `UserValidationMessage.EMAIL_TAKEN`, no
+`code`). **No session ends.** After the commit the `email-changed` mail
+(`getEmailChangedMail`, `account/libs/helpers/`) goes through
+`notifyDetached` to the **previous** address only: "The email of your
+Driftless account was changed", the new address masked by `maskEmail`
+(first code point of the local part, `***`, the domain: `a***@example.com`),
+no name; nothing is sent to the new address (it is unconfirmed). A changed name
+shows at once in every live read (the owner in `GET /documents` and `GET
+/spaces`, a comment's author, a notification's actor:
+`account-name-live-reads.test.ts`); copies keep the old one:
+presence takes the name of the collaboration ticket (`context.get("user")`
+when it is issued), so open rooms show the new name from the next
+connection, and nothing is closed for it; an offline snapshot keeps
+`owner.fullName` / `owner.email` until its next write. On `/settings` two
+sections come before "Password": "Profile" ("Full name", prefilled, "Save
+name"; checked with the shared rule, "Name saved.") and "Email" ("You sign in
+with <email>.", "New email", "Current password", "Change email"; the
+account's own address is refused at the field with no request; success:
+"Email changed to <email>. A notice went to your previous address." and the
+fields cleared; a taken address, a wrong password, 429 and unreachable are a
+`role="alert"` with the text kept, focus on the field concerned). Both are one
+request at a time and show only the server's answer, then `router.refresh()`
+redraws the page, so `UserMenu` shows the new name and its `refreshLastUser`
+effect (keyed by `userId` and `email`) writes the new email into
+`meta.lastUser`. The actions `accountProfileUpdateAction` and
+`accountEmailChangeAction` go through `requestAccount`, which maps a 409
+without a code to `email-taken` and 422 `same-email` to `same-email`.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1439,7 +1490,8 @@ controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user, and the password reset of ticket account/03 below the
 Mail paragraph), the `account` controller (the caller's password and
-sessions, ticket account/04, "Account settings") and the `documents` controller (`POST /documents`, which
+sessions, ticket account/04, and name and email, ticket account/05, "Account
+settings") and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only

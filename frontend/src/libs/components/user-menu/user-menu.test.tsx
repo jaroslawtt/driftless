@@ -666,3 +666,50 @@ describe("UserMenu: Settings", () => {
     expect(item).toHaveAttribute("href", "/settings");
   });
 });
+
+// Ticket account/05: after a change of the email or the name in /settings
+// the page is drawn again with the new values; the menu shows the new name
+// and writes the new email over its own user's `meta.lastUser`.
+describe("UserMenu: a changed name and email", () => {
+  it("the next render with the new email writes it into meta.lastUser and shows the new name", async () => {
+    const props = {
+      userId: USER.id,
+      signOutAction: vi.fn(() => Promise.resolve()),
+      sessionUserAction,
+    };
+    const { rerender, unmount } = render(
+      <UserMenu {...props} fullName={USER.fullName} email={USER.email} />,
+    );
+
+    await vi.waitFor(async () => {
+      expect(await readLastUser()).toEqual({
+        user: { userId: USER.id, email: USER.email },
+      });
+    });
+
+    rerender(
+      <UserMenu {...props} fullName="Grace Hopper" email="grace@example.com" />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Grace H." }),
+    ).toBeInTheDocument();
+    await vi.waitFor(async () => {
+      expect(await readLastUser()).toEqual({
+        user: { userId: USER.id, email: "grace@example.com" },
+      });
+    });
+
+    // Another page's menu, mounted anew, keeps it.
+    unmount();
+    render(
+      <UserMenu {...props} fullName="Grace Hopper" email="grace@example.com" />,
+    );
+    await vi.waitFor(() => {
+      expect(store.refreshes.length).toBeGreaterThanOrEqual(3);
+    });
+    expect(await readLastUser()).toEqual({
+      user: { userId: USER.id, email: "grace@example.com" },
+    });
+  });
+});

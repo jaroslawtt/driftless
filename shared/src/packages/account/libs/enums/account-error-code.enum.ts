@@ -7,6 +7,9 @@ const AccountErrorCode = {
   // 409 of DELETE /account/sessions/:sessionId for the caller's own session:
   // that one ends with the ordinary Sign out.
   CURRENT_SESSION: "current-session",
+  // 422 of POST /account/email for the account's own address after
+  // normalization: nothing is written and no mail goes.
+  SAME_EMAIL: "same-email",
 } as const;
 
 type AccountErrorCodeValue =

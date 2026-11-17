@@ -1,11 +1,19 @@
 import { type z } from "zod";
 import { type accountPasswordChange } from "../validation-schemas/account-password-change.validation-schema";
 import {
+  type accountEmailChange,
+  type accountProfileUpdate,
+  type accountUserResponse,
+} from "../validation-schemas/account-profile.validation-schema";
+import {
   type accountSession,
   type accountSessionsResponse,
   type accountSessionsRevokeOthersResponse,
 } from "../validation-schemas/account-session.validation-schema";
 
+type AccountEmailChangeRequestDto = z.infer<typeof accountEmailChange>;
+type AccountProfileUpdateRequestDto = z.infer<typeof accountProfileUpdate>;
+type AccountUserResponseDto = z.infer<typeof accountUserResponse>;
 type AccountPasswordChangeRequestDto = z.infer<typeof accountPasswordChange>;
 type AccountSessionDto = z.infer<typeof accountSession>;
 type AccountSessionsResponseDto = z.infer<typeof accountSessionsResponse>;
@@ -14,8 +22,11 @@ type AccountSessionsRevokeOthersResponseDto = z.infer<
 >;
 
 export {
+  type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
+  type AccountProfileUpdateRequestDto,
   type AccountSessionDto,
   type AccountSessionsResponseDto,
   type AccountSessionsRevokeOthersResponseDto,
+  type AccountUserResponseDto,
 };

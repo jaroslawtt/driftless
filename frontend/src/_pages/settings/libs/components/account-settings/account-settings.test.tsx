@@ -11,14 +11,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type SessionsList } from "../../types/types";
 import { AccountSettings } from "./account-settings";
 import {
+  accountEmailChangeAction,
   accountPasswordChangeAction,
+  accountProfileUpdateAction,
   accountSessionRevokeAction,
   accountSessionsListAction,
   accountSessionsRevokeOthersAction,
 } from "~/packages/users/users";
 
+const refresh = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
+}));
+
 vi.mock("~/packages/users/users", () => ({
+  accountEmailChangeAction: vi.fn(),
   accountPasswordChangeAction: vi.fn(),
+  accountProfileUpdateAction: vi.fn(),
   accountSessionRevokeAction: vi.fn(),
   accountSessionsListAction: vi.fn(),
   accountSessionsRevokeOthersAction: vi.fn(),
@@ -84,12 +94,28 @@ const passwordRegion = (): HTMLElement => {
 };
 
 const typePasswords = (current: string, next: string): void => {
-  fireEvent.input(screen.getByLabelText("Current password"), {
+  fireEvent.input(within(passwordRegion()).getByLabelText("Current password"), {
     target: { value: current },
   });
-  fireEvent.input(screen.getByLabelText("New password"), {
+  fireEvent.input(within(passwordRegion()).getByLabelText("New password"), {
     target: { value: next },
   });
+};
+
+const ACCOUNT = {
+  id: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  email: "ada@example.com",
+  fullName: "Ada Lovelace",
+};
+
+const renderSettings = (sessions: SessionsList = loaded([CURRENT])) => {
+  return render(
+    <AccountSettings
+      email={ACCOUNT.email}
+      fullName={ACCOUNT.fullName}
+      initialSessions={sessions}
+    />,
+  );
 };
 
 afterEach(() => {
@@ -98,7 +124,7 @@ afterEach(() => {
 
 describe("Sessions", () => {
   it("lists the device, when it began and was last used, this device first and marked", () => {
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER, OLD])} />);
+    renderSettings(loaded([CURRENT, OTHER, OLD]));
 
     const items = within(sessionsRegion()).getAllByRole("listitem");
 
@@ -126,7 +152,7 @@ describe("Sessions", () => {
   });
 
   it("with no other session there is nothing to sign out", () => {
-    render(<AccountSettings initialSessions={loaded([CURRENT])} />);
+    renderSettings(loaded([CURRENT]));
 
     expect(
       within(sessionsRegion()).queryByRole("button"),
@@ -140,7 +166,7 @@ describe("Sessions", () => {
     vi.mocked(accountSessionsListAction).mockResolvedValue(
       listAnswer([CURRENT]),
     );
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER])} />);
+    renderSettings(loaded([CURRENT, OTHER]));
 
     const button = within(sessionsRegion()).getByRole("button", {
       name: /^Sign out of Firefox on Windows/u,
@@ -180,7 +206,7 @@ describe("Sessions", () => {
     vi.mocked(accountSessionsListAction).mockResolvedValue(
       listAnswer([CURRENT]),
     );
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER])} />);
+    renderSettings(loaded([CURRENT, OTHER]));
 
     fireEvent.click(
       within(sessionsRegion()).getByRole("button", {
@@ -204,7 +230,7 @@ describe("Sessions", () => {
     vi.mocked(accountSessionsListAction).mockResolvedValue(
       listAnswer([CURRENT]),
     );
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER, OLD])} />);
+    renderSettings(loaded([CURRENT, OTHER, OLD]));
 
     fireEvent.click(
       within(sessionsRegion()).getByRole("button", {
@@ -233,7 +259,7 @@ describe("Sessions", () => {
   });
 
   it("Cancel changes nothing", async () => {
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER])} />);
+    renderSettings(loaded([CURRENT, OTHER]));
 
     fireEvent.click(
       within(sessionsRegion()).getByRole("button", {
@@ -257,7 +283,7 @@ describe("Sessions", () => {
     vi.mocked(accountSessionsListAction).mockResolvedValue(
       listAnswer([CURRENT]),
     );
-    render(<AccountSettings initialSessions={{ status: "error" }} />);
+    renderSettings({ status: "error" });
 
     expect(
       within(sessionsRegion()).getByText("Couldn't load your sessions."),
@@ -279,7 +305,7 @@ describe("Password", () => {
       reason: "wrong-password",
       message: "The current password is incorrect",
     });
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER])} />);
+    renderSettings(loaded([CURRENT, OTHER]));
 
     typePasswords("wrong-one1", "babbage42");
     fireEvent.click(
@@ -293,7 +319,9 @@ describe("Password", () => {
       currentPassword: "wrong-one1",
       newPassword: "babbage42",
     });
-    expect(screen.getByLabelText("New password")).toHaveValue("babbage42");
+    expect(within(passwordRegion()).getByLabelText("New password")).toHaveValue(
+      "babbage42",
+    );
     expect(accountSessionsListAction).not.toHaveBeenCalled();
   });
 
@@ -304,7 +332,7 @@ describe("Password", () => {
     vi.mocked(accountSessionsListAction).mockResolvedValue(
       listAnswer([CURRENT]),
     );
-    render(<AccountSettings initialSessions={loaded([CURRENT, OTHER])} />);
+    renderSettings(loaded([CURRENT, OTHER]));
 
     typePasswords("lovelace1", "babbage42");
 
@@ -334,15 +362,19 @@ describe("Password", () => {
       ),
     ).toHaveAttribute("role", "status");
     expect(accountPasswordChangeAction).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Current password")).toHaveValue("");
-    expect(screen.getByLabelText("New password")).toHaveValue("");
+    expect(
+      within(passwordRegion()).getByLabelText("Current password"),
+    ).toHaveValue("");
+    expect(within(passwordRegion()).getByLabelText("New password")).toHaveValue(
+      "",
+    );
     await waitFor(() => {
       expect(within(sessionsRegion()).getAllByRole("listitem")).toHaveLength(1);
     });
   });
 
   it("a weak new password is refused before any request", async () => {
-    render(<AccountSettings initialSessions={loaded([CURRENT])} />);
+    renderSettings(loaded([CURRENT]));
 
     typePasswords("lovelace1", "short");
     fireEvent.click(
@@ -363,7 +395,7 @@ describe("Password", () => {
       reason: "rate-limited",
       message: "Too many attempts. Try again later.",
     });
-    render(<AccountSettings initialSessions={loaded([CURRENT])} />);
+    renderSettings(loaded([CURRENT]));
 
     typePasswords("lovelace1", "babbage42");
     fireEvent.click(
@@ -373,5 +405,211 @@ describe("Password", () => {
     expect(
       await within(passwordRegion()).findByRole("alert"),
     ).toHaveTextContent("Too many attempts. Try again later.");
+  });
+});
+
+const profileRegion = (): HTMLElement => {
+  return screen.getByRole("region", { name: "Profile" });
+};
+
+const emailRegion = (): HTMLElement => {
+  return screen.getByRole("region", { name: "Email" });
+};
+
+const typeEmailChange = (email: string, password: string): void => {
+  fireEvent.input(within(emailRegion()).getByLabelText("New email"), {
+    target: { value: email },
+  });
+  fireEvent.input(within(emailRegion()).getByLabelText("Current password"), {
+    target: { value: password },
+  });
+};
+
+describe("Profile", () => {
+  it("shows the current name; Save sends the trimmed name, then shows the server's answer and refreshes the page", async () => {
+    const answer =
+      deferred<Awaited<ReturnType<typeof accountProfileUpdateAction>>>();
+
+    vi.mocked(accountProfileUpdateAction).mockReturnValue(answer.promise);
+    renderSettings();
+
+    const field = within(profileRegion()).getByLabelText("Full name");
+
+    expect(field).toHaveValue("Ada Lovelace");
+    fireEvent.input(field, { target: { value: "  Grace Hopper " } });
+    fireEvent.click(
+      within(profileRegion()).getByRole("button", { name: "Save name" }),
+    );
+
+    await waitFor(() => {
+      expect(accountProfileUpdateAction).toHaveBeenCalledWith({
+        fullName: "Grace Hopper",
+      });
+    });
+
+    const pending = within(profileRegion()).getByRole("button", {
+      name: /Saving…/u,
+    });
+
+    expect(pending).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(pending);
+    expect(accountProfileUpdateAction).toHaveBeenCalledTimes(1);
+    expect(refresh).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer.resolve({
+        status: "success",
+        data: { user: { ...ACCOUNT, fullName: "Grace Hopper" } },
+      });
+      await answer.promise;
+    });
+
+    expect(within(profileRegion()).getByRole("status")).toHaveTextContent(
+      "Name saved.",
+    );
+    expect(field).toHaveValue("Grace Hopper");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a name the rules refuse is said at the field and nothing is sent", async () => {
+    renderSettings();
+
+    const field = within(profileRegion()).getByLabelText("Full name");
+
+    for (const [value, message] of [
+      ["A", "Full name must be at least 2 characters"],
+      ["A".repeat(101), "Full name must be at most 100 characters"],
+      ["Ada\u0007", "Full name contains characters that are not allowed"],
+    ] as const) {
+      fireEvent.input(field, { target: { value } });
+      fireEvent.click(
+        within(profileRegion()).getByRole("button", { name: "Save name" }),
+      );
+
+      expect(await within(profileRegion()).findByText(message)).toBeVisible();
+    }
+
+    expect(accountProfileUpdateAction).not.toHaveBeenCalled();
+  });
+
+  it("a refusal is an alert; the typed name stays and nothing refreshes", async () => {
+    vi.mocked(accountProfileUpdateAction).mockResolvedValue({
+      status: "error",
+      reason: "rate-limited",
+      message: "Too many attempts. Try again later.",
+    });
+    renderSettings();
+
+    const field = within(profileRegion()).getByLabelText("Full name");
+
+    fireEvent.input(field, { target: { value: "Grace Hopper" } });
+    fireEvent.click(
+      within(profileRegion()).getByRole("button", { name: "Save name" }),
+    );
+
+    expect(await within(profileRegion()).findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Try again later.",
+    );
+    expect(field).toHaveValue("Grace Hopper");
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("Email", () => {
+  it("names the current address; success clears the fields, names the new address and refreshes the page", async () => {
+    vi.mocked(accountEmailChangeAction).mockResolvedValue({
+      status: "success",
+      data: { user: { ...ACCOUNT, email: "grace@example.com" } },
+    });
+    renderSettings();
+
+    expect(emailRegion()).toHaveTextContent(
+      "You sign in with ada@example.com.",
+    );
+
+    typeEmailChange(" Grace@Example.com ", "lovelace1");
+    fireEvent.click(
+      within(emailRegion()).getByRole("button", { name: "Change email" }),
+    );
+
+    expect(
+      await within(emailRegion()).findByText(
+        "Email changed to grace@example.com. A notice went to your previous address.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(accountEmailChangeAction).toHaveBeenCalledWith({
+      email: "Grace@Example.com",
+      password: "lovelace1",
+    });
+    expect(emailRegion()).toHaveTextContent(
+      "You sign in with grace@example.com.",
+    );
+    expect(within(emailRegion()).getByLabelText("New email")).toHaveValue("");
+    expect(
+      within(emailRegion()).getByLabelText("Current password"),
+    ).toHaveValue("");
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("an address another account holds is an alert with the sign-up message; the text stays and focus goes to the address", async () => {
+    vi.mocked(accountEmailChangeAction).mockResolvedValue({
+      status: "error",
+      reason: "email-taken",
+      message: "An account with this email already exists",
+    });
+    renderSettings();
+    typeEmailChange("grace@example.com", "lovelace1");
+    fireEvent.click(
+      within(emailRegion()).getByRole("button", { name: "Change email" }),
+    );
+
+    expect(await within(emailRegion()).findByRole("alert")).toHaveTextContent(
+      "An account with this email already exists",
+    );
+
+    const field = within(emailRegion()).getByLabelText("New email");
+
+    expect(field).toHaveValue("grace@example.com");
+    await waitFor(() => {
+      expect(field).toHaveFocus();
+    });
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("a wrong password is an alert and focus goes to the password", async () => {
+    vi.mocked(accountEmailChangeAction).mockResolvedValue({
+      status: "error",
+      reason: "wrong-password",
+      message: "The current password is incorrect",
+    });
+    renderSettings();
+    typeEmailChange("grace@example.com", "not-the-one1");
+    fireEvent.click(
+      within(emailRegion()).getByRole("button", { name: "Change email" }),
+    );
+
+    expect(await within(emailRegion()).findByRole("alert")).toHaveTextContent(
+      "The current password is incorrect",
+    );
+    await waitFor(() => {
+      expect(
+        within(emailRegion()).getByLabelText("Current password"),
+      ).toHaveFocus();
+    });
+  });
+
+  it("the account's own address, in another case, is said at the field and nothing is sent", async () => {
+    renderSettings();
+    typeEmailChange(" ADA@example.com", "lovelace1");
+    fireEvent.click(
+      within(emailRegion()).getByRole("button", { name: "Change email" }),
+    );
+
+    expect(
+      await within(emailRegion()).findByText(
+        "This is already the email of your account",
+      ),
+    ).toBeVisible();
+    expect(accountEmailChangeAction).not.toHaveBeenCalled();
   });
 });

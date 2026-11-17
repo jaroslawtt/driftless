@@ -10,6 +10,8 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 
 const FAILURE_BY_STATUS_CODE: Partial<Record<number, AccountFailure>> = {
   404: "not-found",
+  // The only 409 without a code: an email another account holds.
+  409: "email-taken",
   413: "invalid",
   422: "invalid",
   429: "rate-limited",
@@ -17,6 +19,7 @@ const FAILURE_BY_STATUS_CODE: Partial<Record<number, AccountFailure>> = {
 
 const FAILURE_BY_CODE: Partial<Record<string, AccountFailure>> = {
   [AccountErrorCode.CURRENT_SESSION]: "current-session",
+  [AccountErrorCode.SAME_EMAIL]: "same-email",
   [AccountErrorCode.WRONG_PASSWORD]: "wrong-password",
 };
 

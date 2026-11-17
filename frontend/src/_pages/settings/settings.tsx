@@ -44,7 +44,11 @@ const SettingsPage: FC = async () => {
           <h1 className="text-[22px] font-semibold tracking-[-0.01em]">
             Settings
           </h1>
-          <AccountSettings initialSessions={initialSessions} />
+          <AccountSettings
+            email={user.email}
+            fullName={user.fullName}
+            initialSessions={initialSessions}
+          />
         </div>
       </main>
     </div>
