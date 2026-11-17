@@ -16,6 +16,7 @@ export {
   isSnapshotCurrent,
   listOfflineSnapshots,
   readOfflineAvailable,
+  readOfflineSessionUser,
   readOfflineSnapshot,
   readSessionExpiryCookie,
   recordSessionMarker,

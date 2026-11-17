@@ -69,6 +69,16 @@ type OfflineDocumentInfo = {
   space: DocumentSpaceDto | null;
 };
 
+// What a page opened from an offline snapshot starts from (ADR-0023,
+// decisions 1 and 6): the snapshot's Y.Doc state, the generation it belongs to
+// and the client ids of the room it saw, so the return of the network does
+// not meet "reloaded elsewhere".
+type OfflineOnlyDocument = {
+  state: Uint8Array;
+  generation: null | string;
+  knownClientIds: readonly number[];
+};
+
 // A document the backend has: its id and its version, which counts the
 // writes of its room.
 type StoredDocument = {
@@ -146,6 +156,7 @@ type CollaborationConnectionState = {
 
 export {
   type OfflineDocumentInfo,
+  type OfflineOnlyDocument,
   type DocumentCopyStatus,
   type DraftSaveStatus,
   type CollaborationConnectionState,

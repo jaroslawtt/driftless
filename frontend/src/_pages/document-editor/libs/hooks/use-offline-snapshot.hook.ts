@@ -37,6 +37,9 @@ type OfflineSnapshotHookOptions = {
   // Null on a draft: the page then knows only the user and the time.
   info: null | OfflineDocumentInfo;
   connection: Pick<CollaborationConnectionState, "isSynced" | "status">;
+  // The page opened from a snapshot with no network: it writes none, since
+  // nothing was synced (ADR-0023, decision 6); the snapshot stays as it was.
+  isDisabled?: boolean;
 };
 
 // The statuses that say the server no longer gives this user the document:
@@ -73,6 +76,7 @@ const useOfflineSnapshot = ({
   generation,
   info,
   connection: { isSynced, status },
+  isDisabled = false,
 }: OfflineSnapshotHookOptions): void => {
   // The latest values, read at the time of a write without restarting it.
   const latest = useRef({ info, isArchived, access });
@@ -91,6 +95,7 @@ const useOfflineSnapshot = ({
 
   useEffect(() => {
     if (
+      isDisabled ||
       isStopped.current ||
       documentId === null ||
       isTrashed ||
@@ -184,6 +189,7 @@ const useOfflineSnapshot = ({
     };
   }, [
     documentId,
+    isDisabled,
     isSynced,
     isTrashed,
     userId,

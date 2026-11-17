@@ -171,6 +171,35 @@ const checkOfflineSession = async ({
 };
 
 /**
+ * Who the offline shell is for (ADR-0023, decision 5): the session check, and
+ * with it the user the marker names. The shell has no server to ask.
+ * `missing`: no marker, nothing can be opened; `expired`: the session ended.
+ */
+const readOfflineSessionUser = async (
+  options: { now?: number; cookieHeader?: string } = {},
+): Promise<
+  | { status: "expired" }
+  | { status: "missing" }
+  | { status: "valid"; userId: string }
+> => {
+  const status = await checkOfflineSession(options);
+
+  if (status === "expired") {
+    return { status: "expired" };
+  }
+
+  if (status === "missing") {
+    return { status: "missing" };
+  }
+
+  const marker = await settleWithin(readSessionMarker(), READ_TIMEOUT);
+
+  return marker === undefined || marker === null
+    ? { status: "missing" }
+    : { status: "valid", userId: marker.userId };
+};
+
+/**
  * Erases the session marker's copy and the user's snapshots (Sign out,
  * ADR-0023, decision 3). The local copies are not touched.
  */
@@ -391,6 +420,7 @@ export {
   isSnapshotCurrent,
   listOfflineSnapshots,
   readOfflineAvailable,
+  readOfflineSessionUser,
   readOfflineSnapshot,
   readSessionExpiryCookie,
   recordSessionMarker,
