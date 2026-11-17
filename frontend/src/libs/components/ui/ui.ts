@@ -88,6 +88,7 @@ export {
   SheetTitle,
   SheetTrigger,
 } from "./sheet";
+export { Skeleton } from "./skeleton";
 export { Spinner } from "./spinner";
 export { Switch } from "./switch";
 export { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";

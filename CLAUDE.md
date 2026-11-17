@@ -989,7 +989,13 @@ a modifier is left to the browser and only marks the row. "Mark all as read"
 time; the list read after a write is what the user sees, announced in a
 persistent polite `role="status"` line ("Notification marked as read", "All
 notifications marked as read"); a refusal is a `role="alert"` line. Loading,
-empty ("No notifications yet") and error with "Try again" are drawn. The gear
+empty ("No notifications yet") and error with "Try again" are drawn, all in one
+body height (`h-[min(400px,calc(100dvh-9rem))]`, the list scrolling inside it,
+the footer always drawn), so the popover, which opens upwards from the bell,
+never grows when the list arrives; loading is skeleton rows shaped like
+notifications (shadcn `Skeleton`, `aria-hidden`) with a `role="status"`
+"Loading notifications…" for screen readers, and the settings view loads
+the same way at the same height. The gear
 switches the panel to "Notification settings" (`useNotificationPreferences`:
 `GET /notifications/preferences`, a `Switch` "In app" per type, one change at a
 time with every switch `aria-disabled` meanwhile, `PUT` with that one type, the
