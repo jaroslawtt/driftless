@@ -16,14 +16,16 @@ const describeRequest = (
 });
 
 describe("getRequestRoute", () => {
-  it.each(["/", "/documents/abc", "/?tab=archived&view=table", "/offline-shell"])(
-    "answers a navigation to %s from the network, then the shell",
-    (path) => {
-      expect(getRequestRoute(describeRequest({ url: `${ORIGIN}${path}` }))).toBe(
-        "navigate",
-      );
-    },
-  );
+  it.each([
+    "/",
+    "/documents/abc",
+    "/?tab=archived&view=table",
+    "/offline-shell",
+  ])("answers a navigation to %s from the network, then the shell", (path) => {
+    expect(getRequestRoute(describeRequest({ url: `${ORIGIN}${path}` }))).toBe(
+      "navigate",
+    );
+  });
 
   it("serves Next's static files from the cache", () => {
     expect(
@@ -50,9 +52,9 @@ describe("getRequestRoute", () => {
   });
 
   it("does not mistake a longer name for an ignored prefix", () => {
-    expect(
-      getRequestRoute(describeRequest({ url: `${ORIGIN}/authors` })),
-    ).toBe("navigate");
+    expect(getRequestRoute(describeRequest({ url: `${ORIGIN}/authors` }))).toBe(
+      "navigate",
+    );
   });
 
   it("ignores non-GET requests", () => {
@@ -79,7 +81,9 @@ describe("getRequestRoute", () => {
       getRequestRoute(describeRequest({ url: "https://other.test/" })),
     ).toBe("ignore");
     expect(
-      getRequestRoute(describeRequest({ url: `${ORIGIN}/x.json`, mode: "cors" })),
+      getRequestRoute(
+        describeRequest({ url: `${ORIGIN}/x.json`, mode: "cors" }),
+      ),
     ).toBe("ignore");
   });
 });

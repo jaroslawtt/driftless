@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { type FC, type MouseEvent } from "react";
 
 // The offline shell (ADR-0023, decision 1). The service worker serves this
@@ -19,13 +20,14 @@ const OfflineShellPage: FC = () => {
       <p className="text-foreground-600 max-w-sm text-sm">
         This page needs a connection. Check your network and try again.
       </p>
-      <a
+      <Link
         href="/"
+        prefetch={false}
         onClick={handleRetry}
         className="text-sm font-medium underline underline-offset-4"
       >
         Try again
-      </a>
+      </Link>
     </main>
   );
 };

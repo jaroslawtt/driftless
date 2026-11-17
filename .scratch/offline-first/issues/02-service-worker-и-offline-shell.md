@@ -1,7 +1,7 @@
 # 02 — Service worker, манифест и пустой offline shell (frontend)
 
 Type: task
-Status: open
+Status: review
 Branch: offline-first/02
 Blocked by: 01
 Source: ADR-0023 (тикет 01)
@@ -32,12 +32,39 @@ Source: ADR-0023 (тикет 01)
 
 ## Критерии приёмки
 
-- После онлайн-визита и перехода в DevTools «Offline» навигация на `/` показывает shell, а
+- [x] После онлайн-визита и перехода в DevTools «Offline» навигация на `/` показывает shell, а
   не ошибку браузера.
-- Онлайн ни один ответ страницы не берётся из SW; server actions и websocket работают.
-- Новая версия SW заменяет старую без ручной очистки (`skipWaiting` не ломает открытые
+- [x] Онлайн ни один ответ страницы не берётся из SW; server actions и websocket работают.
+- [x] Новая версия SW заменяет старую без ручной очистки (`skipWaiting` не ломает открытые
   вкладки: решить в ADR).
-- Chrome считает приложение устанавливаемым (Lighthouse/DevTools → Application → Manifest
+- [ ] Chrome считает приложение устанавливаемым (Lighthouse/DevTools → Application → Manifest — не проверено: в прогоне нет GUI Chrome; манифест и значки отдаются.
   без ошибок), установленное окно открывается на `/` и работает как вкладка.
-- Тест SW-логики vitest (маршрутизация запросов как чистая функция).
-- `CLAUDE.md`: абзац про SW и список того, что он не перехватывает.
+- [x] Тест SW-логики vitest (маршрутизация запросов как чистая функция).
+- [x] `CLAUDE.md`: абзац про SW и список того, что он не перехватывает.
+
+## Результат
+
+Сделано на ветке `offline-first/02`.
+
+- `frontend/public/sw.js` — продукт сборки (в git не лежит): `scripts/generate-sw.mjs`
+  (запускается в `pnpm build`, для dev — `pnpm --filter @driftless/frontend sw:generate`)
+  склеивает `sw/sw.template.js` с чистой функцией `sw/get-request-route.ts` и вписывает
+  идентификатор сборки. Install кладёт shell, ссылки на `/_next/static/**` из его HTML,
+  шрифты из CSS и три значка в один кэш `shell-<buildId>` (всё или ничего), затем
+  `skipWaiting`; activate делает `clients.claim()` и удаляет остальные `shell-*`.
+- Маршрут shell назван `/offline-shell` (как в ADR-0023, решение 1), а не `/offline`, как
+  в этом тикете: он вне `APP_ROUTE_ACCESS`, чтобы прокси пропускал его без сессии, поэтому
+  `/offline` в `APP_ROUTE_ACCESS` не добавлялся. В `matcher` добавлено исключение `sw.js`.
+- Решено без владельца: `skipWaiting` после полной записи кэша (ADR, решение 8); регистрация
+  не на `/sign-in` и `/sign-up`; флаг dev — `NEXT_PUBLIC_SERVICE_WORKER=1`.
+- Значки (буква «S» на тёмном фоне) нарисованы заново через `rsvg-convert`; это заглушка до
+  настоящего дизайна.
+- Проверено в Chromium (Playwright, `next build` + `next start` на `127.0.0.1:3100`,
+  `setOffline`): после онлайн-визита без сети `/`, `/documents/<uuid>`,
+  `/?tab=archived&view=table&q=x`, `/documents/new?draft=abc` показывают «You're offline»,
+  адрес сохранён, ошибок и предупреждений в консоли нет; `/session-expired` без сети — ошибка
+  браузера (не перехватывается); после пересборки `sw.js` старый кэш удалён, остался один.
+
+Не проверено: панель установки Chrome (Application → Manifest, Lighthouse) и установленное
+окно — нет GUI Chrome в этом прогоне; манифест отдаётся (200, `application/manifest+json`)
+и содержит нужные поля и значки. Firefox и WebKit не проверялись.
