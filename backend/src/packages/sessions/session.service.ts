@@ -2,6 +2,7 @@ import { SessionRule } from "./libs/enums/enums";
 import { type ISessionRevocationListener } from "./libs/interfaces/interfaces";
 import { SessionEntity } from "./session.entity";
 import { type SessionRepository } from "./session.repository";
+import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 import { type Token } from "~/libs/packages/token/token";
 
@@ -72,6 +73,33 @@ class SessionService {
     }
 
     return isRevoked;
+  }
+
+  // Deletes every session of the user inside the caller's transaction and
+  // returns their token hashes. Nobody is told yet: a database cascade or a
+  // rolled-back transaction would tell nothing either, so the caller hands
+  // the hashes to announceRevoked after its commit (ADR-0024, decision 8).
+  public async revokeAllOfUser(
+    userId: string,
+    executor?: DatabaseExecutor,
+  ): Promise<string[]> {
+    return await this.sessionRepository.deleteAllOfUser(userId, executor);
+  }
+
+  // Tells the listener of each revoked session, so their open connections
+  // close with 4401 (ADR-0010, decision 10).
+  public announceRevoked(tokenHashes: readonly string[]): void {
+    for (const tokenHash of tokenHashes) {
+      // One failing call must not keep the others' connections open.
+      try {
+        this.revocationListener.onSessionRevoked(tokenHash);
+      } catch (error: unknown) {
+        console.error(
+          "session revocation listener failed",
+          toSafeLogEntry(error),
+        );
+      }
+    }
   }
 
   // Called once, by the collaboration barrel with its room registry: a

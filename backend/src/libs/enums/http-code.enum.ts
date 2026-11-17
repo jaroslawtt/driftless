@@ -1,6 +1,8 @@
 const HttpCode = {
   OK: 200,
   CREATED: 201,
+  // A password reset request: the same answer whatever the address.
+  ACCEPTED: 202,
   NO_CONTENT: 204,
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,

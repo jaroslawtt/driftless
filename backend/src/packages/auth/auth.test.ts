@@ -1,12 +1,18 @@
 import { createHash } from "node:crypto";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+import { Hono } from "hono";
+import { sessionPlugin } from "./auth";
+import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
-import { DUMMY_PASSWORD_HASH } from "./libs/constants/constants";
+import { DUMMY_PASSWORD_HASH, SignInLimit } from "./libs/constants/constants";
 import { InvalidCredentialsError } from "./libs/exceptions/exceptions";
+import { ApiPath } from "~/libs/enums/enums";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
+import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userModel } from "~/packages/users/user.model";
@@ -329,6 +335,200 @@ describe("POST /auth/sign-in", () => {
     const response = await postSignIn({ email: "not-an-email", password: "" });
 
     expect(response.status).toBe(422);
+  });
+});
+
+describe("rate limits of sign-in (ADR-0024, decision 7)", () => {
+  const buildApp = (clock: { now: number }): Hono =>
+    new ServerApplication({
+      controllers: {
+        [ApiPath.AUTH]: new AuthController({
+          authService: new AuthService({
+            database,
+            encrypt,
+            now: () => clock.now,
+            sessionService,
+            userRepository,
+          }),
+          passwordResetService,
+          sessionPlugin,
+        }),
+        [ApiPath.COLLABORATION]: { routes: new Hono() },
+        [ApiPath.DOCUMENTS]: { routes: new Hono() },
+        [ApiPath.NOTIFICATIONS]: { routes: new Hono() },
+        [ApiPath.SHARE_LINKS]: { routes: new Hono() },
+        [ApiPath.SPACE_LINKS]: { routes: new Hono() },
+        [ApiPath.SPACES]: { routes: new Hono() },
+      },
+      port: 0,
+    }).app;
+
+  const signInFrom = async (
+    app: Hono,
+    address: string | undefined,
+    body: unknown,
+  ): Promise<Response> => {
+    return await app.request("/auth/sign-in", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(address === undefined
+          ? {}
+          : { "X-Driftless-Client-Address": address }),
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  test("20 in 15 minutes per client address, then 429 with Retry-After; another address goes on", async () => {
+    const clock = { now: 1_000_000 };
+    const app = buildApp(clock);
+    const email = uniqueEmail();
+    const { user } = await signUp(email);
+
+    for (let index = 0; index < 20; index += 1) {
+      // Wrong passwords of other emails: the answer stays the old 401.
+      const response = await signInFrom(app, "192.0.2.10", {
+        email: uniqueEmail(),
+        password: "wrong-pass1",
+      });
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({
+        message: INVALID_CREDENTIALS_MESSAGE,
+      });
+    }
+
+    const refused = await signInFrom(app, "192.0.2.10", {
+      email,
+      password: "lovelace1",
+    });
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("45");
+    expect(await refused.json()).toEqual({
+      message: "Too many attempts. Try again later.",
+    });
+    expect(await sessionRowsOf(user.id)).toHaveLength(1);
+
+    const other = await signInFrom(app, "192.0.2.11", {
+      email,
+      password: "lovelace1",
+    });
+
+    expect(other.status).toBe(200);
+
+    clock.now += 45_000;
+    expect(
+      (
+        await signInFrom(app, "192.0.2.10", {
+          email,
+          password: "lovelace1",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  test("10 in 15 minutes per normalized email, from any address, then 429 with Retry-After", async () => {
+    const clock = { now: 1_000_000 };
+    const app = buildApp(clock);
+    const email = uniqueEmail();
+
+    await signUp(email);
+
+    for (let index = 0; index < 10; index += 1) {
+      const response = await signInFrom(app, `198.51.100.${index}`, {
+        email: index % 2 === 0 ? email : ` ${email.toUpperCase()} `,
+        password: "wrong-pass1",
+      });
+
+      expect(response.status).toBe(401);
+    }
+
+    const refused = await signInFrom(app, "198.51.100.200", {
+      email,
+      password: "lovelace1",
+    });
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("90");
+    expect(
+      (
+        await signInFrom(app, "198.51.100.201", {
+          email: uniqueEmail(),
+          password: "lovelace1",
+        })
+      ).status,
+    ).toBe(401);
+  });
+
+  test("requests without an address share the bucket 'unknown'", async () => {
+    const app = buildApp({ now: 1_000_000 });
+
+    for (let index = 0; index < 20; index += 1) {
+      await signInFrom(app, undefined, {
+        email: uniqueEmail(),
+        password: "wrong-pass1",
+      });
+    }
+
+    expect(
+      (
+        await signInFrom(app, undefined, {
+          email: uniqueEmail(),
+          password: "wrong-pass1",
+        })
+      ).status,
+    ).toBe(429);
+    expect(
+      (
+        await signInFrom(app, "203.0.113.5", {
+          email: uniqueEmail(),
+          password: "wrong-pass1",
+        })
+      ).status,
+    ).toBe(401);
+  });
+
+  test("the process bucket never refuses: it writes one warning a window", async () => {
+    const clock = { now: 1_000_000 };
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const authService = new AuthService({
+      database,
+      encrypt: {
+        hash: (password) => encrypt.hash(password),
+        verify: () => Promise.resolve(false),
+      },
+      limits: {
+        ...SignInLimit,
+        PER_PROCESS: { limit: 2, windowMs: 60 * 60 * 1000 },
+      },
+      now: () => clock.now,
+      sessionService,
+      userRepository: {
+        create: () => Promise.reject(new Error("must not be called")),
+        find: () => Promise.resolve(null),
+        findByEmail: () => Promise.resolve(null),
+      },
+    });
+
+    try {
+      for (let index = 0; index < 5; index += 1) {
+        const error = await authService
+          .signIn(
+            { email: uniqueEmail(), password: "lovelace1" },
+            `203.0.113.${index}`,
+          )
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(InvalidCredentialsError);
+      }
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("203.0.113");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

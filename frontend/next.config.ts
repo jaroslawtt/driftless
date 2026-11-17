@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The page of a password reset link (ADR-0024, decision 4): the token is in
+  // the fragment, which a Referer never carries, and the page sends no
+  // Referer at all, whatever it links to.
+  headers: () =>
+    Promise.resolve([
+      {
+        source: "/reset-password",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
+    ]),
   logging: {
     // `next dev` logs every server action call with its arguments
     // (node_modules/next/dist/docs/01-app/03-api-reference/05-config/

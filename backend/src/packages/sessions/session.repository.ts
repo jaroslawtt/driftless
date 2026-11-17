@@ -44,6 +44,22 @@ class SessionRepository implements Pick<IRepository<SessionEntity>, "create"> {
     return rows.length > 0;
   }
 
+  // Deletes every session of the user and returns their token hashes: read
+  // and deleted in one statement, so the caller can tell the revocation
+  // listener after the commit (ADR-0024, decision 8). `executor` puts the
+  // delete into the caller's transaction.
+  public async deleteAllOfUser(
+    userId: string,
+    executor: DatabaseExecutor = this.client,
+  ): Promise<string[]> {
+    const rows = await executor
+      .delete(sessionModel)
+      .where(eq(sessionModel.userId, userId))
+      .returning({ tokenHash: sessionModel.tokenHash });
+
+    return rows.map((row) => row.tokenHash);
+  }
+
   // A session whose expires_at has passed is not found; the row stays until
   // it is revoked or its user is deleted.
   public async findValidByTokenHash({

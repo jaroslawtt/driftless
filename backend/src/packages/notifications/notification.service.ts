@@ -8,11 +8,11 @@ import {
 } from "@shared/index";
 import { z } from "zod";
 import { NotificationError } from "./libs/exceptions/exceptions";
-import { UserRateLimiter } from "./libs/helpers/helpers";
 import { type NotificationDraft } from "./libs/types/types";
 import { NotificationEntity } from "./notification.entity";
 import { type NotificationRepository } from "./notification.repository";
 import { type Database } from "~/libs/packages/database/database";
+import { RateLimiter } from "~/libs/packages/rate-limiter/rate-limiter";
 
 type Constructor = {
   database: Pick<Database, "transaction">;
@@ -25,22 +25,24 @@ class NotificationService {
 
   // Reads: the list and the count. Writes: read, read-all and PUT
   // preferences. The `mentionable` bucket is the comments package's.
-  private readonly readLimiter: UserRateLimiter;
+  private readonly readLimiter: RateLimiter;
 
   private readonly repository: NotificationRepository;
 
-  private readonly writeLimiter: UserRateLimiter;
+  private readonly writeLimiter: RateLimiter;
 
   public constructor({ database, now = Date.now, repository }: Constructor) {
     this.database = database;
     this.repository = repository;
-    this.readLimiter = new UserRateLimiter({
+    this.readLimiter = new RateLimiter({
+      limit: NotificationLimit.READS_PER_MINUTE,
       now,
-      perMinute: NotificationLimit.READS_PER_MINUTE,
+      windowMs: 60_000,
     });
-    this.writeLimiter = new UserRateLimiter({
+    this.writeLimiter = new RateLimiter({
+      limit: NotificationLimit.WRITES_PER_MINUTE,
       now,
-      perMinute: NotificationLimit.WRITES_PER_MINUTE,
+      windowMs: 60_000,
     });
   }
 

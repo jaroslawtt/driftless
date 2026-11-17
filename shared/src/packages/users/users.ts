@@ -7,6 +7,8 @@ export {
   type UserSignUpResponseDto,
 } from "./libs/types/types";
 export {
+  userEmailValidationSchema,
+  userNewPasswordValidationSchema,
   userSignInValidationSchema,
   userSignUpValidationSchema,
 } from "./libs/validation-schemas/validation-schemas";

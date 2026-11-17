@@ -1,17 +1,9 @@
 import { z } from "zod";
 import { UserValidationMessage, UserValidationRule } from "../enums/enums";
-import { hasControlCharacter } from "../helpers/helpers";
+import { userEmail } from "./user-credential-fields.validation-schema";
 
 const userSignIn = z.object({
-  email: z
-    .string()
-    .trim()
-    .min(1, UserValidationMessage.EMAIL_REQUIRED)
-    .email(UserValidationMessage.EMAIL_INVALID)
-    .refine(
-      (email) => !hasControlCharacter(email),
-      UserValidationMessage.EMAIL_INVALID,
-    ),
+  email: userEmail,
   password: z
     .string()
     .min(1, UserValidationMessage.PASSWORD_REQUIRED)

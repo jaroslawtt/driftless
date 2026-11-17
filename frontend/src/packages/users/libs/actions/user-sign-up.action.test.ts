@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userSignUpAction } from "./user-sign-up.action";
 
@@ -28,11 +28,17 @@ const stubFetch = (status: number, body: unknown): void => {
   );
 };
 
-vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }));
 
 const cookieStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
 
 beforeEach(() => {
+  vi.mocked(headers).mockResolvedValue(
+    new Headers({
+      "user-agent": "Mozilla/5.0 Test",
+      "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+    }) as unknown as Awaited<ReturnType<typeof headers>>,
+  );
   vi.mocked(cookies).mockResolvedValue(
     cookieStore as unknown as Awaited<ReturnType<typeof cookies>>,
   );
@@ -110,5 +116,18 @@ describe("userSignUpAction", () => {
       message: "An account with this email already exists",
     });
     expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+
+  it("forwards the client address and the user agent in the backend's own headers", async () => {
+    stubFetch(401, { message: "Invalid email or password" });
+
+    await userSignUpAction(PAYLOAD);
+
+    const init = vi.mocked(fetch).mock.calls[0]?.[1];
+
+    expect(init?.headers).toMatchObject({
+      "X-Driftless-Client-Address": "203.0.113.7",
+      "X-Driftless-User-Agent": "Mozilla/5.0 Test",
+    });
   });
 });

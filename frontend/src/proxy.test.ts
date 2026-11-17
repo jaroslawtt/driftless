@@ -30,6 +30,15 @@ describe("proxy", () => {
     );
   });
 
+  // ADR-0024, decision 4: "Forgot password?" is for a signed-out visitor;
+  // a reset link opens in any browser, someone signed in there or not.
+  it("lets a signed-out visitor reach the reset pages and keeps a signed-in one off the request page only", () => {
+    expect(getLocation("/forgot-password")).toBeNull();
+    expect(getLocation("/reset-password")).toBeNull();
+    expect(getLocation("/forgot-password", "session=token")).toBe(`${ORIGIN}/`);
+    expect(getLocation("/reset-password", "session=token")).toBeNull();
+  });
+
   // ADR-0022, decision 2: the proxy clones a request body and cuts it at
   // 10 MB, so the attachment route handlers must stay outside the matcher.
   // Next anchors a matcher entry; so does this check.

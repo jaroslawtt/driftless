@@ -38,6 +38,7 @@ import { collaborationRooms, collaborationWebsocket } from "./collaboration";
 import { CollaborationController } from "./collaboration.controller";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import { type InMemoryMailer, mailer } from "~/libs/packages/mailer/mailer";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
@@ -1804,6 +1805,47 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
     await waitFor(() => other.acks.length > 0);
 
     expect(other.closes).toEqual([]);
+  });
+
+  test("a password reset closes every connection of the user with 4401 (ADR-0024, decision 8)", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const otherToken = await signIn(owner);
+    const first = await connect({ documentId, user: owner });
+    const second = await connect({
+      documentId,
+      user: { ...owner, token: otherToken },
+    });
+    const address = { "X-Driftless-Client-Address": "192.0.2.77" };
+    const requested = await request({
+      method: "POST",
+      path: "/auth/password-reset/request",
+      headers: address,
+      body: { email: owner.email },
+    });
+
+    expect(requested.status).toBe(202);
+
+    const text =
+      (mailer as InMemoryMailer).sent
+        .filter(
+          (message) =>
+            message.to === owner.email && message.kind === "password-reset",
+        )
+        .at(-1)?.text ?? "";
+    const linkToken = /#token=([A-Za-z0-9_-]{43})/u.exec(text)?.[1];
+    const confirmed = await request({
+      method: "POST",
+      path: "/auth/password-reset/confirm",
+      headers: address,
+      body: { token: linkToken, password: "babbage42" },
+    });
+
+    expect(confirmed.status).toBe(204);
+    await waitFor(() => first.closes.length > 0 && second.closes.length > 0);
+
+    expect(first.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(second.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
   });
 
   test("a session that expired is closed with 4401 at the next check; a live one stays", async () => {
