@@ -3,6 +3,10 @@ import { DEFAULT_ATTACHMENTS_DIR, parse } from "./config.package";
 
 const DATABASE_URL = "postgres://driftless:driftless@localhost:5432/driftless";
 const FRONTEND_ORIGIN = "http://localhost:3000";
+const DEFAULT_MAIL = {
+  from: "Driftless <no-reply@driftless.local>",
+  smtp: null,
+};
 
 const expectRejected = (
   result: ReturnType<typeof parse>,
@@ -24,6 +28,7 @@ const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
       collaboration: { frontendOrigin: FRONTEND_ORIGIN },
       database: { url: DATABASE_URL },
       history: { restoreEnabled: false },
+      mail: DEFAULT_MAIL,
     },
   });
 };
@@ -56,6 +61,7 @@ describe("config parse", () => {
         collaboration: { frontendOrigin: FRONTEND_ORIGIN },
         database: { url },
         history: { restoreEnabled: false },
+        mail: DEFAULT_MAIL,
       },
     });
   });
@@ -147,5 +153,43 @@ describe("config parse", () => {
     expect(
       parse({ DATABASE_URL, HISTORY_RESTORE_ENABLED: "yes" }).success,
     ).toBe(false);
+  });
+
+  test("sends nothing without SMTP_HOST", () => {
+    for (const host of [undefined, ""]) {
+      const result = parse({
+        DATABASE_URL,
+        SMTP_HOST: host,
+        SMTP_PORT: "2525",
+      });
+
+      expect(result.success && result.config.mail.smtp).toBe(null);
+    }
+  });
+
+  test("reads the SMTP settings and the sender", () => {
+    const result = parse({
+      DATABASE_URL,
+      MAIL_FROM: "ada@example.com",
+      SMTP_HOST: "localhost",
+    });
+
+    expect(result.success && result.config.mail).toEqual({
+      from: "ada@example.com",
+      smtp: { host: "localhost", port: 1025 },
+    });
+  });
+
+  test("rejects a bad SMTP_PORT or MAIL_FROM", () => {
+    for (const port of ["abc", "0", "65536", "1e3", "-1"]) {
+      expectRejected(
+        parse({ DATABASE_URL, SMTP_HOST: "localhost", SMTP_PORT: port }),
+        "SMTP_PORT",
+      );
+    }
+
+    for (const from of ["nobody", "Ada <nobody>", "a@b.c, d@e.f", "<>"]) {
+      expectRejected(parse({ DATABASE_URL, MAIL_FROM: from }), "MAIL_FROM");
+    }
   });
 });

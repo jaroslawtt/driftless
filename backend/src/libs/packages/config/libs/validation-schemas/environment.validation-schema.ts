@@ -5,6 +5,17 @@ const MIN_PORT = 1;
 const MAX_PORT = 65_535;
 const DEFAULT_FRONTEND_ORIGIN = "http://localhost:3000";
 
+const DEFAULT_SMTP_PORT = 1025;
+const DEFAULT_MAIL_FROM = "Driftless <no-reply@driftless.local>";
+const MAIL_FROM_PATTERN = /^(?:[^<>\r\n]+ )?<([^<>\r\n]+)>$|^([^<>\s]+)$/;
+
+const isMailFrom = (value: string): boolean => {
+  const match = MAIL_FROM_PATTERN.exec(value);
+  const address = match?.[1] ?? match?.[2];
+
+  return address !== undefined && z.email().safeParse(address).success;
+};
+
 const environmentValidationSchema = z.object({
   // An empty PORT= line means "not set". Only plain digits count as a port:
   // Number() would also accept "0x10" and "1e3".
@@ -41,6 +52,31 @@ const environmentValidationSchema = z.object({
   ATTACHMENTS_DIR: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.string().min(1).optional(),
+  ),
+  // ADR-0024, decision 2. Not set (or an empty line): nothing is sent and the
+  // log gets the kind of each mail only. `bun test` ignores both.
+  SMTP_HOST: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  SMTP_PORT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .regex(/^\d+$/, "must be a whole number")
+      .transform(Number)
+      .pipe(z.number().int().min(MIN_PORT).max(MAX_PORT))
+      .default(DEFAULT_SMTP_PORT),
+  ),
+  // The sender: `a@b.c` or `Name <a@b.c>`.
+  MAIL_FROM: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .refine(isMailFrom, {
+        message: "must be an address such as Driftless <no-reply@example.com>",
+      })
+      .default(DEFAULT_MAIL_FROM),
   ),
   // ADR-0017, decision 6: "true" starts the strict generation-aware mode
   // (restore enabled; clients without the protocol are refused). Anything
