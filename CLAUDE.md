@@ -3305,6 +3305,26 @@ the options menu; the sidebar, its Recent list and the notifications bell are
 not drawn, comments are disabled, and an image or file draws "File unavailable"
 and uploads are refused with the offline message (ADR-0022).
 
+The Documents list with no network (ADR-0023, decision 6; ticket
+offline-first/04; `frontend/src/_pages/offline-documents/`). The same shell serves
+`/` (any query): after mount `app/offline-shell/page.tsx` reads the address
+(`isOfflineListPath`) and draws `OfflineDocuments`; the first render stays the
+shell's, whatever IndexedDB holds. The view asks the session marker who the user
+is (`readOfflineSessionUser`), then `listOfflineSnapshots` (heads only) and draws
+the active ones (no `archivedAt`, no `trashedAt`) newest edit first as cards in
+the online groups (Today, Previous 7 days, Earlier), through the online
+`getDocumentListItems`, so labels and groups are the same UTC calendar days. A
+tile (`OfflineDocumentTile`, `DocumentTile`'s markup without its menu) links with
+a plain `<a href="/documents/<id>">`: a full load the worker answers with the
+shell, which opens the document view above. "Shared" and "Unsent changes"
+(`LocalChangesProvider`) are drawn as online; a snapshot of another schema
+version is listed, and the document view explains it. A banner says "Offline —
+showing documents saved on this device"; search, Filter, Sort, Archive, Trash and
+New document are drawn `aria-disabled` with the title "Not available offline".
+No marker or no snapshot: "Open the app online once to use it offline"; an
+expired session: "Sign in to continue" and nothing else. On the `online` event
+the page reloads, so the server's screen replaces the shell.
+
 Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
 offline-resilience/04, its «Результат»), and nothing else does: an
 expired session (`/session-expired`, 4401) keeps them, and so does age.

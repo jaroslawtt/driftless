@@ -4,14 +4,25 @@ import Link from "next/link";
 import { type FC, type MouseEvent, useSyncExternalStore } from "react";
 import { getOfflineDocumentId } from "~/_pages/offline-document/libs/helpers/helpers";
 import { OfflineDocument } from "~/_pages/offline-document/offline-document";
+import { isOfflineListPath } from "~/_pages/offline-documents/libs/helpers/helpers";
+import { OfflineDocuments } from "~/_pages/offline-documents/offline-documents";
 
 const subscribeToNothing = (): (() => void) => {
   return (): void => undefined;
 };
-const getAddressDocumentId = (): null | string => {
-  return getOfflineDocumentId(window.location.pathname);
+// What the address names, as a primitive so the snapshot is stable.
+const getAddressRoute = (): string => {
+  const { pathname } = window.location;
+  const documentId = getOfflineDocumentId(pathname);
+
+  if (documentId !== null) {
+    return `document:${documentId}`;
+  }
+
+  return isOfflineListPath(pathname) ? "list" : "other";
 };
-const getNoDocumentId = (): null => null;
+const getNoRoute = (): null => null;
+const DOCUMENT_PREFIX = "document:";
 
 // The offline shell (ADR-0023, decision 1). The service worker serves this
 // prerendered page for any navigation the network did not answer, so the HTML
@@ -19,14 +30,14 @@ const getNoDocumentId = (): null => null;
 // render must not read the address, the date or anything else that differs
 // (React error 418). After mount it reads the address: `/documents/<id>` is
 // the offline document view (ticket offline-first/05), any other address is
-// today's screen (the offline list is ticket 04's).
+// today's screen; `/` is the offline Documents list (ticket offline-first/04).
 const OfflineShellPage: FC = () => {
   // The server snapshot (null) is what hydration renders, so the first
   // render never depends on the address; the address is read right after.
-  const documentId = useSyncExternalStore(
+  const route = useSyncExternalStore(
     subscribeToNothing,
-    getAddressDocumentId,
-    getNoDocumentId,
+    getAddressRoute,
+    getNoRoute,
   );
 
   const handleRetry = (event: MouseEvent<HTMLAnchorElement>): void => {
@@ -34,8 +45,12 @@ const OfflineShellPage: FC = () => {
     window.location.reload();
   };
 
-  if (documentId !== null) {
-    return <OfflineDocument documentId={documentId} />;
+  if (route?.startsWith(DOCUMENT_PREFIX) === true) {
+    return <OfflineDocument documentId={route.slice(DOCUMENT_PREFIX.length)} />;
+  }
+
+  if (route === "list") {
+    return <OfflineDocuments />;
   }
 
   return (
