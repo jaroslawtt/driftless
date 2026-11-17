@@ -1,7 +1,8 @@
 # 05 — Смена имени и email, разделы Profile и Email (fullstack)
 
 Type: task
-Status: claimed 2026-11-17T22:34Z
+Status: done 2026-11-17T23:08Z
+PR: #203
 Branch: account/05
 Blocked by: 04
 Source: ../spec.md («Имя — копии и живые чтения», «Email — копии»; решение 7); принятый ADR тикета 01
@@ -67,15 +68,15 @@ Source: ../spec.md («Имя — копии и живые чтения», «Emai
 
 ## Критерии приёмки
 
-- [ ] Новое имя видно в списках, комментариях и уведомлениях сразу, в присутствии — со
+- [x] Новое имя видно в списках, комментариях и уведомлениях сразу, в присутствии — со
       следующего подключения.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/account` exit 0 · mac - · e1be09defa0f91e78865153b4f5acb7888a7bb90
-- [ ] Смена email требует пароль, занятый адрес — 409, прежний адрес получает письмо с
+- [x] Смена email требует пароль, занятый адрес — 409, прежний адрес получает письмо с
       замаскированным новым; на новый адрес ничего не уходит.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/account` exit 0 · mac - · e1be09defa0f91e78865153b4f5acb7888a7bb90
-- [ ] Смена email не завершает сеансы.
+- [x] Смена email не завершает сеансы.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/account` exit 0 · mac - · e1be09defa0f91e78865153b4f5acb7888a7bb90
-- [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` описывает смену имени и
+- [x] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` описывает смену имени и
       email.
   - evidence: gate pass · `gate fast` exit 0 · mac - · e1be09defa0f91e78865153b4f5acb7888a7bb90
 
