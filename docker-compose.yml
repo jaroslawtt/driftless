@@ -26,5 +26,13 @@ services:
       timeout: 5s
       retries: 10
 
+  # The development inbox (ADR-0024, decision 2): the backend's SMTP target.
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
 volumes:
   postgres-data:

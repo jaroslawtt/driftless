@@ -1257,6 +1257,25 @@ with a paragraph holding the file's name (the picture's alt text, else "Image" /
 exists and access to the source may be gone; the status that offers the button
 says "Images and files aren't copied, only their names."
 
+Mail (ADR-0024, decisions 1-3; ticket account/02;
+`backend/src/libs/packages/mailer/`). The backend can send plain-text mail
+through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
+text }`, `kind` one of `MAIL_KINDS`: `password-reset`, `password-changed`,
+`email-changed`, `account-deleted`). Callers send after their own commit through
+`notifyDetached`, so an answer never waits for the mail and a failure is logged
+with `toSafeLogEntry`, which keeps no address or link; a mail is lost if the
+process dies (no outbox, no retry). `selectMailer` picks one implementation once
+in the barrel: `InMemoryMailer` (`sent`, `findByKind`, `clear`) under `bun test`
+whatever `backend/.env` says (the preload also clears `SMTP_HOST` and
+`SMTP_PORT`), `NoSendMailer` without `SMTP_HOST` (logs the kind of the mail
+only, never the address, subject or text), `SmtpMailer` on `nodemailer` 10.6.0
+otherwise. Environment (Zod, a bad value stops the start): `SMTP_HOST`,
+`SMTP_PORT` (default 1025), `MAIL_FROM` (`a@b.c` or `Name <a@b.c>`; default
+`Driftless <no-reply@driftless.local>`), read as `config.mail`. `docker compose
+up -d` also starts Mailpit (`axllent/mailpit`, SMTP 1025, inbox
+http://localhost:8025, API `/api/v1/messages`); `backend/.env.example` points
+`SMTP_HOST` at it. The texts of the four mails are tickets 03-06's.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

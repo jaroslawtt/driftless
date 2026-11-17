@@ -36,6 +36,13 @@ const parse = (environment: Environment): ConfigParseResult => {
       },
       collaboration: { frontendOrigin: result.data.FRONTEND_ORIGIN },
       database: { url: result.data.DATABASE_URL },
+      mail: {
+        from: result.data.MAIL_FROM,
+        smtp:
+          result.data.SMTP_HOST === undefined
+            ? null
+            : { host: result.data.SMTP_HOST, port: result.data.SMTP_PORT },
+      },
       history: { restoreEnabled: result.data.HISTORY_RESTORE_ENABLED },
     },
   };
