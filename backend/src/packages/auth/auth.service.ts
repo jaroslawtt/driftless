@@ -72,6 +72,16 @@ class AuthService {
     return user?.toObject() ?? null;
   }
 
+  // The expiry of a valid session with this token, ISO 8601; null for one
+  // that is unknown, revoked or expired. For GET /auth/me (ADR-0023,
+  // decision 5): a session opened before the offline epic has no expiry
+  // marker in the browser, and this is where the marker comes from.
+  public async getSessionExpiry(token: string): Promise<null | string> {
+    const session = await this.sessionService.findValid(token);
+
+    return session?.toObject().expiresAt.toISOString() ?? null;
+  }
+
   // An unknown email and a wrong password reject alike, with
   // InvalidCredentialsError, and cost alike: with no user the password is
   // still verified, against DUMMY_PASSWORD_HASH, so the response time does not
