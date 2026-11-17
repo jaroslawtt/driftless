@@ -15,7 +15,10 @@ import {
 import { type DocumentListItem } from "~/_pages/documents/libs/types/types";
 import { AvatarTone } from "~/libs/enums/enums";
 import { getNameParts, getNewDocumentPath } from "~/libs/helpers/helpers";
-import { readPendingDrafts } from "~/libs/packages/local-copies/local-copies";
+import {
+  listenForLocalCopyChanges,
+  readPendingDrafts,
+} from "~/libs/packages/local-copies/local-copies";
 import {
   listOfflineSnapshots,
   readOfflineSessionUser,
@@ -114,6 +117,24 @@ const OfflineDocuments: FC = () => {
       isCancelled = true;
     };
   }, []);
+
+  // Sign out in another tab (ADR-0014, decision 7; ADR-0023, decision 10):
+  // the snapshots are gone, so this list draws nothing of the user.
+  const signedOutUserId = state.status === "found" ? state.userId : null;
+
+  useEffect(() => {
+    if (signedOutUserId === null) {
+      return;
+    }
+
+    return listenForLocalCopyChanges({
+      userId: signedOutUserId,
+      onChanged: () => undefined,
+      onSignedOut: () => {
+        setState({ status: "none" });
+      },
+    });
+  }, [signedOutUserId]);
 
   useEffect(() => {
     const handleOnline = (): void => {

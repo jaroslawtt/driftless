@@ -11,7 +11,10 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { OfflineDocuments } from "./offline-documents";
-import { createLocalCopyWriter } from "~/libs/packages/local-copies/local-copies";
+import {
+  createLocalCopyWriter,
+  deleteLocalCopiesOfUser,
+} from "~/libs/packages/local-copies/local-copies";
 import {
   recordSessionMarker,
   saveOfflineSnapshot,
@@ -283,5 +286,19 @@ describe("OfflineDocuments", () => {
     window.dispatchEvent(new Event("online"));
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+  it("draws nothing of the user once they sign out in another tab", async () => {
+    await seedSession();
+    await seedDocument(1);
+    render(<OfflineDocuments />);
+    await screen.findByText("Doc 1");
+    await deleteLocalCopiesOfUser(USER);
+
+    await waitFor(() => {
+      expect(screen.queryByText("Doc 1")).toBeNull();
+    });
+    expect(
+      screen.getByText("Open the app online once to use it offline"),
+    ).toBeTruthy();
   });
 });

@@ -483,25 +483,57 @@ const readSessionMarker = async (): Promise<
   );
 };
 
+// One marker per browser: recording another user's replaces it, and the
+// earlier user's snapshots go in the same transaction (they would be left
+// with no marker that could ever read them, ADR-0023, decision 5).
 const writeSessionMarker = async (marker: SessionMarker): Promise<boolean> => {
   return await attempt(false, async () => {
-    return await transact("readwrite", ({ meta }) => {
-      meta.put(marker, SESSION_MARKER_KEY);
+    return await transact("readwrite", async (stores) => {
+      const previous: unknown = await toPromise(
+        stores.meta.get(SESSION_MARKER_KEY),
+      );
+      const previousUserId =
+        typeof previous === "object" &&
+        previous !== null &&
+        "userId" in previous &&
+        typeof previous.userId === "string"
+          ? previous.userId
+          : null;
 
-      return Promise.resolve(true);
+      if (previousUserId !== null && previousUserId !== marker.userId) {
+        await deleteUserIn(stores, previousUserId);
+        deleteUserFlags(stores.meta, previousUserId);
+      }
+
+      stores.meta.put(marker, SESSION_MARKER_KEY);
+
+      return true;
     });
   });
 };
 
+const deleteUserFlags = (meta: IDBObjectStore, userId: string): void => {
+  meta.delete(`${OFFLINE_FLAG_PREFIX}${userId}`);
+  meta.delete(`${PERSIST_FLAG_PREFIX}${userId}`);
+};
+
 // The marker and the snapshots of its user, in one transaction: an expired
-// session leaves neither.
-const eraseSession = async (userId: null | string): Promise<boolean> => {
+// session leaves neither. Sign out (`isSignOut`) also takes the user's
+// switch and persistence flags: nothing of the user stays in the database.
+const eraseSession = async (
+  userId: null | string,
+  { isSignOut = false }: { isSignOut?: boolean } = {},
+): Promise<boolean> => {
   return await attempt(false, async () => {
     return await transact("readwrite", async (stores) => {
       stores.meta.delete(SESSION_MARKER_KEY);
 
       if (userId !== null) {
         await deleteUserIn(stores, userId);
+
+        if (isSignOut) {
+          deleteUserFlags(stores.meta, userId);
+        }
       }
 
       return true;

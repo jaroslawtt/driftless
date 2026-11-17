@@ -53,3 +53,10 @@ export {
   type MentionTrigger,
   toCommentRequestMentions,
 } from "./comment-mentions.helper";
+export {
+  isOfflineReloadAllowed,
+  markOfflineReload,
+  OFFLINE_RETURN_RELOAD_GAP,
+  OFFLINE_RETURN_WRITE_TIMEOUT,
+  waitUntilWritten,
+} from "./offline-return-reload.helper";
