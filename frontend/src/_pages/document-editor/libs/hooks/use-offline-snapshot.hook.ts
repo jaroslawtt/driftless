@@ -48,6 +48,14 @@ const GONE_STATUSES: readonly CollaborationConnectionState["status"][] = [
   "unavailable",
 ];
 
+// Once the status is one of these, or the session ended here or elsewhere
+// (session-changed, signed-out), nothing more is collected or saved.
+const STOP_STATUSES: readonly CollaborationConnectionState["status"][] = [
+  ...GONE_STATUSES,
+  "session-changed",
+  "signed-out",
+];
+
 // Keeps the page's offline snapshot (ADR-0023, decisions 2 and 6): written
 // at the first sync, then at most once per OfflineSnapshotRule.WRITE_INTERVAL
 // while the Y.Doc changes, and when the page is hidden or left. Never blocks
@@ -73,8 +81,17 @@ const useOfflineSnapshot = ({
     latest.current = { info, isArchived, access };
   });
 
+  // The running writer, so the final status can stop it, and whether it did:
+  // a writer is never made after that.
+  const writerRef = useRef<null | Pick<
+    ReturnType<typeof createOfflineSnapshotWriter>,
+    "stop"
+  >>(null);
+  const isStopped = useRef(false);
+
   useEffect(() => {
     if (
+      isStopped.current ||
       documentId === null ||
       isTrashed ||
       !isSynced ||
@@ -146,6 +163,7 @@ const useOfflineSnapshot = ({
       writer.flush();
     };
 
+    writerRef.current = writer;
     writer.open();
     yDocument.on("update", onUpdate);
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -159,6 +177,10 @@ const useOfflineSnapshot = ({
       // before the first await), then nothing more is written.
       writer.flush();
       writer.dispose();
+
+      if (writerRef.current === writer) {
+        writerRef.current = null;
+      }
     };
   }, [
     documentId,
@@ -171,8 +193,20 @@ const useOfflineSnapshot = ({
   ]);
 
   useEffect(() => {
-    if (documentId !== null && GONE_STATUSES.includes(status)) {
-      void removeOfflineSnapshot(userId, documentId);
+    if (!STOP_STATUSES.includes(status)) {
+      return;
+    }
+
+    isStopped.current = true;
+
+    // The write in flight ends first: a deletion that ran under it would be
+    // undone when it lands. A session that ended keeps nothing of this
+    // page's snapshot either; the other snapshots go with Sign out.
+    const isRemoved = GONE_STATUSES.includes(status) || status === "signed-out";
+    const stopped = writerRef.current?.stop() ?? Promise.resolve();
+
+    if (documentId !== null && isRemoved) {
+      void stopped.then(() => removeOfflineSnapshot(userId, documentId));
     }
   }, [documentId, status, userId]);
 };

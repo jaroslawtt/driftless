@@ -3,7 +3,10 @@ import "fake-indexeddb/auto";
 import { getDocumentSchemaVersion } from "@shared/index";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OfflineDatabase } from "./libs/constants/constants";
+import {
+  OfflineDatabase,
+  OfflineSnapshotRule,
+} from "./libs/constants/constants";
 import { type OfflineSnapshotInput } from "./libs/types/types";
 import {
   checkOfflineSession,
@@ -16,6 +19,7 @@ import {
   saveOfflineSnapshot,
   writeOfflineAvailable,
 } from "./offline-snapshots";
+import { getBudget } from "./offline-snapshots.package";
 
 const USER = "user-a";
 const NOW = Date.UTC(2026, 10, 17, 12);
@@ -169,6 +173,40 @@ describe("saveOfflineSnapshot and readOfflineSnapshot", () => {
     const list = await listOfflineSnapshots(USER, NO_COOKIE);
 
     expect(list?.map(({ head }) => head.documentId)).toEqual(["d2", "d1"]);
+  });
+});
+
+describe("getBudget", () => {
+  const stubEstimate = (estimate: () => Promise<unknown>): void => {
+    vi.stubGlobal("navigator", { storage: { estimate } });
+  };
+
+  it("is the user's own bytes plus half of the free quota", async () => {
+    stubEstimate(() => Promise.resolve({ quota: 10_000, usage: 4000 }));
+
+    expect(await getBudget(500)).toBe(500 + 3000);
+  });
+
+  it("is capped at 200 MiB", async () => {
+    stubEstimate(() => Promise.resolve({ quota: 10 ** 12, usage: 0 }));
+
+    expect(await getBudget(1000)).toBe(OfflineSnapshotRule.MAX_BYTES);
+  });
+
+  it("counts a full quota as no free room, never a negative one", async () => {
+    stubEstimate(() => Promise.resolve({ quota: 1000, usage: 5000 }));
+
+    expect(await getBudget(700)).toBe(700);
+  });
+
+  it("is the cap without an estimate or when it fails", async () => {
+    vi.stubGlobal("navigator", { storage: {} });
+
+    expect(await getBudget(10)).toBe(OfflineSnapshotRule.MAX_BYTES);
+
+    stubEstimate(() => Promise.reject(new Error("no")));
+
+    expect(await getBudget(10)).toBe(OfflineSnapshotRule.MAX_BYTES);
   });
 });
 

@@ -15,6 +15,10 @@ import * as Y from "yjs";
 import { AbandonedLocalCopy } from "./abandoned-local-copy";
 import { createLocalCopy } from "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store";
 import { readLocalCopies } from "~/libs/packages/local-copies/local-copies";
+import {
+  readOfflineSnapshot,
+  saveOfflineSnapshot,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
 import { documentCreateAction } from "~/packages/documents/documents";
 
 // Страница 404 документа с копией вошедшего пользователя (ADR-0014, «Решено
@@ -214,4 +218,37 @@ describe("AbandonedLocalCopy", () => {
       expect(await readCopies()).toHaveLength(1);
     },
   );
+
+  it("deletes the offline snapshot of the document the 404 names, and only that user's", async () => {
+    const input = {
+      documentId: DOCUMENT_ID,
+      state: new Uint8Array(10),
+      title: "Plan",
+      excerpt: "",
+      owner: null,
+      access: "owner" as const,
+      createdAt: "2026-11-01T10:00:00.000Z",
+      updatedAt: "2026-11-01T10:00:00.000Z",
+      archivedAt: null,
+      trashedAt: null,
+      space: null,
+      generation: null,
+      knownClientIds: [],
+      schemaVersion: getDocumentSchemaVersion(),
+      isOpening: true,
+    };
+
+    await saveOfflineSnapshot({ ...input, userId: USER_ID });
+    await saveOfflineSnapshot({ ...input, userId: "another-user" });
+    render(<AbandonedLocalCopy userId={USER_ID} />);
+
+    await waitFor(async () => {
+      expect(await readOfflineSnapshot(USER_ID, DOCUMENT_ID)).toEqual({
+        status: "none",
+      });
+    });
+    expect(
+      (await readOfflineSnapshot("another-user", DOCUMENT_ID)).status,
+    ).toBe("found");
+  });
 });

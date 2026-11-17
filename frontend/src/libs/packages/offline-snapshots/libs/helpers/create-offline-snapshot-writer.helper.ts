@@ -14,6 +14,9 @@ type OfflineSnapshotWriter = {
   flush: () => void;
   // The page is gone: nothing more is written.
   dispose: () => void;
+  // Like `dispose`, and settles when the write already in flight has ended,
+  // so a deletion that follows cannot be undone by it.
+  stop: () => Promise<void>;
 };
 
 type Constructor = {
@@ -47,6 +50,7 @@ const createOfflineSnapshotWriter = ({
   let hasWritten = false;
   let lastWriteAt = Number.NEGATIVE_INFINITY;
   let timer: null | ReturnType<typeof setTimeout> = null;
+  let inFlight: Promise<void> = Promise.resolve();
 
   const clearTimer = (): void => {
     if (timer !== null) {
@@ -55,11 +59,17 @@ const createOfflineSnapshotWriter = ({
     }
   };
 
-  const write = async (): Promise<void> => {
+  const write = (): Promise<void> => {
     if (isDisposed || isWriting || !isDirty) {
-      return;
+      return Promise.resolve();
     }
 
+    inFlight = run();
+
+    return inFlight;
+  };
+
+  const run = async (): Promise<void> => {
     clearTimer();
     isWriting = true;
     isDirty = false;
@@ -123,6 +133,12 @@ const createOfflineSnapshotWriter = ({
     dispose: (): void => {
       isDisposed = true;
       clearTimer();
+    },
+    stop: (): Promise<void> => {
+      isDisposed = true;
+      clearTimer();
+
+      return inFlight;
     },
   };
 };

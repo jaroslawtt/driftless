@@ -386,6 +386,7 @@ const writeOfflineAvailable = async (
 
 export {
   checkOfflineSession,
+  getBudget,
   eraseOfflineSession,
   isSnapshotCurrent,
   listOfflineSnapshots,
