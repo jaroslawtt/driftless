@@ -36,6 +36,7 @@ import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { collaborationRooms, collaborationWebsocket } from "./collaboration";
 import { CollaborationController } from "./collaboration.controller";
+import { COLLABORATION_ROOM_TIMING } from "./libs/constants/constants";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { type InMemoryMailer, mailer } from "~/libs/packages/mailer/mailer";
@@ -2415,5 +2416,50 @@ describe("a document moved to Trash", () => {
 
     expect(a.closes).toEqual([]);
     expect(b.closes).toEqual([]);
+  });
+});
+
+describe("an account deleted with its documents (ticket account/06)", () => {
+  test("the owner's connection ends with 4401, a member's with 4404, the room writes nothing and the row is gone", async () => {
+    const owner = await signUp();
+    const editor = await signUp();
+    const documentId = await createDocument(owner);
+
+    await addMember({ documentId, role: "editor", user: editor });
+
+    const a = await connect({ documentId, user: owner });
+    const b = await connect({ documentId, user: editor });
+    const save = spyOn(DocumentRepository.prototype, "saveCollaborationState");
+
+    try {
+      appendParagraph(b.doc, "Unwritten");
+      await waitFor(() => b.acks.length > 0);
+
+      const response = await request({
+        method: "POST",
+        path: "/account/delete",
+        token: owner.token,
+        body: { email: owner.email, password: "lovelace1" },
+      });
+
+      expect(response.status).toBe(204);
+      await waitFor(() => a.closes.length > 0 && b.closes.length > 0);
+      expect(a.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+      expect(b.closes).toEqual([CollaborationCloseCode.DOCUMENT_DELETED]);
+
+      // Past the room's save delay: the deleted room never writes.
+      await Bun.sleep(COLLABORATION_ROOM_TIMING.saveDelay + 200);
+      expect(save).not.toHaveBeenCalled();
+
+      const rows = await database.client
+        .select({ id: documentModel.id })
+        .from(documentModel)
+        .where(eq(documentModel.id, documentId));
+
+      expect(rows).toEqual([]);
+      expect(collaborationRooms.findLive(documentId)).toBeNull();
+    } finally {
+      save.mockRestore();
+    }
   });
 });

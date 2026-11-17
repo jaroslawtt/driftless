@@ -3141,6 +3141,7 @@ describe("archive and Trash", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
 
     service.setLifecycleListener({
+      onDocumentsDeleted: async () => {},
       onDocumentsPurged: async () => {},
       onDocumentsTrashed: () => Promise.reject(new Error("room failed")),
     });

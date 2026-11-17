@@ -26,6 +26,9 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("~/packages/users/users", () => ({
+  accountDeleteAction: vi.fn(),
+  accountDeletionStatusAction: vi.fn(),
+  accountDeletionSummaryAction: vi.fn(),
   accountEmailChangeAction: vi.fn(),
   accountPasswordChangeAction: vi.fn(),
   accountProfileUpdateAction: vi.fn(),
@@ -114,6 +117,7 @@ const renderSettings = (sessions: SessionsList = loaded([CURRENT])) => {
       email={ACCOUNT.email}
       fullName={ACCOUNT.fullName}
       initialSessions={sessions}
+      userId={ACCOUNT.id}
     />,
   );
 };

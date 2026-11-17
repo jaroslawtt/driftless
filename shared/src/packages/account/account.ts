@@ -6,6 +6,8 @@ export {
   AccountRule,
 } from "./libs/enums/enums";
 export {
+  type AccountDeleteRequestDto,
+  type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
   type AccountProfileUpdateRequestDto,
@@ -15,6 +17,8 @@ export {
   type AccountUserResponseDto,
 } from "./libs/types/types";
 export {
+  accountDeleteValidationSchema,
+  accountDeletionSummaryValidationSchema,
   accountEmailChangeValidationSchema,
   accountPasswordChangeValidationSchema,
   accountProfileUpdateValidationSchema,

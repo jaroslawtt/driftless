@@ -636,6 +636,34 @@ class CollaborationRoomRegistry
     );
   }
 
+  // The documents deleted with their owner's account (ADR-0024, decision
+  // 11), after that commit: each one's room, if open (or still opening),
+  // closes its connections with DOCUMENT_DELETED and is destroyed without a
+  // write, since there is no row to write to and nothing to keep; unlike
+  // onDocumentsTrashed. A write already running finds no row and ends the
+  // same way. What a room closed earlier kept (a failed final write, its
+  // closing snapshot, a pending history point) is dropped, as for a purge.
+  // A connection that joins later opens a new room, which finds no row and
+  // closes it with DOCUMENT_DELETED.
+  public async onDocumentsDeleted(
+    documentIds: readonly string[],
+  ): Promise<void> {
+    await Promise.all(
+      documentIds.map(async (documentId) => {
+        const entry = this.entries.get(documentId);
+
+        if (entry !== undefined) {
+          await this.close(
+            entry,
+            CollaborationCloseCode.DOCUMENT_DELETED,
+            true,
+          );
+        }
+      }),
+    );
+    await this.onDocumentsPurged(documentIds);
+  }
+
   // The member's role is now `role`: each of their connections to the
   // document admitted with another role is told so with ROLE_CHANGED, and
   // its room holds it to the new role until the socket is gone (a viewer's

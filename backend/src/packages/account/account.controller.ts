@@ -1,11 +1,13 @@
 import {
   AccountApiPath,
+  type AccountDeletionSummaryResponseDto,
   AccountErrorCode,
   AccountMessage,
   AccountRule,
   type AccountSessionsResponseDto,
   type AccountSessionsRevokeOthersResponseDto,
   type AccountUserResponseDto,
+  accountDeleteValidationSchema,
   accountEmailChangeValidationSchema,
   accountPasswordChangeValidationSchema,
   accountProfileUpdateValidationSchema,
@@ -15,6 +17,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AccountService } from "./account.service";
 import {
+  EmailMismatchError,
   SameEmailError,
   WrongPasswordError,
 } from "./libs/exceptions/exceptions";
@@ -33,9 +36,11 @@ type Constructor = {
     AccountService,
     | "changeEmail"
     | "changePassword"
+    | "deleteAccount"
     | "listSessions"
     | "revokeOtherSessions"
     | "revokeSession"
+    | "summarizeDeletion"
     | "updateFullName"
   >;
   sessionPlugin: SessionPlugin;
@@ -85,9 +90,10 @@ const toHttpError = (error: unknown): never => {
   throw error;
 };
 
-// The caller's own account (ADR-0024, decisions 5-8, 15): every route behind
-// the session plugin. Order of refusals: 401, then 413 and 422, then 429,
-// then 403, 404, 409 and the email's 422 `same-email`.
+// The caller's own account (ADR-0024, decisions 5-8, 11, 15): every route
+// behind the session plugin. Order of refusals: 401, then 413 and 422, then
+// 429, then 403, 404, 409, the email's 422 `same-email` and the deletion's
+// 422 `email-mismatch`.
 class AccountController {
   public routes = new Hono();
 
@@ -230,6 +236,83 @@ class AccountController {
         }
 
         return context.body(null, HttpCode.NO_CONTENT);
+      },
+    );
+
+    this.routes.get(
+      AccountApiPath.DELETION_SUMMARY,
+      sessionPlugin,
+      async (context) => {
+        const summary = await accountService.summarizeDeletion(
+          readCaller(context),
+        );
+
+        return context.json(
+          summary satisfies AccountDeletionSummaryResponseDto,
+        );
+      },
+    );
+
+    // A POST, not a DELETE with a body: some proxies drop it (ADR-0024,
+    // decision 5). 204 once the account is gone.
+    this.routes.post(
+      AccountApiPath.DELETE,
+      sessionPlugin,
+      limitBody(AccountMessage.INVALID_DELETE_PAYLOAD),
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result = accountDeleteValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: AccountMessage.INVALID_DELETE_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const outcome = await accountService
+          .deleteAccount(readCaller(context), result.data)
+          .then(() => "deleted" as const)
+          .catch((error: unknown) => {
+            if (error instanceof WrongPasswordError) {
+              return "wrong-password" as const;
+            }
+
+            if (error instanceof EmailMismatchError) {
+              return "email-mismatch" as const;
+            }
+
+            return toHttpError(error);
+          });
+
+        switch (outcome) {
+          case "wrong-password": {
+            return context.json(
+              {
+                code: AccountErrorCode.WRONG_PASSWORD,
+                message: AccountMessage.WRONG_PASSWORD,
+              },
+              HttpCode.FORBIDDEN,
+            );
+          }
+          case "email-mismatch": {
+            return context.json(
+              {
+                code: AccountErrorCode.EMAIL_MISMATCH,
+                message: AccountMessage.EMAIL_MISMATCH,
+              },
+              HttpCode.UNPROCESSABLE_ENTITY,
+            );
+          }
+          case "deleted": {
+            return context.body(null, HttpCode.NO_CONTENT);
+          }
+          default: {
+            const exhaustive: never = outcome;
+
+            return exhaustive;
+          }
+        }
       },
     );
 

@@ -6,6 +6,10 @@
 interface IDocumentLifecycleListener {
   onDocumentsTrashed(documentIds: readonly string[]): Promise<void>;
   onDocumentsPurged(documentIds: readonly string[]): Promise<void>;
+  // The documents are gone with their owner's account (ADR-0024, decision
+  // 11), after that commit: their open rooms close with DOCUMENT_DELETED and
+  // write nothing (there is no row left), unlike onDocumentsTrashed.
+  onDocumentsDeleted(documentIds: readonly string[]): Promise<void>;
 }
 
 export { type IDocumentLifecycleListener };

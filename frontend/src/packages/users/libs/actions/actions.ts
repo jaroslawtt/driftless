@@ -1,3 +1,6 @@
+export { accountDeleteAction } from "./account-delete.action";
+export { accountDeletionStatusAction } from "./account-deletion-status.action";
+export { accountDeletionSummaryAction } from "./account-deletion-summary.action";
 export { accountEmailChangeAction } from "./account-email-change.action";
 export { accountPasswordChangeAction } from "./account-password-change.action";
 export { accountProfileUpdateAction } from "./account-profile-update.action";

@@ -1,4 +1,6 @@
 export {
+  type AccountDeleteRequestDto,
+  type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
   type AccountProfileUpdateRequestDto,

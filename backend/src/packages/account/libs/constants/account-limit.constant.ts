@@ -4,7 +4,7 @@ const MINUTE = 60 * 1000;
 // `limit` requests a `windowMs`, refilled evenly.
 const AccountLimit = {
   // Writes that check the password (argon2id costs tens of milliseconds):
-  // a password change; tickets 05 and 06 add the email change and deletion.
+  // the password change, the email change and the account's deletion.
   PASSWORD: { limit: 5, windowMs: 15 * MINUTE },
   // One bucket for ending sessions and, from tickets 05 and 07, the name and
   // the avatar.

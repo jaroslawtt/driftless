@@ -48,6 +48,7 @@ const SettingsPage: FC = async () => {
             email={user.email}
             fullName={user.fullName}
             initialSessions={initialSessions}
+            userId={user.id}
           />
         </div>
       </main>

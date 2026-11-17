@@ -151,6 +151,7 @@ const NO_LIVE_DOCUMENTS: ILiveDocumentSource = {
 const NO_LIFECYCLE_LISTENER: IDocumentLifecycleListener = {
   onDocumentsTrashed: async () => {},
   onDocumentsPurged: async () => {},
+  onDocumentsDeleted: async () => {},
 };
 
 // A list row as the API sends it: ISO dates, the stored excerpt, the owner
@@ -260,6 +261,33 @@ class DocumentService {
   // documents it moved. A setter for the reason above.
   public setLifecycleListener(listener: IDocumentLifecycleListener): void {
     this.lifecycleListener = listener;
+  }
+
+  // After the commit of an account deletion (ADR-0024, decision 11): the
+  // owner's documents and their attachment rows are gone by cascade. Their
+  // open rooms close with DOCUMENT_DELETED and write nothing, then their
+  // files are deleted, as after a purge. A failure of either is logged and
+  // never reaches the caller: the rows are gone, a room left open finds no
+  // row at its next write, and the sweeper takes a file left behind.
+  public async announceDeleted({
+    documentIds,
+    storageKeys,
+  }: {
+    documentIds: readonly string[];
+    storageKeys: readonly string[];
+  }): Promise<void> {
+    try {
+      await this.lifecycleListener.onDocumentsDeleted(documentIds);
+    } catch (error: unknown) {
+      console.error(
+        "document lifecycle listener failed",
+        toSafeLogEntry(error),
+      );
+    }
+
+    if (this.deleteAttachmentFile !== undefined) {
+      await deleteAttachmentFiles(this.deleteAttachmentFile, storageKeys);
+    }
   }
 
   // The owner's documents leave the active lists, theirs and the members'

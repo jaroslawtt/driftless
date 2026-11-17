@@ -1,4 +1,8 @@
 export {
+  accountDelete as accountDeleteValidationSchema,
+  accountDeletionSummary as accountDeletionSummaryValidationSchema,
+} from "./account-deletion.validation-schema";
+export {
   accountEmailChange as accountEmailChangeValidationSchema,
   accountProfileUpdate as accountProfileUpdateValidationSchema,
   accountUserResponse as accountUserResponseValidationSchema,

@@ -136,6 +136,15 @@ describe("SignInPage", () => {
     expect(
       screen.queryByText("Password changed. Sign in with the new password."),
     ).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("after an account deletion says the account was deleted", async () => {
+    await renderSignInPage({ status: "account-deleted" });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Your account was deleted, with its documents and spaces.",
+    );
   });
 
   it("несёт заголовок и подзаголовок входа", async () => {

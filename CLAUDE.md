@@ -1440,8 +1440,8 @@ the sign-up email rule and the password by length; else 422 `{ message:
 }` (`accountUserResponseValidationSchema`, never the hash). The name spends the
 `PROFILE` bucket (20 per 15 minutes, shared with ending sessions, `Retry-After:
 45`) and is written by `UserRepository.updateFullName`. The email spends the
-`PASSWORD` bucket (5 per 15 minutes, **shared with the password change**, and
-ticket 06's deletion; `Retry-After: 180`; wrong guesses count), then the
+`PASSWORD` bucket (5 per 15 minutes, **shared with the password change** and
+the deletion, "Account deletion" below; `Retry-After: 180`; wrong guesses count), then the
 account's own address after `normalizeEmail` is 422 `{ code: "same-email",
 message: "This is already the email of your account" }` (no write, no mail),
 then a wrong password **403** `wrong-password`, then
@@ -1479,6 +1479,90 @@ effect (keyed by `userId` and `email`) writes the new email into
 `accountEmailChangeAction` go through `requestAccount`, which maps a 409
 without a code to `email-taken` and 422 `same-email` to `same-email`.
 
+Account deletion (ADR-0024, decisions 3, 5, 7, 11, 12, 14; ticket account/06;
+no migration). The owner's decision A: documents others use are deleted with
+their owner's account, at once, with no cancel period. Two more routes of the
+`account` controller: `GET /account/deletion-summary` → `{ documents,
+sharedDocuments, people, spaces }` (`accountDeletionSummaryValidationSchema`;
+`AccountRepository.findDeletionSummary`, one statement: the caller's own
+documents in any state, archived and Trash included, those with at least one
+`document_members` row, the other users who are members of those documents
+or of the caller's spaces, each once, and the caller's spaces) and `POST
+/account/delete { password, email }` (`accountDeleteValidationSchema`,
+`z.strictObject`, the email by the sign-in rule, the password by length; a
+`POST`, not a `DELETE` with a body; at most 4 KiB, 413 before the read; else
+422 `{ message: "Invalid delete payload" }`) → 204. Order of refusals: 401,
+413/422, the `PASSWORD` bucket (5 per 15 minutes, **shared with the password
+and email changes**, `Retry-After: 180`), then a typed email that is not the
+account's after `normalizeEmail` is 422 `{ code: "email-mismatch", message:
+"This is not the email of your account" }`, then a wrong password **403**
+`wrong-password`; nothing is written before. `AccountService.deleteAccount`
+then, in one transaction, locks the caller's spaces and then documents `FOR
+UPDATE` in id order (`AccountRepository.lockOwnedForDeletion`: a move's order,
+spaces before documents, and a purge's, documents by id), reads their
+attachment keys (`DocumentRepository.findAttachmentStorageKeys`), deletes
+every session keeping the hashes (`SessionService.revokeAllOfUser`) and
+deletes the `users` row (`UserRepository.delete`, `RETURNING email`); the
+database takes the rest: by cascade the documents with their versions,
+reservations, links, members, threads, comments and attachment rows, the
+spaces with folders, links and members, the user's memberships, mentions,
+notifications and preferences; `SET NULL` keeps the user's threads and
+comments in others' documents with no author ("Deleted user"), and
+`resolved_by`, `actor_id`, `checkpoint_creator_id`, `initiator_id`,
+`uploader_id`. A row already gone (a second deletion at the same moment)
+answers 204 and does nothing more. After the commit, in this order:
+`announceRevoked` closes the sessions' connections (4401);
+`DocumentService.announceDeleted({ documentIds, storageKeys })` calls the new
+`IDocumentLifecycleListener.onDocumentsDeleted`, whose room registry
+implementation closes each open (or opening) room of those documents with
+**4404** (`DOCUMENT_DELETED`) **without a write** (`close(entry, code, true)`,
+unlike `onDocumentsTrashed`, which writes) and drops what an earlier closed
+room kept, as `onDocumentsPurged` does, then deletes the files through
+`deleteAttachmentFiles` (a file left behind is the sweeper's pass 2); the
+`account-deleted` mail ("Your Driftless account was deleted", no name, to the
+address the `DELETE` returned, `getAccountDeletedMail`) goes through
+`notifyDetached`. A failure after the commit is logged and the answer is
+still 204. A member's open editor of a deleted document gets 4404 (`deleted`, its
+local copy offered as "Save as a copy"). Tests: `account-deletion.test.ts`
+(refusals with nothing deleted, the shared bucket, the cascade and the
+comment left with no author, the sessions told, the rooms told exactly the
+deleted ids, the files gone from a temporary storage, the mail),
+`collaboration.test.ts` ("an account deleted with its documents": the owner's
+connection 4401, a member's 4404, no `saveCollaborationState` call, the row
+gone) and `collaboration-room-registry.test.ts` (4404 and no write, a room
+still opening too). **The browser** (decision 12): `/settings` ends with
+"Delete account" (`DeleteAccountSection`, `_pages/settings/libs/components/`):
+"Delete account…" opens an `AlertDialog` that reads the summary
+(`accountDeletionSummaryAction`) and counts this browser's documents with
+unsent changes (`countLocalCopiesOfUser`, at most 1.5 s; "Couldn't check this
+browser for unsent changes" otherwise) and lists "Documents: N, M of them
+shared", "People who lose access: N", "Spaces: N" and "Documents with unsent
+changes in this browser: N"; "Delete account" stays `aria-disabled` until the
+summary is read ("Couldn't load what will be deleted." with "Try again").
+"Password" and "Your email" ("Type <email> to confirm."; another address is
+refused at the field with no request). **Unlike Sign out, nothing in the
+browser is erased before the server answers.** `accountDeleteAction(payload,
+expectedUserId)` (`packages/users`) first asks `GET /auth/me` with the cookie
+(a session of another user than the page's is `session-changed` and nothing is
+sent; a failure there `not-sent`), then `POST /account/delete`: a 204 deletes
+the `session` and `session-expires` cookies (`closeDeletedSession`, session
+package) and answers `deleted`; 403, 422 and 429 are `refused`
+(`wrong-password`, `email-mismatch`, `invalid`, `rate-limited`); any other
+outcome (no answer, a 5xx) asks `GET /auth/me` again through
+`requestApiWithSessionOrUnauthorized` (`checkAccountDeletion`): 401 or no cookie
+is `deleted` (cookies deleted), 200 `refused` `not-deleted` ("Your account
+wasn't deleted. Try again."), no answer `unknown` ("Couldn't tell whether the
+account was deleted…" with "Check again", `accountDeletionStatusAction`). A
+server action that itself never answers is checked the same way from the page.
+Only `deleted` erases (`eraseDeletedAccountData`: `deleteLocalCopiesOfUser`,
+which also tells the user's pages in every tab `signed-out`,
+`eraseOfflineSession` and `deleteLastUser`, at once, each at most 1.5 s; a
+failure is a toast, never a stay), then `router.replace("/sign-in?status=
+account-deleted")`, where the page says "Your account was deleted, with its
+documents and spaces." (`SignInStatus.ACCOUNT_DELETED`). While a call or the
+erasing is out the dialog does not close. Other devices keep their copies until
+their first 401 (decision 14).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1490,8 +1574,8 @@ controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user, and the password reset of ticket account/03 below the
 Mail paragraph), the `account` controller (the caller's password and
-sessions, ticket account/04, and name and email, ticket account/05, "Account
-settings") and the `documents` controller (`POST /documents`, which
+sessions, ticket account/04, name and email, ticket account/05, "Account
+settings", and deletion, ticket account/06, "Account deletion") and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only

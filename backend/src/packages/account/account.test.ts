@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { AccountController } from "./account.controller";
+import { AccountRepository } from "./account.repository";
 import { AccountService } from "./account.service";
 import { AccountLimit } from "./libs/constants/constants";
 import { ApiPath } from "~/libs/enums/enums";
@@ -14,6 +15,7 @@ import { token } from "~/libs/packages/token/token";
 import { createSessionPlugin } from "~/libs/plugins/plugins";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { AuthService } from "~/packages/auth/auth.service";
+import { DocumentRepository } from "~/packages/documents/document.repository";
 import { passwordResetTokenModel } from "~/packages/password-reset/password-reset-token.model";
 import { PasswordResetRepository } from "~/packages/password-reset/password-reset.repository";
 import { PasswordResetService } from "~/packages/password-reset/password-reset.service";
@@ -200,7 +202,11 @@ const build = (): Built => {
     userRepository,
   });
   const service = new AccountService({
+    accountRepository: new AccountRepository(database.client),
     database,
+    documentRepository: new DocumentRepository(database.client),
+    // Deletion is account-deletion.test.ts's: no room or file here.
+    documentService: { announceDeleted: async () => {} },
     encrypt,
     mailer: box,
     now: () => clock.now,

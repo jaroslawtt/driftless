@@ -3,6 +3,9 @@
 // touch cookies live behind their own barrel, `api/api.ts`: re-exported here,
 // they would pull next/headers into the client bundle and break the build.
 export {
+  accountDeleteAction,
+  accountDeletionStatusAction,
+  accountDeletionSummaryAction,
   accountEmailChangeAction,
   accountPasswordChangeAction,
   accountProfileUpdateAction,
@@ -19,5 +22,8 @@ export {
 } from "./libs/actions/actions";
 export {
   type AccountActionResult,
+  type AccountDeletionRefusal,
+  type AccountDeletionResult,
+  type AccountDeletionStatus,
   type AccountFailure,
 } from "./libs/types/types";

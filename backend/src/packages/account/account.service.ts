@@ -1,15 +1,22 @@
 import {
+  type AccountDeleteRequestDto,
+  type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
   type AccountProfileUpdateRequestDto,
   type AccountSessionDto,
 } from "@shared/index";
+import { type AccountRepository } from "./account.repository";
 import { AccountLimit, type AccountLimits } from "./libs/constants/constants";
 import {
+  EmailMismatchError,
   SameEmailError,
   WrongPasswordError,
 } from "./libs/exceptions/exceptions";
-import { getEmailChangedMail } from "./libs/helpers/helpers";
+import {
+  getAccountDeletedMail,
+  getEmailChangedMail,
+} from "./libs/helpers/helpers";
 import { notifyDetached } from "~/libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
@@ -18,6 +25,10 @@ import {
   RateLimitedError,
   RateLimiter,
 } from "~/libs/packages/rate-limiter/rate-limiter";
+import {
+  type DocumentRepository,
+  type DocumentService,
+} from "~/packages/documents/documents";
 import {
   getPasswordChangedMail,
   type PasswordResetService,
@@ -30,7 +41,15 @@ import {
 } from "~/packages/users/users";
 
 type Constructor = {
+  accountRepository: Pick<
+    AccountRepository,
+    "findDeletionSummary" | "lockOwnedForDeletion"
+  >;
   database: Pick<Database, "transaction">;
+  documentRepository: Pick<DocumentRepository, "findAttachmentStorageKeys">;
+  // Closes the deleted documents' rooms and deletes their files after the
+  // commit (announceDeleted).
+  documentService: Pick<DocumentService, "announceDeleted">;
   encrypt: Pick<Encrypt, "hash" | "verify">;
   limits?: AccountLimits;
   mailer: IMailer;
@@ -38,11 +57,15 @@ type Constructor = {
   passwordResetService: Pick<PasswordResetService, "revokeAllOfUser">;
   sessionService: Pick<
     SessionService,
-    "announceRevoked" | "listOfUser" | "revokeOfUser" | "revokeOthersOfUser"
+    | "announceRevoked"
+    | "listOfUser"
+    | "revokeAllOfUser"
+    | "revokeOfUser"
+    | "revokeOthersOfUser"
   >;
   userRepository: Pick<
     UserRepository,
-    "find" | "updateEmail" | "updateFullName" | "updatePasswordHash"
+    "delete" | "find" | "updateEmail" | "updateFullName" | "updatePasswordHash"
   >;
 };
 
@@ -55,7 +78,13 @@ type Caller = {
 // The caller's own account (ADR-0024, decisions 5-8): the name, the email,
 // the password and the sessions. Every method acts only on the caller's rows.
 class AccountService {
+  private readonly accountRepository: Constructor["accountRepository"];
+
   private readonly database: Constructor["database"];
+
+  private readonly documentRepository: Constructor["documentRepository"];
+
+  private readonly documentService: Constructor["documentService"];
 
   private readonly encrypt: Constructor["encrypt"];
 
@@ -72,7 +101,10 @@ class AccountService {
   private readonly userRepository: Constructor["userRepository"];
 
   public constructor({
+    accountRepository,
     database,
+    documentRepository,
+    documentService,
     encrypt,
     limits = AccountLimit,
     mailer,
@@ -81,7 +113,10 @@ class AccountService {
     sessionService,
     userRepository,
   }: Constructor) {
+    this.accountRepository = accountRepository;
     this.database = database;
+    this.documentRepository = documentRepository;
+    this.documentService = documentService;
     this.encrypt = encrypt;
     this.mailer = mailer;
     this.passwordResetService = passwordResetService;
@@ -247,6 +282,93 @@ class AccountService {
     );
 
     return updated.toObject();
+  }
+
+  // What deleting the caller's account takes with it (ADR-0024, decision
+  // 11): their documents in any state, those shared, the people who lose
+  // access, their spaces. The browser adds its own count of unsent changes.
+  public async summarizeDeletion({
+    userId,
+  }: Caller): Promise<AccountDeletionSummaryResponseDto> {
+    return await this.accountRepository.findDeletionSummary(userId);
+  }
+
+  // Deletes the caller's account (ADR-0024, decision 11) once the typed
+  // email is the account's and the password is right; documents others use
+  // go with it (the owner's decision A). In one transaction: the caller's
+  // spaces and documents are locked in id order, the documents' attachment
+  // keys read, every session deleted (its hash kept) and the user row
+  // deleted, which takes the rest by cascade. After the commit: the
+  // sessions' connections close (4401), the documents' rooms close without
+  // a write (4404) and their files are deleted, and an "account deleted"
+  // mail goes to the address the row held, never awaited; a failure there
+  // is logged and changes no answer. Rejects with RateLimitedError (5 in 15
+  // minutes per user, shared with the password and email changes),
+  // EmailMismatchError and WrongPasswordError, all before anything is
+  // written.
+  public async deleteAccount(
+    { userId }: Caller,
+    { email, password }: AccountDeleteRequestDto,
+  ): Promise<void> {
+    if (!this.passwordLimiter.take(userId)) {
+      throw new RateLimitedError(this.passwordLimiter.retryAfterSeconds);
+    }
+
+    const user = await this.userRepository.find(userId);
+
+    // The session was valid a moment ago; an account deleted since (a
+    // second deletion at the same moment) has no password to check.
+    if (user === null) {
+      throw new WrongPasswordError();
+    }
+
+    if (normalizeEmail(email) !== user.toObject().email) {
+      throw new EmailMismatchError();
+    }
+
+    const isPasswordValid = await this.encrypt.verify({
+      hash: user.getPasswordHash(),
+      password,
+    });
+
+    if (!isPasswordValid) {
+      throw new WrongPasswordError();
+    }
+
+    const deleted = await this.database.transaction(async (executor) => {
+      const documentIds = await this.accountRepository.lockOwnedForDeletion(
+        userId,
+        executor,
+      );
+      const storageKeys =
+        await this.documentRepository.findAttachmentStorageKeys(
+          documentIds,
+          executor,
+        );
+      const tokenHashes = await this.sessionService.revokeAllOfUser(
+        userId,
+        executor,
+      );
+      const address = await this.userRepository.delete(userId, executor);
+
+      return address === null
+        ? null
+        : { address, documentIds, storageKeys, tokenHashes };
+    });
+
+    // Another deletion of the same account committed first and did the rest.
+    if (deleted === null) {
+      return;
+    }
+
+    this.sessionService.announceRevoked(deleted.tokenHashes);
+    await this.documentService.announceDeleted({
+      documentIds: deleted.documentIds,
+      storageKeys: deleted.storageKeys,
+    });
+    notifyDetached("account deleted mail failed", () =>
+      this.mailer.send(getAccountDeletedMail(deleted.address)),
+    );
   }
 
   // The caller's unexpired sessions, the current one first (ADR-0024,
