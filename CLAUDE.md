@@ -3147,6 +3147,26 @@ again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
 for `IDBKeyRange`). The Documents screen's mark is ticket 05 of the epic.
 
+Working without a network (ADR-0023, epic `offline-first`; ticket
+offline-first/01 is the decision and its spike, nothing of it is built yet).
+It lifts ADR-0014's refusals of a service worker, of opening the app and the
+Documents list offline, and of storing every opened document (owner's
+decisions of 2026-11-08: on by default, "Make available offline" in the user
+menu, installable PWA). Pages and RSC answers are never cached: a service
+worker keeps only `/_next/static` and one prerendered client route, the
+offline shell, which it serves for any address when the network fails, and the
+shell draws from IndexedDB (database `driftless-offline`, one snapshot per
+opened document: whole Y.Doc, title, excerpt, owner, access, dates, `space`,
+`generation`, `knownClientIds`, `schemaVersion`; 200 MiB budget, least
+recently opened evicted, never one with unsent changes). The shell's first
+render must not read the address (React error 418), its navigation is its
+own (a `<Link>` offline falls back to a full load), and `sw.js` must carry
+the build id or a stale shell stays. The session is gated offline by a
+non-httpOnly `session-expires` cookie and its copy in IndexedDB: after expiry
+snapshots are wiped and the ADR-0014 local copies stay. Sign out and the
+switch wipe the snapshots too. Details and the spike's numbers are in
+ADR-0023.
+
 Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
 offline-resilience/04, its «Результат»), and nothing else does: an
 expired session (`/session-expired`, 4401) keeps them, and so does age.
