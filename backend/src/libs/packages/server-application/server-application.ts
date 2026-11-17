@@ -1,6 +1,7 @@
 import { ServerApplication } from "./server-application.package";
 import { ApiPath } from "~/libs/enums/enums";
 import { config } from "~/libs/packages/config/config";
+import { accountController } from "~/packages/account/account";
 import { authController } from "~/packages/auth/auth";
 import {
   collaborationController,
@@ -19,6 +20,8 @@ import { spaceController, spaceLinkController } from "~/packages/spaces/spaces";
 
 const serverApp = new ServerApplication({
   controllers: {
+    // The caller's own password and sessions (ADR-0024, decision 5).
+    [ApiPath.ACCOUNT]: accountController,
     [ApiPath.AUTH]: authController,
     // The websocket endpoint of real-time editing (ADR-0010).
     [ApiPath.COLLABORATION]: collaborationController,

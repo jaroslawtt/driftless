@@ -41,6 +41,9 @@ describe("getAccessRedirect", () => {
     ["/share/abc", true, null],
     ["/space-invite/abc", false, "/sign-in?next=%2Fspace-invite%2Fabc"],
     ["/space-invite/abc", true, null],
+    // Settings of one's own account (ADR-0024): only after sign-in.
+    ["/settings", false, "/sign-in?next=%2Fsettings"],
+    ["/settings", true, null],
     ["/share", false, null],
     ["/share/abc/extra", false, null],
   ] as const)("%s, cookie: %s → %s", (pathname, hasSession, expected) => {

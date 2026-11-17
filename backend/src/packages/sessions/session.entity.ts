@@ -13,32 +13,51 @@ class SessionEntity implements IEntity<SessionObject, SessionNewObject> {
 
   private readonly tokenHash: string;
 
+  private readonly userAgent: null | string;
+
   private readonly userId: string;
 
-  private constructor({ expiresAt, id, tokenHash, userId }: Constructor) {
+  private constructor({
+    expiresAt,
+    id,
+    tokenHash,
+    userAgent,
+    userId,
+  }: Constructor) {
     this.expiresAt = expiresAt;
     this.id = id;
     this.tokenHash = tokenHash;
+    this.userAgent = userAgent;
     this.userId = userId;
   }
 
   // A saved session, as the repository reads it back. Extra row fields
-  // (created_at) are accepted and ignored.
+  // (created_at, last_used_at) are accepted and ignored.
   public static initialize({
     expiresAt,
     id,
     tokenHash,
+    userAgent,
     userId,
   }: SessionNewObject & { id: string }): SessionEntity {
-    return new SessionEntity({ expiresAt, id, tokenHash, userId });
+    return new SessionEntity({ expiresAt, id, tokenHash, userAgent, userId });
   }
 
+  // `userAgent` may be left out: a session with none (a script, a test).
   public static initializeNew({
     expiresAt,
     tokenHash,
+    userAgent = null,
     userId,
-  }: SessionNewObject): SessionEntity {
-    return new SessionEntity({ expiresAt, id: null, tokenHash, userId });
+  }: Omit<SessionNewObject, "userAgent"> &
+    Partial<Pick<SessionNewObject, "userAgent">>): SessionEntity {
+    return new SessionEntity({
+      expiresAt,
+      id: null,
+      tokenHash,
+      userAgent,
+      userId,
+    });
   }
 
   // Carries the token hash for the repository to write.
@@ -46,6 +65,7 @@ class SessionEntity implements IEntity<SessionObject, SessionNewObject> {
     return {
       expiresAt: this.expiresAt,
       tokenHash: this.tokenHash,
+      userAgent: this.userAgent,
       userId: this.userId,
     };
   }

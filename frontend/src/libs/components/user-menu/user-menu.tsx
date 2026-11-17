@@ -1,5 +1,7 @@
 "use client";
+import Link from "next/link";
 import { type ComponentProps, type FC, useEffect, useState } from "react";
+import { Icon } from "../icon/icon";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
 import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
@@ -13,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
+import { AppRoute } from "~/libs/enums/enums";
 import { ensureSessionMarker } from "~/libs/helpers/ensure-session-marker.helper";
 import { getNameParts } from "~/libs/helpers/helpers";
 import { refreshLastUser } from "~/libs/packages/local-copies/local-copies";
@@ -108,6 +111,13 @@ const UserMenu: FC<Properties> = ({
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        {/* The user's own account: password and sessions (ADR-0024). */}
+        <DropdownMenuItem asChild>
+          <Link href={AppRoute.SETTINGS}>
+            <Icon name="settings" strokeWidth={1.8} className="size-4" />
+            Settings
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuCheckboxItem
           checked={isOfflineAvailable}
           onCheckedChange={changeOfflineAvailable}

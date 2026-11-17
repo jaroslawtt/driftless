@@ -316,6 +316,7 @@ const buildApp = (): { app: Hono; service: NotificationService } => {
   });
   const app = new ServerApplication({
     controllers: {
+      [ApiPath.ACCOUNT]: { routes: new Hono() },
       [ApiPath.AUTH]: { routes: new Hono() },
       [ApiPath.COLLABORATION]: { routes: new Hono() },
       [ApiPath.DOCUMENTS]: { routes: new Hono() },

@@ -1465,6 +1465,7 @@ describe("limits of a connection", () => {
     // Through the server application, whose onError answers HttpError.
     const app = new ServerApplication({
       controllers: {
+        [ApiPath.ACCOUNT]: { routes: new Hono() },
         [ApiPath.AUTH]: { routes: new Hono() },
         [ApiPath.COLLABORATION]: controller,
         [ApiPath.DOCUMENTS]: { routes: new Hono() },
@@ -1846,6 +1847,113 @@ describe("access changes mid-session (ticket collaboration/05)", () => {
 
     expect(first.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
     expect(second.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+  });
+
+  // A session of the user's own on another "device", signed in from an
+  // address of its own so the process-wide sign-in buckets stay apart.
+  const signInElsewhere = async (user: User): Promise<string> => {
+    const response = await request({
+      method: "POST",
+      path: "/auth/sign-in",
+      headers: {
+        "X-Driftless-Client-Address": `198.51.100.${Math.floor(Math.random() * 250) + 1}`,
+      },
+      body: { email: user.email, password: "lovelace1" },
+    });
+
+    expect(response.status).toBe(200);
+
+    return ((await response.json()) as { session: { token: string } }).session
+      .token;
+  };
+
+  const sessionIdOf = async (sessionToken: string): Promise<string> => {
+    const response = await request({
+      method: "GET",
+      path: "/account/sessions",
+      token: sessionToken,
+    });
+    const body = (await response.json()) as {
+      items: { id: string; isCurrent: boolean }[];
+    };
+    const current = body.items.find((item) => item.isCurrent);
+
+    if (current === undefined) {
+      throw new Error("No current session in the list.");
+    }
+
+    return current.id;
+  };
+
+  test("a password change in the settings closes the other sessions' connections with 4401; this one stays (ADR-0024, decision 8)", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const otherToken = await signInElsewhere(owner);
+    const kept = await connect({ documentId, user: owner });
+    const ended = await connect({
+      documentId,
+      user: { ...owner, token: otherToken },
+    });
+    const response = await request({
+      method: "POST",
+      path: "/account/password",
+      token: owner.token,
+      body: { currentPassword: "lovelace1", newPassword: "babbage42" },
+    });
+
+    expect(response.status).toBe(204);
+    await waitFor(() => ended.closes.length > 0);
+
+    expect(ended.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+
+    appendParagraph(kept.doc, "Still here");
+    await waitFor(() => kept.acks.length > 0);
+
+    expect(kept.closes).toEqual([]);
+  });
+
+  test("ending one other session, then all others, closes their connections with 4401; this one stays", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    const secondToken = await signInElsewhere(owner);
+    const thirdToken = await signInElsewhere(owner);
+    const kept = await connect({ documentId, user: owner });
+    const second = await connect({
+      documentId,
+      user: { ...owner, token: secondToken },
+    });
+    const third = await connect({
+      documentId,
+      user: { ...owner, token: thirdToken },
+    });
+    const deleted = await request({
+      method: "DELETE",
+      path: `/account/sessions/${await sessionIdOf(secondToken)}`,
+      token: owner.token,
+    });
+
+    expect(deleted.status).toBe(204);
+    await waitFor(() => second.closes.length > 0);
+
+    expect(second.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+    expect(third.closes).toEqual([]);
+
+    const others = await request({
+      method: "POST",
+      path: "/account/sessions/revoke-others",
+      token: owner.token,
+    });
+
+    expect(others.status).toBe(200);
+    expect(await others.json()).toEqual({ revoked: 1 });
+    await waitFor(() => third.closes.length > 0);
+
+    expect(third.closes).toEqual([CollaborationCloseCode.SESSION_ENDED]);
+
+    appendParagraph(kept.doc, "Still here");
+    await waitFor(() => kept.acks.length > 0);
+
+    expect(kept.closes).toEqual([]);
   });
 
   test("a session that expired is closed with 4401 at the next check; a live one stays", async () => {
