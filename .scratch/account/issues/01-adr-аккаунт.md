@@ -1,7 +1,8 @@
 # 01 — ADR-0024: почта, сброс пароля, сеансы, аватар, удаление аккаунта (docs)
 
 Type: task
-Status: claimed 2026-11-17T14:23Z
+Status: done 2026-11-17T14:38Z
+PR: #194
 Blocked by: —
 Source: ../spec.md; решения владельца 2026-11-17; docs/product/critic/account-2026-11-17.md
 
@@ -141,12 +142,18 @@ ADR неизменны: ADR-0021 не переписывается, в нём д
 
 - [x] ADR-0024 принят; каждая развилка 1–5 и каждый пункт выше принят или заменён, замена
       записана, отвергнутые варианты названы.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 - [x] ADR называет подделываемость пересланного адреса клиента принятым ограничением.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 - [x] Уточнение решения 10 ADR-0021 записано в ADR-0024; в ADR-0021 только отметка-ссылка.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 - [x] Порядок стирания данных браузера при удалении аккаунта записан: только после ответа
       сервера.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 - [x] Порядок выкладки контрактов тикета 08 (сначала backend, поля необязательны) записан.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 - [x] `.scratch/account/spec.md` («Решения до реализации») отражает принятое.
+  - evidence: review pass · PR #194 · - - · b29bc2994f5cefabcb0aecfc7b42b125aa70bd1e
 
 ## Вне тикета
 
