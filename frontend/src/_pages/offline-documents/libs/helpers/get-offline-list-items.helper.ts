@@ -1,0 +1,43 @@
+import { type DocumentSummaryDto } from "@shared/index";
+import { getDocumentListItems } from "~/_pages/documents/libs/helpers/helpers";
+import { type DocumentListItem } from "~/_pages/documents/libs/types/types";
+import { type OfflineSnapshotListItem } from "~/libs/packages/offline-snapshots/offline-snapshots";
+
+const UNKNOWN_OWNER = { email: "", fullName: "Unknown" } as const;
+
+// The cards of the offline list (ADR-0023, decision 6): the active documents
+// among the snapshots, newest edit first, in the shape the online list draws
+// (labels and groups of the same UTC calendar days). A document in Trash or
+// in the archive is not here: both screens are "not available offline".
+// `snippet` is always null: nothing is searched offline.
+const getOfflineListItems = (
+  snapshots: readonly OfflineSnapshotListItem[],
+  now: Date,
+): DocumentListItem[] => {
+  const documents = snapshots
+    .map(({ head }) => head)
+    .filter((head) => head.archivedAt === null && head.trashedAt === null)
+    .toSorted((first, second) =>
+      second.updatedAt.localeCompare(first.updatedAt),
+    )
+    .map(
+      (head): DocumentSummaryDto => ({
+        id: head.documentId,
+        title: head.title,
+        excerpt: head.excerpt,
+        version: 1,
+        createdAt: head.createdAt,
+        updatedAt: head.updatedAt,
+        archivedAt: null,
+        trashedAt: null,
+        owner: head.owner ?? UNKNOWN_OWNER,
+        access: head.access,
+        space: head.space,
+        snippet: null,
+      }),
+    );
+
+  return getDocumentListItems(documents, now);
+};
+
+export { getOfflineListItems };

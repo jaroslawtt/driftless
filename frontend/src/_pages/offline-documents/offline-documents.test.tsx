@@ -1,0 +1,189 @@
+import { getDocumentSchemaVersion } from "@shared/index";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { renderToString } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { OfflineDocuments } from "./offline-documents";
+import { createLocalCopyWriter } from "~/libs/packages/local-copies/local-copies";
+import {
+  recordSessionMarker,
+  saveOfflineSnapshot,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const GENERATION = "33333333-3333-4333-8333-333333333333";
+
+const idOf = (n: number): string => `2222222${n}-2222-4222-8222-222222222222`;
+
+const seedSession = async (): Promise<void> => {
+  document.cookie = `session-expires=${Date.now() + 3_600_000}`;
+  await recordSessionMarker(USER);
+};
+
+const seedDocument = async (
+  n: number,
+  overrides: {
+    access?: "editor" | "owner" | "viewer";
+    archivedAt?: null | string;
+    trashedAt?: null | string;
+    updatedAt?: string;
+  } = {},
+): Promise<void> => {
+  await saveOfflineSnapshot({
+    userId: USER,
+    documentId: idOf(n),
+    state: new Uint8Array([0]),
+    title: `Doc ${n}`,
+    excerpt: `Excerpt ${n}`,
+    owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+    access: overrides.access ?? "owner",
+    createdAt: "2026-01-01T10:00:00.000Z",
+    updatedAt: overrides.updatedAt ?? "2026-01-02T10:00:00.000Z",
+    archivedAt: overrides.archivedAt ?? null,
+    trashedAt: overrides.trashedAt ?? null,
+    space: null,
+    generation: GENERATION,
+    knownClientIds: [1],
+    schemaVersion: getDocumentSchemaVersion(),
+    isOpening: true,
+  });
+};
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+});
+
+afterEach(() => {
+  cleanup();
+  document.cookie = "session-expires=; Max-Age=0";
+  vi.restoreAllMocks();
+});
+
+describe("OfflineDocuments", () => {
+  it("lists the snapshots newest edit first, as plain links", async () => {
+    await seedSession();
+    await seedDocument(1, { updatedAt: "2026-01-02T10:00:00.000Z" });
+    await seedDocument(2, { updatedAt: "2026-01-05T10:00:00.000Z" });
+    render(<OfflineDocuments />);
+
+    await screen.findByText("Doc 2");
+
+    const links = screen
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+
+    expect(links).toEqual([`/documents/${idOf(2)}`, `/documents/${idOf(1)}`]);
+    expect(
+      screen.getByText("Offline — showing documents saved on this device"),
+    ).toBeTruthy();
+  });
+
+  it("shows the empty state with no snapshot", async () => {
+    await seedSession();
+    render(<OfflineDocuments />);
+
+    expect(
+      await screen.findByText("Open the app online once to use it offline"),
+    ).toBeTruthy();
+  });
+
+  it("shows the empty state when the session marker is missing", async () => {
+    render(<OfflineDocuments />);
+
+    expect(
+      await screen.findByText("Open the app online once to use it offline"),
+    ).toBeTruthy();
+  });
+
+  it("leaves out a document without a snapshot, a trashed and an archived one", async () => {
+    await seedSession();
+    await seedDocument(1);
+    await seedDocument(2, { trashedAt: "2026-01-03T10:00:00.000Z" });
+    await seedDocument(3, { archivedAt: "2026-01-03T10:00:00.000Z" });
+    render(<OfflineDocuments />);
+
+    await screen.findByText("Doc 1");
+
+    expect(screen.queryByText("Doc 2")).toBeNull();
+    expect(screen.queryByText("Doc 3")).toBeNull();
+    expect(screen.queryByText("Doc 4")).toBeNull();
+  });
+
+  it("marks a shared document", async () => {
+    await seedSession();
+    await seedDocument(1, { access: "editor" });
+    render(<OfflineDocuments />);
+
+    expect(await screen.findByText("Shared")).toBeTruthy();
+  });
+
+  it("marks a document with unsent changes", async () => {
+    await seedSession();
+    await seedDocument(1);
+    await seedDocument(2);
+    const copy = new Y.Doc();
+
+    copy.getText("t").insert(0, "a");
+
+    const writer = createLocalCopyWriter({
+      key: {
+        userId: USER,
+        documentKey: `document:${idOf(1)}`,
+        pageId: "page",
+      },
+      document: copy,
+      knownClientIds: new Set([1]),
+      schemaVersion: getDocumentSchemaVersion(),
+      onStateChange: (): void => undefined,
+    });
+
+    writer.attach();
+    writer.save(null);
+    writer.createNow();
+    await vi.waitFor(() => {
+      expect(writer.isWritten()).toBe(true);
+    });
+    render(<OfflineDocuments />);
+
+    await screen.findByText("Doc 1");
+    await waitFor(() => {
+      expect(screen.getAllByText("Unsent changes")).toHaveLength(1);
+    });
+  });
+
+  it("asks to sign in when the session ended", async () => {
+    await seedSession();
+    await seedDocument(1);
+    document.cookie = "session-expires=; Max-Age=0";
+    render(<OfflineDocuments />);
+
+    expect(await screen.findByText("Sign in to continue")).toBeTruthy();
+    expect(screen.queryByText("Doc 1")).toBeNull();
+  });
+
+  it("renders the same first render whatever IndexedDB holds", async () => {
+    const empty = renderToString(<OfflineDocuments />);
+
+    await seedSession();
+    await seedDocument(1);
+
+    expect(renderToString(<OfflineDocuments />)).toBe(empty);
+  });
+
+  it("reloads when the network returns", async () => {
+    await seedSession();
+    const reload = vi.fn();
+
+    vi.spyOn(window, "location", "get").mockReturnValue({
+      ...window.location,
+      reload,
+    });
+    render(<OfflineDocuments />);
+    window.dispatchEvent(new Event("online"));
+
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
