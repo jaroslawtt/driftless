@@ -2,7 +2,7 @@
 // current password is 403, never 401: the frontend reads a 401 as an expired
 // session and leaves the page.
 const AccountErrorCode = {
-  // 403 of POST /account/password.
+  // 403 of POST /account/password, /account/email and /account/delete.
   WRONG_PASSWORD: "wrong-password",
   // 409 of DELETE /account/sessions/:sessionId for the caller's own session:
   // that one ends with the ordinary Sign out.
@@ -10,6 +10,9 @@ const AccountErrorCode = {
   // 422 of POST /account/email for the account's own address after
   // normalization: nothing is written and no mail goes.
   SAME_EMAIL: "same-email",
+  // 422 of POST /account/delete: the typed email is not the account's after
+  // normalization; nothing is deleted.
+  EMAIL_MISMATCH: "email-mismatch",
 } as const;
 
 type AccountErrorCodeValue =

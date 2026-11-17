@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useRef, useState } from "react";
 import { type SessionsList } from "../../types/types";
+import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
 import { EmailSection } from "../email-section/email-section";
 import { PasswordSection } from "../password-section/password-section";
 import { ProfileSection } from "../profile-section/profile-section";
@@ -14,10 +15,12 @@ type Properties = {
   fullName: string;
   // The sessions as the server read them for this page.
   initialSessions: SessionsList;
+  // The account's id: what this browser erases after a deletion.
+  userId: string;
 };
 
-// The sections of /settings (ADR-0024): Profile, Email, Password and
-// Sessions; tickets 06-07 add the deletion and the avatar. A change of the
+// The sections of /settings (ADR-0024): Profile, Email, Password, Sessions
+// and Delete account; ticket 07 adds the avatar. A change of the
 // name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
@@ -27,6 +30,7 @@ const AccountSettings: FC<Properties> = ({
   email,
   fullName,
   initialSessions,
+  userId,
 }) => {
   const router = useRouter();
   const [account, setAccount] = useState({ email, fullName });
@@ -76,6 +80,7 @@ const AccountSettings: FC<Properties> = ({
         }}
       />
       <SessionsSection list={sessions} onReload={reloadSessions} />
+      <DeleteAccountSection email={account.email} userId={userId} />
     </div>
   );
 };

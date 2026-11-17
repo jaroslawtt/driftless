@@ -1,4 +1,5 @@
 export {
+  closeDeletedSession,
   closeRejectedSession,
   endSession,
   hasSessionCookie,

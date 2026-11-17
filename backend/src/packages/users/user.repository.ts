@@ -164,6 +164,23 @@ class UserRepository implements Pick<
       ? { previousEmail: current.email, user: UserEntity.initialize(row) }
       : null;
   }
+
+  // Deletes the user (account deletion, ADR-0024, decision 11) and answers
+  // the address the row held, or null when there was no such user. The
+  // database takes the rest: its sessions, documents, spaces, memberships,
+  // mentions, notifications and preferences by cascade, and SET NULL leaves
+  // its comments in others' documents with no author.
+  public async delete(
+    id: string,
+    executor: DatabaseExecutor = this.client,
+  ): Promise<null | string> {
+    const [row] = await executor
+      .delete(userModel)
+      .where(eq(userModel.id, id))
+      .returning({ email: userModel.email });
+
+    return row?.email ?? null;
+  }
 }
 
 export { UserRepository };

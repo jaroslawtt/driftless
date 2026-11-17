@@ -288,6 +288,17 @@ const endSession = async (): Promise<void> => {
 };
 
 /**
+ * Forgets the session of an account the backend deleted (ADR-0024, decision
+ * 12): deletes the cookie and its expiry marker, with no request (the
+ * session is gone with the account). Only for an answer that says so: a 204
+ * of the deletion, or a 401 of the check that follows an unknown outcome.
+ * Server actions only.
+ */
+const closeDeletedSession = async (): Promise<void> => {
+  await deleteSessionCookie();
+};
+
+/**
  * The return path a request to AppRoute.SESSION_EXPIRED carries: its own
  * `?next=`, else the `next` of its Referer when the Referer is a
  * /session-expired URL. Unchecked: the caller passes it to getPathWithNext.
@@ -357,6 +368,7 @@ const closeRejectedSession = async (request?: Request): Promise<never> => {
 };
 
 export {
+  closeDeletedSession,
   closeRejectedSession,
   endSession,
   hasSessionCookie,

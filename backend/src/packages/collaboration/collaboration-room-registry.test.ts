@@ -1164,6 +1164,47 @@ describe("CollaborationRoomRegistry: documents moved to Trash (ticket archive-an
   });
 });
 
+describe("CollaborationRoomRegistry: documents deleted with their owner's account (ticket account/06)", () => {
+  const OTHER_DOCUMENT_ID = "00000000-0000-4000-8000-000000000002";
+
+  test("onDocumentsDeleted closes the named documents' rooms with 4404 and writes nothing, unlike onDocumentsTrashed; other rooms stay", async () => {
+    const { connect, registry, repository } = setUp();
+    const owner = connect({ role: "owner" });
+    const member = connect({ role: "editor", userId: "member" });
+    const other = connect({ documentId: OTHER_DOCUMENT_ID, userId: "other" });
+
+    await Bun.sleep(30);
+    change(registry, member);
+
+    await registry.onDocumentsDeleted([
+      DOCUMENT_ID,
+      "00000000-0000-4000-8000-000000000003",
+    ]);
+    // Past the save delay and the close delay: nothing is written later.
+    await Bun.sleep(200);
+
+    expect(owner.closes).toEqual([CollaborationCloseCode.DOCUMENT_DELETED]);
+    expect(member.closes).toEqual([CollaborationCloseCode.DOCUMENT_DELETED]);
+    expect(other.closes).toEqual([]);
+    expect(repository.writes).toEqual([]);
+    expect(registry.findLive(DOCUMENT_ID)).toBeNull();
+  });
+
+  test("a room still opening is closed with 4404 too, and writes nothing", async () => {
+    const { connect, registry, repository } = setUp();
+    const connection = connect();
+
+    change(registry, connection);
+    await registry.onDocumentsDeleted([DOCUMENT_ID]);
+    await Bun.sleep(200);
+
+    expect(connection.closes).toEqual([
+      CollaborationCloseCode.DOCUMENT_DELETED,
+    ]);
+    expect(repository.writes).toEqual([]);
+  });
+});
+
 describe("CollaborationRoomRegistry: comment notices (ticket comments/03)", () => {
   const THREAD_ID = "00000000-0000-4000-8000-0000000000aa";
   const change = {
