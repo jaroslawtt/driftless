@@ -6,7 +6,7 @@ import {
 } from "@shared/index";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FC, useTransition } from "react";
+import { type FC, useEffect, useTransition } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { LAST_USER_WRITE_TIMEOUT } from "../../constants/constants";
@@ -27,6 +27,10 @@ import {
   settleWithin,
 } from "~/libs/helpers/helpers";
 import { writeLastUser } from "~/libs/packages/local-copies/local-copies";
+import {
+  checkOfflineSession,
+  recordSessionMarker,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
 import { userSignInAction } from "~/packages/users/users";
 
 const DEFAULT_VALUES: UserSignInRequestDto = {
@@ -40,6 +44,14 @@ type Properties = {
 };
 
 const SignInForm: FC<Properties> = ({ next }) => {
+  // Arriving here with a session marker but no `session-expires` cookie
+  // means the session ended (the user was sent through /session-expired, or
+  // the cookie was cleared): the user's offline snapshots go with it, the
+  // local copies stay (ADR-0023, decision 5). Nothing else is done here.
+  useEffect(() => {
+    void checkOfflineSession();
+  }, []);
+
   const router = useRouter();
   // The action resolves before the navigation that follows finishes. Without
   // the transition the button would be enabled again for that moment, and a
@@ -76,6 +88,14 @@ const SignInForm: FC<Properties> = ({ next }) => {
         userId: result.data.userId,
         email: result.data.email,
       }),
+      LAST_USER_WRITE_TIMEOUT,
+    );
+    // The action has also set the `session-expires` cookie: its copy goes
+    // into the offline database, so the page can tell without a network
+    // that the session is over (ADR-0023, decision 5). Bounded like the
+    // write above; a failure only means the copy is made at the next open.
+    await settleWithin(
+      recordSessionMarker(result.data.userId),
       LAST_USER_WRITE_TIMEOUT,
     );
     // The action has set the session cookie. Back to the page that sent the

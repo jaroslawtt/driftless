@@ -61,6 +61,7 @@ const getRecentDocuments = async (
       href: getDocumentPath(document.id),
       title: document.title,
       editedLabel: getDocumentLabels(document, now).recentLabel,
+      owner: document.owner,
     }));
   } catch (error) {
     unstable_rethrow(error);
@@ -146,6 +147,19 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       user={{ id: userId, name: fullName }}
       isTrashed={isTrashed}
       isArchived={document.archivedAt !== null}
+      offlineInfo={{
+        title: document.title,
+        owner:
+          document.access === DocumentAccess.OWNER
+            ? { email, fullName }
+            : (recentDocuments.find(
+                ({ id: recentId }) => recentId === document.id,
+              )?.owner ?? null),
+        createdAt: document.createdAt,
+        updatedAt: document.updatedAt,
+        archivedAt: document.archivedAt,
+        space: document.space,
+      }}
     >
       <DocumentCommentsProvider isDisabled={isTrashed}>
         <NotificationsCommentRefresh />
@@ -270,6 +284,14 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
         access={DocumentAccess.OWNER}
         user={{ id: userId, name: fullName }}
         draftId={createKey}
+        offlineInfo={{
+          title: "Untitled",
+          owner: { email, fullName },
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          archivedAt: null,
+          space: null,
+        }}
       >
         <div className="flex h-svh overflow-hidden bg-background">
           <AppSidebar

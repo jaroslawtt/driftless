@@ -65,7 +65,7 @@ describe("userSignUpAction", () => {
 
     await userSignUpAction(PAYLOAD);
 
-    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith({
+    expect(cookieStore.set).toHaveBeenCalledWith({
       name: "session",
       value: TOKEN,
       httpOnly: true,

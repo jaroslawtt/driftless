@@ -212,7 +212,8 @@ describe("SharePage", () => {
       ),
     );
 
-    expect(cookieStore.delete).toHaveBeenCalledOnce();
+    // `session` and its expiry marker.
+    expect(cookieStore.delete).toHaveBeenCalledTimes(2);
 
     const signInUrl = new URL(signIn, "http://localhost:3000");
 

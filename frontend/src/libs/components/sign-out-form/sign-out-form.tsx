@@ -26,6 +26,7 @@ import {
   isLocalCopyStorageAvailable,
   readLastUser,
 } from "~/libs/packages/local-copies/local-copies";
+import { eraseOfflineSession } from "~/libs/packages/offline-snapshots/offline-snapshots";
 import { type SessionUserResult } from "~/libs/types/types";
 
 // How long Sign out waits for each step — the session check, a read or a
@@ -122,11 +123,15 @@ const SignOutForm: FC<Properties> = ({
   // The records and `meta.lastUser` go in two operations at once: a failed
   // records' delete (which deletes the entry too) still leaves no email of
   // the user behind. Without copies only the entry counts.
+  // The offline snapshots and the session marker's copy go with them, in
+  // parallel and under the same timeout (ADR-0023, decision 3); they raise
+  // no warning of their own, since they hold nothing unsent.
   const signOut = async (
     target: string,
     { isWarned }: { isWarned: boolean },
   ): Promise<void> => {
-    const [isDeleted, isLastUserDeleted] = await Promise.all([
+    const [, isDeleted, isLastUserDeleted] = await Promise.all([
+      settleWithin(eraseOfflineSession(target), SIGN_OUT_LOCAL_COPIES_TIMEOUT),
       settleWithin(
         deleteLocalCopiesOfUser(target),
         SIGN_OUT_LOCAL_COPIES_TIMEOUT,

@@ -42,11 +42,12 @@ import {
   isCollaborationFinal,
   reloadPage,
 } from "../../helpers/helpers";
-import { useSaveAsCopy } from "../../hooks/hooks";
+import { useOfflineSnapshot, useSaveAsCopy } from "../../hooks/hooks";
 import {
   type CollaborationConnectionState,
   type DocumentCopyStatus,
   type DraftSaveStatus,
+  type OfflineDocumentInfo,
   type StoredDocument,
 } from "../../types/types";
 import { AppRoute } from "~/libs/enums/enums";
@@ -210,6 +211,8 @@ type Properties = PropsWithChildren<{
   isTrashed?: boolean;
   // The document is archived, as GET /documents/:id read it.
   isArchived?: boolean;
+  // What the offline snapshot keeps beside the Y.Doc (ADR-0023, decision 2).
+  offlineInfo?: OfflineDocumentInfo;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -499,6 +502,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   draftId: initialDraftId,
   isTrashed = false,
   isArchived = false,
+  offlineInfo,
   children,
 }) => {
   const router = useRouter();
@@ -1118,6 +1122,21 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [isNew, yDocument, create, getDraftWriter, draftDocumentKey, userId]);
 
   const documentId = document?.id ?? null;
+
+  // The offline snapshot of this document (ADR-0023): after the first sync,
+  // then throttled; deleted when the server says the user lost it.
+  useOfflineSnapshot({
+    userId,
+    documentId,
+    access,
+    isTrashed,
+    isArchived: archived.value,
+    yDocument,
+    knownClientIds: knownClientIdsRef,
+    generation: generationRef,
+    info: offlineInfo ?? null,
+    connection: connectionState,
+  });
 
   // The page's local copy writer for this document: one for the page's
   // life, kept across the effect's runs.

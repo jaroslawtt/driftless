@@ -1,0 +1,180 @@
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type DocumentAccessValue,
+  documentContentValidationSchema,
+  getDocumentExcerpt,
+  getDocumentSchemaVersion,
+  getDocumentTitle,
+  repairDocumentContent,
+  sanitizeDocumentContent,
+  yXmlFragmentToDocumentContent,
+} from "@shared/index";
+import { type RefObject, useEffect, useRef } from "react";
+import { type Doc, encodeStateAsUpdate } from "yjs";
+import {
+  type CollaborationConnectionState,
+  type OfflineDocumentInfo,
+} from "../types/types";
+import {
+  createOfflineSnapshotWriter,
+  isOfflineStorageAvailable,
+  removeOfflineSnapshot,
+  requestPersistentStorage,
+  saveOfflineSnapshot,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
+import { readDocumentIdsWithLocalCopies } from "~/libs/packages/local-copies/local-copies";
+
+type Parameters_ = {
+  userId: string;
+  // null on a draft before its first edit created the document.
+  documentId: null | string;
+  access: DocumentAccessValue;
+  isTrashed: boolean;
+  isArchived: boolean;
+  yDocument: Doc;
+  knownClientIds: RefObject<Set<number>>;
+  generation: RefObject<{ current: null | string }>;
+  // Null on a draft: the page then knows only the user and the time.
+  info: null | OfflineDocumentInfo;
+  connection: Pick<CollaborationConnectionState, "isSynced" | "status">;
+};
+
+// The statuses that say the server no longer gives this user the document:
+// 4403 (access removed), 4404 (gone) and a ticket refused with 404
+// ("unavailable"). The snapshot goes (ADR-0023, decision 2).
+const GONE_STATUSES: readonly CollaborationConnectionState["status"][] = [
+  "access-revoked",
+  "deleted",
+  "unavailable",
+];
+
+// Keeps the page's offline snapshot (ADR-0023, decisions 2 and 6): written
+// at the first sync, then at most once per OfflineSnapshotRule.WRITE_INTERVAL
+// while the Y.Doc changes, and when the page is hidden or left. Never blocks
+// the editor: the write runs after the event that asked for it, every
+// failure is the store's console.warn. A document in Trash is not written
+// (its Y.Doc is not filled, the page is the static text).
+const useOfflineSnapshot = ({
+  userId,
+  documentId,
+  access,
+  isTrashed,
+  isArchived,
+  yDocument,
+  knownClientIds,
+  generation,
+  info,
+  connection: { isSynced, status },
+}: Parameters_): void => {
+  // The latest values, read at the time of a write without restarting it.
+  const latest = useRef({ info, isArchived, access });
+
+  useEffect(() => {
+    latest.current = { info, isArchived, access };
+  });
+
+  useEffect(() => {
+    if (
+      documentId === null ||
+      isTrashed ||
+      !isSynced ||
+      !isOfflineStorageAvailable()
+    ) {
+      return;
+    }
+
+    const writer = createOfflineSnapshotWriter({
+      collect: () => {
+        const {
+          info: pageInfo,
+          isArchived: archived,
+          ...rest
+        } = latest.current;
+        const now = new Date().toISOString();
+        const parsed = documentContentValidationSchema.safeParse(
+          repairDocumentContent(
+            yXmlFragmentToDocumentContent(
+              yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+            ),
+          ),
+        );
+        const content = parsed.success
+          ? sanitizeDocumentContent(parsed.data)
+          : null;
+
+        return {
+          userId,
+          documentId,
+          state: encodeStateAsUpdate(yDocument),
+          title:
+            content === null
+              ? (pageInfo?.title ?? "Untitled")
+              : getDocumentTitle({
+                  content,
+                  fallback: pageInfo?.title ?? "Untitled",
+                }),
+          excerpt: content === null ? "" : getDocumentExcerpt(content),
+          owner: pageInfo?.owner ?? null,
+          access: rest.access,
+          createdAt: pageInfo?.createdAt ?? now,
+          updatedAt: pageInfo?.updatedAt ?? now,
+          archivedAt: archived ? (pageInfo?.archivedAt ?? now) : null,
+          trashedAt: null,
+          space: pageInfo?.space ?? null,
+          generation: generation.current?.current ?? null,
+          knownClientIds: [...(knownClientIds.current ?? [])],
+          schemaVersion: getDocumentSchemaVersion(),
+        };
+      },
+      save: (input) =>
+        saveOfflineSnapshot(input, {
+          getProtectedIds: () => readDocumentIdsWithLocalCopies(userId),
+        }),
+      onFirstWritten: () => {
+        void requestPersistentStorage(userId);
+      },
+    });
+    const onUpdate = (): void => {
+      writer.schedule();
+    };
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") {
+        writer.flush();
+      }
+    };
+    const onPageHide = (): void => {
+      writer.flush();
+    };
+
+    writer.open();
+    yDocument.on("update", onUpdate);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+
+    return (): void => {
+      yDocument.off("update", onUpdate);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      // The page is left: what is pending goes now (the collection runs
+      // before the first await), then nothing more is written.
+      writer.flush();
+      writer.dispose();
+    };
+  }, [
+    documentId,
+    isSynced,
+    isTrashed,
+    userId,
+    yDocument,
+    knownClientIds,
+    generation,
+  ]);
+
+  useEffect(() => {
+    if (documentId !== null && GONE_STATUSES.includes(status)) {
+      void removeOfflineSnapshot(userId, documentId);
+    }
+  }, [documentId, status, userId]);
+};
+
+export { useOfflineSnapshot };

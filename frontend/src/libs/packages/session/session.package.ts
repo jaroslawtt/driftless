@@ -1,6 +1,7 @@
 import {
   ApiPath,
   AuthApiPath,
+  authMeResponseValidationSchema,
   type AuthSessionResponseDto,
 } from "@shared/index";
 import { cookies } from "next/headers";
@@ -19,6 +20,12 @@ import {
 // pages and the proxy call the functions below instead of touching cookies.
 
 const SESSION_COOKIE_NAME = "session";
+
+// The marker of the session's end for the offline shell (ADR-0023, decision
+// 5): the end in milliseconds since the epoch, nothing else, so it is not
+// httpOnly (the page reads it with no network). Set and deleted exactly where
+// `session` is. Its reader is the offline-snapshots package.
+const SESSION_EXPIRES_COOKIE_NAME = "session-expires";
 
 const HTTP_UNAUTHORIZED = 401;
 
@@ -42,6 +49,31 @@ const getCookieAttributes = (): {
   };
 };
 
+const getExpiresCookieAttributes = (): {
+  httpOnly: false;
+  secure: boolean;
+  sameSite: "lax";
+  path: "/";
+} => {
+  return { ...getCookieAttributes(), httpOnly: false };
+};
+
+const setExpiresCookie = (
+  cookieStore: Awaited<ReturnType<typeof cookies>>,
+  expiresAt: string,
+): number => {
+  const expires = new Date(expiresAt);
+
+  cookieStore.set({
+    name: SESSION_EXPIRES_COOKIE_NAME,
+    value: String(expires.getTime()),
+    ...getExpiresCookieAttributes(),
+    expires,
+  });
+
+  return expires.getTime();
+};
+
 const getSessionToken = async (): Promise<string | undefined> => {
   const cookieStore = await cookies();
 
@@ -52,6 +84,10 @@ const deleteSessionCookie = async (): Promise<void> => {
   const cookieStore = await cookies();
 
   cookieStore.delete({ name: SESSION_COOKIE_NAME, ...getCookieAttributes() });
+  cookieStore.delete({
+    name: SESSION_EXPIRES_COOKIE_NAME,
+    ...getExpiresCookieAttributes(),
+  });
 };
 
 const withBearer = (
@@ -78,6 +114,52 @@ const startSession = async (session: Session): Promise<void> => {
     ...getCookieAttributes(),
     expires: new Date(session.expiresAt),
   });
+  setExpiresCookie(cookieStore, session.expiresAt);
+};
+
+type SessionExpiryResult =
+  | { status: "success"; expiresAt: number }
+  | { status: "unauthorized" }
+  | { status: "unavailable" };
+
+/**
+ * Writes the expiry marker for a session opened before it existed
+ * (ADR-0023, decision 5): asks `GET /auth/me` for `session.expiresAt` and
+ * sets the cookie `session-expires`. Callable only from a server action or a
+ * route handler. It never redirects and never deletes a cookie: no session
+ * or a 401 is `unauthorized`, a backend that does not send the field yet (a
+ * frontend deployed first) or fails is `unavailable`, and the page goes on.
+ */
+const refreshSessionExpiryMarker = async (): Promise<SessionExpiryResult> => {
+  const token = await getSessionToken();
+
+  if (token === undefined) {
+    return { status: "unauthorized" };
+  }
+
+  const result = await requestApi(
+    `${ApiPath.AUTH}${AuthApiPath.ME}`,
+    withBearer({ method: "GET" }, token),
+  );
+
+  if (result.status === "error") {
+    return result.statusCode === HTTP_UNAUTHORIZED
+      ? { status: "unauthorized" }
+      : { status: "unavailable" };
+  }
+
+  const response = authMeResponseValidationSchema.safeParse(result.data);
+
+  if (!response.success || response.data.session === undefined) {
+    return { status: "unavailable" };
+  }
+
+  const expiresAt = setExpiresCookie(
+    await cookies(),
+    response.data.session.expiresAt,
+  );
+
+  return { status: "success", expiresAt };
 };
 
 /**
@@ -278,8 +360,10 @@ export {
   closeRejectedSession,
   endSession,
   hasSessionCookie,
+  refreshSessionExpiryMarker,
   requestApiStreamWithSession,
   requestApiWithSession,
   requestApiWithSessionOrUnauthorized,
+  type SessionExpiryResult,
   startSession,
 };

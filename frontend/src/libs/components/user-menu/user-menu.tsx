@@ -1,19 +1,25 @@
 "use client";
-import { type ComponentProps, type FC, useEffect } from "react";
+import { type ComponentProps, type FC, useEffect, useState } from "react";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
 import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
   Avatar,
   AvatarFallback,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
+import { ensureSessionMarker } from "~/libs/helpers/ensure-session-marker.helper";
 import { getNameParts } from "~/libs/helpers/helpers";
 import { refreshLastUser } from "~/libs/packages/local-copies/local-copies";
+import {
+  readOfflineAvailable,
+  writeOfflineAvailable,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
 
 type Properties = {
   // Whose local copies Sign out deletes (ADR-0014, decision 7).
@@ -50,9 +56,39 @@ const UserMenu: FC<Properties> = ({
 }) => {
   const { initials, shortName } = getNameParts(fullName);
 
+  // "Make available offline" (ADR-0023, decision 3): on unless the user
+  // turned it off in this browser; the stored answer replaces the default
+  // once read. Turning it off erases the user's snapshots.
+  const [isOfflineAvailable, setIsOfflineAvailable] = useState(true);
+
   useEffect(() => {
     void refreshLastUser({ userId, email });
   }, [userId, email]);
+
+  // Every page with the sidebar is an online open: the session's end goes
+  // into the offline database, and the switch is read.
+  useEffect(() => {
+    let isCancelled = false;
+
+    void ensureSessionMarker(userId);
+    void readOfflineAvailable(userId).then((isAvailable) => {
+      if (!isCancelled) {
+        setIsOfflineAvailable(isAvailable);
+      }
+    });
+
+    return (): void => {
+      isCancelled = true;
+    };
+  }, [userId]);
+
+  const changeOfflineAvailable = (isAvailable: boolean): void => {
+    void writeOfflineAvailable(userId, isAvailable).then((isStored) => {
+      if (isStored) {
+        setIsOfflineAvailable(isAvailable);
+      }
+    });
+  };
 
   return (
     <DropdownMenu>
@@ -71,6 +107,16 @@ const UserMenu: FC<Properties> = ({
           </span>
           <span className="truncate font-normal">{email}</span>
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem
+          checked={isOfflineAvailable}
+          onCheckedChange={changeOfflineAvailable}
+          onSelect={(event) => {
+            event.preventDefault();
+          }}
+        >
+          Make available offline
+        </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
         <SignOutForm
           action={signOutAction}

@@ -1,3 +1,4 @@
+import { type DocumentSpaceDto } from "@shared/index";
 import {
   type BLOCK_TYPES,
   type DOCUMENT_INSERT_ITEMS,
@@ -11,6 +12,9 @@ type EditorRecentDocument = {
   href: string;
   title: string;
   editedLabel: string;
+  // The document's owner, which the page keeps with the offline snapshot of
+  // a shared document (ADR-0023); GET /documents/:id does not carry it.
+  owner?: { email: string; fullName: string };
 };
 // Read off the static data, so the data stays the one place to edit.
 type BlockType = (typeof BLOCK_TYPES)[number]["value"];
@@ -51,6 +55,19 @@ type DocumentCopyStatus =
   | "refused"
   | "saving"
   | "session-changed";
+
+// What the page knows of a stored document beyond its Y.Doc, kept with the
+// offline snapshot (ADR-0023, decision 2): as GET /documents/:id read it,
+// plus the owner, which that answer lacks. `owner` is null when the page
+// does not know it (a shared document that is not among the recent ones).
+type OfflineDocumentInfo = {
+  title: string;
+  owner: { email: string; fullName: string } | null;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: null | string;
+  space: DocumentSpaceDto | null;
+};
 
 // A document the backend has: its id and its version, which counts the
 // writes of its room.
@@ -128,6 +145,7 @@ type CollaborationConnectionState = {
 };
 
 export {
+  type OfflineDocumentInfo,
   type DocumentCopyStatus,
   type DraftSaveStatus,
   type CollaborationConnectionState,

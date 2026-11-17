@@ -5,6 +5,7 @@ import {
   closeRejectedSession,
   endSession,
   hasSessionCookie,
+  refreshSessionExpiryMarker,
   requestApiWithSession,
   startSession,
 } from "./session.package";
@@ -78,6 +79,17 @@ const DELETED_COOKIE = {
   sameSite: "lax",
 };
 
+// `session` and its expiry marker go together (ADR-0023, decision 5).
+const expectBothCookiesDeleted = (): void => {
+  expect(cookieStore.delete).toHaveBeenCalledTimes(2);
+  expect(cookieStore.delete).toHaveBeenCalledWith(DELETED_COOKIE);
+  expect(cookieStore.delete).toHaveBeenCalledWith({
+    ...DELETED_COOKIE,
+    name: "session-expires",
+    httpOnly: false,
+  });
+};
+
 beforeEach(() => {
   cookieStore = { get: vi.fn(), set: vi.fn(), delete: vi.fn() };
   vi.mocked(cookies).mockResolvedValue(
@@ -96,7 +108,7 @@ describe("startSession", () => {
   it("ставит httpOnly cookie session со сроком из ответа backend", async () => {
     await startSession({ token: TOKEN, expiresAt: EXPIRES_AT });
 
-    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith({
+    expect(cookieStore.set).toHaveBeenCalledWith({
       name: "session",
       value: TOKEN,
       httpOnly: true,
@@ -105,6 +117,22 @@ describe("startSession", () => {
       path: "/",
       expires: new Date(EXPIRES_AT),
     });
+  });
+
+  it("рядом ставит не-httpOnly session-expires: только время конца, без токена", async () => {
+    await startSession({ token: TOKEN, expiresAt: EXPIRES_AT });
+
+    expect(cookieStore.set).toHaveBeenCalledTimes(2);
+    expect(cookieStore.set).toHaveBeenCalledWith({
+      name: "session-expires",
+      value: String(new Date(EXPIRES_AT).getTime()),
+      httpOnly: false,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      expires: new Date(EXPIRES_AT),
+    });
+    expect(JSON.stringify(cookieStore.set.mock.calls[1])).not.toContain(TOKEN);
   });
 
   it("в development cookie без Secure: localhost ходит по http", async () => {
@@ -233,9 +261,7 @@ describe("endSession", () => {
       expect(new Headers(init.headers).get("authorization")).toBe(
         `Bearer ${TOKEN}`,
       );
-      expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(
-        DELETED_COOKIE,
-      );
+      expectBothCookiesDeleted();
     },
   );
 
@@ -265,7 +291,7 @@ describe("closeRejectedSession", () => {
     expect(new Headers(init.headers).get("authorization")).toBe(
       `Bearer ${TOKEN}`,
     );
-    expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(DELETED_COOKIE);
+    expectBothCookiesDeleted();
   });
 
   it("действующую cookie не трогает: переход по чужой ссылке не выходит из аккаунта", async () => {
@@ -317,7 +343,7 @@ describe("closeRejectedSession", () => {
     await expect(
       closeRejectedSession(getSessionExpiredRequest("?next=%2Fshare%2Fabc")),
     ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fshare%2Fabc$/);
-    expect(cookieStore.delete).toHaveBeenCalledOnce();
+    expectBothCookiesDeleted();
   });
 
   // Ссылку на /session-expired может собрать кто угодно: next проверяется
@@ -387,9 +413,7 @@ describe("closeRejectedSession", () => {
           ),
         ),
       ).rejects.toThrow(/^NEXT_REDIRECT \/sign-in\?next=%2Fdocuments%2Fabc$/);
-      expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(
-        DELETED_COOKIE,
-      );
+      expectBothCookiesDeleted();
     });
 
     it("без cookie: на sign-in с next из Referer", async () => {
@@ -496,5 +520,63 @@ describe("closeRejectedSession", () => {
       ).rejects.toThrow(/^NEXT_REDIRECT \/$/);
       expect(cookieStore.delete).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("refreshSessionExpiryMarker", () => {
+  const meResponse = (body: unknown): Response => Response.json(body);
+  const user = { id: "u1", email: "a@b.co", fullName: "Ada" };
+
+  it("ставит session-expires из session.expiresAt ответа /auth/me", async () => {
+    useCookie(TOKEN);
+    const fetchMock = stubFetch(() =>
+      meResponse({ user, session: { expiresAt: EXPIRES_AT } }),
+    );
+
+    const result = await refreshSessionExpiryMarker();
+
+    expect(result).toEqual({
+      status: "success",
+      expiresAt: new Date(EXPIRES_AT).getTime(),
+    });
+    expect(getRequest(fetchMock).url).toMatch(/\/auth\/me$/);
+    expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        name: "session-expires",
+        httpOnly: false,
+        value: String(new Date(EXPIRES_AT).getTime()),
+      }),
+    );
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  it("без cookie session — unauthorized, без запроса", async () => {
+    const fetchMock = stubFetch(() => meResponse({}));
+
+    expect(await refreshSessionExpiryMarker()).toEqual({
+      status: "unauthorized",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("401 — unauthorized, cookie остаются", async () => {
+    useCookie(TOKEN);
+    stubFetch(() => new Response("{}", { status: 401 }));
+
+    expect(await refreshSessionExpiryMarker()).toEqual({
+      status: "unauthorized",
+    });
+    expect(cookieStore.set).not.toHaveBeenCalled();
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  it("backend без поля (выкладка не в том порядке) — unavailable", async () => {
+    useCookie(TOKEN);
+    stubFetch(() => meResponse({ user }));
+
+    expect(await refreshSessionExpiryMarker()).toEqual({
+      status: "unavailable",
+    });
+    expect(cookieStore.set).not.toHaveBeenCalled();
   });
 });

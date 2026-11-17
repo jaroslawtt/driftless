@@ -31,6 +31,7 @@ import {
   settleWithin,
 } from "~/libs/helpers/helpers";
 import { writeLastUser } from "~/libs/packages/local-copies/local-copies";
+import { recordSessionMarker } from "~/libs/packages/offline-snapshots/offline-snapshots";
 import { userSignUpAction } from "~/packages/users/users";
 
 const DEFAULT_VALUES: UserSignUpRequestDto = {
@@ -86,6 +87,14 @@ const SignUpForm: FC<Properties> = ({ next }) => {
         userId: result.data.userId,
         email: result.data.email,
       }),
+      LAST_USER_WRITE_TIMEOUT,
+    );
+    // The action has also set the `session-expires` cookie: its copy goes
+    // into the offline database, so the page can tell without a network
+    // that the session is over (ADR-0023, decision 5). Bounded like the
+    // write above; a failure only means the copy is made at the next open.
+    await settleWithin(
+      recordSessionMarker(result.data.userId),
       LAST_USER_WRITE_TIMEOUT,
     );
     // The action has set the session cookie. Back to the page that sent the

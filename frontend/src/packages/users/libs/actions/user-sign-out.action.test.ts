@@ -61,6 +61,7 @@ describe("userSignOutAction", () => {
     );
 
     await expect(userSignOutAction()).rejects.toThrow("NEXT_REDIRECT /sign-in");
-    expect(cookieStore.delete).toHaveBeenCalledOnce();
+    // `session` and its expiry marker.
+    expect(cookieStore.delete).toHaveBeenCalledTimes(2);
   });
 });
