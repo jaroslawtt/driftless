@@ -204,7 +204,12 @@ const readOfflineSessionUser = async (
  * ADR-0023, decision 3). The local copies are not touched.
  */
 const eraseOfflineSession = async (userId: string): Promise<boolean> => {
-  return (await settleWithin(eraseSession(userId), READ_TIMEOUT)) === true;
+  return (
+    (await settleWithin(
+      eraseSession(userId, { isSignOut: true }),
+      READ_TIMEOUT,
+    )) === true
+  );
 };
 
 /**

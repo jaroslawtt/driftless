@@ -40,7 +40,11 @@ import {
 import {
   createDraftKey,
   isCollaborationFinal,
+  isOfflineReloadAllowed,
+  markOfflineReload,
+  OFFLINE_RETURN_WRITE_TIMEOUT,
   reloadPage,
+  waitUntilWritten,
 } from "../../helpers/helpers";
 import { useOfflineSnapshot, useSaveAsCopy } from "../../hooks/hooks";
 import {
@@ -682,6 +686,17 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Set right before reloadWithoutPrompt reloads: the beforeunload that
   // reload fires lets the page go.
   const isReloadRequested = useRef(false);
+  // False once the provider unmounts: a reload waiting for the local copy
+  // (the network returned on an offline page) must not outlive the page.
+  const isPageAlive = useRef(true);
+
+  useEffect(() => {
+    isPageAlive.current = true;
+
+    return (): void => {
+      isPageAlive.current = false;
+    };
+  }, []);
   // The page's user signed out in this browser (ADR-0014, decision 7):
   // Sign out deleted the user's local copies and stopped the page's writer,
   // which tells the page (onSignedOut). The page stops for good with
@@ -1407,8 +1422,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     // applied first (as the online page does, so edits survive a reload),
     // then the editor may mount on the Y.Doc; every edit goes into the
     // page's copy at once, as on an online page whose status is "offline".
-    // Nothing is sent: the return of the network is ticket 07's.
+    // Nothing is sent from here: the return of the network reloads the page.
     if (isOfflineOnly) {
+      let isOfflineReloadStarted = false;
       const markEdited = (): void => {
         setConnectionState((state) =>
           state.hasUnconfirmedChanges && state.hasChanged
@@ -1439,6 +1455,60 @@ const DocumentSaveProvider: FC<Properties> = ({
           hasChanged: false,
         });
       };
+
+      // The network is back (ADR-0023, decision 10; ticket offline-first/07).
+      // No second mechanism: once this page's copy is written the page
+      // reloads onto the document's own address, the server renders it and
+      // the ordinary provider applies the copy (ADR-0014): a rebuilt room is
+      // `reloaded-elsewhere`, another generation holds the copy for Save as
+      // a copy, a lost access ends in the same choices. A page that cannot
+      // write its changes down stays (a reload would lose them), and one
+      // reload per OFFLINE_RETURN_RELOAD_GAP (15 s) keeps a flapping network (the
+      // service worker serves the shell again) from looping.
+      const onOnline = (): void => {
+        if (
+          !isPageAlive.current ||
+          signedOut.current ||
+          isOfflineReloadStarted
+        ) {
+          return;
+        }
+
+        const hasChanges = pendingChanges.made > pendingChanges.confirmed;
+
+        if (hasChanges && (writer === null || !isLocalCopyStorageAvailable())) {
+          return;
+        }
+
+        if (!isOfflineReloadAllowed(documentId, Date.now())) {
+          return;
+        }
+
+        isOfflineReloadStarted = true;
+        markOfflineReload(documentId, Date.now());
+
+        if (hasChanges) {
+          writer?.createNow();
+        }
+
+        void waitUntilWritten(
+          () => writer === null || writer.isWritten() || !hasChanges,
+          OFFLINE_RETURN_WRITE_TIMEOUT,
+        ).then((isDone) => {
+          isOfflineReloadStarted = false;
+
+          // The effect may run again while the copy is written (its cleanup
+          // only flushes); only the page's end or a sign-out stops the reload.
+          if (!isPageAlive.current || signedOut.current || !isDone) {
+            return;
+          }
+
+          isReloadRequested.current = true;
+          reloadPage();
+        });
+      };
+
+      window.addEventListener("online", onOnline);
 
       if (writer === null || !isLocalCopyStorageAvailable()) {
         settle(false);
@@ -1519,6 +1589,7 @@ const DocumentSaveProvider: FC<Properties> = ({
 
       return (): void => {
         isCancelled = true;
+        window.removeEventListener("online", onOnline);
         yDocument.off("update", onOfflineUpdate);
 
         if (writer !== null && pendingChanges.made > pendingChanges.confirmed) {

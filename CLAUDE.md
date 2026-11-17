@@ -3333,6 +3333,41 @@ A draft has no offline snapshot, so snapshot eviction cannot touch it. Sign out 
 `session-changed` behave as for a draft online. An open offline *document* page that
 gets the network back is ticket 07's.
 
+Return of the network (ADR-0023, decision 10; ticket offline-first/07, the
+last of the epic). No new mechanism: every path ends in the ordinary online page
+and ADR-0014's choices. An open offline *document* page (the shell on
+`/documents/<id>`, `DocumentSaveProvider` with `offlineOnly`) listens for
+`online`; once its local copy is written (`createNow`, then `isWritten()` polled
+for at most `OFFLINE_RETURN_WRITE_TIMEOUT` = 5 s; a page whose changes cannot be
+written down, with no IndexedDB, stays rather than lose them) it calls
+`reloadPage` onto the same address, so the server renders the stored page and the
+normal provider applies the copy and connects. The copy carries the snapshot's
+`generation`, so a document restored meanwhile holds it as an
+other-generation copy ("Save as a copy" and "Discard changes", never applied,
+no doubled text; a ticket naming another generation is 409
+`generation-changed`, 4411); a room rebuilt elsewhere is `reloaded-elsewhere`; a
+404 / 4403 / 4410 / 4426 end in the statuses of `COPY_ACTIONS` as online; a 401
+goes to `/session-expired`, which keeps the copies. One reload per document per
+15 s (`OFFLINE_RETURN_RELOAD_GAP`, a `sessionStorage` stamp made when the reload
+starts): when `online` fires but the server is unreachable the worker serves the
+shell again and a flapping network never loops. A page that gets `signed-out`
+from another tab stops for good and reloads nothing. Several documents with a
+conflict at once each show their own choice (one page, one status, no shared
+window). Presence: an offline page has no connection and sends none, so its
+"You" name never reaches anyone; the online page after the reload sends the real
+name. Drafts (ticket 06) and the list (ticket 04) reload on `online` as before;
+the offline list also draws nothing of the user once `signed-out` arrives.
+Sign out erases, in the user's one transaction, the snapshots, the marker and the
+user's `offlineAvailable` / `persistAsked` flags (`eraseSession` with
+`isSignOut`; an expired session keeps the user's switch), and recording a session
+marker of *another* user (one marker per browser) erases the earlier user's
+snapshots. Cache Storage is not touched: the service worker caches only code
+(the shell, `/_next/static`, fonts, icons; `sw-template.test.ts` holds that the
+only writer is the install precache), so no page, RSC answer or user datum is in
+it. On a shared computer the snapshots stay on the disk until Sign out or the
+session's end; Sign out is the way to remove them, and "Make available offline"
+in the user menu turns them off.
+
 The Documents list with no network (ADR-0023, decision 6; ticket
 offline-first/04; `frontend/src/_pages/offline-documents/`). The same shell serves
 `/` (any query): after mount `app/offline-shell/page.tsx` reads the address
@@ -3421,7 +3456,9 @@ page's form reads it when the session check cannot tell; the dialog names
 the email whenever the user is not the page's own ("Unsaved changes of
 <email> in N documents will be deleted from this browser."). No `lastUser`: the form goes at once.
 Without JavaScript (a form submitted before hydration) Sign out deletes
-nothing.
+nothing. Sign out also erases the user's offline snapshots and their flags
+(ADR-0023, ticket offline-first/07, "Return of the network" above); they hold
+nothing unsent, so they add no warning.
 
 Unsent changes on the Documents screen (ADR-0014, decision 9; ticket
 offline-resilience/05, its «Результат»). A card or table row of a

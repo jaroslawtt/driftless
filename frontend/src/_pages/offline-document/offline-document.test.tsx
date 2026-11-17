@@ -12,8 +12,11 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { OfflineDocument } from "./offline-document";
+import { reloadPage } from "~/_pages/document-editor/libs/helpers/reload-page.helper";
+import { deleteLocalCopiesOfUser } from "~/libs/packages/local-copies/local-copies";
 import { readLocalCopies } from "~/libs/packages/local-copies/local-copies";
 import {
+  listOfflineSnapshots,
   recordSessionMarker,
   saveOfflineSnapshot,
 } from "~/libs/packages/offline-snapshots/offline-snapshots";
@@ -31,6 +34,9 @@ const actions = vi.hoisted(() => ({
 }));
 
 vi.mock("~/packages/documents/documents", () => actions);
+vi.mock("~/_pages/document-editor/libs/helpers/reload-page.helper", () => ({
+  reloadPage: vi.fn(),
+}));
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT = "22222222-2222-4222-8222-222222222222";
@@ -102,6 +108,7 @@ const findEditor = async (): Promise<Editor> => {
 };
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   globalThis.indexedDB = new IDBFactory();
   vi.stubGlobal("matchMedia", undefined);
   Range.prototype.getClientRects = (): DOMRectList =>
@@ -215,5 +222,136 @@ describe("OfflineDocument", () => {
         documentKey: `document:${DOCUMENT}`,
       }),
     ).toHaveLength(0);
+  });
+  it("after the session ended nothing is shown and the snapshots are erased, the unsent copy stays and comes back after the same user signs in", async () => {
+    await seed();
+
+    const first = render(<OfflineDocument documentId={DOCUMENT} />);
+    const editor = await findEditor();
+
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "Typed offline" }],
+    });
+    await waitFor(async () => {
+      expect(
+        await readLocalCopies({
+          userId: USER,
+          documentKey: `document:${DOCUMENT}`,
+        }),
+      ).toHaveLength(1);
+    });
+    first.unmount();
+
+    document.cookie = "session-expires=; Max-Age=0";
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    expect(await screen.findByText("Sign in to continue")).toBeTruthy();
+    expect(document.querySelector(".ProseMirror")).toBeNull();
+    expect(await listOfflineSnapshots(USER)).toEqual([]);
+    expect(
+      await readLocalCopies({
+        userId: USER,
+        documentKey: `document:${DOCUMENT}`,
+      }),
+    ).toHaveLength(1);
+
+    // The same user signs in and the page is opened again (online it is the
+    // server's page whose provider applies the copy; here a fresh snapshot).
+    cleanup();
+    await seed();
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    const reopened = await findEditor();
+
+    await waitFor(() => {
+      expect(reopened.getText()).toContain("Typed offline");
+    });
+  });
+
+  describe("the network returns (ticket offline-first/07)", () => {
+    const goOnline = (): void => {
+      window.dispatchEvent(new Event("online"));
+    };
+    const ready = async (): Promise<Editor> => {
+      await seed();
+      render(<OfflineDocument documentId={DOCUMENT} />);
+
+      const editor = await findEditor();
+
+      await screen.findByText("Offline — changes will sync when you reconnect");
+
+      return editor;
+    };
+
+    it("reloads once the edit is in the local copy, which keeps the snapshot's generation", async () => {
+      const editor = await ready();
+
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: "paragraph",
+        content: [{ type: "text", text: "Typed offline" }],
+      });
+      goOnline();
+
+      await waitFor(
+        () => {
+          expect(reloadPage).toHaveBeenCalledTimes(1);
+        },
+        { timeout: 4000 },
+      );
+
+      const copies = await readLocalCopies({
+        userId: USER,
+        documentKey: `document:${DOCUMENT}`,
+      });
+
+      expect(copies).toHaveLength(1);
+      expect(copies[0]?.generation).toBe(GENERATION);
+      expect(actions.documentCreateAction).not.toHaveBeenCalled();
+    });
+
+    it("reloads with no edits too, so the server's page replaces the shell", async () => {
+      await ready();
+      goOnline();
+
+      await waitFor(() => {
+        expect(reloadPage).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("does not reload in a loop when online fires again right after", async () => {
+      await ready();
+      goOnline();
+      await waitFor(() => {
+        expect(reloadPage).toHaveBeenCalledTimes(1);
+      });
+      goOnline();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("signed-out in another tab stops the page: no reload follows", async () => {
+      const editor = await ready();
+
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: "paragraph",
+        content: [{ type: "text", text: "Typed offline" }],
+      });
+      await waitFor(async () => {
+        expect(
+          await readLocalCopies({
+            userId: USER,
+            documentKey: `document:${DOCUMENT}`,
+          }),
+        ).toHaveLength(1);
+      });
+      await deleteLocalCopiesOfUser(USER);
+      await screen.findByText("You signed out in another tab.");
+      goOnline();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      expect(reloadPage).not.toHaveBeenCalled();
+    });
   });
 });

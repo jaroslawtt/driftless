@@ -10,6 +10,7 @@ import {
 import { type OfflineSnapshotInput } from "./libs/types/types";
 import {
   checkOfflineSession,
+  eraseOfflineSession,
   listOfflineSnapshots,
   readOfflineAvailable,
   readOfflineSessionUser,
@@ -458,5 +459,44 @@ describe("readOfflineSessionUser", () => {
     expect(
       await readOfflineSessionUser({ now: NOW + 2 * HOUR, cookieHeader: "" }),
     ).toEqual({ status: "expired" });
+  });
+});
+
+describe("Sign out and another user's marker (ticket offline-first/07)", () => {
+  const OTHER = "user-b";
+  const cookieHeader = COOKIE(NOW + HOUR);
+  const READ = { now: NOW + 2, cookieHeader };
+
+  it("Sign out erases the user's snapshots, the marker and the user's switch", async () => {
+    await saveOfflineSnapshot(makeInput("d1"), { now: NOW });
+    await saveOfflineSnapshot(makeInput("d2", { userId: OTHER }), { now: NOW });
+    await recordSessionMarker(USER, { now: NOW, cookieHeader });
+    await writeOfflineAvailable(USER, false);
+
+    expect(await eraseOfflineSession(USER)).toBe(true);
+    expect(await listOfflineSnapshots(USER, READ)).toEqual([]);
+    // The switch is back to its default (on): nothing of the user is kept.
+    expect(await readOfflineAvailable(USER)).toBe(true);
+    expect(await readOfflineSessionUser({ now: NOW, cookieHeader })).toEqual({
+      status: "missing",
+    });
+    // Another user's snapshots stay.
+    expect(await listOfflineSnapshots(OTHER, READ)).toHaveLength(1);
+  });
+
+  it("recording another user's marker erases the earlier user's snapshots", async () => {
+    await saveOfflineSnapshot(makeInput("d1"), { now: NOW });
+    await recordSessionMarker(USER, { now: NOW, cookieHeader });
+    await recordSessionMarker(OTHER, { now: NOW + 1, cookieHeader });
+
+    expect(await listOfflineSnapshots(USER, READ)).toEqual([]);
+  });
+
+  it("recording the same user's marker again keeps the snapshots", async () => {
+    await saveOfflineSnapshot(makeInput("d1"), { now: NOW });
+    await recordSessionMarker(USER, { now: NOW, cookieHeader });
+    await recordSessionMarker(USER, { now: NOW + 1, cookieHeader });
+
+    expect(await listOfflineSnapshots(USER, READ)).toHaveLength(1);
   });
 });
