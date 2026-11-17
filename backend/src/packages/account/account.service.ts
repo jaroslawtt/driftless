@@ -1,9 +1,15 @@
 import {
+  type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
+  type AccountProfileUpdateRequestDto,
   type AccountSessionDto,
 } from "@shared/index";
 import { AccountLimit, type AccountLimits } from "./libs/constants/constants";
-import { WrongPasswordError } from "./libs/exceptions/exceptions";
+import {
+  SameEmailError,
+  WrongPasswordError,
+} from "./libs/exceptions/exceptions";
+import { getEmailChangedMail } from "./libs/helpers/helpers";
 import { notifyDetached } from "~/libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
@@ -17,7 +23,11 @@ import {
   type PasswordResetService,
 } from "~/packages/password-reset/password-reset";
 import { type SessionService } from "~/packages/sessions/sessions";
-import { type UserRepository } from "~/packages/users/users";
+import {
+  normalizeEmail,
+  type UserObject,
+  type UserRepository,
+} from "~/packages/users/users";
 
 type Constructor = {
   database: Pick<Database, "transaction">;
@@ -30,7 +40,10 @@ type Constructor = {
     SessionService,
     "announceRevoked" | "listOfUser" | "revokeOfUser" | "revokeOthersOfUser"
   >;
-  userRepository: Pick<UserRepository, "find" | "updatePasswordHash">;
+  userRepository: Pick<
+    UserRepository,
+    "find" | "updateEmail" | "updateFullName" | "updatePasswordHash"
+  >;
 };
 
 // Who is asking: the user and the session of the request (sessionPlugin).
@@ -39,8 +52,8 @@ type Caller = {
   userId: string;
 };
 
-// The caller's own account (ADR-0024, decisions 5-8): the password and the
-// sessions. Every method acts only on the caller's rows.
+// The caller's own account (ADR-0024, decisions 5-8): the name, the email,
+// the password and the sessions. Every method acts only on the caller's rows.
 class AccountService {
   private readonly database: Constructor["database"];
 
@@ -140,6 +153,100 @@ class AccountService {
     notifyDetached("password changed mail failed", () =>
       this.mailer.send(getPasswordChangedMail(email, "others")),
     );
+  }
+
+  // Sets the caller's full name (already trimmed and checked by the shared
+  // schema) and answers the account. Every live read (comment authors,
+  // notification actors, document and space owners) shows it at
+  // once; presence takes it from the next collaboration ticket, so no
+  // connection is closed for it (ADR-0024, decision 14). Rejects with
+  // RateLimitedError (the profile bucket).
+  public async updateFullName(
+    { userId }: Caller,
+    { fullName }: AccountProfileUpdateRequestDto,
+  ): Promise<UserObject> {
+    this.takeProfileToken(userId);
+
+    const updated = await this.userRepository.updateFullName({
+      fullName,
+      id: userId,
+    });
+
+    // The session was valid a moment ago; an account deleted since has no
+    // name to change (the server's 500, a window of milliseconds).
+    if (updated === null) {
+      throw new Error("The account no longer exists.");
+    }
+
+    return updated.toObject();
+  }
+
+  // Sets the caller's email once the password is checked; in one transaction
+  // the address changes and every reset token of the user is deleted (a link
+  // that went to the old address works no more, decision 4). After the
+  // commit an "email changed" mail goes to the previous address, the new one
+  // masked, never awaited; nothing goes to the new address (decision 3). No
+  // session ends (decision 8). Rejects with RateLimitedError (5 in 15
+  // minutes per user, shared with the password change), SameEmailError for
+  // the account's own address after normalization, WrongPasswordError, and
+  // UserEmailTakenError when the unique index refuses the address; nothing
+  // is written or mailed then.
+  public async changeEmail(
+    { userId }: Caller,
+    { email, password }: AccountEmailChangeRequestDto,
+  ): Promise<UserObject> {
+    if (!this.passwordLimiter.take(userId)) {
+      throw new RateLimitedError(this.passwordLimiter.retryAfterSeconds);
+    }
+
+    const user = await this.userRepository.find(userId);
+
+    if (user === null) {
+      throw new WrongPasswordError();
+    }
+
+    const newEmail = normalizeEmail(email);
+
+    if (user.toObject().email === newEmail) {
+      throw new SameEmailError();
+    }
+
+    const isPasswordValid = await this.encrypt.verify({
+      hash: user.getPasswordHash(),
+      password,
+    });
+
+    if (!isPasswordValid) {
+      throw new WrongPasswordError();
+    }
+
+    const { previousEmail, updated } = await this.database.transaction(
+      async (executor) => {
+        const result = await this.userRepository.updateEmail(
+          { email: newEmail, id: userId },
+          executor,
+        );
+
+        if (result === null) {
+          throw new WrongPasswordError();
+        }
+
+        // Another request of the same user set this address meanwhile.
+        if (result.previousEmail === newEmail) {
+          throw new SameEmailError();
+        }
+
+        await this.passwordResetService.revokeAllOfUser(userId, executor);
+
+        return { previousEmail: result.previousEmail, updated: result.user };
+      },
+    );
+
+    notifyDetached("email changed mail failed", () =>
+      this.mailer.send(getEmailChangedMail({ newEmail, to: previousEmail })),
+    );
+
+    return updated.toObject();
   }
 
   // The caller's unexpired sessions, the current one first (ADR-0024,

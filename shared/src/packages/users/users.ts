@@ -8,6 +8,7 @@ export {
 } from "./libs/types/types";
 export {
   userEmailValidationSchema,
+  userFullNameValidationSchema,
   userNewPasswordValidationSchema,
   userSignInValidationSchema,
   userSignUpValidationSchema,

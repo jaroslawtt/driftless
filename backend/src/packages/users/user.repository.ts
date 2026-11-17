@@ -106,6 +106,64 @@ class UserRepository implements Pick<
 
     return row ? UserEntity.initialize(row) : null;
   }
+
+  // Sets a new full name (ADR-0024, decision 5) and returns the user, or
+  // null when there is no such user. The name is stored as the caller
+  // passes it, already checked by the shared schema.
+  public async updateFullName({
+    fullName,
+    id,
+  }: {
+    fullName: string;
+    id: string;
+  }): Promise<null | UserEntity> {
+    const [row] = await this.client
+      .update(userModel)
+      .set({ fullName })
+      .where(eq(userModel.id, id))
+      .returning();
+
+    return row ? UserEntity.initialize(row) : null;
+  }
+
+  // Sets a new email (ADR-0024, decision 5), normalized, and returns the
+  // user with the address it had before, or null when there is no such
+  // user. Throws UserEmailTakenError when users_email_unique refuses it: the
+  // index, not a read before the write, decides, so two accounts changing to
+  // one address at once get one 200 and one 409. Run it inside a
+  // transaction: the row is locked first, so the previous address is the
+  // one this update replaced.
+  public async updateEmail(
+    { email, id }: { email: string; id: string },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<null | { previousEmail: string; user: UserEntity }> {
+    const [current] = await executor
+      .select({ email: userModel.email })
+      .from(userModel)
+      .where(eq(userModel.id, id))
+      .for("update");
+
+    if (current === undefined) {
+      return null;
+    }
+
+    const [row] = await executor
+      .update(userModel)
+      .set({ email: normalizeEmail(email) })
+      .where(eq(userModel.id, id))
+      .returning()
+      .catch((error: unknown) => {
+        if (isEmailUniqueViolation(error)) {
+          throw new UserEmailTakenError({ cause: error });
+        }
+
+        throw error;
+      });
+
+    return row
+      ? { previousEmail: current.email, user: UserEntity.initialize(row) }
+      : null;
+  }
 }
 
 export { UserRepository };

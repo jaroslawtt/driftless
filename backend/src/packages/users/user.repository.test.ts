@@ -110,3 +110,93 @@ describe("userRepository", () => {
     });
   });
 });
+
+describe("userRepository: name and email changes", () => {
+  test("updateFullName sets the name and returns the user; null for an unknown id", async () => {
+    const user = await createUser(uniqueEmail());
+    const { id } = user.toObject();
+
+    const updated = await userRepository.updateFullName({
+      fullName: "Grace Hopper",
+      id,
+    });
+
+    expect(updated?.toObject().fullName).toBe("Grace Hopper");
+    expect((await userRepository.find(id))?.toObject().fullName).toBe(
+      "Grace Hopper",
+    );
+    expect(
+      await userRepository.updateFullName({
+        fullName: "Nobody",
+        id: crypto.randomUUID(),
+      }),
+    ).toBeNull();
+  });
+
+  test("updateEmail stores the new address normalized and returns the previous one", async () => {
+    const email = uniqueEmail();
+    const user = await createUser(email);
+    const next = uniqueEmail();
+    const { id } = user.toObject();
+
+    const result = await database.transaction(
+      async (executor) =>
+        await userRepository.updateEmail(
+          { email: `  ${next.toUpperCase()} `, id },
+          executor,
+        ),
+    );
+
+    expect(result?.previousEmail).toBe(email);
+    expect(result?.user.toObject().email).toBe(next);
+    expect(await userRepository.findByEmail(email)).toBeNull();
+    expect(
+      await userRepository.updateEmail({
+        email: next,
+        id: crypto.randomUUID(),
+      }),
+    ).toBeNull();
+  });
+
+  test("updateEmail to another account's address, in any case, throws UserEmailTakenError and changes nothing", async () => {
+    const email = uniqueEmail();
+    const taken = uniqueEmail();
+    const user = await createUser(email);
+    const { id } = user.toObject();
+
+    await createUser(taken);
+
+    await expect(
+      userRepository.updateEmail({ email: taken.toUpperCase(), id }),
+    ).rejects.toBeInstanceOf(UserEmailTakenError);
+    expect((await userRepository.find(id))?.toObject().email).toBe(email);
+  });
+
+  test("two accounts changing to one free address at once: one wins, the other gets UserEmailTakenError", async () => {
+    const first = await createUser(uniqueEmail());
+    const second = await createUser(uniqueEmail());
+    const target = uniqueEmail();
+
+    const results = await Promise.allSettled(
+      [first, second].map((user) =>
+        database.transaction(
+          async (executor) =>
+            await userRepository.updateEmail(
+              { email: target, id: user.toObject().id },
+              executor,
+            ),
+        ),
+      ),
+    );
+
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+
+    const [rejected] = results.filter((result) => result.status === "rejected");
+
+    expect(
+      rejected?.status === "rejected" ? rejected.reason : null,
+    ).toBeInstanceOf(UserEmailTakenError);
+  });
+});

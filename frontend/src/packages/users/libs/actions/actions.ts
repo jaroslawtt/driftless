@@ -1,4 +1,6 @@
+export { accountEmailChangeAction } from "./account-email-change.action";
 export { accountPasswordChangeAction } from "./account-password-change.action";
+export { accountProfileUpdateAction } from "./account-profile-update.action";
 export { accountSessionRevokeAction } from "./account-session-revoke.action";
 export { accountSessionsListAction } from "./account-sessions-list.action";
 export { accountSessionsRevokeOthersAction } from "./account-sessions-revoke-others.action";

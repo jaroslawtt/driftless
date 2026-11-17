@@ -237,7 +237,7 @@ const call = async (
     sessionToken,
   }: {
     body?: string;
-    method: "DELETE" | "GET" | "POST";
+    method: "DELETE" | "GET" | "PATCH" | "POST";
     path: string;
     sessionToken?: string;
   },
@@ -265,6 +265,66 @@ const changePassword = async (
     path: "/password",
     sessionToken,
   });
+};
+
+const updateProfile = async (
+  app: Hono,
+  sessionToken: string,
+  body: unknown,
+): Promise<Response> => {
+  return await call(app, {
+    body: JSON.stringify(body),
+    method: "PATCH",
+    path: "/profile",
+    sessionToken,
+  });
+};
+
+const changeEmail = async (
+  app: Hono,
+  sessionToken: string,
+  body: unknown,
+): Promise<Response> => {
+  return await call(app, {
+    body: JSON.stringify(body),
+    method: "POST",
+    path: "/email",
+    sessionToken,
+  });
+};
+
+// The user as the database holds it now.
+const userRowOf = async (
+  userId: string,
+): Promise<{ email: string; fullName: string }> => {
+  const [row] = await database.client
+    .select({ email: userModel.email, fullName: userModel.fullName })
+    .from(userModel)
+    .where(eq(userModel.id, userId));
+
+  if (row === undefined) {
+    throw new Error("No such user.");
+  }
+
+  return row;
+};
+
+// GET /auth/me through the real application: what every later request of
+// this session reads as its user.
+const me = async (
+  sessionToken: string,
+): Promise<{ email: string; fullName: string; id: string }> => {
+  const response = await serverApp.app.request("/auth/me", {
+    headers: { authorization: `Bearer ${sessionToken}` },
+  });
+
+  expect(response.status).toBe(200);
+
+  return (
+    (await response.json()) as {
+      user: { email: string; fullName: string; id: string };
+    }
+  ).user;
 };
 
 type ListedSession = {
@@ -698,6 +758,327 @@ describe("ending sessions", () => {
         })
       ).status,
     ).toBe(200);
+  });
+});
+
+describe("PATCH /account/profile", () => {
+  test("sets the trimmed name, answers the user and every later request of the session reads it", async () => {
+    const { app } = build();
+    const user = await signUp();
+
+    const response = await updateProfile(app, user.token, {
+      fullName: "  Grace Hopper  ",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      user: { id: user.id, email: user.email, fullName: "Grace Hopper" },
+    });
+    expect(await userRowOf(user.id)).toEqual({
+      email: user.email,
+      fullName: "Grace Hopper",
+    });
+    expect((await me(user.token)).fullName).toBe("Grace Hopper");
+  });
+
+  test("2 and 100 characters are a name; 1, 101, only spaces, a control character and anything but the name are 422", async () => {
+    const { app } = build();
+    const user = await signUp();
+
+    for (const fullName of ["Al", "A".repeat(100)]) {
+      const response = await updateProfile(app, user.token, { fullName });
+
+      expect(response.status).toBe(200);
+      expect((await userRowOf(user.id)).fullName).toBe(fullName);
+    }
+
+    const before = await userRowOf(user.id);
+    const refusals = [
+      { fullName: "A" },
+      { fullName: "A".repeat(101) },
+      { fullName: "   " },
+      { fullName: "Ada\u0007 Lovelace" },
+      { fullName: "Ada\nLovelace" },
+      { fullName: "Ada Lovelace", email: "x@example.com" },
+      { fullName: 42 },
+      {},
+    ];
+
+    for (const body of refusals) {
+      const response = await updateProfile(app, user.token, body);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        message: "Invalid profile payload",
+      });
+    }
+
+    const notJson = await call(app, {
+      body: "{",
+      method: "PATCH",
+      path: "/profile",
+      sessionToken: user.token,
+    });
+
+    expect(notJson.status).toBe(422);
+
+    const large = await updateProfile(app, user.token, {
+      fullName: "A".repeat(5000),
+    });
+
+    expect(large.status).toBe(413);
+
+    const anonymous = await call(app, {
+      body: JSON.stringify({ fullName: "Grace Hopper" }),
+      method: "PATCH",
+      path: "/profile",
+    });
+
+    expect(anonymous.status).toBe(401);
+    expect(await userRowOf(user.id)).toEqual(before);
+  });
+
+  test("shares the bucket of 20 in 15 minutes with ending sessions: the 21st request is 429", async () => {
+    const { app, clock } = build();
+    const user = await signUp();
+
+    for (let attempt = 0; attempt < AccountLimit.PROFILE.limit; attempt += 1) {
+      const response =
+        attempt % 2 === 0
+          ? await updateProfile(app, user.token, {
+              fullName: `Name ${String(attempt)}`,
+            })
+          : await call(app, {
+              method: "POST",
+              path: "/sessions/revoke-others",
+              sessionToken: user.token,
+            });
+
+      expect(response.status).toBe(200);
+    }
+
+    const refused = await updateProfile(app, user.token, {
+      fullName: "Grace Hopper",
+    });
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("45");
+    expect(await refused.json()).toEqual({
+      message: "Too many attempts. Try again later.",
+    });
+    expect((await userRowOf(user.id)).fullName).toBe("Name 18");
+
+    const sessionsRefused = await call(app, {
+      method: "POST",
+      path: "/sessions/revoke-others",
+      sessionToken: user.token,
+    });
+
+    expect(sessionsRefused.status).toBe(429);
+
+    clock.now += 45 * 1000;
+
+    expect(
+      (await updateProfile(app, user.token, { fullName: "Grace Hopper" }))
+        .status,
+    ).toBe(200);
+  });
+});
+
+describe("POST /account/email", () => {
+  const newAddress = (): string =>
+    `account-new-${crypto.randomUUID()}@example.com`;
+
+  test("a wrong password is 403 wrong-password: nothing written, no mail", async () => {
+    const { app, box } = build();
+    const user = await signUp();
+
+    const response = await changeEmail(app, user.token, {
+      email: newAddress(),
+      password: "not-the-one1",
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual(WRONG_PASSWORD_BODY);
+    expect((await userRowOf(user.id)).email).toBe(user.email);
+    expect(box.sent).toEqual([]);
+    expect((await signIn(user.email)).status).toBe(200);
+  });
+
+  test("an address another account holds, in any case, is 409 with the sign-up message: nothing written, no mail", async () => {
+    const { app, box } = build();
+    const user = await signUp();
+    const other = await signUp();
+
+    for (const email of [other.email, `  ${other.email.toUpperCase()} `]) {
+      const response = await changeEmail(app, user.token, {
+        email,
+        password: PASSWORD,
+      });
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        message: "An account with this email already exists",
+      });
+    }
+
+    expect((await userRowOf(user.id)).email).toBe(user.email);
+    expect((await userRowOf(other.id)).email).toBe(other.email);
+    expect(box.sent).toEqual([]);
+  });
+
+  test("the account's own address after normalization is 422 same-email: nothing written, no mail", async () => {
+    const { app, box } = build();
+    const user = await signUp();
+
+    const response = await changeEmail(app, user.token, {
+      email: ` ${user.email.toUpperCase()}  `,
+      password: PASSWORD,
+    });
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      code: "same-email",
+      message: "This is already the email of your account",
+    });
+    expect((await userRowOf(user.id)).email).toBe(user.email);
+    expect(box.sent).toEqual([]);
+  });
+
+  test("changes the address, keeps every session, deletes the reset tokens and mails only the old address with the new one masked", async () => {
+    const { app, box, revoked } = build();
+    const user = await signUp();
+    const second = await openSession(user.email);
+    const requested = await serverApp.app.request(
+      "/auth/password-reset/request",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Driftless-Client-Address": uniqueAddress(),
+        },
+        body: JSON.stringify({ email: user.email }),
+      },
+    );
+
+    expect(requested.status).toBe(202);
+    expect(await resetTokensOf(user.id)).toHaveLength(1);
+
+    const typed = newAddress();
+    const response = await changeEmail(app, user.token, {
+      email: `  ${typed.toUpperCase()} `,
+      password: PASSWORD,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      user: { id: user.id, email: typed, fullName: "Ada Lovelace" },
+    });
+    expect((await userRowOf(user.id)).email).toBe(typed);
+    expect((await me(user.token)).email).toBe(typed);
+    // No session ends (ADR-0024, decision 8).
+    expect(await sessionsOf(user.id)).toHaveLength(2);
+    expect(revoked).toEqual([]);
+    expect((await listSessions(app, second)).items).toHaveLength(2);
+    // The link that went to the old address works no more.
+    expect(await resetTokensOf(user.id)).toEqual([]);
+
+    expect(box.sent.map((mail) => mail.to)).toEqual([user.email]);
+
+    const [mail] = box.findByKind("email-changed");
+    const masked = "a***@example.com";
+
+    expect(mail?.to).toBe(user.email);
+    expect(mail?.subject).toBe(
+      "The email of your Driftless account was changed",
+    );
+    expect(mail?.text).toContain(masked);
+    expect(mail?.text).not.toContain(typed);
+    expect(mail?.text).not.toContain(typed.split("@")[0] ?? typed);
+    expect(mail?.text).not.toContain("Ada");
+    expect(box.sent.some((sent) => sent.to === typed)).toBe(false);
+
+    expect((await signIn(user.email)).status).toBe(401);
+    expect((await signIn(typed)).status).toBe(200);
+  });
+
+  test("shares the bucket of 5 in 15 minutes with the password change: the sixth attempt is 429", async () => {
+    const { app, clock } = build();
+    const user = await signUp();
+
+    for (let attempt = 0; attempt < AccountLimit.PASSWORD.limit; attempt += 1) {
+      const response =
+        attempt % 2 === 0
+          ? await changeEmail(app, user.token, {
+              email: newAddress(),
+              password: "not-the-one1",
+            })
+          : await changePassword(app, user.token, {
+              currentPassword: "not-the-one1",
+              newPassword: NEW_PASSWORD,
+            });
+
+      expect(response.status).toBe(403);
+    }
+
+    const typed = newAddress();
+    const refused = await changeEmail(app, user.token, {
+      email: typed,
+      password: PASSWORD,
+    });
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("180");
+    expect(await refused.json()).toEqual({
+      message: "Too many attempts. Try again later.",
+    });
+    expect((await userRowOf(user.id)).email).toBe(user.email);
+
+    clock.now += 3 * MINUTE;
+
+    expect(
+      (await changeEmail(app, user.token, { email: typed, password: PASSWORD }))
+        .status,
+    ).toBe(200);
+  });
+
+  test("422 for a body off the schema, 413 past 4 KiB, 401 without a session", async () => {
+    const { app, box } = build();
+    const user = await signUp();
+    const refusals = [
+      { email: "not-an-email", password: PASSWORD },
+      { email: "", password: PASSWORD },
+      { email: "a\u0007b@example.com", password: PASSWORD },
+      { email: newAddress(), password: "" },
+      { email: newAddress() },
+      { email: newAddress(), password: PASSWORD, fullName: "Grace" },
+    ];
+
+    for (const body of refusals) {
+      const response = await changeEmail(app, user.token, body);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({
+        message: "Invalid email payload",
+      });
+    }
+
+    const large = await changeEmail(app, user.token, {
+      email: newAddress(),
+      password: "a".repeat(5000),
+    });
+
+    expect(large.status).toBe(413);
+
+    const anonymous = await call(app, {
+      body: JSON.stringify({ email: newAddress(), password: PASSWORD }),
+      method: "POST",
+      path: "/email",
+    });
+
+    expect(anonymous.status).toBe(401);
+    expect((await userRowOf(user.id)).email).toBe(user.email);
+    expect(box.sent).toEqual([]);
   });
 });
 

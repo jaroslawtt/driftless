@@ -5,12 +5,19 @@ import {
   AccountRule,
   type AccountSessionsResponseDto,
   type AccountSessionsRevokeOthersResponseDto,
+  type AccountUserResponseDto,
+  accountEmailChangeValidationSchema,
   accountPasswordChangeValidationSchema,
+  accountProfileUpdateValidationSchema,
+  UserValidationMessage,
 } from "@shared/index";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AccountService } from "./account.service";
-import { WrongPasswordError } from "./libs/exceptions/exceptions";
+import {
+  SameEmailError,
+  WrongPasswordError,
+} from "./libs/exceptions/exceptions";
 import { HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
@@ -19,11 +26,17 @@ import {
   CurrentSessionError,
   SessionNotFoundError,
 } from "~/packages/sessions/sessions";
+import { UserEmailTakenError } from "~/packages/users/users";
 
 type Constructor = {
   accountService: Pick<
     AccountService,
-    "changePassword" | "listSessions" | "revokeOtherSessions" | "revokeSession"
+    | "changeEmail"
+    | "changePassword"
+    | "listSessions"
+    | "revokeOtherSessions"
+    | "revokeSession"
+    | "updateFullName"
   >;
   sessionPlugin: SessionPlugin;
 };
@@ -39,8 +52,10 @@ const readCaller = (
 };
 
 // The refusals the service makes, as HTTP (ADR-0024, decision 5): 429 with
-// the seconds to the next token, 403 `wrong-password`, 404, 409
-// `current-session`. Anything else goes on to the server's onError (500).
+// the seconds to the next token, 404, 409 with the sign-up message for a
+// taken email. The coded refusals (403 `wrong-password`, 409
+// `current-session`, 422 `same-email`) are answered by their routes.
+// Anything else goes on to the server's onError (500).
 const toHttpError = (error: unknown): never => {
   if (error instanceof RateLimitedError) {
     throw new HttpError({
@@ -48,6 +63,14 @@ const toHttpError = (error: unknown): never => {
       headers: { "Retry-After": String(error.retryAfterSeconds) },
       message: AccountMessage.RATE_LIMITED,
       status: HttpCode.TOO_MANY_REQUESTS,
+    });
+  }
+
+  if (error instanceof UserEmailTakenError) {
+    throw new HttpError({
+      cause: error,
+      message: UserValidationMessage.EMAIL_TAKEN,
+      status: HttpCode.CONFLICT,
     });
   }
 
@@ -64,21 +87,111 @@ const toHttpError = (error: unknown): never => {
 
 // The caller's own account (ADR-0024, decisions 5-8, 15): every route behind
 // the session plugin. Order of refusals: 401, then 413 and 422, then 429,
-// then 403, 404 and 409.
+// then 403, 404, 409 and the email's 422 `same-email`.
 class AccountController {
   public routes = new Hono();
 
   public constructor({ accountService, sessionPlugin }: Constructor) {
     // Past 4 KiB, 413 before the body is read.
-    const passwordBodyLimit = bodyLimit({
-      maxSize: AccountRule.REQUEST_BODY_MAX_BYTES,
-      onError: () => {
-        throw new HttpError({
-          message: AccountMessage.INVALID_PASSWORD_PAYLOAD,
-          status: HttpCode.CONTENT_TOO_LARGE,
-        });
+    const limitBody = (message: string) =>
+      bodyLimit({
+        maxSize: AccountRule.REQUEST_BODY_MAX_BYTES,
+        onError: () => {
+          throw new HttpError({
+            message,
+            status: HttpCode.CONTENT_TOO_LARGE,
+          });
+        },
+      });
+    const passwordBodyLimit = limitBody(
+      AccountMessage.INVALID_PASSWORD_PAYLOAD,
+    );
+
+    this.routes.patch(
+      AccountApiPath.PROFILE,
+      sessionPlugin,
+      limitBody(AccountMessage.INVALID_PROFILE_PAYLOAD),
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result = accountProfileUpdateValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: AccountMessage.INVALID_PROFILE_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const user = await accountService
+          .updateFullName(readCaller(context), result.data)
+          .catch(toHttpError);
+
+        return context.json({ user } satisfies AccountUserResponseDto);
       },
-    });
+    );
+
+    this.routes.post(
+      AccountApiPath.EMAIL,
+      sessionPlugin,
+      limitBody(AccountMessage.INVALID_EMAIL_PAYLOAD),
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result = accountEmailChangeValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: AccountMessage.INVALID_EMAIL_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const outcome = await accountService
+          .changeEmail(readCaller(context), result.data)
+          .then((user) => ({ status: "changed" as const, user }))
+          .catch((error: unknown) => {
+            if (error instanceof WrongPasswordError) {
+              return { status: "wrong-password" as const };
+            }
+
+            if (error instanceof SameEmailError) {
+              return { status: "same-email" as const };
+            }
+
+            return toHttpError(error);
+          });
+
+        switch (outcome.status) {
+          case "wrong-password": {
+            return context.json(
+              {
+                code: AccountErrorCode.WRONG_PASSWORD,
+                message: AccountMessage.WRONG_PASSWORD,
+              },
+              HttpCode.FORBIDDEN,
+            );
+          }
+          case "same-email": {
+            return context.json(
+              {
+                code: AccountErrorCode.SAME_EMAIL,
+                message: AccountMessage.SAME_EMAIL,
+              },
+              HttpCode.UNPROCESSABLE_ENTITY,
+            );
+          }
+          case "changed": {
+            return context.json({
+              user: outcome.user,
+            } satisfies AccountUserResponseDto);
+          }
+          default: {
+            const exhaustive: never = outcome;
+
+            return exhaustive;
+          }
+        }
+      },
+    );
 
     this.routes.post(
       AccountApiPath.PASSWORD,

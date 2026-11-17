@@ -44,8 +44,10 @@ const getRefusalMessage = (reason: AccountFailure): string => {
       return "Couldn't reach the server. Check your connection and try again.";
     }
     case "current-session":
+    case "email-taken":
     case "error":
     case "invalid":
+    case "same-email":
     case "wrong-password": {
       return GENERIC_ERROR_MESSAGE;
     }
