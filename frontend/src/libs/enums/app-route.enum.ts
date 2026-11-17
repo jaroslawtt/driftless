@@ -22,6 +22,8 @@ const AppRoute = {
   // 4). Open to everyone: the link may be opened in a browser where someone
   // is signed in, and a redirect to the root would lose the reset.
   RESET_PASSWORD: "/reset-password",
+  // The user's own account: password and sessions (ADR-0024).
+  SETTINGS: "/settings",
   TERMS: "/terms",
   PRIVACY_POLICY: "/privacy-policy",
 } as const;
@@ -45,6 +47,7 @@ const APP_ROUTE_ACCESS = {
   [AppRoute.NEW_DOCUMENT]: RouteAccess.SIGNED_IN,
   [AppRoute.SHARE]: RouteAccess.SIGNED_IN,
   [AppRoute.SPACE_INVITE]: RouteAccess.SIGNED_IN,
+  [AppRoute.SETTINGS]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
   [AppRoute.FORGOT_PASSWORD]: RouteAccess.SIGNED_OUT,

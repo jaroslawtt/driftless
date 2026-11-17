@@ -488,11 +488,14 @@ describe("restore of a version under a live room", () => {
 
     // Event order: two preparations, then two concurrent confirmations of
     // the first token with different operation ids, then the second token.
+    // Both name v1: which one reaches the document lock first is not fixed,
+    // and v2 equals the current text, so a winning v2 would be
+    // `already-current` (no safeguard) rather than a restore.
     const a = await prepare();
     const b = await prepare();
     const outcomes = await Promise.allSettled([
       restore(v1, a.token),
-      restore(v2, a.token),
+      restore(v1, a.token),
     ]);
 
     expect(outcomes.map(({ status }) => status).sort()).toEqual([

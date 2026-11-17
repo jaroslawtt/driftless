@@ -45,6 +45,12 @@ const readClientAddress = (context: Context): string => {
   );
 };
 
+// The browser's user agent the Next server forwarded, for the new session
+// (ADR-0024, decision 6): a hint the client writes, never proof.
+const readUserAgent = (context: Context): string | undefined => {
+  return context.req.header(AuthForwardedHeader.USER_AGENT);
+};
+
 // 429 with the seconds to the next token (ADR-0024, decision 7); any other
 // error goes on to the caller's handling.
 const mapRateLimited = (error: unknown): never => {
@@ -94,7 +100,10 @@ class AuthController {
       // An unknown email and a wrong password both reject with
       // InvalidCredentialsError and get the same 401 and the same body.
       const response = await authService
-        .signIn(result.data, readClientAddress(context))
+        .signIn(result.data, {
+          clientAddress: readClientAddress(context),
+          userAgent: readUserAgent(context),
+        })
         .catch(mapRateLimited)
         .catch((error: unknown) => {
           if (error instanceof InvalidCredentialsError) {
@@ -126,7 +135,7 @@ class AuthController {
       // the HTTP answer to it is decided here. The server application's
       // onError turns the HttpError into `{ message }` with status 409.
       const response = await authService
-        .signUp(result.data)
+        .signUp(result.data, { userAgent: readUserAgent(context) })
         .catch((error: unknown) => {
           if (error instanceof UserEmailTakenError) {
             throw new HttpError({

@@ -1,4 +1,6 @@
 const ApiPath = {
+  // The caller's own account: password and sessions (ADR-0024, decision 5).
+  ACCOUNT: "/account",
   AUTH: "/auth",
   // The websocket endpoint of real-time editing (ADR-0010).
   COLLABORATION: "/collaboration",

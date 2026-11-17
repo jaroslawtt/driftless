@@ -26,12 +26,22 @@ const getPasswordResetMail = ({
   };
 };
 
-const getPasswordChangedMail = (to: string): MailMessage => {
+// After a reset every session ends; after a change in the settings every
+// session but the one that changed it (ADR-0024, decision 8).
+const getPasswordChangedMail = (
+  to: string,
+  signedOut: "all" | "others" = "all",
+): MailMessage => {
+  const devices =
+    signedOut === "all"
+      ? "every device that was signed in to it was signed out"
+      : "every other device that was signed in to it was signed out";
+
   return {
     kind: "password-changed",
     subject: "Your password was changed",
     text: [
-      "The password of your Driftless account was changed, and every device that was signed in to it was signed out.",
+      `The password of your Driftless account was changed, and ${devices}.`,
       "",
       "If you didn't do this, reset your password from the sign-in page now.",
     ].join("\n"),

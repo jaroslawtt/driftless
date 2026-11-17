@@ -193,6 +193,7 @@ const build = (): Built => {
   });
   const app = new ServerApplication({
     controllers: {
+      [ApiPath.ACCOUNT]: { routes: new Hono() },
       [ApiPath.AUTH]: new AuthController({
         authService,
         passwordResetService: service,

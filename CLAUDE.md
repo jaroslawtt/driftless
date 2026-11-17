@@ -1324,8 +1324,8 @@ the services take `limits` and `now` for tests. **The client address**: the
 backend sees only the Next server, so the sign-in, sign-up and reset actions
 send `X-Driftless-Client-Address` (the first address of the request's
 `X-Forwarded-For`, which Next sets from the socket when no proxy did) and
-`X-Driftless-User-Agent` (at most 512 characters; stored nowhere yet, ticket
-04) through `getForwardedClientHeaders` (`frontend/src/packages/users/libs/helpers/`,
+`X-Driftless-User-Agent` (at most 512 characters; the new session keeps it,
+"Account settings" below) through `getForwardedClientHeaders` (`frontend/src/packages/users/libs/helpers/`,
 `AuthForwardedHeader` in shared). The backend reads the address with
 `getClientAddress`: trimmed, lower-cased, printable ASCII up to 64
 characters, else `unknown`, one shared bucket. The address is a key in
@@ -1349,6 +1349,85 @@ a new one." with a link to `/forgot-password`; success goes to
 Sign in with the new password." (`SIGN_IN_STATUS_MESSAGES`). Both pages use
 the sign-in aside.
 
+Account settings: password and sessions (ADR-0024, decisions 3-8, 14, 15;
+ticket account/04; `backend/src/packages/account/`,
+`shared/src/packages/account/`, `frontend/src/_pages/settings/`; migration
+`0021`). `sessions` gains `user_agent` (`text`, nullable, check
+`char_length <= 512`) and `last_used_at` (`timestamptz`, nullable, no
+default: rows from before the migration keep `NULL` in both). Sign-in and
+sign-up store the forwarded `X-Driftless-User-Agent` in the new session
+(`SessionService.create(userId, { executor, userAgent })`: trimmed, cut to 512
+code points, empty or absent is `NULL`) and set `last_used_at = now()`. The
+user agent is a hint the client writes, never proof; no IP is stored.
+`sessionPlugin` now takes `authenticate(token) → { sessionId, user } | null`
+and `touchSession(sessionId)`, puts `sessionId` on the context next to
+`user` and `sessionToken`, and calls `touchSession` through `notifyDetached`
+(never awaited): `SessionRepository.touch` is one conditional `UPDATE … SET
+last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <
+now() - interval '5 minutes')`, so a burst of requests writes once. The new
+`account` controller (`ApiPath.ACCOUNT`, `AccountApiPath`, every route behind
+`sessionPlugin`, only the caller's own rows; order of refusals 401, 413/422,
+429, then 403/404/409): `POST /account/password { currentPassword,
+newPassword }` (`accountPasswordChangeValidationSchema`, `z.strictObject`, the
+current password by length only, the new one by the sign-up rules; body at
+most 4 KiB, 413 before the read; 422 `{ message: "Invalid password payload" }`)
+answers 204; a wrong current password is **403** `{ code: "wrong-password",
+message }` (`AccountErrorCode`), never 401, which the frontend reads as an
+expired session. `AccountService.changePassword` verifies with argon2id,
+hashes the new password before the transaction, then in one transaction sets
+the hash, deletes the user's reset tokens
+(`PasswordResetService.revokeAllOfUser`) and every session but the request's
+(`SessionService.revokeOthersOfUser`: `DELETE … WHERE user_id AND id <> current
+RETURNING token_hash, expires_at`, expired rows too); after the commit
+`announceRevoked` tells the room registry each hash (4401) and the
+`password-changed` mail ("… every other device that was signed in to it was
+signed out.") goes through `notifyDetached`. `GET /account/sessions` → `{ items:
+[{ id, userAgent, createdAt, lastUsedAt, isCurrent }] }`: unexpired sessions
+only, the current one first, then by `coalesce(last_used_at, created_at)`
+descending (`lastUsedAt` is never null); no token or hash is ever selected
+for it. `DELETE /account/sessions/:sessionId` → 204 after the delete and
+`onSessionRevoked`; another user's, an unknown, a malformed and an expired id
+are one 404 `{ message: "Session not found" }`, the request's own session is 409
+`{ code: "current-session", message }` (ordinary Sign out ends it). `POST
+/account/sessions/revoke-others` → 200 `{ revoked }` (the unexpired ones it
+ended). Limits (`AccountLimit`, `RateLimiter` per user, `now` injectable): the
+password change 5 per 15 minutes (`Retry-After: 180`; wrong guesses count),
+ending sessions 20 per 15 minutes (`Retry-After: 45`) in the `PROFILE` bucket
+that the name and avatar of tickets 05 and 07 share; both DELETE and
+revoke-others spend it; 429 `{ message: "Too many attempts. Try again
+later." }`. **`/settings`** (`AppRoute.SETTINGS`, signed-in in
+`APP_ROUTE_ACCESS`), reached from "Settings" in `UserMenu` (a link item above
+"Make available offline"): `AppSidebar` with `SettingsNav` ("All documents",
+"Settings" current) and the sections of `AccountSettings`. The server reads
+the sessions (`accountSessionsListAction`) for the HTML; the "… ago" labels
+count from the moment of the read, so hydration draws the same text.
+"Password": current and new password (`PasswordInput`), "Change password";
+one request at a time (`aria-disabled`, a second submit ignored), success
+clears the fields, says "Password changed. Your other sessions were signed
+out." in a polite status line and reads the sessions again; a refusal (wrong
+password, 429, unreachable) is a `role="alert"` with the typed text kept.
+"Sessions": each session's device from `getSessionDevice` (a small reading of
+the user agent, no library: "Chrome on macOS", "Safari on iOS", …; unreadable
+is "Unknown device"), "Signed in … · Last used …" and "This device" for the
+current one, whose row has no button; "Sign out" per other session and "Sign
+out of all other sessions" behind an `AlertDialog`. One request at a time; the
+list on screen is only the server's answer, read again after every change
+(the newest read wins); a gone session says "That session had already ended."
+in an alert; focus lost with a removed row goes to the "Sessions" heading. The
+server actions (`accountPasswordChangeAction`, `accountSessionsListAction`,
+`accountSessionRevokeAction`, `accountSessionsRevokeOthersAction`,
+`frontend/src/packages/users/`) go through `requestAccount`, which checks ids
+as UUIDs, bodies and answers with the shared schemas (an item with any extra
+key, a hash say, is refused), maps 403 `wrong-password`, 404, 409
+`current-session`, 413/422, 429 and a call that never reached the backend to
+`AccountFailure`, and redirects a 401 to `/session-expired?next=/settings`.
+**Limit of other devices** (ADR-0024, decision 14): ending a session on
+another device does not erase that device's local copies (ADR-0014) or offline
+snapshots (ADR-0023) at once; its first request answered 401
+(`/session-expired`, then the marker check on the sign-in form) or the end of
+its `session-expires` cookie erases the snapshots; its local copies stay, as
+for any expired session (only Sign out deletes them).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1359,7 +1438,8 @@ workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user, and the password reset of ticket account/03 below the
-Mail paragraph) and the `documents` controller (`POST /documents`, which
+Mail paragraph), the `account` controller (the caller's password and
+sessions, ticket account/04, "Account settings") and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only
@@ -1856,8 +1936,10 @@ are hashed with argon2id through `backend/src/libs/packages/encrypt/`
 (`Bun.password`).
 
 The second table is `sessions` (`backend/src/packages/sessions/`: model,
-entity, repository, service with `create`, `findValid`, `revoke`; cascades on
-user delete). A session token is 32 random bytes from
+entity, repository, service with `create`, `findValid`, `revoke`,
+`revokeAllOfUser`, `revokeOthersOfUser`, `revokeOfUser`, `listOfUser`, `touch`
+and `announceRevoked`; `user_agent` and `last_used_at` since ticket account/04,
+"Account settings" above; cascades on user delete). A session token is 32 random bytes from
 `backend/src/libs/packages/token/`; only its SHA-256 hash is stored, and the
 raw token leaves the backend once, in the sign-up or sign-in response
 (`AuthSessionResponseDto`). Each frontend server action checks that response

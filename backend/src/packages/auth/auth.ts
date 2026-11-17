@@ -16,6 +16,7 @@ const authService = new AuthService({
 // Routes of any domain that need a signed-in user put it before their handler.
 const sessionPlugin = createSessionPlugin({
   authenticate: (token) => authService.authenticate(token),
+  touchSession: (sessionId) => sessionService.touch(sessionId),
 });
 const authController = new AuthController({
   authService,

@@ -106,6 +106,21 @@ export {
   type DocumentVersionRestoreResponseDto,
 } from "./packages/document-versions/document-versions";
 export {
+  AccountApiPath,
+  AccountErrorCode,
+  type AccountErrorCodeValue,
+  AccountMessage,
+  type AccountPasswordChangeRequestDto,
+  AccountRule,
+  type AccountSessionDto,
+  type AccountSessionsResponseDto,
+  type AccountSessionsRevokeOthersResponseDto,
+  accountPasswordChangeValidationSchema,
+  accountSessionsResponseValidationSchema,
+  accountSessionsRevokeOthersResponseValidationSchema,
+  accountSessionValidationSchema,
+} from "./packages/account/account";
+export {
   AuthApiPath,
   AuthForwardedHeader,
   AuthMessage,

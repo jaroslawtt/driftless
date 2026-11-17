@@ -342,6 +342,7 @@ describe("rate limits of sign-in (ADR-0024, decision 7)", () => {
   const buildApp = (clock: { now: number }): Hono =>
     new ServerApplication({
       controllers: {
+        [ApiPath.ACCOUNT]: { routes: new Hono() },
         [ApiPath.AUTH]: new AuthController({
           authService: new AuthService({
             database,
@@ -517,7 +518,7 @@ describe("rate limits of sign-in (ADR-0024, decision 7)", () => {
         const error = await authService
           .signIn(
             { email: uniqueEmail(), password: "lovelace1" },
-            `203.0.113.${index}`,
+            { clientAddress: `203.0.113.${index}` },
           )
           .catch((caught: unknown) => caught);
 

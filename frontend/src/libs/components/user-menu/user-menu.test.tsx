@@ -655,3 +655,14 @@ describe("UserMenu: Make available offline", () => {
     expect(await read(OTHER_USER_ID)).toHaveLength(1);
   });
 });
+
+// Settings (ADR-0024; ticket account/04): the menu leads to /settings.
+describe("UserMenu: Settings", () => {
+  it("has a Settings item that links to /settings", async () => {
+    await renderMenu();
+
+    const item = screen.getByRole("menuitem", { name: "Settings" });
+
+    expect(item).toHaveAttribute("href", "/settings");
+  });
+});

@@ -21,4 +21,5 @@ const passwordResetService = new PasswordResetService({
 
 export { passwordResetService };
 export { InvalidResetTokenError } from "./libs/exceptions/exceptions";
+export { getPasswordChangedMail } from "./libs/helpers/helpers";
 export { type PasswordResetService } from "./password-reset.service";

@@ -15,7 +15,10 @@ import {
 } from "./libs/helpers/helpers";
 import { type PasswordResetRepository } from "./password-reset.repository";
 import { notifyDetached } from "~/libs/helpers/helpers";
-import { type Database } from "~/libs/packages/database/database";
+import {
+  type Database,
+  type DatabaseExecutor,
+} from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
 import { type IMailer } from "~/libs/packages/mailer/mailer";
 import {
@@ -188,6 +191,16 @@ class PasswordResetService {
     notifyDetached("password changed mail failed", () =>
       this.mailer.send(getPasswordChangedMail(email)),
     );
+  }
+
+  // Deletes every reset token of the user inside the caller's transaction: a
+  // password changed in the settings makes a link sent before it useless
+  // (ADR-0024, decision 4).
+  public async revokeAllOfUser(
+    userId: string,
+    executor: DatabaseExecutor,
+  ): Promise<void> {
+    await this.passwordResetRepository.deleteAllOfUser(userId, executor);
   }
 
   // Answers the same, by resolving, for every address the schema accepts:

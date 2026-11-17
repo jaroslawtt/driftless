@@ -37,6 +37,13 @@ type Constructor = {
   userRepository: Pick<UserRepository, "create" | "find" | "findByEmail">;
 };
 
+// What the Next server forwarded of the browser's request (ADR-0024,
+// decision 6): the rate limiters' key and the new session's user agent.
+type ForwardedClient = {
+  clientAddress?: string;
+  userAgent?: string | undefined;
+};
+
 const toAuthSessionResponse = (
   user: UserEntity,
   created: CreatedSession,
@@ -89,18 +96,22 @@ class AuthService {
     });
   }
 
-  // The user of a valid session with this token; null for a token that was
-  // never issued, was revoked or has expired (expires_at <= now).
-  public async authenticate(token: string): Promise<null | UserObject> {
+  // The user and the session of a valid session with this token; null for a
+  // token that was never issued, was revoked or has expired
+  // (expires_at <= now).
+  public async authenticate(
+    token: string,
+  ): Promise<null | { sessionId: string; user: UserObject }> {
     const session = await this.sessionService.findValid(token);
 
     if (session === null) {
       return null;
     }
 
-    const user = await this.userRepository.find(session.toObject().userId);
+    const { id: sessionId, userId } = session.toObject();
+    const user = await this.userRepository.find(userId);
 
-    return user?.toObject() ?? null;
+    return user === null ? null : { sessionId, user: user.toObject() };
   }
 
   // The expiry of a valid session with this token, ISO 8601; null for one
@@ -120,9 +131,10 @@ class AuthService {
   // Before that, the buckets of the client address and of the normalized
   // email (ADR-0024, decision 7): an empty one rejects with RateLimitedError
   // and nothing is verified. The process bucket only warns.
+  // The new session keeps the forwarded user agent (ADR-0024, decision 6).
   public async signIn(
     { email, password }: UserSignInRequestDto,
-    clientAddress: string = UNKNOWN_CLIENT_ADDRESS,
+    { clientAddress = UNKNOWN_CLIENT_ADDRESS, userAgent }: ForwardedClient = {},
   ): Promise<AuthSessionResponseDto> {
     if (!this.signInByAddress.take(clientAddress)) {
       throw new RateLimitedError(this.signInByAddress.retryAfterSeconds);
@@ -144,7 +156,9 @@ class AuthService {
       throw new InvalidCredentialsError();
     }
 
-    const created = await this.sessionService.create(user.toObject().id);
+    const created = await this.sessionService.create(user.toObject().id, {
+      userAgent,
+    });
 
     return toAuthSessionResponse(user, created);
   }
@@ -160,11 +174,10 @@ class AuthService {
   // password is hashed before the transaction opens — argon2id takes tens of
   // milliseconds and would otherwise hold a connection for them. A taken
   // email rejects with UserEmailTakenError; the controller answers it with 409.
-  public async signUp({
-    email,
-    fullName,
-    password,
-  }: UserSignUpRequestDto): Promise<AuthSessionResponseDto> {
+  public async signUp(
+    { email, fullName, password }: UserSignUpRequestDto,
+    { userAgent }: Pick<ForwardedClient, "userAgent"> = {},
+  ): Promise<AuthSessionResponseDto> {
     const passwordHash = await this.encrypt.hash(password);
 
     return await this.database.transaction(async (executor) => {
@@ -172,10 +185,10 @@ class AuthService {
         UserEntity.initializeNew({ email, fullName, passwordHash }),
         executor,
       );
-      const created = await this.sessionService.create(
-        user.toObject().id,
+      const created = await this.sessionService.create(user.toObject().id, {
         executor,
-      );
+        userAgent,
+      });
 
       return toAuthSessionResponse(user, created);
     });
