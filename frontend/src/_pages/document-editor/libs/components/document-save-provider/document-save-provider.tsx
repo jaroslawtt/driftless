@@ -219,6 +219,11 @@ type Properties = PropsWithChildren<{
   // Y.Doc starts as the snapshot's, no connection or ticket is made, and
   // the edits go to the local copy alone.
   offlineOnly?: OfflineOnlyDocument;
+  // The new document's page was opened from the offline shell (ADR-0023,
+  // decision 9; ticket offline-first/06): it never calls the create action,
+  // keeps the draft in its local copy marked as waiting for creation, and
+  // reloads when the network returns, so the online page creates it.
+  offlineDraft?: boolean;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
@@ -514,6 +519,10 @@ const createPageDocument = (state?: Uint8Array): PageDocument => {
 // written. The status's Reload does not ask: the user chose to drop those
 // changes (reloadWithoutPrompt); with a copy, Discard changes deletes it
 // first.
+const isNavigatorOffline = (): boolean => {
+  return typeof navigator !== "undefined" && !navigator.onLine;
+};
+
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
@@ -523,6 +532,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   isArchived = false,
   offlineInfo,
   offlineOnly,
+  offlineDraft = false,
   children,
 }) => {
   const router = useRouter();
@@ -546,6 +556,9 @@ const DocumentSaveProvider: FC<Properties> = ({
   // or a lost answer): it may have reached the backend and made the
   // document. Until then a 200 cannot be this page's own document.
   const hasUncertainCreate = useRef(false);
+  // The draft is marked as waiting for the network (pendingCreate) and the
+  // status says so; the `online` event creates it.
+  const isWaitingToCreate = useRef(false);
   // The client id under which the draft's blank title and paragraph were
   // built: this page's own, or the one its local copy names after a reload
   // (ADR-0014, decision 5). A room built from this draft holds it.
@@ -750,6 +763,36 @@ const DocumentSaveProvider: FC<Properties> = ({
     const writer = getDraftWriter();
     let carried = pendingChanges.made;
 
+    // No network: nothing is sent, the draft's copy says it waits to be
+    // created (ADR-0023, decision 9), and `online` creates it. The uncertain
+    // flag keeps its meaning: no request left.
+    const markWaitingToCreate = (): void => {
+      const draftId = draftKey.current;
+
+      isWaitingToCreate.current = true;
+
+      if (
+        writer !== null &&
+        draftId !== undefined &&
+        draftClientId.current !== null
+      ) {
+        void writer.setDraft({
+          draftKey: draftId,
+          hasUncertainCreate: hasUncertainCreate.current,
+          draftClientId: draftClientId.current,
+          pendingCreate: true,
+        });
+      }
+
+      setDraftStatus("waiting");
+    };
+
+    if (offlineDraft || isNavigatorOffline()) {
+      markWaitingToCreate();
+
+      return;
+    }
+
     isCreating.current = true;
     setDraftStatus("saving");
 
@@ -857,10 +900,21 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     if (result.status !== "success") {
       hasUncertainCreate.current ||= result.status === "error";
+
+      // The request failed because the network went away: wait for it.
+      if (result.status === "error" && isNavigatorOffline()) {
+        markWaitingToCreate();
+
+        return;
+      }
+
+      isWaitingToCreate.current = false;
       setDraftStatus(result.status);
 
       return;
     }
+
+    isWaitingToCreate.current = false;
 
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
@@ -940,7 +994,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument, userId, getDraftWriter]);
+  }, [yDocument, userId, getDraftWriter, offlineDraft]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -1090,6 +1144,40 @@ const DocumentSaveProvider: FC<Properties> = ({
       yDocument.on("update", onDocumentUpdate);
     };
 
+    // The network is back (ADR-0023, decision 9). The offline shell reloads
+    // once the draft's copy is written, so the online page restores the
+    // draft from it and creates it at once under the same draft id; an
+    // online page that lost the network sends its create now.
+    const onOnline = (): void => {
+      if (offlineDraft) {
+        const draftId = draftKey.current;
+        const flush =
+          writer !== null &&
+          draftId !== undefined &&
+          draftClientId.current !== null
+            ? writer.setDraft({
+                draftKey: draftId,
+                hasUncertainCreate: hasUncertainCreate.current,
+                draftClientId: draftClientId.current,
+                pendingCreate: true,
+              })
+            : Promise.resolve();
+
+        void settleWithin(flush, LOCAL_COPIES_READ_TIMEOUT).then(() => {
+          isReloadRequested.current = true;
+          reloadPage();
+        });
+
+        return;
+      }
+
+      if (isWaitingToCreate.current) {
+        void create();
+      }
+    };
+
+    window.addEventListener("online", onOnline);
+
     // The first fill makes the draft editable; a draft brought back with
     // its changes is created at once.
     const begin = (copies: LocalCopy[] | null): void => {
@@ -1136,6 +1224,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       isCancelled = true;
       isMounted.current = false;
       yDocument.off("update", onDocumentUpdate);
+      window.removeEventListener("online", onOnline);
       writer?.detach();
 
       // Leaving for another page of the app after a failed create: one
@@ -1147,7 +1236,15 @@ const DocumentSaveProvider: FC<Properties> = ({
         void create();
       }
     };
-  }, [isNew, yDocument, create, getDraftWriter, draftDocumentKey, userId]);
+  }, [
+    isNew,
+    yDocument,
+    create,
+    getDraftWriter,
+    draftDocumentKey,
+    userId,
+    offlineDraft,
+  ]);
 
   const documentId = document?.id ?? null;
   const isOfflineOnly = offlineOnly !== undefined;

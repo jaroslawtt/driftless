@@ -13,6 +13,7 @@ export {
   readLastUser,
   readLocalCopies,
   readLocalCopiesOrNull,
+  readPendingDraftIds,
   refreshLastUser,
   writeLastUser,
 } from "./local-copy-store.package";

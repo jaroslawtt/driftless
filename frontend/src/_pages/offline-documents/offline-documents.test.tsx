@@ -1,4 +1,8 @@
-import { getDocumentSchemaVersion } from "@shared/index";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+  getDocumentSchemaVersion,
+} from "@shared/index";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
@@ -73,7 +77,8 @@ describe("OfflineDocuments", () => {
 
     const links = screen
       .getAllByRole("link")
-      .map((link) => link.getAttribute("href"));
+      .map((link) => link.getAttribute("href"))
+      .filter((href) => href?.startsWith("/documents/new") !== true);
 
     expect(links).toEqual([`/documents/${idOf(2)}`, `/documents/${idOf(1)}`]);
     expect(
@@ -171,6 +176,99 @@ describe("OfflineDocuments", () => {
     await seedDocument(1);
 
     expect(renderToString(<OfflineDocuments />)).toBe(empty);
+  });
+
+  it("enables New document as a plain link to a fresh draft", async () => {
+    await seedSession();
+    await seedDocument(1);
+    render(<OfflineDocuments />);
+
+    const link = await screen.findByRole("link", { name: "New document" });
+
+    expect(link.getAttribute("href")).toMatch(
+      /^\/documents\/new\?draft=[0-9a-f-]{36}$/,
+    );
+  });
+
+  it("lists a draft waiting for creation as Not created yet, even with no snapshot", async () => {
+    await seedSession();
+
+    const draftId = "44444444-4444-4444-8444-444444444444";
+    const draft = new Y.Doc();
+
+    documentContentToYXmlFragment(
+      {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 1 },
+            content: [{ type: "text", text: "Trip plan" }],
+          },
+          { type: "paragraph" },
+        ],
+      },
+      draft.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+    );
+
+    const writer = createLocalCopyWriter({
+      key: { userId: USER, documentKey: `draft:${draftId}`, pageId: "page" },
+      document: draft,
+      knownClientIds: new Set([draft.clientID]),
+      schemaVersion: getDocumentSchemaVersion(),
+      onStateChange: (): void => undefined,
+    });
+
+    writer.attach();
+    writer.save(null);
+    void writer.setDraft({
+      draftKey: draftId,
+      hasUncertainCreate: false,
+      draftClientId: draft.clientID,
+      pendingCreate: true,
+    });
+    await vi.waitFor(() => {
+      expect(writer.isWritten()).toBe(true);
+    });
+    render(<OfflineDocuments />);
+
+    const tile = await screen.findByRole("link", { name: "Trip plan" });
+
+    expect(tile.getAttribute("href")).toBe(`/documents/new?draft=${draftId}`);
+    expect(screen.getByText("Not created yet")).toBeTruthy();
+  });
+
+  it("does not list a draft that is not waiting for creation", async () => {
+    await seedSession();
+    await seedDocument(1);
+
+    const draft = new Y.Doc();
+    const writer = createLocalCopyWriter({
+      key: {
+        userId: USER,
+        documentKey: "draft:55555555-5555-4555-8555-555555555555",
+        pageId: "page",
+      },
+      document: draft,
+      knownClientIds: new Set([draft.clientID]),
+      schemaVersion: getDocumentSchemaVersion(),
+      onStateChange: (): void => undefined,
+    });
+
+    writer.attach();
+    writer.save(null);
+    void writer.setDraft({
+      draftKey: "55555555-5555-4555-8555-555555555555",
+      hasUncertainCreate: true,
+      draftClientId: draft.clientID,
+    });
+    await vi.waitFor(() => {
+      expect(writer.isWritten()).toBe(true);
+    });
+    render(<OfflineDocuments />);
+    await screen.findByText("Doc 1");
+
+    expect(screen.queryByText("Not created yet")).toBeNull();
   });
 
   it("reloads when the network returns", async () => {

@@ -37,6 +37,10 @@ const localCopyHeadValidationSchema = z.object({
       draftKey: z.uuid(),
       hasUncertainCreate: z.boolean(),
       draftClientId: z.int().nonnegative(),
+      // True while the draft waits for the network to be created (ADR-0023,
+      // decision 9; ticket offline-first/06). Absent means false, so a record
+      // made before it reads as before.
+      pendingCreate: z.boolean().optional(),
     })
     .optional(),
 });

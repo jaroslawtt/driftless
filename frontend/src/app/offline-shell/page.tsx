@@ -6,6 +6,8 @@ import { getOfflineDocumentId } from "~/_pages/offline-document/libs/helpers/hel
 import { OfflineDocument } from "~/_pages/offline-document/offline-document";
 import { isOfflineListPath } from "~/_pages/offline-documents/libs/helpers/helpers";
 import { OfflineDocuments } from "~/_pages/offline-documents/offline-documents";
+import { isOfflineDraftPath } from "~/_pages/offline-draft/libs/helpers/helpers";
+import { OfflineDraft } from "~/_pages/offline-draft/offline-draft";
 
 const subscribeToNothing = (): (() => void) => {
   return (): void => undefined;
@@ -14,6 +16,10 @@ const subscribeToNothing = (): (() => void) => {
 const getAddressRoute = (): string => {
   const { pathname } = window.location;
   const documentId = getOfflineDocumentId(pathname);
+
+  if (isOfflineDraftPath(pathname)) {
+    return "draft";
+  }
 
   if (documentId !== null) {
     return `document:${documentId}`;
@@ -30,7 +36,8 @@ const DOCUMENT_PREFIX = "document:";
 // render must not read the address, the date or anything else that differs
 // (React error 418). After mount it reads the address: `/documents/<id>` is
 // the offline document view (ticket offline-first/05), any other address is
-// today's screen; `/` is the offline Documents list (ticket offline-first/04).
+// today's screen; `/` is the offline Documents list (ticket offline-first/04) and
+// `/documents/new` the offline draft (ticket offline-first/06).
 const OfflineShellPage: FC = () => {
   // The server snapshot (null) is what hydration renders, so the first
   // render never depends on the address; the address is read right after.
@@ -47,6 +54,10 @@ const OfflineShellPage: FC = () => {
 
   if (route?.startsWith(DOCUMENT_PREFIX) === true) {
     return <OfflineDocument documentId={route.slice(DOCUMENT_PREFIX.length)} />;
+  }
+
+  if (route === "draft") {
+    return <OfflineDraft />;
   }
 
   if (route === "list") {

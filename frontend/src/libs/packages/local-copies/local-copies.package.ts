@@ -24,12 +24,14 @@ import {
   discardLocalCopies,
   moveLocalCopy,
   readDocumentIdsWithLocalCopies as readDocumentIds,
+  readPendingDraftIds,
   readLastUser,
   readLocalCopiesOrNull,
   refreshLastUser,
   writeLastUser,
 } from "./libs/packages/local-copy-store/local-copy-store";
 import {
+  type LocalCopy,
   type LocalCopyCollection,
   type LocalCopyDraft,
   type LocalCopyInput,
@@ -462,7 +464,8 @@ const createLocalCopyWriter = ({
       const isChanged =
         draft?.draftKey !== next.draftKey ||
         draft.hasUncertainCreate !== next.hasUncertainCreate ||
-        draft.draftClientId !== next.draftClientId;
+        draft.draftClientId !== next.draftClientId ||
+        draft.pendingCreate !== next.pendingCreate;
 
       draft = next;
 
@@ -577,6 +580,36 @@ const readDocumentIdsWithLocalCopies = (
   return readDocumentIds(userId);
 };
 
+// The user's drafts that wait for the network to be created (`pendingCreate`;
+// ADR-0023, decision 9), the newest record of each with its draft id: the
+// offline Documents list shows them as "Not created yet". Null when the
+// store cannot be read.
+const readPendingDrafts = async (
+  userId: string,
+): Promise<null | Array<{ draftId: string; copy: LocalCopy }>> => {
+  const ids = await readPendingDraftIds(userId);
+
+  if (ids === null) {
+    return null;
+  }
+
+  const found = await Promise.all(
+    [...ids].map(async (draftId) => {
+      const copies = await readLocalCopiesOrNull({
+        userId,
+        documentKey: `draft:${draftId}`,
+      });
+      const copy = (copies ?? [])
+        .filter((item) => item.draft?.pendingCreate === true)
+        .toSorted((first, second) => second.updatedAt - first.updatedAt)[0];
+
+      return copy === undefined ? [] : [{ draftId, copy }];
+    }),
+  );
+
+  return found.flat();
+};
+
 // Hears, until the returned function is called, that the user's set of
 // documents with local copies changed (`onChanged`: read it again) or that
 // the user signed out (`onSignedOut`), in this tab or another.
@@ -592,6 +625,7 @@ export {
   listenForLocalCopyChanges,
   readDocumentIdsWithLocalCopies,
   readLastUser,
+  readPendingDrafts,
   refreshLastUser,
   writeLastUser,
 };

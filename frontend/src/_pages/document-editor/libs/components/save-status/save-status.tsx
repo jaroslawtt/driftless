@@ -21,6 +21,7 @@ const DRAFT_LABEL = {
   invalid: "This document can't be saved",
   "session-changed": "You're signed in as another user now.",
   "signed-out": "You signed out in another tab.",
+  waiting: "Will be created when you're back online",
 } as const satisfies Record<DraftSaveStatus, string>;
 
 // A stored document's connection (ADR-0010, decisions 9 and 11).
@@ -158,7 +159,7 @@ const isFinalStatus = (
 
 // Statuses that are a problem to report, not progress to show.
 const isDraftProblem = (status: DraftSaveStatus): boolean => {
-  return status !== "idle" && status !== "saving";
+  return status !== "idle" && status !== "saving" && status !== "waiting";
 };
 
 // What the screen reader hears besides problems: "Saved" once, when the
