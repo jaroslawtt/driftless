@@ -3148,7 +3148,9 @@ again for another user starts over with a new Y.Doc. Tests use
 for `IDBKeyRange`). The Documents screen's mark is ticket 05 of the epic.
 
 Working without a network (ADR-0023, epic `offline-first`; ticket
-offline-first/01 is the decision and its spike, nothing of it is built yet).
+offline-first/01 is the decision and its spike; ticket 02 builds the service
+worker, the shell and the manifest, the snapshots and the offline screens are
+tickets 03-05).
 It lifts ADR-0014's refusals of a service worker, of opening the app and the
 Documents list offline, and of storing every opened document (owner's
 decisions of 2026-11-08: on by default, "Make available offline" in the user
@@ -3166,6 +3168,36 @@ non-httpOnly `session-expires` cookie and its copy in IndexedDB: after expiry
 snapshots are wiped and the ADR-0014 local copies stay. Sign out and the
 switch wipe the snapshots too. Details and the spike's numbers are in
 ADR-0023.
+
+The service worker, the shell and the manifest (ADR-0023, decisions 1, 4 and
+8; ticket offline-first/02). `frontend/public/sw.js` is a **build product**
+(git-ignored): `scripts/generate-sw.mjs`, run by `pnpm --filter
+@driftless/frontend build` (and `pnpm --filter @driftless/frontend
+sw:generate` for a dev check), joins `sw/sw.template.js` with the pure routing
+function `sw/get-request-route.ts` (transpiled and inlined; vitest tests it)
+and writes a fresh build id into the file, so every build gives the browser new
+bytes and the worker reinstalls. Install fetches the shell page
+`/offline-shell` (`cache: "reload"`), the `/_next/static/**` files it names
+and the fonts its stylesheets name, plus the three icons, into one cache
+`shell-<buildId>`, all or nothing, then `skipWaiting`; activate claims the
+clients and deletes every other `shell-*` cache. `/offline-shell`
+(`app/offline-shell/page.tsx`, a client page prerendered as `○`, outside
+`APP_ROUTE_ACCESS`, so it needs no session) says "You're offline" with a "Try
+again" link that reloads, and reads nothing yet; its first render must not read
+the address. The worker answers only two things: a **navigation** (network
+first; the cached shell when the network did not answer, whatever the address)
+and a GET of `/_next/static/**` (cache first). It does **not** intercept: a
+non-GET request, a server action (`Next-Action`), an RSC request (`?_rsc=` or
+the `RSC` header), another origin, `/session-expired`, `/auth/*`, `/share/*`,
+`/space-invite/*`, `/api/*`, and it never sees a websocket. No page or RSC
+answer is stored, and online nothing changes. `ServiceWorkerRegistration`
+(root layout) registers `/sw.js` (scope `/`, `updateViaCache: "none"`) in
+production, and in development only with `NEXT_PUBLIC_SERVICE_WORKER=1`; not on
+`/sign-in` and `/sign-up`. `proxy.ts`'s matcher leaves out `sw.js` (the
+manifest and the PNG icons were already out). `app/manifest.ts` gives the
+installable app: `Syncpad`, `start_url` and `scope` `/`, `standalone`, white
+theme and background, icons 192 and 512 (`any`) and a 512 `maskable`, with
+`apple-touch-icon.png` and the viewport's `themeColor` in the root layout.
 
 Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
 offline-resilience/04, its «Результат»), and nothing else does: an

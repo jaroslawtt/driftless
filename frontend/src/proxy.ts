@@ -28,7 +28,9 @@ export const config = {
   // route handlers are left out too (ADR-0022, decision 2): running the proxy
   // clones the request body and cuts an upload at 10 MB, so the handlers
   // check the session themselves (a cookie, then a Bearer the backend checks).
+  // The service worker file is left out as well (ADR-0023, decision 8): it
+  // must come without a redirect, whatever the session.
   matcher: [
-    "/((?!_next/static|_next/image|api/documents/[^/]+/attachments(?:/|$)|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
+    "/((?!_next/static|_next/image|sw\\.js$|api/documents/[^/]+/attachments(?:/|$)|.*\\.(?:ico|png|svg|jpg|jpeg|webp|gif|txt|xml|webmanifest|woff2?)$).*)",
   ],
 };

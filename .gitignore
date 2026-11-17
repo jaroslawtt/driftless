@@ -33,3 +33,4 @@ e2e/**/results/
 
 # Local documents
 /diploma/
+frontend/public/sw.js

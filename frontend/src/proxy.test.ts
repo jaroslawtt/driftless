@@ -49,6 +49,18 @@ describe("proxy", () => {
       ).toBe(false);
     });
 
+    it("does not run for the service worker, the manifest and the icons", () => {
+      expect(matcher.test("/sw.js")).toBe(false);
+      expect(matcher.test("/manifest.webmanifest")).toBe(false);
+      expect(matcher.test("/icon-192.png")).toBe(false);
+      expect(matcher.test("/apple-touch-icon.png")).toBe(false);
+    });
+
+    it("runs for a page that only has the worker's name inside", () => {
+      expect(matcher.test("/sw.json")).toBe(true);
+      expect(matcher.test("/documents/sw.js")).toBe(true);
+    });
+
     it("still runs for the pages", () => {
       expect(matcher.test(`/documents/${DOCUMENT_ID}`)).toBe(true);
       expect(matcher.test("/")).toBe(true);
