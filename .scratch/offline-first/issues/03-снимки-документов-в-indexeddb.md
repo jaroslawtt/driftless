@@ -22,9 +22,14 @@ out — в отличие от `local-copies`, где запись удаляе�
 ## Где в коде
 
 - Новый `frontend/src/libs/packages/offline-snapshots/` (рядом с `local-copies/`, не внутри
-  него: другой жизненный цикл). Свой IndexedDB `driftless-offline` или новый store в
-  `driftless-local-copies` с `VERSION: 2` — решить в ADR; проверять Zod-схемами, как
-  `local-copies/libs/validation-schemas/`.
+  него: другой жизненный цикл). Своя база IndexedDB `driftless-offline` (ADR-0023);
+  проверять Zod-схемами, как `local-copies/libs/validation-schemas/`.
+- Отметка срока сессии (ADR-0023, решение 5): cookie `session-expires` пишет и стирает
+  `frontend/src/libs/packages/session/` (пишет `startSession`, стирается там же, где cookie `session`);
+  для сессий, открытых до эпика, — поле `session.expiresAt` в `GET /auth/me`
+  (`backend/src/packages/auth/`, `shared/src/packages/auth/`, схема на frontend читает его
+  как необязательное) и route handler, который пишет отметку при первом онлайн-открытии
+  (путь и имя выбрать здесь). Это единственное изменение backend в эпике.
 - Запись снимка: из `DocumentSaveProvider` (`_pages/document-editor/`) после первой
   синхронизации и затем не чаще раза в несколько секунд (интервал выбрать по замеру записи
   большого Y.Doc). Список не пишется отдельно.
