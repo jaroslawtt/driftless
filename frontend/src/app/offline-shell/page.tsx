@@ -1,18 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { type FC, type MouseEvent } from "react";
+import { type FC, type MouseEvent, useSyncExternalStore } from "react";
+import { getOfflineDocumentId } from "~/_pages/offline-document/libs/helpers/helpers";
+import { OfflineDocument } from "~/_pages/offline-document/offline-document";
+
+const subscribeToNothing = (): (() => void) => {
+  return (): void => undefined;
+};
+const getAddressDocumentId = (): null | string => {
+  return getOfflineDocumentId(window.location.pathname);
+};
+const getNoDocumentId = (): null => null;
 
 // The offline shell (ADR-0023, decision 1). The service worker serves this
 // prerendered page for any navigation the network did not answer, so the HTML
 // was built for /offline-shell and is hydrated on another address: the first
 // render must not read the address, the date or anything else that differs
-// (React error 418). It reads no data yet; tickets 03-05 fill it in.
+// (React error 418). After mount it reads the address: `/documents/<id>` is
+// the offline document view (ticket offline-first/05), any other address is
+// today's screen (the offline list is ticket 04's).
 const OfflineShellPage: FC = () => {
+  // The server snapshot (null) is what hydration renders, so the first
+  // render never depends on the address; the address is read right after.
+  const documentId = useSyncExternalStore(
+    subscribeToNothing,
+    getAddressDocumentId,
+    getNoDocumentId,
+  );
+
   const handleRetry = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
     window.location.reload();
   };
+
+  if (documentId !== null) {
+    return <OfflineDocument documentId={documentId} />;
+  }
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">

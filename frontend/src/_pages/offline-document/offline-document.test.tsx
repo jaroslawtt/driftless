@@ -1,0 +1,219 @@
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
+  getDocumentSchemaVersion,
+} from "@shared/index";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { type Editor } from "@tiptap/react";
+// IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as Y from "yjs";
+import { OfflineDocument } from "./offline-document";
+import { readLocalCopies } from "~/libs/packages/local-copies/local-copies";
+import {
+  recordSessionMarker,
+  saveOfflineSnapshot,
+} from "~/libs/packages/offline-snapshots/offline-snapshots";
+
+vi.mock("next/navigation", () => ({
+  useRouter: vi.fn(() => ({ refresh: (): void => undefined })),
+}));
+
+// The documents package holds server actions; the offline view must not
+// reach any of them.
+const actions = vi.hoisted(() => ({
+  collaborationTicketAction: vi.fn(),
+  collaborationTicketAfterLeavingAction: vi.fn(),
+  documentCreateAction: vi.fn(),
+}));
+
+vi.mock("~/packages/documents/documents", () => actions);
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const DOCUMENT = "22222222-2222-4222-8222-222222222222";
+const GENERATION = "33333333-3333-4333-8333-333333333333";
+
+const CONTENT = documentContentValidationSchema.parse({
+  type: "doc",
+  content: [
+    {
+      type: "heading",
+      attrs: { level: 1 },
+      content: [{ type: "text", text: "Offline plan" }],
+    },
+    { type: "paragraph", content: [{ type: "text", text: "First line" }] },
+  ],
+});
+
+const makeState = (): Uint8Array => {
+  const document = new Y.Doc();
+
+  documentContentToYXmlFragment(
+    CONTENT,
+    document.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+
+  return Y.encodeStateAsUpdate(document);
+};
+
+const seed = async (
+  overrides: {
+    access?: "editor" | "owner" | "viewer";
+    schemaVersion?: string;
+  } = {},
+): Promise<void> => {
+  document.cookie = `session-expires=${Date.now() + 3_600_000}`;
+  await recordSessionMarker(USER);
+  await saveOfflineSnapshot({
+    userId: USER,
+    documentId: DOCUMENT,
+    state: makeState(),
+    title: "Offline plan",
+    excerpt: "First line",
+    owner: { email: "ada@example.com", fullName: "Ada" },
+    access: overrides.access ?? "owner",
+    createdAt: "2026-11-01T10:00:00.000Z",
+    updatedAt: "2026-11-02T10:00:00.000Z",
+    archivedAt: null,
+    trashedAt: null,
+    space: null,
+    generation: GENERATION,
+    knownClientIds: [4242],
+    schemaVersion: overrides.schemaVersion ?? getDocumentSchemaVersion(),
+    isOpening: true,
+  });
+};
+
+const findEditor = async (): Promise<Editor> => {
+  const element = await waitFor(() => {
+    const found = document.querySelector<HTMLElement & { editor?: Editor }>(
+      ".ProseMirror",
+    );
+
+    expect(found?.editor).toBeDefined();
+
+    return found as HTMLElement & { editor: Editor };
+  });
+
+  return element.editor;
+};
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  vi.stubGlobal("matchMedia", undefined);
+  Range.prototype.getClientRects = (): DOMRectList =>
+    [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = (): DOMRect => new DOMRect();
+  document.elementFromPoint = (): null => null;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  document.cookie = "session-expires=; Max-Age=0";
+  vi.clearAllMocks();
+});
+
+describe("OfflineDocument", () => {
+  it("says so when the document has no snapshot", async () => {
+    document.cookie = `session-expires=${Date.now() + 3_600_000}`;
+    await recordSessionMarker(USER);
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    expect(
+      await screen.findByText("This document isn't saved on this device."),
+    ).toBeTruthy();
+  });
+
+  it("asks to sign in when the session ended", async () => {
+    await seed();
+    document.cookie = "session-expires=; Max-Age=0";
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    expect(await screen.findByText("Sign in to continue")).toBeTruthy();
+    expect(document.querySelector(".ProseMirror")).toBeNull();
+  });
+
+  it("does not open a snapshot of another schema version", async () => {
+    await seed({ schemaVersion: "old-schema" });
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    expect(
+      await screen.findByText(
+        "This document was saved by an earlier version of the editor. Connect to open it.",
+      ),
+    ).toBeTruthy();
+    expect(document.querySelector(".ProseMirror")).toBeNull();
+  });
+
+  it("opens an editable editor from the snapshot with no connection", async () => {
+    await seed();
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    const editor = await findEditor();
+
+    expect(editor.isEditable).toBe(true);
+    expect(editor.getText()).toContain("First line");
+    expect(
+      await screen.findByText("Offline — changes will sync when you reconnect"),
+    ).toBeTruthy();
+    expect(actions.collaborationTicketAction).not.toHaveBeenCalled();
+    expect(actions.documentCreateAction).not.toHaveBeenCalled();
+  });
+
+  it("writes an edit into the local copy and brings it back after a reload", async () => {
+    await seed();
+
+    const first = render(<OfflineDocument documentId={DOCUMENT} />);
+    const editor = await findEditor();
+
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "Typed offline" }],
+    });
+
+    await waitFor(async () => {
+      const copies = await readLocalCopies({
+        userId: USER,
+        documentKey: `document:${DOCUMENT}`,
+      });
+
+      expect(copies).toHaveLength(1);
+      expect(copies[0]?.generation).toBe(GENERATION);
+    });
+
+    first.unmount();
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    const reopened = await findEditor();
+
+    await waitFor(() => {
+      expect(reopened.getText()).toContain("Typed offline");
+    });
+  });
+
+  it("gives a viewer no editable editor and writes no copy", async () => {
+    await seed({ access: "viewer" });
+    render(<OfflineDocument documentId={DOCUMENT} />);
+
+    const editor = await findEditor();
+
+    expect(editor.isEditable).toBe(false);
+
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "Nope" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(
+      await readLocalCopies({
+        userId: USER,
+        documentKey: `document:${DOCUMENT}`,
+      }),
+    ).toHaveLength(0);
+  });
+});

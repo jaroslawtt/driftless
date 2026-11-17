@@ -12,6 +12,7 @@ import {
   checkOfflineSession,
   listOfflineSnapshots,
   readOfflineAvailable,
+  readOfflineSessionUser,
   readOfflineSnapshot,
   recordSessionMarker,
   removeOfflineSnapshot,
@@ -434,5 +435,28 @@ describe("without IndexedDB", () => {
     expect(await readOfflineSnapshot(USER, "d1", NO_COOKIE)).toEqual({
       status: "unavailable",
     });
+  });
+});
+
+describe("readOfflineSessionUser", () => {
+  it("names the user of a valid session, and only then", async () => {
+    expect(await readOfflineSessionUser(NO_COOKIE)).toEqual({
+      status: "missing",
+    });
+
+    await recordSessionMarker(USER, {
+      now: NOW,
+      cookieHeader: COOKIE(NOW + HOUR),
+    });
+
+    expect(
+      await readOfflineSessionUser({
+        now: NOW,
+        cookieHeader: COOKIE(NOW + HOUR),
+      }),
+    ).toEqual({ status: "valid", userId: USER });
+    expect(
+      await readOfflineSessionUser({ now: NOW + 2 * HOUR, cookieHeader: "" }),
+    ).toEqual({ status: "expired" });
   });
 });

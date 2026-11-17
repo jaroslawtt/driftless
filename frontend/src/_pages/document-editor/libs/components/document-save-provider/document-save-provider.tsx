@@ -48,6 +48,7 @@ import {
   type DocumentCopyStatus,
   type DraftSaveStatus,
   type OfflineDocumentInfo,
+  type OfflineOnlyDocument,
   type StoredDocument,
 } from "../../types/types";
 import { AppRoute } from "~/libs/enums/enums";
@@ -213,12 +214,26 @@ type Properties = PropsWithChildren<{
   isArchived?: boolean;
   // What the offline snapshot keeps beside the Y.Doc (ADR-0023, decision 2).
   offlineInfo?: OfflineDocumentInfo;
+  // The page was opened with no network from the document's offline
+  // snapshot (ADR-0023, decisions 1 and 6; ticket offline-first/05): the
+  // Y.Doc starts as the snapshot's, no connection or ticket is made, and
+  // the edits go to the local copy alone.
+  offlineOnly?: OfflineOnlyDocument;
 }>;
 
 const DocumentSaveContext = createContext<DocumentSave | null>(null);
 
 const CONNECTING: CollaborationConnectionState = {
   status: "connecting",
+  isSynced: false,
+  hasUnconfirmedChanges: false,
+  hasChanged: false,
+};
+
+// A page opened from a snapshot with no network: offline until its local
+// copies are applied, and never "synced" with a room.
+const OFFLINE_UNSYNCED: CollaborationConnectionState = {
+  status: "offline",
   isSynced: false,
   hasUnconfirmedChanges: false,
   hasChanged: false,
@@ -438,8 +453,12 @@ type PageDocument = {
 // would leave behind. Not made with the Y.Doc: React calls a useState
 // initializer twice in StrictMode, and the Awareness of the copy it drops
 // would keep its timer; this copy makes none, since no render asks it.
-const createPageDocument = (): PageDocument => {
+const createPageDocument = (state?: Uint8Array): PageDocument => {
   const yDocument = new Doc();
+
+  if (state !== undefined) {
+    applyUpdate(yDocument, state);
+  }
   let awareness: Awareness | null | undefined;
 
   return {
@@ -503,6 +522,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   isTrashed = false,
   isArchived = false,
   offlineInfo,
+  offlineOnly,
   children,
 }) => {
   const router = useRouter();
@@ -560,7 +580,9 @@ const DocumentSaveProvider: FC<Properties> = ({
   const [document, setDocument] = useState(initialDocument);
   // A plain object, kept for the page's life: the connection is created in
   // an effect, which React may run twice in development.
-  const [{ yDocument, getAwareness }] = useState(createPageDocument);
+  const [{ yDocument, getAwareness }] = useState(() =>
+    createPageDocument(offlineOnly?.state),
+  );
   // This tab's unconfirmed changes belong with the Y.Doc, not with one
   // connection: a connection created again on the same Y.Doc must still
   // count them (createPendingChanges), and the new document counts its
@@ -570,12 +592,16 @@ const DocumentSaveProvider: FC<Properties> = ({
   // The client ids this page has seen in the room's state, next to its
   // Y.Doc for the same reason: every connection on this Y.Doc refuses a
   // room rebuilt from the stored JSON (createCollaborationConnection).
-  const knownClientIdsRef = useRef(new Set<number>());
+  const knownClientIdsRef = useRef(
+    new Set<number>(offlineOnly?.knownClientIds ?? []),
+  );
   // The generation of the document this page's Y.Doc belongs to (ADR-0017,
   // decision 6), named by the first ticket and shared by every connection
   // on the Y.Doc: later tickets ask for it, local copies are tagged with
   // it, and a copy of another generation is never applied.
-  const generationRef = useRef<CollaborationGeneration>({ current: null });
+  const generationRef = useRef<CollaborationGeneration>({
+    current: offlineOnly?.generation ?? null,
+  });
   const hasUnsentCommentText = useRef(false);
   const [isCommentTextGuarded, setIsCommentTextGuarded] = useState(false);
   // This page's local copy of its unconfirmed changes (ADR-0014): the key's
@@ -623,7 +649,9 @@ const DocumentSaveProvider: FC<Properties> = ({
     }),
     [userId, userName],
   );
-  const [connectionState, setConnectionState] = useState(CONNECTING);
+  const [connectionState, setConnectionState] = useState(
+    offlineOnly === undefined ? CONNECTING : OFFLINE_UNSYNCED,
+  );
   const connection = useRef<CollaborationConnection | null>(null);
   // The connection's last status, and who waits for this tab's changes to
   // be acknowledged (waitForSavedChanges): each is told every new state.
@@ -1122,6 +1150,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   }, [isNew, yDocument, create, getDraftWriter, draftDocumentKey, userId]);
 
   const documentId = document?.id ?? null;
+  const isOfflineOnly = offlineOnly !== undefined;
 
   // The offline snapshot of this document (ADR-0023): after the first sync,
   // then throttled; deleted when the server says the user lost it.
@@ -1136,6 +1165,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     generation: generationRef,
     info: offlineInfo ?? null,
     connection: connectionState,
+    isDisabled: isOfflineOnly,
   });
 
   // The page's local copy writer for this document: one for the page's
@@ -1274,6 +1304,133 @@ const DocumentSaveProvider: FC<Properties> = ({
       isCollaborationFinal(lastConnectionStatus);
 
     writer?.attach();
+
+    // Opened from a snapshot with no network (ADR-0023, decisions 1 and 6):
+    // no connection and no ticket. The local copies of the document are
+    // applied first (as the online page does, so edits survive a reload),
+    // then the editor may mount on the Y.Doc; every edit goes into the
+    // page's copy at once, as on an online page whose status is "offline".
+    // Nothing is sent: the return of the network is ticket 07's.
+    if (isOfflineOnly) {
+      const markEdited = (): void => {
+        setConnectionState((state) =>
+          state.hasUnconfirmedChanges && state.hasChanged
+            ? state
+            : { ...state, hasUnconfirmedChanges: true, hasChanged: true },
+        );
+      };
+      const onOfflineUpdate = (update: Uint8Array, origin: unknown): void => {
+        if (origin === LOCAL_COPY_ORIGIN || signedOut.current) {
+          return;
+        }
+
+        pendingChanges.made += 1;
+        markEdited();
+
+        if (writer !== null) {
+          writer.save(update);
+          writer.createNow();
+        }
+      };
+      const settle = (hasChanges: boolean): void => {
+        yDocument.on("update", onOfflineUpdate);
+        lastStatus.current = "offline";
+        setConnectionState({
+          status: "offline",
+          isSynced: true,
+          hasUnconfirmedChanges: hasChanges,
+          hasChanged: false,
+        });
+      };
+
+      if (writer === null || !isLocalCopyStorageAvailable()) {
+        settle(false);
+      } else {
+        const read = getLocalCopiesRead(documentId);
+
+        void read.copies.then((copies) => {
+          if (isCancelled) {
+            return;
+          }
+
+          if (
+            !read.isApplied &&
+            copies?.some(
+              (copy) => !isDocumentSchemaVersionAccepted(copy.schemaVersion),
+            ) === true
+          ) {
+            read.isApplied = true;
+            read.isOutdated = true;
+            writer.keep(copies);
+          }
+
+          if (read.isOutdated) {
+            setHasOutdatedCopy(true);
+
+            return;
+          }
+
+          if (read.isApplied || copies === null || copies.length === 0) {
+            settle(pendingChanges.made > pendingChanges.confirmed);
+
+            return;
+          }
+
+          read.isApplied = true;
+
+          const snapshotGeneration = generation.current;
+          const stale =
+            snapshotGeneration === null
+              ? []
+              : copies.filter((copy) =>
+                  isOfOtherGeneration(copy, snapshotGeneration),
+                );
+          const { applied, rejected } = applyLocalCopies(
+            yDocument,
+            copies.filter((copy) => !stale.includes(copy)),
+          );
+
+          pendingChanges.made += applied.length;
+
+          for (const copy of applied) {
+            for (const client of copy.knownClientIds) {
+              knownClientIds.add(client);
+            }
+          }
+
+          writer.adopt({ applied, rejected });
+
+          if (stale.length > 0 && abandonedWriter.current === null) {
+            abandonedWriter.current = createLocalCopyWriter({
+              key: {
+                userId,
+                documentKey: `document:${documentId}`,
+                pageId: createDraftKey(),
+              },
+              document: yDocument,
+              knownClientIds: new Set<number>(),
+              schemaVersion: getDocumentSchemaVersion(),
+              onStateChange: setAbandonedCopy,
+            });
+            abandonedWriter.current.keep(stale);
+            setAbandonedKind("restore");
+          }
+
+          settle(applied.length > 0);
+        });
+      }
+
+      return (): void => {
+        isCancelled = true;
+        yDocument.off("update", onOfflineUpdate);
+
+        if (writer !== null && pendingChanges.made > pendingChanges.confirmed) {
+          writer.createNow();
+        }
+
+        writer?.detach();
+      };
+    }
 
     // Every update of the Y.Doc goes into the copy while it exists, the
     // room's too: the record alone is the whole Y.Doc the tab saw. A change
@@ -1542,6 +1699,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     userId,
     getLocalCopyWriter,
     getLocalCopiesRead,
+    isOfflineOnly,
   ]);
 
   // Closing the tab asks while a change of this tab is neither on the

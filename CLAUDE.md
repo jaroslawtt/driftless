@@ -3200,8 +3200,9 @@ theme and background, icons 192 and 512 (`any`) and a 512 `maskable`, with
 `apple-touch-icon.png` and the viewport's `themeColor` in the root layout.
 
 Offline snapshots (ADR-0023, decisions 2, 3, 5 and 6; ticket
-offline-first/03; `frontend/src/libs/packages/offline-snapshots/`). Nothing
-reads them yet (the offline shell and the list are tickets 04 and 05). IndexedDB
+offline-first/03; `frontend/src/libs/packages/offline-snapshots/`). The offline
+document view reads one ("A document with no network" below); the list is
+ticket 04's. IndexedDB
 `driftless-offline` v1, its own database beside `driftless-local-copies`: store
 `heads` (key `[userId, documentId]`, index `userId`: everything but the Y.Doc,
 `bytes`, `lastOpenedAt`, `savedAt`), `states` (the `Y.encodeStateAsUpdate` under
@@ -3266,6 +3267,43 @@ is how `/session-expired` (a route handler, no client code) ends in erased
 snapshots. Cost, measured in headless Chromium and Node (ticket result): encoding
 a 955 KB document's Y.Doc (1.1 MB) takes about 5 ms, putting head and state about
 0.6 ms (default durability, so not a disk flush), a 3 KB one 0.03 and 0.1 ms.
+
+A document with no network (ADR-0023, decisions 1, 5, 6 and 7; ticket
+offline-first/05; `frontend/src/_pages/offline-document/`). There is no
+route of its own: the service worker serves `/offline-shell` on
+`/documents/<id>`, and the shell page (`app/offline-shell/page.tsx`) reads
+`location.pathname` after mount (`useSyncExternalStore` with a `null` server
+snapshot, so the first render is the cached HTML's and never differs, React
+error 418): a document address (`getOfflineDocumentId`: a UUID, not `new`)
+renders `OfflineDocument`, any other address the old "You're offline" screen.
+The view asks the session marker who the user is
+(`readOfflineSessionUser`: `valid` with the marker's `userId`, `expired`,
+`missing`), then `readOfflineSnapshot`. `expired` is "Sign in to continue" and
+nothing is drawn; `missing`, no snapshot or a state the content schema refuses
+is "This document isn't saved on this device."; a snapshot of another schema
+version is "This document was saved by an earlier version of the editor.
+Connect to open it." and no Y.Doc is built. Otherwise the view mounts the
+stored document's own `CollaborativeDocumentWorkspace` inside
+`DocumentSaveProvider` with `offlineOnly` (`{ state, generation,
+knownClientIds }` from the snapshot): the Y.Doc starts as the snapshot's,
+`generationRef` and `knownClientIds` are the snapshot's (so the return of the
+network, ticket 07, is not `reloaded-elsewhere`), no connection, ticket or
+server action is made, and the status is "offline" ("Offline — changes will
+sync when you reconnect"). The connection effect's offline branch reads the
+document's local copies as the online page does, applies the ones of the
+snapshot's generation (a record of another generation is held as an abandoned
+"restore" copy, one of another schema version holds them all and offers Save as
+a copy / Discard), then marks the page synced so the editor mounts; every edit
+is `writer.save(update)` and `writer.createNow()` at once, so the record is
+written as on an online page whose status is "offline" and survives a reload.
+A viewer's page writes no copy and its editor is read-only. The offline
+snapshot itself is not rewritten from this page (`useOfflineSnapshot`
+`isDisabled`: it writes after a sync, and nothing was synced). The top bar
+(`EditorTopBar` `isOffline`) uses plain anchors (no router offline) and shows
+only the status and one hint in place of Share, Version history, Comments and
+the options menu; the sidebar, its Recent list and the notifications bell are
+not drawn, comments are disabled, and an image or file draws "File unavailable"
+and uploads are refused with the offline message (ADR-0022).
 
 Sign out deletes the user's local copies (ADR-0014, decision 7; ticket
 offline-resilience/04, its «Результат»), and nothing else does: an

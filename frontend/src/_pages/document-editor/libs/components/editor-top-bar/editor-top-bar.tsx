@@ -25,6 +25,11 @@ type Properties = {
   // The owner's "Move to…": the user's spaces and where the document lies;
   // left out where the document cannot be moved from this page.
   place?: ComponentProps<typeof DocumentOptionsMenu>["place"];
+  // The page was opened with no network from the offline shell (ADR-0023):
+  // no Next router there (a `<Link>` asks for an RSC payload that fails), so
+  // the breadcrumbs are plain anchors, and what needs the server (Share,
+  // Version history, Comments, the options menu) is replaced by one hint.
+  isOffline?: boolean;
 };
 
 // Breadcrumbs back to Documents, the Draft badge and the save state — or
@@ -43,19 +48,22 @@ const EditorTopBar: FC<Properties> = ({
   isTrashed = false,
   space = null,
   place,
+  isOffline = false,
 }) => {
+  const BreadcrumbLink = isOffline ? "a" : Link;
+
   return (
     <header className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b px-5">
       <div className="flex min-w-0 items-center gap-2">
         <nav aria-label="Breadcrumb" className="min-w-0">
           <ol className="flex min-w-0 items-center gap-2">
             <li className="shrink-0">
-              <Link
+              <BreadcrumbLink
                 href={AppRoute.ROOT}
                 className="rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 Documents
-              </Link>
+              </BreadcrumbLink>
             </li>
             {space !== null && (
               <li className="flex min-w-0 shrink items-center gap-2">
@@ -65,12 +73,12 @@ const EditorTopBar: FC<Properties> = ({
                 >
                   /
                 </span>
-                <Link
+                <BreadcrumbLink
                   href={getSpacePath(space.id)}
                   className="truncate rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   {space.name}
-                </Link>
+                </BreadcrumbLink>
               </li>
             )}
             {space?.folder != null && (
@@ -81,12 +89,12 @@ const EditorTopBar: FC<Properties> = ({
                 >
                   /
                 </span>
-                <Link
+                <BreadcrumbLink
                   href={getSpacePath(space.id, space.folder.id)}
                   className="truncate rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   {space.folder.name}
-                </Link>
+                </BreadcrumbLink>
               </li>
             )}
             <li className="flex min-w-0 items-center gap-2">
@@ -109,7 +117,19 @@ const EditorTopBar: FC<Properties> = ({
         <ArchivedBadge />
       </div>
 
-      {!isTrashed && (
+      {!isTrashed && isOffline && (
+        <div className="flex shrink-0 items-center gap-2.5">
+          <SaveStatus />
+          <ViewOnlyBadge />
+          <span
+            className="text-[12.5px] text-muted-foreground"
+            title="Sharing, version history, comments and the options menu need a connection."
+          >
+            Sharing and comments need a connection
+          </span>
+        </div>
+      )}
+      {!isTrashed && !isOffline && (
         <div className="flex shrink-0 items-center gap-2.5">
           <SaveStatus />
           <ViewOnlyBadge />
