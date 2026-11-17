@@ -387,7 +387,22 @@ describe("GET /auth/me", () => {
     const response = await getMe(bearer(session.token));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ user });
+    expect(await response.json()).toEqual({
+      user,
+      session: { expiresAt: session.expiresAt },
+    });
+  });
+
+  test("200: the expiry is the stored one and carries no token", async () => {
+    const { session, user } = await signUp(uniqueEmail());
+    const [row] = await sessionRowsOf(user.id);
+
+    const body = (await (await getMe(bearer(session.token))).json()) as {
+      session: Record<string, unknown>;
+    };
+
+    expect(body.session).toEqual({ expiresAt: row?.expiresAt.toISOString() });
+    expect(JSON.stringify(body)).not.toContain(session.token);
   });
 
   test("401: an expired session", async () => {

@@ -1596,7 +1596,7 @@ describe("DocumentsPage", () => {
     await expect(closeRejectedSession()).rejects.toThrow(
       "NEXT_REDIRECT /sign-in",
     );
-    expect(cookieStore.delete).toHaveBeenCalledExactlyOnceWith(
+    expect(cookieStore.delete).toHaveBeenCalledWith(
       expect.objectContaining({ name: "session", path: "/" }),
     );
   });

@@ -15,7 +15,10 @@ import { type SessionPlugin } from "~/libs/plugins/plugins";
 import { UserEmailTakenError } from "~/packages/users/users";
 
 type Constructor = {
-  authService: Pick<AuthService, "signIn" | "signOut" | "signUp">;
+  authService: Pick<
+    AuthService,
+    "getSessionExpiry" | "signIn" | "signOut" | "signUp"
+  >;
   sessionPlugin: SessionPlugin;
 };
 
@@ -86,9 +89,16 @@ class AuthController {
 
     // Behind the session plugin: without a valid session it answers 401
     // before these handlers run.
-    this.routes.get(AuthApiPath.ME, sessionPlugin, (context) => {
+    this.routes.get(AuthApiPath.ME, sessionPlugin, async (context) => {
+      // The session was valid a moment ago; null only if it ended in
+      // between, and then the field is simply absent.
+      const expiresAt = await authService.getSessionExpiry(
+        context.get("sessionToken"),
+      );
+
       return context.json({
         user: context.get("user"),
+        ...(expiresAt === null ? {} : { session: { expiresAt } }),
       } satisfies AuthMeResponseDto);
     });
 

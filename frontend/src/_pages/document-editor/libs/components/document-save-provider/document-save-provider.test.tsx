@@ -43,6 +43,7 @@ import {
   type LocalCopyKey,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
+import { readOfflineSnapshot } from "~/libs/packages/offline-snapshots/offline-snapshots";
 import {
   documentCreateAction,
   documentsRestoreAction,
@@ -1072,7 +1073,13 @@ describe("DocumentSaveProvider: локальная копия", () => {
     });
     await advance(1000);
 
-    expect(put).not.toHaveBeenCalled();
+    // Only the local copies' stores: the offline snapshot is another
+    // database and writes by its own interval (ADR-0023).
+    expect(
+      (put.mock.contexts as IDBObjectStore[]).filter(
+        ({ name }) => name === "copies" || name === "updates",
+      ),
+    ).toEqual([]);
     expect(await readCopies()).toEqual([]);
   });
 
@@ -3977,5 +3984,93 @@ describe("DocumentSaveProvider: брошенные копии черновика
     // Sign out took the page's own record (its writer was attached); the
     // abandoned record is as it was, and the abandoned writer made none.
     expect(after.map(({ pageId }) => pageId)).toEqual(["tab-old"]);
+  });
+});
+
+// The offline snapshot of the page (ADR-0023, decisions 2 and 6; ticket
+// offline-first/03): kept in its own database, never in the way of the
+// editor or the local copies.
+describe("DocumentSaveProvider: offline snapshot", () => {
+  const readSnapshot = async (): Promise<
+    Awaited<ReturnType<typeof readOfflineSnapshot>>
+  > => {
+    return await readOfflineSnapshot(USER.id, DOCUMENT.id, {
+      cookieHeader: "",
+    });
+  };
+
+  it("is written after the first sync with the generation", async () => {
+    useFakeTimeouts();
+    const room = createRoom();
+
+    expect((await readSnapshot()).status).toBe("none");
+
+    await renderSynced(room, "owner");
+    await settle();
+
+    const read = await readSnapshot();
+
+    expect(read.status).toBe("found");
+
+    if (read.status === "found") {
+      expect(read.snapshot.head).toMatchObject({
+        userId: USER.id,
+        documentId: DOCUMENT.id,
+        access: "owner",
+        generation: fake.generation,
+        trashedAt: null,
+      });
+      expect(read.snapshot.state.byteLength).toBeGreaterThan(0);
+    }
+  });
+
+  it("follows the changes no more than once per interval", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom(), "owner");
+    await settle();
+
+    const first = await readSnapshot();
+    const firstBytes =
+      first.status === "found" ? first.snapshot.head.bytes : -1;
+
+    typeInPage(" more text, so the state grows");
+    await advance(9000);
+
+    const early = await readSnapshot();
+
+    expect(early.status === "found" && early.snapshot.head.bytes).toBe(
+      firstBytes,
+    );
+
+    await advance(2000);
+
+    const later = await readSnapshot();
+
+    expect(
+      later.status === "found" && later.snapshot.head.bytes,
+    ).toBeGreaterThan(firstBytes);
+  });
+
+  it("a final status that says the access is gone deletes it", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom(), "owner");
+    await settle();
+
+    expect((await readSnapshot()).status).toBe("found");
+
+    act(() => {
+      getLastConnection().fail("access-revoked");
+    });
+    await settle();
+
+    expect((await readSnapshot()).status).toBe("none");
+  });
+
+  it("writes nothing before the first sync", async () => {
+    useFakeTimeouts();
+    renderPage("owner");
+    await settle();
+
+    expect((await readSnapshot()).status).toBe("none");
   });
 });

@@ -15,6 +15,7 @@ import {
   type LocalCopyWriter,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
+import { removeOfflineSnapshot } from "~/libs/packages/offline-snapshots/offline-snapshots";
 
 type Properties = {
   // The signed-in user: only their copies are read, and the copy becomes
@@ -50,6 +51,15 @@ const AbandonedLocalCopy: FC<Properties> = ({ userId }) => {
     return writer.current;
   }, []);
   const { copyStatus, saveAsCopy } = useSaveAsCopy({ userId, getWriter });
+
+  // The server answered 404 for this id (gone, or the user's access was
+  // removed): the offline snapshot of it goes (ADR-0023, decision 2). The
+  // local copy is another matter, below.
+  useEffect(() => {
+    if (documentId !== null) {
+      void removeOfflineSnapshot(userId, documentId);
+    }
+  }, [userId, documentId]);
 
   useEffect(() => {
     if (documentId === null || !isLocalCopyStorageAvailable()) {
