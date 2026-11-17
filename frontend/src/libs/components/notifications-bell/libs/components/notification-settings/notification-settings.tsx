@@ -3,7 +3,7 @@ import { NOTIFICATION_TYPES } from "@shared/index";
 import { type FC, useId } from "react";
 import { NOTIFICATION_TYPE_LABELS } from "../../constants/constants";
 import { useNotificationPreferences } from "../../hooks/hooks";
-import { Button, Spinner, Switch } from "~/libs/components/ui/ui";
+import { Button, Skeleton, Switch } from "~/libs/components/ui/ui";
 
 // The notification settings (ADR-0021, decision 9): a switch "In app" for
 // each type. The switches show what the backend last answered; one change is
@@ -15,9 +15,22 @@ const NotificationSettings: FC = () => {
 
   if (state.status === "loading") {
     return (
-      <div className="flex items-center gap-2 px-3 py-6 text-[13px] text-foreground-600">
-        <Spinner />
-        Loading settings…
+      <div aria-busy="true">
+        <ul aria-hidden="true" className="flex flex-col">
+          {NOTIFICATION_TYPES.map((type) => (
+            <li
+              key={type}
+              className="flex items-center justify-between gap-3 px-3 py-2.5"
+            >
+              <span className="flex flex-1 flex-col gap-1.5">
+                <Skeleton className="h-3 w-1/3" />
+                <Skeleton className="h-2.5 w-2/3" />
+              </span>
+              <Skeleton className="h-4 w-14 shrink-0" />
+            </li>
+          ))}
+        </ul>
+        <p className="sr-only">Loading settings…</p>
       </div>
     );
   }

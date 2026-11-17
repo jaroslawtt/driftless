@@ -367,6 +367,11 @@ describe("NotificationsBell: the popover", () => {
     const dialog = await openPopover();
 
     expect(within(dialog).getByText("Loading notifications…")).toBeVisible();
+    // The frame of the loaded list is there from the start (the body keeps
+    // its height and the footer its place), so nothing grows when it loads.
+    expect(
+      within(dialog).getByRole("button", { name: "Mark all as read" }),
+    ).toHaveAttribute("aria-disabled", "true");
 
     await act(async () => {
       pending.resolve(listAnswer([], 0));
