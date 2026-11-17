@@ -1,7 +1,8 @@
 # 02 — Service worker, манифест и пустой offline shell (frontend)
 
 Type: task
-Status: review
+Status: done 2026-11-17T02:59Z
+PR: #181
 Branch: offline-first/02
 Blocked by: 01
 Source: ADR-0023 (тикет 01)
@@ -34,16 +35,21 @@ Source: ADR-0023 (тикет 01)
 
 - [x] После онлайн-визита и перехода в DevTools «Offline» навигация на `/` показывает shell, а
   не ошибку браузера.
+  - evidence: review pass · PR #181 · - - · d5367e0706bfb1f89d0ec9a7fbdba21fd479a267
 - [x] Онлайн ни один ответ страницы не берётся из SW; server actions и websocket работают.
   (Сеть первой, server actions и `?_rsc=` вне обработчика — тест маршрутизации; живой прогон
   server actions и websocket не делался.)
+  - evidence: review pass · PR #181 · - - · d5367e0706bfb1f89d0ec9a7fbdba21fd479a267
 - [x] Новая версия SW заменяет старую без ручной очистки (`skipWaiting` не ломает открытые
   вкладки: решить в ADR).
+  - evidence: review pass · PR #181 · - - · d5367e0706bfb1f89d0ec9a7fbdba21fd479a267
 - [ ] Chrome считает приложение устанавливаемым (Lighthouse/DevTools → Application → Manifest
   без ошибок), установленное окно открывается на `/` и работает как вкладка.
   Не проверено: в прогоне нет GUI Chrome; манифест и значки отдаются.
 - [x] Тест SW-логики vitest (маршрутизация запросов как чистая функция).
+  - evidence: review pass · PR #181 · - - · d5367e0706bfb1f89d0ec9a7fbdba21fd479a267
 - [x] `CLAUDE.md`: абзац про SW и список того, что он не перехватывает.
+  - evidence: review pass · PR #181 · - - · d5367e0706bfb1f89d0ec9a7fbdba21fd479a267
 
 ## Результат
 
@@ -71,3 +77,9 @@ Source: ADR-0023 (тикет 01)
 Не проверено: панель установки Chrome (Application → Manifest, Lighthouse) и установленное
 окно — нет GUI Chrome в этом прогоне; манифест отдаётся (200, `application/manifest+json`)
 и содержит нужные поля и значки. Firefox и WebKit не проверялись.
+
+Проверка (PR #181, VERIFIED с первого раунда): отмечено (low) — `activate` в
+`frontend/sw/sw.template.js` удаляет прежние кэши `shell-*` и забирает открытые вкладки, поэтому
+вкладка со сборкой прошлой версии может не найти поздно загружаемый кусок кода (расхождение
+версий при выкладке). ADR-0023, решение 8, это принимает; учесть в тикетах 05 и 07. Значки —
+временные (буква «S» на тёмном квадрате).
