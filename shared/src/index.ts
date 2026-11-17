@@ -107,10 +107,22 @@ export {
 } from "./packages/document-versions/document-versions";
 export {
   AuthApiPath,
+  AuthForwardedHeader,
+  AuthMessage,
   type AuthMeResponseDto,
   authMeResponseValidationSchema,
   type AuthSessionResponseDto,
   authSessionResponseValidationSchema,
+  type PasswordResetConfirmRequestDto,
+  PasswordResetErrorCode,
+  type PasswordResetErrorCodeValue,
+  type PasswordResetRequestDto,
+  type PasswordResetRequestResponseDto,
+  PasswordResetRule,
+  passwordResetConfirmValidationSchema,
+  passwordResetErrorValidationSchema,
+  passwordResetRequestResponseValidationSchema,
+  passwordResetRequestValidationSchema,
 } from "./packages/auth/auth";
 export {
   applyDocumentContentRepairs,
@@ -252,6 +264,8 @@ export {
   type UserSignUpResponseDto,
   UserValidationMessage,
   UserValidationRule,
+  userEmailValidationSchema,
+  userNewPasswordValidationSchema,
   userSignInValidationSchema,
   userSignUpValidationSchema,
 } from "./packages/users/users";

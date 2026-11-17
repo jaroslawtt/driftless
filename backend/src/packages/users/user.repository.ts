@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { UserEmailTakenError } from "./libs/exceptions/exceptions";
+import { normalizeEmail } from "./libs/helpers/helpers";
 import { UserEntity } from "./user.entity";
 import { EMAIL_UNIQUE_INDEX, userModel } from "./user.model";
 import { type IRepository } from "~/libs/interfaces/interfaces";
@@ -36,13 +37,6 @@ class UserRepository implements Pick<
     this.client = client;
   }
 
-  // The one place an email is normalized (ADR-0005: stored lowercased, unique
-  // by index). Every read and write of users.email goes through it, so callers
-  // pass the address exactly as the user typed it.
-  private static normalizeEmail(email: string): string {
-    return email.trim().toLowerCase();
-  }
-
   // Throws UserEmailTakenError when the email is taken; any other database
   // error is rethrown as is. `executor` lets the insert join a caller's
   // transaction (sign-up creates the user and the session together).
@@ -55,7 +49,7 @@ class UserRepository implements Pick<
     const [row] = await executor
       .insert(userModel)
       .values({
-        email: UserRepository.normalizeEmail(email),
+        email: normalizeEmail(email),
         fullName,
         passwordHash,
       })
@@ -85,12 +79,30 @@ class UserRepository implements Pick<
     return row ? UserEntity.initialize(row) : null;
   }
 
+  // Every read and write of users.email goes through normalizeEmail, so
+  // callers pass the address exactly as the user typed it.
   public async findByEmail(email: string): Promise<null | UserEntity> {
     const [row] = await this.client
       .select()
       .from(userModel)
-      .where(eq(userModel.email, UserRepository.normalizeEmail(email)))
+      .where(eq(userModel.email, normalizeEmail(email)))
       .limit(1);
+
+    return row ? UserEntity.initialize(row) : null;
+  }
+
+  // Sets a new password hash (a password reset, ADR-0024, decision 4) and
+  // returns the user, or null when there is no such user. `executor` puts
+  // the update into the caller's transaction.
+  public async updatePasswordHash(
+    { id, passwordHash }: { id: string; passwordHash: string },
+    executor: DatabaseExecutor = this.client,
+  ): Promise<null | UserEntity> {
+    const [row] = await executor
+      .update(userModel)
+      .set({ passwordHash })
+      .where(eq(userModel.id, id))
+      .returning();
 
     return row ? UserEntity.initialize(row) : null;
   }

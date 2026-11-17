@@ -3,6 +3,7 @@ import { AuthService } from "./auth.service";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { createSessionPlugin } from "~/libs/plugins/plugins";
+import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userRepository } from "~/packages/users/users";
 
@@ -16,6 +17,10 @@ const authService = new AuthService({
 const sessionPlugin = createSessionPlugin({
   authenticate: (token) => authService.authenticate(token),
 });
-const authController = new AuthController({ authService, sessionPlugin });
+const authController = new AuthController({
+  authService,
+  passwordResetService,
+  sessionPlugin,
+});
 
 export { authController, sessionPlugin };

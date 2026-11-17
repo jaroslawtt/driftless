@@ -3,15 +3,26 @@ import {
   type UserSignInRequestDto,
   type UserSignUpRequestDto,
 } from "@shared/index";
-import { DUMMY_PASSWORD_HASH } from "./libs/constants/constants";
+import {
+  DUMMY_PASSWORD_HASH,
+  SignInLimit,
+  type SignInLimits,
+} from "./libs/constants/constants";
 import { InvalidCredentialsError } from "./libs/exceptions/exceptions";
+import { UNKNOWN_CLIENT_ADDRESS } from "./libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
+import {
+  ProcessRateLimiter,
+  RateLimitedError,
+  RateLimiter,
+} from "~/libs/packages/rate-limiter/rate-limiter";
 import {
   type CreatedSession,
   type SessionService,
 } from "~/packages/sessions/sessions";
 import {
+  normalizeEmail,
   UserEntity,
   type UserObject,
   type UserRepository,
@@ -20,6 +31,8 @@ import {
 type Constructor = {
   database: Pick<Database, "transaction">;
   encrypt: Pick<Encrypt, "hash" | "verify">;
+  limits?: SignInLimits;
+  now?: () => number;
   sessionService: Pick<SessionService, "create" | "findValid" | "revoke">;
   userRepository: Pick<UserRepository, "create" | "find" | "findByEmail">;
 };
@@ -44,11 +57,19 @@ class AuthService {
 
   private readonly sessionService: Constructor["sessionService"];
 
+  private readonly signInByAddress: RateLimiter;
+
+  private readonly signInByEmail: RateLimiter;
+
+  private readonly signInProcess: ProcessRateLimiter;
+
   private readonly userRepository: Constructor["userRepository"];
 
   public constructor({
     database,
     encrypt,
+    limits = SignInLimit,
+    now = Date.now,
     sessionService,
     userRepository,
   }: Constructor) {
@@ -56,6 +77,16 @@ class AuthService {
     this.encrypt = encrypt;
     this.sessionService = sessionService;
     this.userRepository = userRepository;
+    this.signInByAddress = new RateLimiter({
+      ...limits.PER_CLIENT_ADDRESS,
+      now,
+    });
+    this.signInByEmail = new RateLimiter({ ...limits.PER_EMAIL, now });
+    this.signInProcess = new ProcessRateLimiter({
+      ...limits.PER_PROCESS,
+      label: "sign-in: the process limit is reached",
+      now,
+    });
   }
 
   // The user of a valid session with this token; null for a token that was
@@ -86,10 +117,23 @@ class AuthService {
   // InvalidCredentialsError, and cost alike: with no user the password is
   // still verified, against DUMMY_PASSWORD_HASH, so the response time does not
   // tell which emails have an account. The controller answers with one 401.
-  public async signIn({
-    email,
-    password,
-  }: UserSignInRequestDto): Promise<AuthSessionResponseDto> {
+  // Before that, the buckets of the client address and of the normalized
+  // email (ADR-0024, decision 7): an empty one rejects with RateLimitedError
+  // and nothing is verified. The process bucket only warns.
+  public async signIn(
+    { email, password }: UserSignInRequestDto,
+    clientAddress: string = UNKNOWN_CLIENT_ADDRESS,
+  ): Promise<AuthSessionResponseDto> {
+    if (!this.signInByAddress.take(clientAddress)) {
+      throw new RateLimitedError(this.signInByAddress.retryAfterSeconds);
+    }
+
+    if (!this.signInByEmail.take(normalizeEmail(email))) {
+      throw new RateLimitedError(this.signInByEmail.retryAfterSeconds);
+    }
+
+    this.signInProcess.take();
+
     const user = await this.userRepository.findByEmail(email);
     const isPasswordValid = await this.encrypt.verify({
       hash: user?.getPasswordHash() ?? DUMMY_PASSWORD_HASH,

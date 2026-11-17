@@ -6,6 +6,7 @@ import {
   type UserSignInRequestDto,
   type UserSignInResponseDto,
 } from "@shared/index";
+import { getForwardedClientHeaders } from "../helpers/helpers";
 import { GENERIC_ERROR_MESSAGE, requestApi } from "~/libs/packages/api/api";
 import { startSession } from "~/libs/packages/session/session";
 import { type ActionResult } from "~/libs/types/types";
@@ -26,6 +27,7 @@ const userSignInAction = async (
 ): Promise<ActionResult<UserSignInResponseDto>> => {
   const result = await requestApi(`${ApiPath.AUTH}${AuthApiPath.SIGN_IN}`, {
     method: "POST",
+    headers: await getForwardedClientHeaders(),
     body: payload,
   });
 

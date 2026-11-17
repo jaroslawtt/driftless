@@ -3,6 +3,9 @@
 // touch cookies live behind their own barrel, `api/api.ts`: re-exported here,
 // they would pull next/headers into the client bundle and break the build.
 export {
+  type PasswordResetConfirmResult,
+  userPasswordResetConfirmAction,
+  userPasswordResetRequestAction,
   userSessionAction,
   userSignInAction,
   userSignOutAction,

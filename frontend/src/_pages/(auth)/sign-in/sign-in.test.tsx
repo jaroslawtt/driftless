@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -122,6 +123,21 @@ afterEach(() => {
 // layout (ADR-0004), и проверяются они в auth-layout.test.tsx и в тестах самих
 // полос: отрендерить страницу в одиночку и увидеть их больше нельзя.
 describe("SignInPage", () => {
+  it("after a password reset says the password changed; otherwise says nothing", async () => {
+    await renderSignInPage({ status: "password-changed" });
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "Password changed. Sign in with the new password.",
+    );
+
+    cleanup();
+    await renderSignInPage({ status: "something-else" });
+
+    expect(
+      screen.queryByText("Password changed. Sign in with the new password."),
+    ).toBeNull();
+  });
+
   it("несёт заголовок и подзаголовок входа", async () => {
     await renderSignInPage();
 

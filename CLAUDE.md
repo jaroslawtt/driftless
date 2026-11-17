@@ -863,8 +863,8 @@ lives until the purger and returns with its access. A foreign, missing,
 hidden or malformed id is 404 `Notification not found`; a bad query or body
 422, a body over 4 KiB 413, in that order before the limiter (429 with
 `Retry-After`: reads 60 a minute and 1 s, read / read-all / `PUT`
-preferences 30 and 2 s, per user in this process by `UserRateLimiter` on
-`TokenBucket`; `GET /preferences` has none) and before the 404. There is no
+preferences 30 and 2 s, per user in this process by `RateLimiter`
+(`backend/src/libs/packages/rate-limiter/`) on `TokenBucket`; `GET /preferences` has none) and before the 404. There is no
 409 and no `code`. Producers (ticket 03) call `NotificationService.record` /
 `recordMany({ draft, userIds })` after their own commit: one transaction takes
 the users' `pg_advisory_xact_lock(hashtextextended('notifications:<userId>',
@@ -1276,6 +1276,79 @@ up -d` also starts Mailpit (`axllent/mailpit`, SMTP 1025, inbox
 http://localhost:8025, API `/api/v1/messages`); `backend/.env.example` points
 `SMTP_HOST` at it. The texts of the four mails are tickets 03-06's.
 
+Password reset and the sign-in limits (ADR-0024, decisions 1, 3-8; ticket
+account/03; `backend/src/packages/password-reset/`, migration `0020`). Table
+`password_reset_tokens` (`id`, `user_id` cascade, `token_hash` unique,
+`expires_at`, `created_at`): a token is `Token.generate()` (32 bytes,
+base64url), only its SHA-256 is stored, it lives one hour
+(`PASSWORD_RESET_TOKEN_LIFETIME_MS`) and works once. Two routes of the `auth`
+controller take no session, bodies `z.strictObject` up to 4 KiB (413 before
+the read, 422 off the schema): `POST /auth/password-reset/request { email }`
+always answers 202 `{ message: "If an account exists for this address, we
+sent a link" }` (`AuthMessage.PASSWORD_RESET_REQUESTED`); for an unknown
+address `PasswordResetService.request` does the same lookup and makes a token
+and its hash, but writes and sends nothing; for a known one it deletes the
+user's earlier tokens, inserts the new one in one transaction and, after the
+commit, sends the `password-reset` mail through `notifyDetached` with the link
+`FRONTEND_ORIGIN/reset-password#token=<token>` (the token only in the fragment:
+no server log, no `Referer`). `POST /auth/password-reset/confirm { token,
+password }` (password by the sign-up rules, `userNewPasswordValidationSchema`,
+shared with sign-up) answers 204; an unknown, expired and used token are one 400
+`{ code: "invalid-token", message }` (`PasswordResetErrorCode`). It checks the
+token with one read before argon2id hashes the password, then in one
+transaction deletes the token (`consume`: `DELETE … WHERE token_hash AND
+expires_at > now RETURNING user_id`, so a token taken twice at once works once),
+sets the hash (`UserRepository.updatePasswordHash`), deletes the user's other
+tokens and every session (`SessionService.revokeAllOfUser`: `DELETE …
+RETURNING token_hash`); after the commit `announceRevoked` calls
+`onSessionRevoked` for each hash (the room registry closes their connections
+with 4401; a throwing listener is logged and the rest are still told) and the
+`password-changed` mail goes to the account's address. Nobody is signed in.
+Mails are plain text and never name the person. **Rate limits**
+(`RateLimiter` and `ProcessRateLimiter`, `backend/src/libs/packages/rate-limiter/`,
+moved from `notifications` and given a window: `{ limit, windowMs, now }`, a
+bucket per key refilled evenly, `retryAfterSeconds` = window / limit; the
+process one writes one `console.warn` a window, a fixed text, when it is
+empty; `RateLimitedError` → 429 `{ message: "Too many attempts. Try again
+later." }` with `Retry-After`): reset request 10 an hour per client address
+(429, `Retry-After: 360`), 3 an hour per normalized email and 1000 an hour per
+process (both answer the same 202 and write and send nothing, so the earlier
+link keeps working; the process one is spent only by a mail that would go
+out); reset confirm 10 a minute per client address (429, `Retry-After: 6`)
+and 600 a minute per process (a warning, never a refusal); sign-in 20 per 15
+minutes per client address (`Retry-After: 45`), 10 per 15 minutes per
+normalized email (`Retry-After: 90`), checked after the 422 and before the
+password, and 3000 an hour per process (a warning only); the 401 of a wrong
+password is unchanged. Limits live in `PasswordResetLimit` and `SignInLimit`;
+the services take `limits` and `now` for tests. **The client address**: the
+backend sees only the Next server, so the sign-in, sign-up and reset actions
+send `X-Driftless-Client-Address` (the first address of the request's
+`X-Forwarded-For`, which Next sets from the socket when no proxy did) and
+`X-Driftless-User-Agent` (at most 512 characters; stored nowhere yet, ticket
+04) through `getForwardedClientHeaders` (`frontend/src/packages/users/libs/helpers/`,
+`AuthForwardedHeader` in shared). The backend reads the address with
+`getClientAddress`: trimmed, lower-cased, printable ASCII up to 64
+characters, else `unknown`, one shared bucket. The address is a key in
+memory only, never stored or logged, and anyone can forge it while no trusted
+proxy in front of Next sets `X-Forwarded-For` (an accepted limit of ADR-0024,
+decision 7). **Pages**: `/forgot-password` (`AppRoute.FORGOT_PASSWORD`,
+signed-out in `APP_ROUTE_ACCESS`; `ForgotPasswordForm`) sends
+`userPasswordResetRequestAction` and shows the one sentence ("… It works for an
+hour.") whatever the address; a 429 or a failure stays in the form with the
+address kept. `/reset-password` (`AppRoute.RESET_PASSWORD`, open to everyone:
+a link may be opened where someone is signed in) answers with
+`Referrer-Policy: no-referrer` (`next.config.ts` `headers`, and
+`metadata.referrer`); `ResetPasswordForm` renders "Checking the link…" on
+the server and in the first browser render, reads `#token=` after mount
+through `useSyncExternalStore` (a store per mounted form), takes the fragment
+out of the address bar with `history.replaceState`, and sends the token only in
+`userPasswordResetConfirmAction`'s body; no or a malformed token, or the
+backend's `invalid-token`, shows "This link is invalid or has expired. Request
+a new one." with a link to `/forgot-password`; success goes to
+`/sign-in?status=password-changed`, where the page says "Password changed.
+Sign in with the new password." (`SIGN_IN_STATUS_MESSAGES`). Both pages use
+the sign-in aside.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1285,7 +1358,8 @@ Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
 workspace packages. It is **early**: the backend serves the `auth`
 controller (`POST /auth/sign-up` and `POST /auth/sign-in` open a session in
 the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
-session's user) and the `documents` controller (`POST /documents`, which
+session's user, and the password reset of ticket account/03 below the
+Mail paragraph) and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only
