@@ -172,7 +172,9 @@ const NotificationList: FC<ListProperties> = ({
             </li>
           ))}
         </ul>
-        <p className="sr-only">Loading notifications…</p>
+        <p role="status" className="sr-only">
+          Loading notifications…
+        </p>
       </>
     );
   } else if (state.status === "error") {

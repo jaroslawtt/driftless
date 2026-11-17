@@ -30,7 +30,9 @@ const NotificationSettings: FC = () => {
             </li>
           ))}
         </ul>
-        <p className="sr-only">Loading settings…</p>
+        <p role="status" className="sr-only">
+          Loading settings…
+        </p>
       </div>
     );
   }
