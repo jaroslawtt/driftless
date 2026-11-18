@@ -194,6 +194,17 @@ describe("OfflineDocuments", () => {
     expect(renderToString(<OfflineDocuments />)).toBe(empty);
   });
 
+  it("draws Import… inert with the offline title", async () => {
+    await seedSession();
+    await seedDocument(1);
+    render(<OfflineDocuments />);
+
+    const button = await screen.findByRole("button", { name: "Import…" });
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("title", "Not available offline");
+  });
+
   it("enables New document as a plain link to a fresh draft", async () => {
     await seedSession();
     await seedDocument(1);

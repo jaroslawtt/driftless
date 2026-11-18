@@ -5998,6 +5998,8 @@ describe("пространства: раздел, экран места, «Move 
     await render_({ space: SPACE_ID });
 
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    // «Import…» — только на своём экране (export-import/06).
+    expect(screen.getByRole("button", { name: "Import…" })).toBeInTheDocument();
     // «Export…» в шапке есть у владельца и у участника (export-import/04).
     expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
 
@@ -6009,6 +6011,7 @@ describe("пространства: раздел, экран места, «Move 
       screen.getByRole("heading", { level: 1, name: "Grace's plans" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import…" })).toBeNull();
     expect(
       screen.getByText(/Shared by Grace Hopper, can edit/),
     ).toBeInTheDocument();

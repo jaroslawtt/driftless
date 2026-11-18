@@ -16,6 +16,7 @@ import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
+import { ImportDocumentsButton } from "../import-documents-button/import-documents-button";
 import { SpaceExportButton } from "../space-export-button/space-export-button";
 import { SpaceShareButton } from "../space-share-button/space-share-button";
 import { cn, getSpacePath } from "~/libs/helpers/helpers";
@@ -35,6 +36,8 @@ type Properties = {
   // The space or folder on screen: its name is the heading, and a folder
   // links back to its space (ADR-0020, decision 7).
   place: DocumentsPlace;
+  // The signed-in user, whom the import's documents are made for.
+  userId: string;
 };
 
 const getCountLabel = (count: number): string => {
@@ -54,6 +57,7 @@ const DocumentsHeader: FC<Properties> = ({
   documentCount,
   unfilteredCount,
   place,
+  userId,
 }) => {
   return (
     <header
@@ -116,6 +120,22 @@ const DocumentsHeader: FC<Properties> = ({
         {place?.space.access === "owner" && (
           <SpaceShareButton space={place.space} className={TOOL_BUTTON_CLASS} />
         )}
+        {tab === "all" &&
+          (place === null || place.space.access === "owner") && (
+            <ImportDocumentsButton
+              className={TOOL_BUTTON_CLASS}
+              userId={userId}
+              place={
+                place === null
+                  ? null
+                  : {
+                      folderId: place.folder?.id ?? null,
+                      name: place.folder?.name ?? place.space.name,
+                      spaceId: place.space.id,
+                    }
+              }
+            />
+          )}
         <DocumentsSearchChip tab={tab} view={view} query={query} />
         <DocumentsFilter
           tab={tab}

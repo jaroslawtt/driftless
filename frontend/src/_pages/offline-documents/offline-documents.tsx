@@ -200,6 +200,7 @@ const OfflineDocuments: FC = () => {
             {items.length === 1 ? "1 document" : `${items.length} documents`}
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            <DisabledControl>Import…</DisabledControl>
             <DisabledControl>Search</DisabledControl>
             <DisabledControl>Filter</DisabledControl>
             <DisabledControl>Sort</DisabledControl>
