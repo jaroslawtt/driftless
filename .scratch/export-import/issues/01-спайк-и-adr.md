@@ -149,16 +149,23 @@ ADR неизменны: ADR-0022 и ADR-0024 не переписываются; 
 
 - [x] Спайк: потоковый zip `fflate` под Bun прошёл через мост Next и `unzip -t` вернул 0 —
       команда, код выхода и замер памяти записаны в ADR.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] Спайк: результат zip64 (65 536 записей и архив больше 4 GiB) записан с командами и
       кодами выхода; если zip64 не работает, ADR называет предел или замену.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] Спайк: размер чанка `mammoth` записан по выводу
       `pnpm --filter @driftless/frontend build`, и `mammoth` нет в чанках `/` и `/documents/[id]`.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] ADR-0025 принят; каждая развилка 1–10 и каждый пункт выше принят или заменён, замена
       записана, отвергнутые варианты названы.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] ADR называет маршрут одиночной выгрузки, значения `format`, коды отказов и их порядок,
       ответ на документ в корзине.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] ADR решает открытые пункты 5, 10, 12 (alert) и 15 (zip с несколькими файлами).
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 - [x] `.scratch/export-import/spec.md` («Решения до реализации») отражает принятое.
+  - evidence: commit pass · docs(export-import): spike and ADR-0025 (export-import/01) · - - · b7f4278a219e329dfc5e97fa79a975949053ca76
 
 ## Вне тикета
 
