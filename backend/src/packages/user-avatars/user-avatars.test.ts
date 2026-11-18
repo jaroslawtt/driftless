@@ -18,11 +18,15 @@ import { AccountController } from "~/packages/account/account.controller";
 import { AccountRepository } from "~/packages/account/account.repository";
 import { AccountService } from "~/packages/account/account.service";
 import { sessionPlugin } from "~/packages/auth/auth";
+import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
+import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
 import { PasswordResetRepository } from "~/packages/password-reset/password-reset.repository";
 import { PasswordResetService } from "~/packages/password-reset/password-reset.service";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { SessionService } from "~/packages/sessions/session.service";
+import { spaceMemberModel } from "~/packages/spaces/space-member.model";
+import { spaceModel } from "~/packages/spaces/space.model";
 import { userAvatarModel } from "~/packages/users/user-avatar.model";
 import { userModel } from "~/packages/users/user.model";
 import { userAvatarRepository, userRepository } from "~/packages/users/users";
@@ -486,9 +490,10 @@ describe("GET /users/:id/avatar", () => {
 
     for (const [path, sessionToken] of [
       [`/users/${other.id}/avatar`, other.token],
-      // Who else may see it is ticket account/08's rule.
+      // A user who shares nothing with the owner (ticket account/08).
       [`/users/${owner.id}/avatar`, other.token],
       ["/users/not-a-uuid/avatar", owner.token],
+      [`/users/${crypto.randomUUID()}/avatar`, owner.token],
     ] as const) {
       const response = await app.request(path, {
         headers: { authorization: `Bearer ${sessionToken}` },
@@ -496,6 +501,203 @@ describe("GET /users/:id/avatar", () => {
 
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({ message: "Avatar not found" });
+    }
+  });
+});
+
+// Who sees whose avatar (ADR-0024, decision 9; ticket account/08): the user,
+// and whoever shares a document not in Trash or a space with them now.
+describe("GET /users/:id/avatar of another user", () => {
+  const insertDocument = async (
+    ownerId: string,
+    spaceId: null | string = null,
+  ): Promise<string> => {
+    const [row] = await database.client
+      .insert(documentModel)
+      .values({
+        ownerId,
+        title: "Plan",
+        content: { type: "doc", content: [] },
+        spaceId,
+      })
+      .returning({ id: documentModel.id });
+
+    if (row === undefined) throw new Error("No document was inserted.");
+
+    return row.id;
+  };
+
+  const addMember = async (
+    documentId: string,
+    userId: string,
+  ): Promise<void> => {
+    await database.client.insert(documentMemberModel).values({
+      documentId,
+      userId,
+      role: "viewer",
+      directRole: "viewer",
+    });
+  };
+
+  const insertSpace = async (ownerId: string): Promise<string> => {
+    const [row] = await database.client
+      .insert(spaceModel)
+      .values({ ownerId, name: "Team" })
+      .returning({ id: spaceModel.id });
+
+    if (row === undefined) throw new Error("No space was inserted.");
+
+    return row.id;
+  };
+
+  const addSpaceMember = async (
+    spaceId: string,
+    userId: string,
+  ): Promise<void> => {
+    await database.client
+      .insert(spaceMemberModel)
+      .values({ spaceId, userId, role: "viewer" });
+  };
+
+  // The status `viewer` gets for `target`'s avatar, and for a repeat that
+  // names its ETag (a 304 must never answer someone who may not see it).
+  const statusOf = async (
+    app: Hono,
+    target: SignedUp,
+    viewer: SignedUp,
+  ): Promise<{ conditional: number; plain: number }> => {
+    const row = await avatarRow(target.id);
+    const plain = await app.request(`/users/${target.id}/avatar`, {
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    const conditional = await app.request(`/users/${target.id}/avatar`, {
+      headers: {
+        authorization: `Bearer ${viewer.token}`,
+        "if-none-match": `"${row?.sha256 ?? ""}"`,
+      },
+    });
+
+    return { conditional: conditional.status, plain: plain.status };
+  };
+
+  const VISIBLE = { conditional: 304, plain: 200 };
+  const HIDDEN = { conditional: 404, plain: 404 };
+
+  test("the owner and a member of a shared document see each other's, two members too", async () => {
+    const { app } = await build();
+    const owner = await signUp();
+    const member = await signUp();
+    const another = await signUp();
+    const documentId = await insertDocument(owner.id);
+
+    await addMember(documentId, member.id);
+    await addMember(documentId, another.id);
+
+    for (const user of [owner, member, another]) {
+      await upload(app, user.token, png(16, 16));
+    }
+
+    expect(await statusOf(app, member, owner)).toEqual(VISIBLE);
+    expect(await statusOf(app, owner, member)).toEqual(VISIBLE);
+    expect(await statusOf(app, another, member)).toEqual(VISIBLE);
+    expect(await statusOf(app, member, member)).toEqual(VISIBLE);
+  });
+
+  test("the owner and members of a shared space see each other's, with no document", async () => {
+    const { app } = await build();
+    const owner = await signUp();
+    const member = await signUp();
+    const another = await signUp();
+    const spaceId = await insertSpace(owner.id);
+
+    await addSpaceMember(spaceId, member.id);
+    await addSpaceMember(spaceId, another.id);
+
+    for (const user of [owner, member, another]) {
+      await upload(app, user.token, png(16, 16));
+    }
+
+    expect(await statusOf(app, member, owner)).toEqual(VISIBLE);
+    expect(await statusOf(app, owner, member)).toEqual(VISIBLE);
+    expect(await statusOf(app, member, another)).toEqual(VISIBLE);
+  });
+
+  test("a document in Trash shares nothing", async () => {
+    const { app } = await build();
+    const owner = await signUp();
+    const member = await signUp();
+    const documentId = await insertDocument(owner.id);
+
+    await addMember(documentId, member.id);
+    await upload(app, owner.token, png(16, 16));
+    await upload(app, member.token, png(16, 16));
+    await database.client
+      .update(documentModel)
+      .set({ trashedAt: new Date() })
+      .where(eq(documentModel.id, documentId));
+
+    expect(await statusOf(app, owner, member)).toEqual(HIDDEN);
+    expect(await statusOf(app, member, owner)).toEqual(HIDDEN);
+    // The owner still sees their own.
+    expect(await statusOf(app, owner, owner)).toEqual(VISIBLE);
+  });
+
+  test("a former member and a former space member see nothing", async () => {
+    const { app } = await build();
+    const owner = await signUp();
+    const member = await signUp();
+    const spaceMember = await signUp();
+    const documentId = await insertDocument(owner.id);
+    const spaceId = await insertSpace(owner.id);
+
+    await addMember(documentId, member.id);
+    await addSpaceMember(spaceId, spaceMember.id);
+    await upload(app, owner.token, png(16, 16));
+
+    expect(await statusOf(app, owner, member)).toEqual(VISIBLE);
+    expect(await statusOf(app, owner, spaceMember)).toEqual(VISIBLE);
+
+    await database.client
+      .delete(documentMemberModel)
+      .where(eq(documentMemberModel.documentId, documentId));
+    await database.client
+      .delete(spaceMemberModel)
+      .where(eq(spaceMemberModel.spaceId, spaceId));
+
+    expect(await statusOf(app, owner, member)).toEqual(HIDDEN);
+    expect(await statusOf(app, owner, spaceMember)).toEqual(HIDDEN);
+  });
+
+  test("a stranger and an unknown id get the same 404 as no avatar", async () => {
+    const { app } = await build();
+    const owner = await signUp();
+    const stranger = await signUp();
+    const member = await signUp();
+    const documentId = await insertDocument(owner.id);
+
+    await addMember(documentId, member.id);
+    await upload(app, owner.token, png(16, 16));
+
+    const answers = await Promise.all(
+      [
+        [owner.id, stranger.token],
+        [crypto.randomUUID(), stranger.token],
+        // Shares a document with the owner, but has no avatar.
+        [member.id, owner.token],
+      ].map(async ([id, sessionToken]) => {
+        const response = await app.request(`/users/${id ?? ""}/avatar`, {
+          headers: { authorization: `Bearer ${sessionToken ?? ""}` },
+        });
+
+        return { body: await response.text(), status: response.status };
+      }),
+    );
+
+    for (const answer of answers) {
+      expect(answer).toEqual({
+        body: JSON.stringify({ message: "Avatar not found" }),
+        status: 404,
+      });
     }
   });
 });

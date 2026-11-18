@@ -65,6 +65,10 @@ class BunCollaborationConnection implements ICollaborationConnection {
     return this.socket.data.userName;
   }
 
+  public get avatarVersion(): null | number {
+    return this.socket.data.avatarVersion;
+  }
+
   public close(code: number, reason?: string): void {
     this.socket.close(code, reason);
   }

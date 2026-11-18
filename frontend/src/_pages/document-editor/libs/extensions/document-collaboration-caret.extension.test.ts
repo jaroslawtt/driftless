@@ -33,6 +33,7 @@ const SELF: CollaborationUser = {
   id: "self",
   name: "Ada Lovelace",
   color: "blue",
+  avatarVersion: null,
 };
 
 const cleanups: (() => void)[] = [];

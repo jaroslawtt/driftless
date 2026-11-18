@@ -1310,6 +1310,7 @@ describe("CollaborationTicketStore", () => {
     sessionTokenHash: "hash",
     userId: "user",
     userName: "Ada Lovelace",
+    avatarVersion: null,
   };
 
   test("a ticket is redeemed once", () => {

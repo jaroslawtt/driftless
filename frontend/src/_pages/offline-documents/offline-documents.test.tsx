@@ -128,6 +128,19 @@ describe("OfflineDocuments", () => {
     expect(await screen.findByText("Shared")).toBeTruthy();
   });
 
+  // ADR-0023 and ADR-0024, decision 9 (ticket account/08): no picture is
+  // asked for offline, the initials stay, whatever the snapshot held.
+  it("draws the owner's initials and asks for no avatar picture", async () => {
+    await seedSession();
+    await seedDocument(1, { access: "editor" });
+
+    const { container } = render(<OfflineDocuments />);
+
+    expect(await screen.findByText("Doc 1")).toBeTruthy();
+    expect(screen.getByText("AL")).toBeTruthy();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   it("marks a document with unsent changes", async () => {
     await seedSession();
     await seedDocument(1);

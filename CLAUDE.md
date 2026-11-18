@@ -1591,9 +1591,9 @@ is written and renamed into place inside a transaction under
 `pg_advisory_xact_lock(hashtextextended('user-avatar:<userId>', 0))`, the old
 file is deleted after the commit. `DELETE /account/avatar` → 204, the row then
 the file, also with no avatar. `GET /users/:id/avatar` (`ApiPath.USERS`,
-`UserApiPath.AVATAR`): only one's own in this ticket (ticket 08 decides who
-else); another user's, none and a malformed id are one 404 `Avatar not found`;
-headers `Content-Type` from the row, `ETag` the quoted SHA-256 (`If-None-Match`
+`UserApiPath.AVATAR`): who sees whose is "Other users' avatars" below; a
+user the caller may not see, none, an unknown and a malformed id are one 404
+`Avatar not found`; headers `Content-Type` from the row, `ETag` the quoted SHA-256 (`If-None-Match`
 → 304), `Cache-Control: private, no-cache`, `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: default-src 'none'; sandbox`. `GET /auth/me` carries
 `user.avatarVersion` (`number | null`, optional in the shared schema). Account
@@ -1616,6 +1616,48 @@ the bytes as the body of the PUT through `requestApiStreamWithSession`); one
 request at a time, "Photo updated." / "Photo removed." in a polite status line,
 a refusal in an alert, then `router.refresh()` so the user menu draws it.
 Offline there is no avatar (the service worker caches only code, ADR-0023).
+
+Other users' avatars (ADR-0024, decisions 9 and 10; ticket account/08; no
+migration). **Who sees whose**: the user, and whoever shares with them **now**
+a document not in Trash (owner or member, both ways, two members too) or a
+space (owner or member). `UserAvatarRepository.findVisible` reads the row and
+the rule in one query on every `GET /users/:id/avatar` (six `exists`, each from
+a user's index; about 1 ms for two users with 2 000 documents and 500
+memberships each among 200 000 memberships), before the `If-None-Match`
+check, so a 304 never answers someone who may not see the picture; anyone
+else, an unknown id and a user with no avatar are the same 404 (a former
+member, a document in Trash, a former co-author whose name stays in a comment:
+initials). A member of a space has `document_members` rows for its documents
+(the recompute), so the space branches only add a space with no document.
+**The list**: every `GET /documents` item's `owner` is `{ id, email, fullName,
+avatarVersion }` (`avatarVersion` a number or `null`, a left join of
+`user_avatars` by the owner's id: the list page measured 9.4 ms against 10.5 ms
+without it on 100 000 documents). **Presence**: the room's `user` is `{ id,
+name, color, avatarVersion }`; `CollaborationService.issueTicket` reads the
+version with the access (`userAvatarRepository.findVersion`), the grant and the
+connection carry it (`ICollaborationConnection.avatarVersion`, optional, as
+`generation`), and the room writes it over whatever a client sends, as the
+name; a new avatar shows in presence from the next connection (ADR-0024,
+decision 14). `COLLABORATION_PROTOCOL_VERSION` stays 2: presence is JSON and an
+old client's `z.object` drops the key. **Deploy order** (decision 10): the
+backend first. This ticket is its first step: the shared schemas read the new
+keys as optional (`owner.id` and `owner.avatarVersion` with `.default(null)` in
+`documentListResponseValidationSchema`, `avatarVersion` with `.default(null)` in
+`collaborationUserValidationSchema`), so a frontend before the backend parses
+the old answers and an old frontend drops the new keys; requiring them is a
+later change, once the backend is deployed. **Frontend**: `Collaborator` has
+`avatar: { userId, version } | null`, which `CollaboratorAvatars` draws with
+`AvatarImage` over the initials (tiles, the table's "Owner", the Recent strip,
+`SharedByLabel`; `DocumentListItemSharing.ownerAvatar` from the item's owner,
+null when the id or the version is missing; the user's own rows from
+`getCurrentUser()`'s `avatarVersion`); `CollaboratorPresence` draws
+`getAvatarUrl(id, avatarVersion)` for each person whose presence carries a
+version (the page's own `user` takes `avatarVersion` from the editor page).
+Radix keeps the initials until the picture loads and when it fails (404, no
+network). The offline list's tiles and the offline document page pass no
+avatar, and the offline snapshot's `owner` stays `{ email, fullName }` (the
+editor's Recent hands it only those), so earlier snapshots read as before.
+Comments, notifications and history draw no avatars (the spec's «Вне эпика»).
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
@@ -1659,11 +1701,11 @@ documents shared with the user, its `scope` and its owner filter
 that tab opens "All documents" without a redirect, as any unknown `tab`
 does. Each row is built from the item's `owner` and
 `access` (`getDocumentListItems`): `sharing` is `null` for the user's
-own, else `{ ownerEmail, ownerFullName, role }`. A shared row (ADR-0013,
+own, else `{ ownerAvatar, ownerEmail, ownerFullName, role }`. A shared row (ADR-0013,
 decision 4; ticket unified-documents-list/03, its «Решено при
 согласовании») shows the owner's avatar (initials of `ownerFullName` by
-`getNameParts`, `AvatarTone.MEDIUM`; the user's own rows have the user's
-`DARK` one). A shared card (a tile, below) draws it with `SharedByLabel`:
+`getNameParts`, `AvatarTone.MEDIUM`, or the owner's picture: "Other users'
+avatars"; the user's own rows have the user's `DARK` one). A shared card (a tile, below) draws it with `SharedByLabel`:
 only the avatar, with "<name> · <email> · <role>" in its `title`, a hint
 for the mouse, and a hidden text a screen reader hears, "Shared by Ada
 Lovelace, ada@example.com, Can edit" (the avatar is `aria-hidden`); the
@@ -2230,7 +2272,7 @@ the primary key and then sorts (about 1.5 ms a page for a user with 2000
 own documents and 500 memberships among 100 000 rows; an `exists` or a
 left join under the same OR read the whole table); `id` breaks ties —
 each item `{ id, title, excerpt, version, createdAt, updatedAt, archivedAt,
-trashedAt, owner: { email, fullName }, access }` (the dates ISO, the last
+trashedAt, owner: { id, email, fullName, avatarVersion }, access }` (the dates ISO, the last
 two or `null`; `owner` the document's owner, the caller for their own;
 `access` `"owner"`, else the member's role; ADR-0013, decision 2), in every
 scope; `scope=archived` the caller's own
@@ -2593,7 +2635,8 @@ user leaves, so nobody takes it during their reconnect); another
 connection of the same user takes it over —, every other entry is
 dropped, a state that is not an object is dropped, an unreadable message
 closes with 4422, `user` becomes `{ id, name: fullName, color:
-getPresenceColor(id) }` with the name cut to 100 UTF-16 units (an older
+getPresenceColor(id), avatarVersion }` (the version the ticket read, ticket
+account/08) with the name cut to 100 UTF-16 units (an older
 account's longer name),
 and the clock is the room's own (one past the last it knew), so a new
 connection of the same tab is seen at once. A leaving connection's state

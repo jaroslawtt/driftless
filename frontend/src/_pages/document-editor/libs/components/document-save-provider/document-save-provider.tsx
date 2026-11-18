@@ -205,7 +205,9 @@ type Properties = PropsWithChildren<{
   // which only its author can open.
   access: DocumentAccessValue;
   // The signed-in user (GET /auth/me): the first avatar in the top bar.
-  user: { id: string; name: string };
+  // `avatarVersion`: the user's own, from GET /auth/me (ADR-0024, decision
+  // 10); absent offline, where the initials stay.
+  user: { avatarVersion?: null | number; id: string; name: string };
   // The new document's draft id (`?draft=`, else one the page made), sent
   // with every create of this draft: a repeat whose first answer was lost
   // gets the document the first one made (ticket collaboration-debt/02).
@@ -530,7 +532,7 @@ const isNavigatorOffline = (): boolean => {
 const DocumentSaveProvider: FC<Properties> = ({
   document: initialDocument,
   access,
-  user: { id: userId, name: userName },
+  user: { avatarVersion: userAvatarVersion = null, id: userId, name: userName },
   draftId: initialDraftId,
   isTrashed = false,
   isArchived = false,
@@ -663,8 +665,12 @@ const DocumentSaveProvider: FC<Properties> = ({
       id: userId,
       name: userName,
       color: getPresenceColor(userId),
+      // Sent with this tab's presence, but the room writes the version its
+      // ticket read over whatever a client sends: only this page's own
+      // avatar uses it.
+      avatarVersion: userAvatarVersion,
     }),
-    [userId, userName],
+    [userAvatarVersion, userId, userName],
   );
   const [connectionState, setConnectionState] = useState(
     offlineOnly === undefined ? CONNECTING : OFFLINE_UNSYNCED,

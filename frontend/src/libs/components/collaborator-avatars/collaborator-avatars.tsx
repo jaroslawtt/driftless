@@ -4,9 +4,10 @@ import {
   AvatarFallback,
   AvatarGroup,
   AvatarGroupCount,
+  AvatarImage,
 } from "~/libs/components/ui/ui";
 import { AvatarTone } from "~/libs/enums/enums";
-import { cn } from "~/libs/helpers/helpers";
+import { cn, getAvatarUrl } from "~/libs/helpers/helpers";
 import { type Collaborator } from "~/libs/types/types";
 
 const TONE_CLASS = {
@@ -34,7 +35,10 @@ type Properties = {
 // Overlapping avatars with a 2px ring in the colour of the surface behind
 // them, so each avatar looks cut out of the one it overlaps. The ring sits
 // outside the box, so the design's 7px overlap of boxes with a 2px border is
-// a 3px overlap here, at either size. The static data holds initials, not
+// a 3px overlap here, at either size. A person with an avatar the user may
+// see is drawn by the picture (ADR-0024, decision 10); Radix keeps the
+// initials until it loads and when it fails (a 404, no network), so offline
+// and with no access the initials stay. The static data holds initials, not
 // names, and a screen reader spelling out "M K" says nothing, so the group is
 // hidden from it; a caller with names gives them in text of its own.
 const CollaboratorAvatars: FC<Properties> = ({
@@ -52,11 +56,17 @@ const CollaboratorAvatars: FC<Properties> = ({
           "*:data-[slot=avatar]:ring-row-selected *:data-[slot=avatar-group-count]:ring-row-selected",
       )}
     >
-      {collaborators.map(({ initials, tone }) => (
+      {collaborators.map(({ avatar, initials, tone }) => (
         <Avatar
           key={initials}
           className={cn(SIZE_CLASS[size].box, "after:hidden")}
         >
+          {avatar !== null && (
+            <AvatarImage
+              src={getAvatarUrl(avatar.userId, avatar.version)}
+              alt=""
+            />
+          )}
           <AvatarFallback
             className={cn(
               SIZE_CLASS[size].text,

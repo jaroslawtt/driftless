@@ -51,6 +51,7 @@ import {
 } from "~/packages/documents/documents";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { userModel } from "~/packages/users/user.model";
+import { userAvatarRepository } from "~/packages/users/users";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
 // application's fetch and websocket, y-websocket clients, driftless_test.
@@ -1600,6 +1601,7 @@ describe("presence in a Yjs room (ticket collaboration/04)", () => {
         id: viewer.id,
         name: "Ada Lovelace",
         color: getPresenceColor(viewer.id),
+        avatarVersion: null,
       },
     });
 
@@ -1608,6 +1610,63 @@ describe("presence in a Yjs room (ticket collaboration/04)", () => {
 
     await waitFor(() => {
       return !a.provider.awareness.getStates().has(c.doc.clientID);
+    });
+  });
+
+  // ADR-0024, decision 10 (ticket account/08): the version, as the name, is
+  // the one the ticket read from the database, whatever the client says.
+  test("others see the avatar version the room set, never the client's", async () => {
+    const owner = await signUp("Grace Hopper");
+    const viewer = await signUp("Ada Lovelace");
+    const documentId = await createDocument(owner);
+    const { version } = await userAvatarRepository.upsert({
+      contentType: "image/png",
+      sha256: "0".repeat(64),
+      sizeBytes: 1,
+      storageKey: crypto.randomUUID(),
+      userId: owner.id,
+    });
+
+    await addMember({ documentId, role: "viewer", user: viewer });
+
+    const [a, c] = await Promise.all([
+      connect({ documentId, user: owner }),
+      connect({ documentId, user: viewer }),
+    ]);
+
+    // Each claims a version of its own: the viewer one it has not, the
+    // owner none at all.
+    c.provider.awareness.setLocalStateField("user", {
+      id: viewer.id,
+      name: "Ada Lovelace",
+      color: getPresenceColor(viewer.id),
+      avatarVersion: version + 1000,
+    });
+    a.provider.awareness.setLocalStateField("user", {
+      id: owner.id,
+      name: "Grace Hopper",
+      color: getPresenceColor(owner.id),
+      avatarVersion: null,
+    });
+
+    const userSeen = (by: Client, of: Client): unknown =>
+      by.provider.awareness.getStates().get(of.doc.clientID)?.["user"];
+
+    await waitFor(() => {
+      return userSeen(a, c) !== undefined && userSeen(c, a) !== undefined;
+    });
+
+    expect(userSeen(a, c)).toEqual({
+      id: viewer.id,
+      name: "Ada Lovelace",
+      color: getPresenceColor(viewer.id),
+      avatarVersion: null,
+    });
+    expect(userSeen(c, a)).toEqual({
+      id: owner.id,
+      name: "Grace Hopper",
+      color: getPresenceColor(owner.id),
+      avatarVersion: version,
     });
   });
 });

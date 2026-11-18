@@ -61,7 +61,9 @@ const getRecentDocuments = async (
       href: getDocumentPath(document.id),
       title: document.title,
       editedLabel: getDocumentLabels(document, now).recentLabel,
-      owner: document.owner,
+      // The offline snapshot's shape (ADR-0023): the owner's email and name
+      // only; no avatar is drawn offline.
+      owner: { email: document.owner.email, fullName: document.owner.fullName },
     }));
   } catch (error) {
     unstable_rethrow(error);
@@ -148,7 +150,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
       key={`${document.id}:${document.access}:${userId}`}
       document={{ id: document.id, version: document.version }}
       access={document.access}
-      user={{ id: userId, name: fullName }}
+      user={{ id: userId, name: fullName, avatarVersion }}
       isTrashed={isTrashed}
       isArchived={document.archivedAt !== null}
       offlineInfo={{
@@ -291,7 +293,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
       <DocumentSaveProvider
         document={null}
         access={DocumentAccess.OWNER}
-        user={{ id: userId, name: fullName }}
+        user={{ id: userId, name: fullName, avatarVersion }}
         draftId={createKey}
         offlineInfo={{
           title: "Untitled",

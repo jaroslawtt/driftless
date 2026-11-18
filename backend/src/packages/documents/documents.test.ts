@@ -43,6 +43,7 @@ import {
 import { SpaceRepository } from "~/packages/spaces/space.repository";
 import { spaceAccessService } from "~/packages/spaces/spaces";
 import { userModel } from "~/packages/users/user.model";
+import { userAvatarRepository } from "~/packages/users/users";
 
 // Response texts are a contract with the frontend: literals, so a silent
 // change of DocumentErrorMessage fails here.
@@ -1058,7 +1059,14 @@ describe("GET /documents", () => {
       updatedAt: new Date(now - 3 * 60_000).toISOString(),
       archivedAt: null,
       trashedAt: null,
-      owner: { email: await emailOf(author), fullName: "Ada Lovelace" },
+      // The owner's id and avatar version (ADR-0024, decision 10): null
+      // without an avatar.
+      owner: {
+        id: author.id,
+        email: await emailOf(author),
+        fullName: "Ada Lovelace",
+        avatarVersion: null,
+      },
       access: "owner",
       snippet: null,
       space: null,
@@ -1225,8 +1233,10 @@ describe("GET /documents", () => {
         "createdAt",
         "excerpt",
         "id",
+        "ownerAvatarVersion",
         "ownerEmail",
         "ownerFullName",
+        "ownerId",
         "space",
         "title",
         "trashedAt",
@@ -1721,6 +1731,20 @@ describe("GET /documents", () => {
         await setDates(readable.id, { updatedAt: new Date(now - 3 * 60_000) });
         const readerEmail = await emailOf(reader);
         const ownerEmail = await emailOf(owner);
+        // The owner has an avatar, the reader none (ADR-0024, decision 10).
+        const { version: avatarVersion } = await userAvatarRepository.upsert({
+          contentType: "image/png",
+          sha256: "0".repeat(64),
+          sizeBytes: 1,
+          storageKey: crypto.randomUUID(),
+          userId: owner.id,
+        });
+        const ownerOf = {
+          id: owner.id,
+          email: ownerEmail,
+          fullName: "Alan Turing",
+          avatarVersion,
+        };
 
         for (const search of ["", query({ scope: "all" })]) {
           const body = await listBody(reader, search);
@@ -1731,18 +1755,17 @@ describe("GET /documents", () => {
           expect(
             body.items.map(({ access, owner }) => ({ access, owner })),
           ).toEqual([
-            {
-              access: "editor",
-              owner: { email: ownerEmail, fullName: "Alan Turing" },
-            },
+            { access: "editor", owner: ownerOf },
             {
               access: "owner",
-              owner: { email: readerEmail, fullName: "Grace Hopper" },
+              owner: {
+                id: reader.id,
+                email: readerEmail,
+                fullName: "Grace Hopper",
+                avatarVersion: null,
+              },
             },
-            {
-              access: "viewer",
-              owner: { email: ownerEmail, fullName: "Alan Turing" },
-            },
+            { access: "viewer", owner: ownerOf },
           ]);
           expect(
             documentListResponseValidationSchema.safeParse(body).success,

@@ -14,7 +14,8 @@ type Properties = {
 // the card view's tile and the "Recent" strip, whose room is 190px (ADR-0015,
 // tickets documents-redesign/01 and 03): only the owner's avatar (their
 // initials, mid grey, so it differs from the user's near-black one at a
-// glance; ADR-0013, decision 4), with "<name> · <email> · <role>" in its
+// glance; ADR-0013, decision 4; their picture when they have an avatar,
+// ADR-0024, decision 10), with "<name> · <email> · <role>" in its
 // `title` (a hint for the mouse). A screen reader hears one hidden text,
 // "Shared by Ada Lovelace, ada@example.com, Can edit": the avatar is hidden
 // from it, so the owner's name is said here, and the accessible name trims
@@ -37,7 +38,9 @@ const SharedByLabel: FC<Properties> = ({ sharing, className }) => {
         className="flex"
       >
         <CollaboratorAvatars
-          collaborators={[{ initials, tone: AvatarTone.MEDIUM }]}
+          collaborators={[
+            { avatar: sharing.ownerAvatar, initials, tone: AvatarTone.MEDIUM },
+          ]}
         />
       </span>
     </span>

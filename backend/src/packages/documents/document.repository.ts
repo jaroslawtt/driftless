@@ -36,6 +36,7 @@ import {
 import { spaceFolderModel } from "../spaces/space-folder.model";
 import { spaceMemberModel } from "../spaces/space-member.model";
 import { spaceModel } from "../spaces/space.model";
+import { userAvatarModel } from "../users/user-avatar.model";
 import { userModel } from "../users/user.model";
 import { DocumentEntity } from "./document.entity";
 import { documentModel } from "./document.model";
@@ -784,7 +785,8 @@ class DocumentRepository implements Pick<
   // passes the filters, in the order of `sort` (ADR-0012): by default
   // (`all`) the user's own and shared active documents (ADR-0013,
   // decision 1), else the user's own archived documents or those in Trash.
-  // Each row carries its owner's email and full name and the user's access
+  // Each row carries its owner's id, email, full name and avatar version
+  // (ADR-0024, decision 10) and the user's access
   // (ADR-0013, decision 2): `owner` for their own, else the member's role.
   // By default active and archived the most recently updated first, Trash
   // the most recently trashed first. The rows come from the owner index
@@ -812,13 +814,21 @@ class DocumentRepository implements Pick<
     const rows = await executor
       .select({
         ...summaryColumns,
+        ownerId: documentModel.ownerId,
         ownerEmail: userModel.email,
         ownerFullName: userModel.fullName,
+        ownerAvatarVersion: userAvatarModel.version,
         access: accessOf(userId),
         place: spaceColumns,
       })
       .from(documentModel)
       .innerJoin(userModel, eq(userModel.id, documentModel.ownerId))
+      // The owner's avatar version (ADR-0024, decision 10), by its primary
+      // key; null without an avatar.
+      .leftJoin(
+        userAvatarModel,
+        eq(userAvatarModel.userId, documentModel.ownerId),
+      )
       .leftJoin(documentMemberModel, membershipOf(userId))
       .leftJoin(spaceModel, ownSpaceOf(userId))
       .leftJoin(

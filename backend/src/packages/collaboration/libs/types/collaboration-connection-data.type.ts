@@ -9,6 +9,9 @@ type CollaborationConnectionData = {
   // When admit began reading the role (performance.now()): the registry closes the
   // connection at join if the user's access to the document changed after.
   accessReadAt: number;
+  // The user's avatar version when the ticket was issued, for presence
+  // (ADR-0024, decision 10); null without an avatar.
+  avatarVersion: null | number;
   closeCode: null | number;
   documentId: string;
   // The generation the connection is bound to (ADR-0017, decision 6).

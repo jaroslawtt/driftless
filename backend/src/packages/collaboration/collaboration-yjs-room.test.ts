@@ -72,13 +72,24 @@ class Client implements ICollaborationConnection {
 
   public readonly userName: string;
 
+  public readonly avatarVersion: null | number;
+
   public constructor(
     role: DocumentAccessValue = "editor",
-    { userId = "user", userName = "Ada Lovelace" } = {},
+    {
+      avatarVersion = null,
+      userId = "user",
+      userName = "Ada Lovelace",
+    }: {
+      avatarVersion?: null | number;
+      userId?: string;
+      userName?: string;
+    } = {},
   ) {
     this.role = role;
     this.userId = userId;
     this.userName = userName;
+    this.avatarVersion = avatarVersion;
   }
 
   public close(code: number): void {
@@ -171,7 +182,7 @@ const deliver = (client: Client): number[] => {
 const join = (
   room: YjsRoom,
   role?: DocumentAccessValue,
-  user?: { userId?: string; userName?: string },
+  user?: { avatarVersion?: null | number; userId?: string; userName?: string },
 ): Client => {
   const client = new Client(role, user);
 
@@ -950,6 +961,7 @@ describe("YjsRoom: second review of PR #37", () => {
         id: author.userId,
         name: author.userName,
         color: getPresenceColor(author.userId),
+        avatarVersion: null,
       },
     });
     awareness.destroy();
@@ -1076,9 +1088,10 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
     seen.destroy();
   });
 
-  test("`user` is the server's: a client that says it is someone else is shown by its own name", () => {
+  test("`user` is the server's: a client that says it is someone else is shown by its own name and avatar", () => {
     const { room } = createRoom();
     const author = join(room, "viewer", {
+      avatarVersion: 4,
       userId: "author",
       userName: "Ada Lovelace",
     });
@@ -1092,7 +1105,12 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
           clock: 1,
           state: {
             cursor: 1,
-            user: { id: "other", name: "Someone else", color: "#ff0000" },
+            user: {
+              id: "other",
+              name: "Someone else",
+              color: "#ff0000",
+              avatarVersion: 99,
+            },
           },
         },
       ]),
@@ -1106,6 +1124,8 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
         id: "author",
         name: "Ada Lovelace",
         color: getPresenceColor("author"),
+        // The ticket's version, never the one the client wrote.
+        avatarVersion: 4,
       },
     });
     seen.destroy();
@@ -1227,6 +1247,7 @@ describe("YjsRoom: presence is the server's to vouch for", () => {
         id: author.userId,
         name: author.userName,
         color: getPresenceColor(author.userId),
+        avatarVersion: null,
       },
     });
     seen.destroy();

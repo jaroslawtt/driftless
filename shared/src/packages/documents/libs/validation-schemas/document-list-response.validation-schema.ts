@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { avatarVersion } from "../../../account/libs/validation-schemas/account-avatar.validation-schema";
 import { DocumentAccess, DocumentValidationRule } from "../enums/enums";
 import { documentSpace } from "./document-space.validation-schema";
 
@@ -32,11 +33,20 @@ const documentSummary = z.object({
   // from `trashedAt`.
   archivedAt: z.iso.datetime().nullable(),
   trashedAt: z.iso.datetime().nullable(),
-  owner: z.object({ email: z.string(), fullName: z.string() }),
+  owner: z.object({
+    // The owner's id and avatar version (ADR-0024, decision 10): the
+    // picture's address is the id's, with `?v=<avatarVersion>`; a null
+    // version draws initials. The backend is deployed first, so a missing
+    // key reads as null (as `space` does) and a frontend from before simply
+    // drops both.
+    id: z.string().nullable().default(null),
+    email: z.string(),
+    fullName: z.string(),
+    avatarVersion: avatarVersion.default(null),
+  }),
   access: z.enum(DocumentAccess),
   // The owner's own place of the document, null for everyone else and for a
   // document outside every space (ADR-0020, decision 3). A missing key reads
-  // as null, so a frontend deployed before the backend still parses. A missing key reads
   // as null, so a frontend deployed before the backend still parses.
   space: documentSpace.nullable().default(null),
   // null without `q`, and when `q` matched only the title or the excerpt.

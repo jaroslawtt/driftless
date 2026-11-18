@@ -161,8 +161,10 @@ const toDocumentSummary = (
     access,
     archivedAt,
     createdAt,
+    ownerAvatarVersion,
     ownerEmail,
     ownerFullName,
+    ownerId,
     trashedAt,
     updatedAt,
     ...summary
@@ -175,7 +177,12 @@ const toDocumentSummary = (
     updatedAt: updatedAt.toISOString(),
     archivedAt: archivedAt?.toISOString() ?? null,
     trashedAt: trashedAt?.toISOString() ?? null,
-    owner: { email: ownerEmail, fullName: ownerFullName },
+    owner: {
+      id: ownerId,
+      email: ownerEmail,
+      fullName: ownerFullName,
+      avatarVersion: ownerAvatarVersion,
+    },
     access,
     snippet,
   };

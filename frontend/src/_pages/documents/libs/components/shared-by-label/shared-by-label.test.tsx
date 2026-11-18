@@ -1,8 +1,15 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SharedByLabel } from "./shared-by-label";
+import { stubAvatarImages } from "~/libs/components/user-avatar/user-avatar.test-helpers";
 
-const renderInCell = (role: "editor" | "viewer"): void => {
+const OWNER_ID = "0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+
+const renderInCell = (
+  role: "editor" | "viewer",
+  ownerAvatar: null | { userId: string; version: number } = null,
+): void => {
   render(
     <table>
       <tbody>
@@ -12,6 +19,7 @@ const renderInCell = (role: "editor" | "viewer"): void => {
               sharing={{
                 ownerEmail: "ada@example.com",
                 ownerFullName: "Ada Lovelace",
+                ownerAvatar,
                 role,
               }}
             />
@@ -27,6 +35,27 @@ const renderInCell = (role: "editor" | "viewer"): void => {
 describe("SharedByLabel", () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  // ADR-0024, decision 10 (ticket account/08): the owner's picture on the
+  // tile and in the Recent strip, the initials until it loads.
+  it("рисует аватар владельца по его адресу с ?v=, имя для screen reader прежнее", async () => {
+    stubAvatarImages("load");
+    renderInCell("viewer", { userId: OWNER_ID, version: 9 });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      screen
+        .getByRole("cell", {
+          name: "Shared by Ada Lovelace, ada@example.com, Can view",
+        })
+        .querySelector("img"),
+    ).toHaveAttribute("src", `/api/users/${OWNER_ID}/avatar?v=9`);
+    expect(screen.queryByText("AL")).toBeNull();
   });
 
   it.each([

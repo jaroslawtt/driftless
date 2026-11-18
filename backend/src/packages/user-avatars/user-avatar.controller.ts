@@ -30,9 +30,9 @@ const SECURITY_HEADERS = {
 } as const;
 
 // GET /users/:id/avatar (ADR-0024, decision 9): the picture, behind the
-// session. A malformed id, someone else's avatar (until ticket account/08
-// widens who may read it) and a user with no avatar are one 404, which the
-// interface answers with initials.
+// session. A malformed id, the avatar of someone who shares no document or
+// space with the caller now (ticket account/08) and a user with no avatar
+// are one 404, which the interface answers with initials.
 class UserAvatarController {
   public routes = new Hono();
 

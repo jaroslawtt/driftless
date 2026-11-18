@@ -28,7 +28,7 @@ const makeDocument = (
   space: null,
 });
 
-const OWNER = { initials: "GH", tone: AvatarTone.DARK } as const;
+const OWNER = { initials: "GH", tone: AvatarTone.DARK, avatar: null } as const;
 
 afterEach(cleanup);
 

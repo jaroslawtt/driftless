@@ -13,6 +13,7 @@ import {
   type DOCUMENTS_TABS,
   type DOCUMENTS_VIEWS,
 } from "../constants/constants";
+import { type CollaboratorAvatar } from "~/libs/types/types";
 
 type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
 
@@ -63,6 +64,9 @@ type DocumentsSortDirection =
 // Who shared a document with the user and what they may do in it, or `null`
 // for one of the user's own documents.
 type DocumentListItemSharing = {
+  // The owner's picture (ADR-0024, decision 10), null for initials: no
+  // avatar, or a backend from before the owner's id and version.
+  ownerAvatar: CollaboratorAvatar | null;
   ownerEmail: string;
   ownerFullName: string;
   role: DocumentRoleValue;

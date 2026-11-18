@@ -153,8 +153,9 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   }
 
   // The user's avatar on their own documents: in the card rows and the
-  // table's "Owner" column.
+  // table's "Owner" column, their picture when they have one.
   const owner = {
+    avatar: avatarVersion === null ? null : { userId, version: avatarVersion },
     initials: getNameParts(fullName).initials,
     tone: AvatarTone.DARK,
   };

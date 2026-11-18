@@ -29,6 +29,7 @@ import {
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { sessionService } from "~/packages/sessions/sessions";
 import { spaceAccessService } from "~/packages/spaces/spaces";
+import { userAvatarRepository } from "~/packages/users/users";
 
 // Real-time editing (ADR-0010): tickets, the websocket transport, the room
 // registry and the Yjs protocol. Collaboration depends on documents and
@@ -77,6 +78,7 @@ const collaborationService = new CollaborationService({
     token,
   }),
   token,
+  userAvatarRepository,
 });
 // Mounted under ApiPath.DOCUMENTS, next to the documents controller.
 const collaborationTicketController = new CollaborationTicketController({

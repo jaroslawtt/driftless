@@ -348,6 +348,9 @@ class YjsRoom implements ICollaborationRoom {
         id: connection.userId,
         name: getPresenceName(connection.userName),
         color: getPresenceColor(connection.userId),
+        // The ticket's, as the name (ADR-0024, decision 10): whatever a
+        // client writes into its own state is replaced by this.
+        avatarVersion: connection.avatarVersion ?? null,
       },
     });
 

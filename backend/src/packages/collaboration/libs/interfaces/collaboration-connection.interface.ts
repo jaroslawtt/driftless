@@ -11,6 +11,9 @@ import { type DocumentAccessValue } from "@shared/index";
 // connection at join.
 interface ICollaborationConnection {
   readonly accessReadAt: number;
+  // The user's avatar version the ticket read, for presence (ADR-0024,
+  // decision 10); absent or null, presence draws initials.
+  readonly avatarVersion?: null | number;
   close(code: number, reason?: string): void;
   // The generation the connection's ticket was bound to (ADR-0017, decision
   // 6); null for a client of the transitional protocol, which is admitted
