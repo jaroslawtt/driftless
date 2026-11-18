@@ -28,6 +28,10 @@ type Properties = {
   // inactive control, and aria-disabled says it is one. Not set before
   // mount, so an existing document's toolbar does not flash grey.
   isInert: boolean;
+  // The block type to show while there is no editor: that of the block the
+  // caret will land in (getStartBlockType), so the label does not change
+  // when the editor mounts.
+  initialBlockType: BlockType;
 };
 
 type ToolbarState = {
@@ -309,7 +313,11 @@ const ToolbarDivider: FC = () => {
 // scrolls sideways rather than wrapping or clipping, and a control that
 // takes focus is scrolled into view, so no control is focused while hidden
 // (ticket rich-text/03, «Решения»).
-const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
+const FormattingToolbar: FC<Properties> = ({
+  editor,
+  isInert,
+  initialBlockType,
+}) => {
   // The selector reads the `editor` prop, not the snapshot's: when the editor
   // appears after mount, Tiptap's snapshot still holds null until the first
   // transaction, and the toolbar would show defaults (Paragraph, nothing
@@ -349,7 +357,7 @@ const FormattingToolbar: FC<Properties> = ({ editor, isInert }) => {
     >
       <BlockTypeMenu
         editor={editor}
-        blockType={state?.blockType ?? "paragraph"}
+        blockType={state?.blockType ?? initialBlockType}
       />
       <ToolbarDivider />
       {MARK_TOOLS.map((tool) => (

@@ -823,10 +823,20 @@
       @apply bg-muted font-semibold text-foreground;
     }
 
-    /* Paragraphs in a cell sit close; the last one sits flush (below). */
+    /* Paragraphs in a cell sit close: the space goes above every paragraph
+       but the first, never below one. A bottom margin undone by
+       :last-child would come back while prosemirror-tables shows its
+       column-resize handle, a div it appends as the cells' last child when
+       the pointer nears a column edge: every row grew 8px and shrank again
+       as the pointer crossed the table. */
     & th > p,
     & td > p {
-      @apply mb-2;
+      @apply mb-0;
+    }
+
+    & th > p + p,
+    & td > p + p {
+      @apply mt-2;
     }
 
     /* Cells selected together (a drag across cells, prosemirror-tables'

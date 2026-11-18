@@ -171,6 +171,11 @@ describe("DocumentWorkspace", () => {
     for (const tool of within(container).getAllByRole("button")) {
       expect(tool).toHaveAttribute("aria-disabled", "true");
     }
+    // Тип блока до маунта — тот, где окажется курсор (заголовок в начале), а
+    // не «Paragraph», иначе метка переключается на глазах при маунте.
+    expect(
+      within(container).getByRole("button", { name: "Block type: Heading 1" }),
+    ).toBeInTheDocument();
 
     const staticContent = container.querySelector(".document-content");
 
@@ -185,6 +190,9 @@ describe("DocumentWorkspace", () => {
 
     expect(consoleError).not.toHaveBeenCalled();
     expect(describeBlocks(textbox)).toEqual(staticBlocks);
+    expect(
+      within(container).getByRole("button", { name: "Block type: Heading 1" }),
+    ).toBeInTheDocument();
 
     act(() => {
       root.unmount();

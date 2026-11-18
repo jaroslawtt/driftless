@@ -3052,6 +3052,11 @@ toolbar is Radix `Toolbar` (roving tabindex; shadcn has no toolbar).
 Its block-type trigger reserves the widest choice in the current font, so
 pending-to-live labels and subsequent block-type choices do not move the tools
 beside it; the hidden sizing labels are excluded from its accessible name.
+Until the editor exists (and while a new document is blank) the trigger names
+the block the caret will land in (`getStartBlockType`, `libs/helpers/`:
+ProseMirror's first cursor position, read off the static JSON), not
+"Paragraph", so a document that starts with its title reads "Heading 1" from
+the server's HTML on and the label does not change at mount.
 Inserting blocks (ADR-0009, decision 6; ticket rich-text/01, its
 «Решения»). `DOCUMENT_INSERT_ITEMS` (`libs/constants/`, `as const`: `id`,
 `label`, `keywords`, `icon` — an `Icon` name — and `command(chain)`, which

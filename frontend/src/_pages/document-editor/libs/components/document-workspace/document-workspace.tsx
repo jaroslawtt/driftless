@@ -20,8 +20,10 @@ import {
 import {
   addTrailingParagraph,
   countWords,
+  getStartBlockType,
   isDocumentBlank,
 } from "../../helpers/helpers";
+import { type BlockType } from "../../types/types";
 import { AttachmentTools } from "../attachment-tools/attachment-tools";
 import { DocumentBody } from "../document-body/document-body";
 import { DocumentCommentsPanel } from "../document-comments-panel/document-comments-panel";
@@ -37,6 +39,12 @@ type DocumentSummary = {
   wordCount: number;
   // Nothing written yet: only empty lines (see isDocumentBlank).
   isBlank: boolean;
+};
+
+// What the static workspace reads off the JSON before the editor exists:
+// the summary, and the block type the toolbar shows until then.
+type InitialSummary = DocumentSummary & {
+  blockType: BlockType;
 };
 
 type Properties = {
@@ -131,7 +139,7 @@ type FrameProperties = Pick<
   extensions: Extensions;
   // The document as the static HTML draws it until the editor exists.
   content: JSONContent;
-  initialSummary: DocumentSummary;
+  initialSummary: InitialSummary;
   isEditable: boolean;
   documentId: null | string;
   attachmentsBlockedReason: null | string;
@@ -143,7 +151,7 @@ type FrameProperties = Pick<
 
 type StaticWorkspace = {
   content: JSONContent;
-  initialSummary: DocumentSummary;
+  initialSummary: InitialSummary;
 };
 
 // The content the editor and the static HTML start from — with the empty
@@ -156,13 +164,14 @@ const useStaticWorkspace = (
   extensions: Extensions,
 ): StaticWorkspace => {
   const documentContent = addTrailingParagraph(content);
-  const [initialSummary] = useState((): DocumentSummary => {
+  const [initialSummary] = useState((): InitialSummary => {
     const document = Node.fromJSON(getSchema(extensions), documentContent);
 
     return {
       heading: getHeading(document),
       wordCount: countWords(generateText(documentContent, extensions)),
       isBlank: isDocumentBlank(document),
+      blockType: getStartBlockType(document),
     };
   });
 
@@ -208,6 +217,7 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
         <FormattingToolbar
           editor={hasEmptyState ? null : editor}
           isInert={hasEmptyState}
+          initialBlockType={initialSummary.blockType}
         />
       )}
       {/* The comments panel sits beside the scroll area, not over it. */}
