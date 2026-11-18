@@ -2045,8 +2045,18 @@ container clips them): a 52px band fading from the document's tint to the
 page, a 30px square with the letter on the band's lower edge, the title
 (the link, `::after` over the whole tile, the ring as `DocumentTile`'s),
 and the avatar and edit time. About four tiles show at 1024px, two at
-768px. A tile has no "…" and no "Shared" badge (the group below has both);
-a shared document has its owner's avatar and `SharedByLabel`'s hidden
+768px. The user's own tile has the group tile's "…" (`DocumentRowMenu`
+with "All documents"' actions: Move to…, Archive, Move to Trash, run by
+the same `DocumentActionsProvider`, so the toast, Undo, the screen lock
+and the focus on the `h1` are the same; owner's decision of 2026-11-18,
+ADR-0015, «Уточнение 2026-11-18»; ticket documents-redesign/06): the
+tile's last child, after the link in the document order (Tab reaches the
+title first) and above its `::after`, drawn in the tile's top right corner
+on the band (`absolute top-2 right-2`, bordered), so it never covers the
+title and the title row keeps its width; shown on hover, keyboard focus, while its
+menu is open and always where the device cannot hover. A tile has no
+"Shared" badge (the group below has it); a shared document has no "…",
+its owner's avatar and `SharedByLabel`'s hidden
 "Shared by …", so the link is named by the title alone; the letter is
 `aria-hidden`; a tile has no "Unsent changes" mark (the group's tile has
 it). The colour is `getDocumentColor(id)` (FNV-1a, as `getPresenceColor`)

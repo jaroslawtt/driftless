@@ -5,7 +5,8 @@ import {
   type DocumentColor,
 } from "../../constants/constants";
 import { getDocumentColor, getDocumentMonogram } from "../../helpers/helpers";
-import { type DocumentListItem } from "../../types/types";
+import { type DocumentListItem, type DocumentsTab } from "../../types/types";
+import { DocumentRowMenu } from "../document-row-menu/document-row-menu";
 import { SharedByLabel } from "../shared-by-label/shared-by-label";
 import {
   CollaboratorAvatars,
@@ -54,6 +55,9 @@ const COLOR_CLASSES = {
 } as const satisfies Record<DocumentColor, { band: string; monogram: string }>;
 
 type Properties = {
+  // The screen's tab, whose actions the tiles' "…" menus offer; the strip
+  // shows only on "All documents" (isRecentStripShown).
+  tab: DocumentsTab;
   // The first documents of the list, newest first; the strip shows the first
   // DOCUMENTS_RECENT_COUNT of them.
   documents: readonly DocumentListItem[];
@@ -74,12 +78,21 @@ type Properties = {
 //
 // The title is the link, and its ::after stretches over the whole tile, as
 // in DocumentTile; the tile shows the link's keyboard focus as a ring (an
-// outline in forced colours). A tile has no "..." menu: the same document
-// stands in a group below with its menu, and two menus for one document would
-// be two more Tab stops (ADR-0015, decision 3). A document shared with the
-// user has its owner's avatar and the hidden text "Shared by ..." of
-// SharedByLabel, no "Shared" badge: the tile is narrow, and the group below
-// carries it.
+// outline in forced colours). The tile of the user's own document has the
+// same "..." menu as its tile in the group below (DocumentRowMenu: Move to...,
+// Archive, Move to Trash; owner's decision of 2026-11-18, ADR-0015,
+// «Уточнение 2026-11-18» to decision 3), run by the same
+// DocumentActionsProvider. The button is the tile's last child, after the
+// link in the document order (Tab and a screen reader reach the title
+// first, then its menu), never inside it, and above the link's ::after so
+// a click reaches it. It is drawn in the top right corner of the tile, on
+// the 52px band (8px + 24px), above the title, so the title row keeps its
+// whole width and the tile its 168px and its height. It shows on hover,
+// on keyboard focus, while its menu is open and always on a device that
+// cannot hover, as DocumentTile's does. A document shared with the user has
+// no menu (ADR-0013, decision 5), its owner's avatar and the hidden text
+// "Shared by ..." of SharedByLabel, no "Shared" badge: the tile is narrow,
+// and the group below carries it.
 //
 // The list scrolls inside itself, `overflow-x-auto`, and a scroll container
 // clips whatever is drawn outside its padding box. So the list has 12px of
@@ -93,7 +106,7 @@ type Properties = {
 // Contrast: the letter on its square, 4.52:1 or more on every colour (the
 // figures are in globals.css beside the tokens); the title on the white tile
 // (--foreground) 19.8:1; the edit time (--muted-foreground) 4.7:1.
-const RecentStrip: FC<Properties> = ({ documents, owner }) => {
+const RecentStrip: FC<Properties> = ({ tab, documents, owner }) => {
   return (
     <section data-slot="recent-strip" aria-labelledby={HEADING_ID}>
       <div className="flex items-center gap-1.5 pb-2.5">
@@ -143,6 +156,13 @@ const RecentStrip: FC<Properties> = ({ documents, owner }) => {
                   </span>
                 </div>
               </div>
+              {document.sharing === null && (
+                <DocumentRowMenu
+                  tab={tab}
+                  document={document}
+                  className="absolute top-2 right-2 z-10 border bg-background/90 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                />
+              )}
             </li>
           );
         })}

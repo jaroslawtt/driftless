@@ -1693,8 +1693,21 @@ describe("действия архива и корзины", () => {
     return render(await DocumentsPage(pageProperties(searchParameters)));
   };
 
+  // The "…" of the group tile or the table row. A document among the first
+  // six also has one on its tile of the "Recent" strip (documents-redesign/06),
+  // which the strip's own tests cover.
   const getRowMenuButton = (title: string): HTMLElement => {
-    return screen.getByRole("button", { name: `More options for ${title}` });
+    const [button, ...rest] = screen
+      .getAllByRole("button", { name: `More options for ${title}` })
+      .filter(
+        (candidate) => candidate.closest("[data-slot=recent-strip]") === null,
+      );
+
+    if (button === undefined || rest.length > 0) {
+      throw new Error(`expected one "…" of ${title} outside the strip`);
+    }
+
+    return button;
   };
 
   // Меню открывается клавиатурой, как у пользователя без мыши. Фокус сначала
@@ -1829,8 +1842,13 @@ describe("действия архива и корзины", () => {
     async (search, title, items, buttonCount) => {
       await renderTab(search);
 
+      // Rows and group tiles; the strip's own are counted in its describe.
       expect(
-        screen.getAllByRole("button", { name: /^More options for / }),
+        screen
+          .getAllByRole("button", { name: /^More options for / })
+          .filter(
+            (button) => button.closest("[data-slot=recent-strip]") === null,
+          ),
       ).toHaveLength(buttonCount);
       expect(getRowMenuButton(title)).toHaveAttribute("aria-haspopup", "menu");
       expect(getRowMenuButton(title)).not.toHaveAttribute("aria-disabled");
@@ -1842,7 +1860,7 @@ describe("действия архива и корзины", () => {
     await renderTab({});
 
     expect(getRowMenuButton("Document 1").closest("a")).toBeNull();
-    // Ссылка плитки группы; такая же ссылка в полосе Recent — без «…».
+    // Ссылка плитки группы; у плитки полосы Recent своя «…» (documents-redesign/06).
     expect(getRowMenuButton("Document 1").closest("li")).toContainElement(
       within(screen.getByRole("region", { name: "Today" })).getByRole("link", {
         name: "Document 1",
@@ -5353,15 +5371,87 @@ describe("полоса Recent (documents-redesign/03)", () => {
     );
   });
 
-  it("в полосе нет кнопок «…»; в группах под ней они остались", async () => {
-    await renderSignedIn({}, makeDocuments(12));
+  it("у своих плиток полосы есть «…» (documents-redesign/06), в группах под ней они остались", async () => {
+    const documents = makeDocuments(12);
+
+    await renderSignedIn({}, documents);
 
     expect(
-      within(getStrip()).queryByRole("button", { name: /More options for/ }),
-    ).toBeNull();
+      within(getStrip())
+        .getAllByRole("button", { name: /More options for/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(
+      documents.slice(0, 6).map(({ title }) => `More options for ${title}`),
+    );
     expect(
-      screen.getAllByRole("button", { name: /More options for/ }),
+      within(screen.getByRole("region", { name: "Today" })).getAllByRole(
+        "button",
+        { name: /More options for/ },
+      ),
     ).toHaveLength(12);
+  });
+
+  it("Move to Trash из меню полосы: тот же запрос, тост с Undo, фокус на заголовок, Undo восстанавливает (documents-redesign/06)", async () => {
+    const documents = makeDocuments(12);
+    const first = documents[0];
+
+    expect(first).toBeDefined();
+    if (!first) {
+      return;
+    }
+
+    vi.mocked(documentsTrashAction).mockResolvedValue({ status: "success" });
+    vi.mocked(documentsRestoreAction).mockResolvedValue({ status: "success" });
+    await renderSignedIn({}, documents);
+
+    const trigger = within(getStrip()).getByRole("button", {
+      name: `More options for ${first.title}`,
+    });
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Move to Trash",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(documentsTrashAction).toHaveBeenCalledExactlyOnceWith(
+      [first.id],
+      "/",
+    );
+    expect(router.refresh).toHaveBeenCalledOnce();
+
+    const [message, options] = toast.mock.calls[0] as [
+      string,
+      { duration: number; action: { label: string; onClick: () => void } },
+    ];
+
+    expect(message).toBe("Moved to Trash");
+    expect(options.duration).toBe(8000);
+    expect(options.action.label).toBe("Undo");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "All documents" }),
+      ).toHaveFocus();
+    });
+
+    options.action.onClick();
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Document restored",
+      );
+    });
+    expect(documentsRestoreAction).toHaveBeenCalledExactlyOnceWith(
+      [first.id],
+      "/",
+    );
   });
 
   it("буква-знак aria-hidden: ссылка называется ровно названием", async () => {
