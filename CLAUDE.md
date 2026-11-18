@@ -1575,6 +1575,41 @@ only), "N link(s) with an unsupported address became text", "N unsupported
 block(s) became paragraphs" (`details`, `dl`, `figure`, `form`, `fieldset`,
 media). Tests: `import-document.test.ts` (jsdom).
 
+Importing text (ADR-0025, decisions 5, 11, 12 and 15; ticket
+export-import/06; `frontend/src/_pages/documents/libs/components/import-documents-dialog/`
+and `import-documents-button/`, no new route, no migration). "Import…" is in
+the header of "All documents" (`tab` `all`) and of the screen of the user's
+**own** space or folder; a member of someone else's space has none, and Archive
+and Trash have none. The offline list draws it `aria-disabled` with `title`
+"Not available offline", as Search and Filter. The dialog takes up to 20 files
+(`.md`, `.markdown`, `.html`, `.htm`; `.docx` and `.zip` are ticket 07's): more
+than 20 are refused before any is read, a file over 5 MiB or of another
+extension is "not created" without being read, and the rest go on. Files go
+**one at a time, in the order chosen**: `import()` of `parseImportFile` (the
+only loader: nothing else imports the parser), then `documentCreateAction({
+state, draftId }, userId)` with a `draftId` of its own per file, kept in a map
+by `File` for the dialog's life, so "Try again" after a lost answer (`error` or
+`not-sent`) sends the same one and makes at most one document. The importer
+uploads nothing (ticket 08): every picture and file the text names, bytes or
+not, is the text "Image not imported: <name>" / "File not imported: <name>" in
+the document, and the summary counts it (`getImportReport` over the parser's
+counts plus the attachments that had bytes). On the screen of an own space or
+folder each created document is moved there with `documentsMoveAction`; a
+refused move (409 `document-limit`, …) leaves it in "All documents" and the
+file's line says so. A line per file in the summary: "created", "created with
+changes: 3 headings became level 3; 2 web images became links; 1 image not
+imported" (a count only for an event that happened, singular and plural) or
+"not created: <reason>" (too large for one document, the backend's 422, no
+connection, another user's session); lines are `role="status"`, refusals
+`role="alert"`. A refused file never stops the next; `session-changed` ends
+the run and the files left are "not created" (the ones made stay, no retry
+button: Reload). While a run is out the dialog does not close (Escape, outside
+click, Cancel and the close button are ignored) and the start button is
+`aria-disabled`; at the end `router.refresh()` shows the new documents. There
+is no local copy (ADR-0014) for an import: a file that is not created stays
+with the user. Tests: `import-documents-dialog.test.tsx` (real parser, fake
+actions), the header cases of `documents.test.tsx`, `offline-documents.test.tsx`.
+
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
