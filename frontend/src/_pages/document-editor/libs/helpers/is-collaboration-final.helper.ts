@@ -1,8 +1,13 @@
-import { type CollaborationStatus } from "../types/types";
+import {
+  type CollaborationFinalStatus,
+  type CollaborationStatus,
+} from "../types/types";
 
 // Whether a collaborative document stopped syncing for good: the page shows
 // why, with Reload, and the editor turns read-only.
-const isCollaborationFinal = (status: CollaborationStatus): boolean => {
+const isCollaborationFinal = (
+  status: CollaborationStatus,
+): status is CollaborationFinalStatus => {
   switch (status) {
     case "connecting":
     case "offline":

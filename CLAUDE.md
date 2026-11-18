@@ -1590,10 +1590,12 @@ only loader: nothing else imports the parser), then `documentCreateAction({
 state, draftId }, userId)` with a `draftId` of its own per file, kept in a map
 by `File` for the dialog's life, so "Try again" after a lost answer (`error` or
 `not-sent`) sends the same one and makes at most one document. The importer
-uploads nothing (ticket 08): every picture and file the text names, bytes or
-not, is the text "Image not imported: <name>" / "File not imported: <name>" in
-the document, and the summary counts it (`getImportReport` over the parser's
-counts plus the attachments that had bytes). On the screen of an own space or
+puts every picture and file the text names, bytes or not, in the document as
+the text "Image not imported: <name>" / "File not imported: <name>", and
+uploads those that have bytes afterwards ("Import attachments" below, ticket
+08); the summary counts the ones that stay text (`getImportReport` over the
+parser's counts plus the attachments with bytes that were not placed). On the
+screen of an own space or
 folder each created document is moved there with `documentsMoveAction`; a
 refused move (409 `document-limit`, …) leaves it in "All documents" and the
 file's line says so. A line per file in the summary: "created", "created with
@@ -1624,8 +1626,8 @@ declares 1 kB and holds 300 MiB; a cut part is broken XML and the file is
 refused, a cut picture is lost), then `mammoth` 1.13.0 turns the bounded bytes into HTML with the
 pictures as `data:` addresses, and that HTML goes through `parseImportFile` as
 a `.html` file: the DOM pass of ticket 05 puts each picture's bytes in the list
-and the text says "Image not imported: <name>" (nothing uploads before ticket
-08). `mammoth` is loaded with `import("mammoth")` inside `parseDocxFile`, which
+and the text says "Image not imported: <name>" until the pictures are uploaded
+("Import attachments" below). `mammoth` is loaded with `import("mammoth")` inside `parseDocxFile`, which
 the dialog itself reaches only through `import()`, so it sits in a lazy chunk
 (379 572 bytes) that no page's first load names (`pnpm --filter
 @driftless/frontend build`, `diagnostics/route-bundle-stats.json`;
@@ -1676,6 +1678,64 @@ time"); each document has its own `draftId` (keyed by file and path), so
 `import-docx.test.ts` (a DOCX built in memory,
 `libs/test-helpers/build-docx.helper.ts`), the zip and DOCX cases of
 `import-documents-dialog.test.tsx`.
+
+Import attachments (ADR-0025, decision 5; ticket export-import/08;
+`frontend/src/_pages/documents/libs/import-attachments/`, no migration, no
+backend route: ADR-0022's limits and refusals work as they are). The dialog
+reaches the module only through `import()`. **Limits before any write**:
+`getAttachmentLimitRefusal` counts the entries with bytes; more than
+`AttachmentLimit.PER_DOCUMENT_COUNT` = 100 or `PER_DOCUMENT_BYTES` = 200 MiB
+is "not created: …" before `POST /documents` (the Y.Doc is destroyed, the
+create action is not called). **The text from creation**: the new document
+holds "Image not imported: <name>" / "File not imported: <name>" paragraphs
+(never "Importing…": a cut replacement would leave it a lie); the dialog shows
+the progress ("<file>: Uploading pictures and files: 2 of 5", then "Placing
+the uploaded files in the document") in a `role="status"` line, not the
+document. **Upload** (`uploadImportAttachments`): after the create succeeded,
+one file at a time through `uploadAttachment` (the bridge), the name the file
+had, the type found by the server; a picture or file over the editor's limits
+is refused before sending (`getFileRefusal`); a 429 is waited out (the answer's
+`Retry-After`, carried now as `retryAfterSeconds` of `UploadAttachmentResult`,
+else 2 s, at most a minute) and the same file sent again, 8 times at most;
+refusals are worded as the editor's uploader (`getAttachmentMessage`), per
+file, and the run goes on, except where the same answer would come for each
+(409 `owner-quota`, a gone session or access): the files left are not sent and
+take that text. A 200 from `POST /documents` (a repeat of a lost answer: the
+document was made from another Y.Doc) uploads nothing. **Replacement**
+(`attachImportedFiles`, `placeImportAttachments`): the new document's own
+Y.Doc gets a ticket (`collaborationTicketAfterLeavingAction`, which never
+redirects), connects to its room outside any editor page and, once synced,
+replaces in one transaction each placeholder `Y.XmlElement` found **by
+identity** (its parent and its index by reference, not by text; one deleted
+meanwhile is skipped) with an `image` (`attachmentId`, `alt`: the picture's
+alt, else the file name without its extension, 200 code points) or `file`
+(`attachmentId`, `name`, `size`) element, by editing the `Y.XmlFragment`
+without ProseMirror; only the id, name and size of the upload's answer reach
+the document, never an id the file carried. A node goes where an image may
+(the root, a quote, a list item that is not its first child); a placeholder in
+a table cell, a callout or a first list-item line stays text. The connection
+is `deliverDocumentChanges` (`document-editor/libs/helpers/`): the plain
+TypeScript part of `sendAfterLeaving`, which the provider now calls too
+(`getTicket`, `onSynced`, `onSaved`, `onEnd`; closes on the ack, on a final
+status, on a role change or after 30 s, and says how it ended); its
+`knownClientIds` holds the Y.Doc's client id, so a room rebuilt from the JSON
+stops it. **A failed replacement** (a cut connection, 4411 `generation-changed`,
+4403, 4404, 4410, no ack in 30 s) leaves the placeholders and the text of the
+document untouched; the file's line says "The pictures were uploaded but
+couldn't be placed: open the document and add them again (<reason>; names)"
+and the sweeper collects the unreferenced files after 7 days (ADR-0022,
+decision 6). **The summary** adds "N images uploaded" / "N files uploaded"
+(only the placed ones), "<name> wasn't uploaded: <reason>" for each refused
+file and "<name> was uploaded but couldn't be placed: <reason>" for a
+placeholder that was deleted or cannot hold a node; "N images not imported"
+counts the ones that stay text. The move into the own space of ticket 06 runs
+after the replacement, also after a failed one. Tests:
+`import-attachments.test.ts` (a fake upload and an in-memory room on
+y-protocols, `FakeCollaborationRoom`; the round trip of an HTML export with a
+picture and a file to an import with new ids),
+`deliver-document-changes.helper.test.ts`, the cases of
+`import-documents-dialog.test.tsx`, and `sendAfterLeaving`'s own in
+`document-editor.test.tsx`.
 
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail

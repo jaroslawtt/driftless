@@ -5,7 +5,11 @@ import { type AttachmentsActionResult } from "./attachments-action-result.type";
 // connection and a cancel are all values.
 type UploadAttachmentResult =
   | { status: "aborted" }
-  | Exclude<AttachmentsActionResult<AttachmentDto>, { status: "success" }>
+  // `retryAfterSeconds` is the whole-number `Retry-After` of a 429, when it
+  // carried one.
+  | (Exclude<AttachmentsActionResult<AttachmentDto>, { status: "success" }> & {
+      retryAfterSeconds?: number;
+    })
   | { status: "created"; attachment: AttachmentDto };
 
 export { type UploadAttachmentResult };

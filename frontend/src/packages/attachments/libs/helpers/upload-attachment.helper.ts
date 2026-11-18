@@ -113,6 +113,11 @@ const uploadAttachment = async ({
       }
 
       const refusal = attachmentErrorValidationSchema.safeParse(body);
+      const retryAfter = request.getResponseHeader("Retry-After");
+      const retryAfterSeconds =
+        retryAfter !== null && /^\d{1,5}$/.test(retryAfter.trim())
+          ? Number(retryAfter.trim())
+          : null;
 
       settle({
         status: "error",
@@ -122,6 +127,7 @@ const uploadAttachment = async ({
         ),
         message: getMessage(body),
         ...(refusal.success ? { code: refusal.data.code } : {}),
+        ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
       });
     });
 
