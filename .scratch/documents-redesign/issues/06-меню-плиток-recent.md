@@ -38,12 +38,16 @@ ADR-0015 оставило меню только у той же плитки в �
 ## Критерии приёмки
 
 - [ ] У своей плитки полосы «Recent» есть «…» с действиями вкладки «All documents»; у чужой нет.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/documents/libs/components/recent-strip/recent-strip.test.tsx frontend/src/_pages/documents/documents.test.tsx` exit 0 · mac - · b79111bcef43d0f5796845cd9973f03c70f4552e
 - [ ] Действие из меню полосы ведёт себя как из группы: тост, Undo, блокировка экрана, фокус на
       `h1` после.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/documents/libs/components/recent-strip/recent-strip.test.tsx frontend/src/_pages/documents/documents.test.tsx` exit 0 · mac - · b79111bcef43d0f5796845cd9973f03c70f4552e
 - [ ] Кнопка не закрывает название и не растягивает плитку 168px; на устройствах без наведения
       видна всегда.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/documents/libs/components/recent-strip/recent-strip.test.tsx frontend/src/_pages/documents/documents.test.tsx` exit 0 · mac - · b79111bcef43d0f5796845cd9973f03c70f4552e
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` и уточнение ADR-0015
       описывают меню полосы.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · b79111bcef43d0f5796845cd9973f03c70f4552e
 
 ## Результат
 
