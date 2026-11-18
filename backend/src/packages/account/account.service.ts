@@ -179,8 +179,9 @@ class AccountService {
           executor,
         );
 
+        // The account was deleted after the password was checked: 401.
         if (updated === null) {
-          throw new WrongPasswordError();
+          throw new AccountGoneError();
         }
 
         await this.passwordResetService.revokeAllOfUser(userId, executor);
@@ -221,9 +222,9 @@ class AccountService {
     });
 
     // The session was valid a moment ago; an account deleted since has no
-    // name to change (the server's 500, a window of milliseconds).
+    // name to change: 401, as the session plugin answers for it.
     if (updated === null) {
-      throw new Error("The account no longer exists.");
+      throw new AccountGoneError();
     }
 
     return updated.toObject();
@@ -300,8 +301,9 @@ class AccountService {
           executor,
         );
 
+        // The account was deleted after the password was checked: 401.
         if (result === null) {
-          throw new WrongPasswordError();
+          throw new AccountGoneError();
         }
 
         // Another request of the same user set this address meanwhile.

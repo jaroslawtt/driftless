@@ -81,6 +81,8 @@ const providers: WebsocketProvider[] = [];
 const recipients = new Set<string>();
 // Titles, texts and names this file made: no mail may carry one.
 const secrets = new Set<string>();
+// Every address this file made: a mail may name none but its recipient's.
+const addresses = new Set<string>();
 
 class OriginWebSocket extends WebSocket {
   public constructor(url: string | URL) {
@@ -306,8 +308,13 @@ const sessionAnswer = z.object({
   session: z.object({ token: z.string() }),
 });
 
-const newAddress = (label: string): string =>
-  `account-process-${RUN}-${label}-${crypto.randomUUID()}@example.com`;
+const newAddress = (label: string): string => {
+  const address = `account-process-${RUN}-${label}-${crypto.randomUUID()}@example.com`;
+
+  addresses.add(address);
+
+  return address;
+};
 
 const signUp = async (label: string): Promise<User> => {
   const email = newAddress(label);
@@ -584,6 +591,15 @@ afterAll(async () => {
       for (const secret of secrets) {
         expect(mail.Text).not.toContain(secret);
         expect(mail.Subject).not.toContain(secret);
+      }
+
+      // Another account's address, or this account's new one in full (the
+      // email-change notice masks it), is never in a mail.
+      for (const address of addresses) {
+        if (address !== mail.To[0]?.Address) {
+          expect(mail.Text).not.toContain(address);
+          expect(mail.Subject).not.toContain(address);
+        }
       }
     }
   } finally {

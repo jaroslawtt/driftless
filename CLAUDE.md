@@ -1564,8 +1564,10 @@ account before the other committed finds no row to delete and answers 204 with
 nothing more; one that reads it after is **401** `{ message: "Authentication
 required" }` with `WWW-Authenticate: Bearer` (`AccountGoneError`, as the
 session plugin answers for the session that went with the account), never 403
-`wrong-password`; the password and email changes answer an account gone
-mid-request the same way (ticket account/09). Either way one mail. After the
+`wrong-password`; the name, password and email changes answer an account gone
+mid-request the same way, whether it went before the service read it or
+between the password check and the write (ticket account/09). Either way one
+mail. After the
 commit, in this order:
 `announceRevoked` closes the sessions' connections (4401);
 `DocumentService.announceDeleted({ documentIds, storageKeys })` calls the new

@@ -230,10 +230,16 @@ type Built = {
 // and a session service whose revocation listener it reads. The session
 // plugin is the barrel's: it reads the sessions from the database.
 // `beforeUserRead` runs before each read of the account by the service (not
-// by the session plugin), so a test can order two requests around it.
+// by the session plugin), so a test can order two requests around it;
+// `beforeUserWrite` before the name, password or email write (the last two
+// inside their transaction, after the password was checked).
 const build = ({
   beforeUserRead,
-}: { beforeUserRead?: () => Promise<void> } = {}): Built => {
+  beforeUserWrite,
+}: {
+  beforeUserRead?: () => Promise<void>;
+  beforeUserWrite?: () => Promise<void>;
+} = {}): Built => {
   const clock = { now: Date.now() };
   const box = new InMemoryMailer();
   const revoked: string[] = [];
@@ -296,10 +302,21 @@ const build = ({
 
         return await userRepository.find(id);
       },
-      updateEmail: userRepository.updateEmail.bind(userRepository),
-      updateFullName: userRepository.updateFullName.bind(userRepository),
-      updatePasswordHash:
-        userRepository.updatePasswordHash.bind(userRepository),
+      updateEmail: async (...parameters) => {
+        await beforeUserWrite?.();
+
+        return await userRepository.updateEmail(...parameters);
+      },
+      updateFullName: async (...parameters) => {
+        await beforeUserWrite?.();
+
+        return await userRepository.updateFullName(...parameters);
+      },
+      updatePasswordHash: async (...parameters) => {
+        await beforeUserWrite?.();
+
+        return await userRepository.updatePasswordHash(...parameters);
+      },
     },
   });
   const app = new ServerApplication({
@@ -783,5 +800,61 @@ describe("POST /account/delete", () => {
       await Bun.sleep(10);
       expect(box.sent).toEqual([]);
     }
+  });
+
+  // The account goes after the service read it and checked the password,
+  // before its write: the write finds no row.
+  const deleteBeforeWrite = async (
+    path: string,
+    body: Record<string, string>,
+    method = "POST",
+  ): Promise<void> => {
+    const user = await signUp();
+    const { app, box, revoked } = build({
+      beforeUserWrite: async () => {
+        await database.client
+          .delete(userModel)
+          .where(eq(userModel.id, user.id));
+      },
+    });
+    const response = await app.request(path, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${user.token}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe("Bearer");
+    expect(await response.json()).toEqual({
+      message: "Authentication required",
+    });
+    await Bun.sleep(10);
+    expect(box.sent).toEqual([]);
+    expect(revoked).toEqual([]);
+  };
+
+  test("a password change whose account is deleted between the check and the write is 401, never 403: no mail", async () => {
+    await deleteBeforeWrite("/account/password", {
+      currentPassword: PASSWORD,
+      newPassword: "babbage12",
+    });
+  });
+
+  test("an email change whose account is deleted between the check and the write is 401, never 403: no mail", async () => {
+    await deleteBeforeWrite("/account/email", {
+      email: `gone-${crypto.randomUUID()}@example.com`,
+      password: PASSWORD,
+    });
+  });
+
+  test("a name change whose account is deleted before the write is 401, not 500", async () => {
+    await deleteBeforeWrite(
+      "/account/profile",
+      { fullName: "Ada Byron" },
+      "PATCH",
+    );
   });
 });
