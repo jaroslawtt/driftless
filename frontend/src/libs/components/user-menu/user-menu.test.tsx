@@ -127,6 +127,7 @@ const renderMenu = async (): Promise<
       userId={USER.id}
       fullName={USER.fullName}
       email={USER.email}
+      avatarVersion={null}
       signOutAction={signOutAction}
       sessionUserAction={sessionUserAction}
     />,
@@ -674,6 +675,7 @@ describe("UserMenu: a changed name and email", () => {
   it("the next render with the new email writes it into meta.lastUser and shows the new name", async () => {
     const props = {
       userId: USER.id,
+      avatarVersion: null,
       signOutAction: vi.fn(() => Promise.resolve()),
       sessionUserAction,
     };

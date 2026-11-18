@@ -1020,7 +1020,9 @@ Next bridge (ticket 04), no sweeper (ticket 06) yet; the sweeper, with the purge
 under `ATTACHMENTS_DIR` (`config.attachments.dir`; not set: `backend/.data/attachments`,
 git-ignored; the test preload points it at a temp directory removed after the
 run), behind `IAttachmentStorage` (`write`, `read`, `delete`, `exists`,
-`list`), whose one implementation is `LocalDiskAttachmentStorage`: the key is
+`list`), whose one implementation is `LocalDiskAttachmentStorage`
+(`backend/src/libs/packages/attachment-storage/` since ticket account/07, which
+uses a second one for avatars, "Own avatar" below): the key is
 checked against the UUID pattern before any disk call, the path is
 `<dir>/ab/cd/<uuid>` and never holds a name, a type or a header, `write` reads
 the stream into `<dir>/tmp/<uuid>` counting bytes and hashing on the fly (past
@@ -1563,6 +1565,58 @@ documents and spaces." (`SignInStatus.ACCOUNT_DELETED`). While a call or the
 erasing is out the dialog does not close. Other devices keep their copies until
 their first 401 (decision 14).
 
+Own avatar (ADR-0024, decision 9; ticket account/07; migration `0022`;
+`backend/src/packages/user-avatars/`, the model and repository in
+`backend/src/packages/users/`). Table `user_avatars` (`user_id` primary key,
+cascade on the user, `storage_key` unique UUID, `content_type` by a check
+`image/png` / `image/jpeg` / `image/webp`, `size_bytes`, `sha256`, `version`,
+`updated_at`) and the sequence `user_avatar_version_seq`: every upload takes a
+new `version` from it, so a version is never given twice, not even to the same
+user after a removal (the picture's address carries it as `?v=`). The bytes are
+a file in a **second `LocalDiskAttachmentStorage`** under
+`<ATTACHMENTS_DIR>/avatars`. The attachment sweeper never sees that directory:
+`list()` walks only two-hex-character subdirectories (a test in
+`attachment-sweeper.test.ts` keeps a 30-day-old avatar file next to a swept
+orphan). The storage, `IAttachmentStorage`, `AttachmentStorageError`,
+`detectAttachmentType` and `readImageDimensions` moved from the attachments
+package to `backend/src/libs/packages/attachment-storage/` for this. Routes, all
+behind `sessionPlugin`: `PUT /account/avatar` (raw body; `Content-Length`
+required, 411 without it, 400 for a malformed header or a body of another
+length; 413 `avatar-too-large` past 512 KiB, by the header before any byte is
+read; 422 `invalid-avatar` for anything but PNG, JPEG or WebP found by the first
+bytes, or one whose header gives no size; 422 `avatar-dimensions` past 1024 px a
+side; checked before the limiter, then the `PROFILE` bucket of the name and
+session revocation, 20 per 15 minutes) → 200 `{ avatarVersion }`; the new file
+is written and renamed into place inside a transaction under
+`pg_advisory_xact_lock(hashtextextended('user-avatar:<userId>', 0))`, the old
+file is deleted after the commit. `DELETE /account/avatar` → 204, the row then
+the file, also with no avatar. `GET /users/:id/avatar` (`ApiPath.USERS`,
+`UserApiPath.AVATAR`): only one's own in this ticket (ticket 08 decides who
+else); another user's, none and a malformed id are one 404 `Avatar not found`;
+headers `Content-Type` from the row, `ETag` the quoted SHA-256 (`If-None-Match`
+→ 304), `Cache-Control: private, no-cache`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'none'; sandbox`. `GET /auth/me` carries
+`user.avatarVersion` (`number | null`, optional in the shared schema). Account
+deletion takes the same advisory lock and reads the key in its transaction,
+and deletes the file after the commit. Frontend: the bridge
+`GET /api/users/<userId>/avatar?v=` (`getAvatarResponse`,
+`packages/users/api/`) passes the backend's answer through the shared
+`libs/packages/file-bridge/` (extracted from the attachments bridge, which uses
+it too); `proxy.ts`'s matcher leaves out `api/users/[^/]+/avatar$`. `UserAvatar`
+(`libs/components/user-avatar/`, on shadcn `Avatar`) draws
+`getAvatarUrl(userId, version)` and falls back to the initials with no
+avatar, no network or a failed load; `UserMenu` and the settings' Profile
+section use it, the pages pass `avatarVersion` from `getCurrentUser()` through
+`AppSidebar`. In the Profile section `AvatarField` ("Upload photo", "Remove
+photo" only with an avatar): the browser crops the centre square to 256×256 and
+encodes it again as WebP, or PNG where it has no WebP encoder (`cropAvatar`,
+`_pages/settings/libs/helpers/`; a picture it cannot read is refused with no
+request), and sends it through `accountAvatarUploadAction` (a server action,
+the bytes as the body of the PUT through `requestApiStreamWithSession`); one
+request at a time, "Photo updated." / "Photo removed." in a polite status line,
+a refusal in an alert, then `router.refresh()` so the user menu draws it.
+Offline there is no avatar (the service worker caches only code, ADR-0023).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration
@@ -1575,7 +1629,8 @@ the database, `POST /auth/sign-out` revokes it, `GET /auth/me` returns the
 session's user, and the password reset of ticket account/03 below the
 Mail paragraph), the `account` controller (the caller's password and
 sessions, ticket account/04, name and email, ticket account/05, "Account
-settings", and deletion, ticket account/06, "Account deletion") and the `documents` controller (`POST /documents`, which
+settings", deletion, ticket account/06, "Account deletion", and the avatar,
+ticket account/07, "Own avatar") and the `documents` controller (`POST /documents`, which
 the new document's first edit calls with its Y.Doc state,
 `GET /documents/:id`, and `GET /documents`, the caller's list, which the
 Documents screen and the editor sidebar call; a document changes only

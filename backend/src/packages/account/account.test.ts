@@ -22,6 +22,7 @@ import { PasswordResetService } from "~/packages/password-reset/password-reset.s
 import { sessionModel } from "~/packages/sessions/session.model";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { SessionService } from "~/packages/sessions/session.service";
+import { userAvatarService } from "~/packages/user-avatars/user-avatars";
 import { userModel } from "~/packages/users/user.model";
 import { userRepository } from "~/packages/users/users";
 
@@ -212,6 +213,7 @@ const build = (): Built => {
     now: () => clock.now,
     passwordResetService,
     sessionService,
+    userAvatarService,
     userRepository,
   });
   const app = new ServerApplication({
@@ -227,6 +229,7 @@ const build = (): Built => {
       [ApiPath.SHARE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACES]: { routes: new Hono() },
+      [ApiPath.USERS]: { routes: new Hono() },
     },
     port: 0,
   }).app;

@@ -8,6 +8,7 @@ import { AccountController } from "./account.controller";
 import { AccountRepository } from "./account.repository";
 import { AccountService } from "./account.service";
 import { ApiPath } from "~/libs/enums/enums";
+import { LocalDiskAttachmentStorage } from "~/libs/packages/attachment-storage/attachment-storage";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { InMemoryMailer } from "~/libs/packages/mailer/mailer";
@@ -16,7 +17,6 @@ import { ServerApplication } from "~/libs/packages/server-application/server-app
 import { token } from "~/libs/packages/token/token";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
-import { LocalDiskAttachmentStorage } from "~/packages/document-attachments/libs/packages/attachment-storage/attachment-storage";
 import { documentCommentThreadModel } from "~/packages/document-comments/document-comment-thread.model";
 import { documentCommentModel } from "~/packages/document-comments/document-comment.model";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
@@ -31,8 +31,10 @@ import { SessionService } from "~/packages/sessions/session.service";
 import { spaceMemberModel } from "~/packages/spaces/space-member.model";
 import { spaceModel } from "~/packages/spaces/space.model";
 import { spaceAccessService, spaceRepository } from "~/packages/spaces/spaces";
+import { UserAvatarService } from "~/packages/user-avatars/user-avatars";
+import { userAvatarModel } from "~/packages/users/user-avatar.model";
 import { userModel } from "~/packages/users/user.model";
-import { userRepository } from "~/packages/users/users";
+import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
 // Account deletion (ADR-0024, decision 11; ticket account/06). driftless_test
 // is shared by every worktree: each test signs up random addresses and
@@ -44,6 +46,15 @@ const PASSWORD = "lovelace1";
 
 const directory = await mkdtemp(join(tmpdir(), "account-deletion-"));
 const storage = new LocalDiskAttachmentStorage({ directory });
+// The avatars' own storage beside the attachments', as the barrel puts it.
+const avatarStorage = new LocalDiskAttachmentStorage({
+  directory: join(directory, "avatars"),
+});
+const userAvatarService = new UserAvatarService({
+  database,
+  repository: userAvatarRepository,
+  storage: avatarStorage,
+});
 
 afterEach(async () => {
   const ids = createdIds.splice(0);
@@ -273,6 +284,7 @@ const build = (): Built => {
     now: () => clock.now,
     passwordResetService,
     sessionService,
+    userAvatarService,
     userRepository,
   });
   const app = new ServerApplication({
@@ -288,6 +300,7 @@ const build = (): Built => {
       [ApiPath.SHARE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACES]: { routes: new Hono() },
+      [ApiPath.USERS]: { routes: new Hono() },
     },
     port: 0,
   }).app;
@@ -395,6 +408,34 @@ describe("GET /account/deletion-summary", () => {
 });
 
 describe("POST /account/delete", () => {
+  test("deletes the account's avatar file from the disk (ADR-0024, decision 11)", async () => {
+    const { app } = build();
+    const user = await signUp();
+    // A PNG header of 64 by 64 pixels: the server reads no more.
+    const bytes = new Uint8Array(33);
+
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    bytes.set([0x49, 0x48, 0x44, 0x52, 0, 0, 0, 64, 0, 0, 0, 64], 12);
+    await userAvatarService.save(user.id, { bytes, contentType: "image/png" });
+
+    const [row] = await database.client
+      .select({ storageKey: userAvatarModel.storageKey })
+      .from(userAvatarModel)
+      .where(eq(userAvatarModel.userId, user.id));
+    const key = row?.storageKey ?? "";
+
+    expect(await avatarStorage.exists(key)).toBe(true);
+
+    const response = await deleteAccount(app, user.token, {
+      email: user.email,
+      password: PASSWORD,
+    });
+
+    expect(response.status).toBe(204);
+    expect(await userExists(user.id)).toBe(false);
+    expect(await avatarStorage.exists(key)).toBe(false);
+  });
+
   test("a wrong password is 403 wrong-password and another email is 422 email-mismatch: nothing deleted, nothing told, no mail", async () => {
     const { app, box, deleted, revoked } = build();
     const user = await signUp();

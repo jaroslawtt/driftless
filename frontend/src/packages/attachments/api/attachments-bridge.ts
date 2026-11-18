@@ -1,17 +1,19 @@
 import { ATTACHMENT_NAME_HEADER, AttachmentsApiPath } from "@shared/index";
 import { z } from "zod";
 import { getAttachmentsApiPath } from "../libs/helpers/helpers";
+import {
+  getFailureResponse,
+  getFileResponse,
+  json,
+  NO_STORE,
+  passOnRefusal,
+  unauthorized,
+} from "~/libs/packages/file-bridge/file-bridge";
 import { requestApiStreamWithSession } from "~/libs/packages/session/session";
 
-// How long the bridge waits for the backend: a whole upload (the backend
-// answers after the last byte, 25 MiB over a slow link) and, for a download,
-// the answer's headers only (the body then streams for as long as it takes).
+// How long the bridge waits for the backend's answer to a whole upload (the
+// backend answers after the last byte, 25 MiB over a slow link).
 const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
-const DOWNLOAD_HEADERS_TIMEOUT_MS = 30 * 1000;
-
-const HTTP_CLIENT_CLOSED_REQUEST = 499;
-
-const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 // What of the backend's file answer reaches the browser, unchanged
 // (ADR-0022, decision 7): the type and the headers that keep it from running
@@ -27,73 +29,6 @@ const DOWNLOAD_HEADERS = [
 ] as const;
 
 const idSchema = z.guid();
-
-// The statuses of a refusal the browser acts on, and so passed on with the
-// backend's own `{ code?, message }` body. Anything else (a 5xx, an odd
-// status) becomes the bridge's generic 502, so no backend detail leaks.
-const PASSED_ON_STATUSES: ReadonlySet<number> = new Set([
-  400, 403, 404, 409, 411, 413, 422, 429, 503,
-]);
-
-const json = (
-  body: unknown,
-  status: number,
-  headers: Record<string, string> = {},
-): Response => {
-  return Response.json(body, { status, headers: { ...NO_STORE, ...headers } });
-};
-
-const unauthorized = (): Response => {
-  return json({ status: "unauthorized" }, 401);
-};
-
-const badGateway = (): Response => {
-  return json({ message: "The file service is unavailable." }, 502);
-};
-
-const gatewayTimeout = (): Response => {
-  return json({ message: "The file service took too long to answer." }, 504);
-};
-
-// The backend's refusal as the browser gets it: its status, its JSON body
-// (`{ code?, message }`, small) and a `Retry-After` of a 429.
-const passOnRefusal = async (upstream: Response): Promise<Response> => {
-  if (!PASSED_ON_STATUSES.has(upstream.status)) {
-    await upstream.body?.cancel().catch(() => undefined);
-
-    return badGateway();
-  }
-
-  const retryAfter = upstream.headers.get("retry-after");
-  const text = await upstream.text().catch(() => "");
-
-  try {
-    JSON.parse(text);
-  } catch {
-    return badGateway();
-  }
-
-  return new Response(text, {
-    status: upstream.status,
-    headers: {
-      "Content-Type": "application/json",
-      ...NO_STORE,
-      ...(retryAfter !== null && /^\d{1,6}$/u.test(retryAfter)
-        ? { "Retry-After": retryAfter }
-        : {}),
-    },
-  });
-};
-
-// A request that failed before an answer: the client left (nobody reads the
-// answer), the timeout ran out (504) or the backend did not answer (502).
-const getFailureResponse = (request: Request, timedOut: boolean): Response => {
-  if (request.signal.aborted) {
-    return new Response(null, { status: HTTP_CLIENT_CLOSED_REQUEST });
-  }
-
-  return timedOut ? gatewayTimeout() : badGateway();
-};
 
 /**
  * POST /api/documents/<documentId>/attachments (ADR-0022, decision 2): the
@@ -187,70 +122,15 @@ const getAttachmentResponse = async (
     return json({ message: "Attachment not found" }, 404);
   }
 
-  const headers = new Headers();
-  const ifNoneMatch = request.headers.get("if-none-match");
-
-  if (ifNoneMatch !== null) {
-    headers.set("if-none-match", ifNoneMatch);
-  }
-
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, DOWNLOAD_HEADERS_TIMEOUT_MS);
-
-  let upstream: Response | { status: "unauthorized" };
-
-  try {
-    upstream = await requestApiStreamWithSession(
-      getAttachmentsApiPath(
-        AttachmentsApiPath.$ATTACHMENT_ID,
-        document.data,
-        attachment.data,
-      ),
-      {
-        method: "GET",
-        headers,
-        signal: AbortSignal.any([request.signal, controller.signal]),
-      },
-    );
-  } catch {
-    return getFailureResponse(request, timedOut);
-  } finally {
-    clearTimeout(timer);
-  }
-
-  if (!(upstream instanceof Response)) {
-    return unauthorized();
-  }
-
-  const response = upstream;
-
-  if (response.status !== 200 && response.status !== 304) {
-    return await passOnRefusal(response);
-  }
-
-  const passed = new Headers();
-
-  for (const name of DOWNLOAD_HEADERS) {
-    const value = response.headers.get(name);
-
-    if (value !== null) {
-      passed.set(name, value);
-    }
-  }
-
-  if (response.status === 304) {
-    // A 304 has no body to pass on: release the backend's connection.
-    await response.body?.cancel().catch(() => undefined);
-  }
-
-  return new Response(response.status === 304 ? null : response.body, {
-    status: response.status,
-    headers: passed,
-  });
+  return await getFileResponse(
+    request,
+    getAttachmentsApiPath(
+      AttachmentsApiPath.$ATTACHMENT_ID,
+      document.data,
+      attachment.data,
+    ),
+    DOWNLOAD_HEADERS,
+  );
 };
 
 export { getAttachmentResponse, postAttachmentResponse };

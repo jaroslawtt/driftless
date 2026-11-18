@@ -8,6 +8,7 @@ import {
 import { type FC, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { AvatarField } from "../avatar-field/avatar-field";
 import {
   Button,
   Field,
@@ -18,6 +19,7 @@ import {
   Input,
   Spinner,
 } from "~/libs/components/ui/ui";
+import { getNameParts } from "~/libs/helpers/helpers";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import {
   type AccountFailure,
@@ -56,6 +58,11 @@ const getRefusalMessage = (reason: AccountFailure): string => {
 };
 
 type Properties = {
+  userId: string;
+  // The version of the user's avatar as the server holds it, null without one.
+  avatarVersion: null | number;
+  // Called with the server's answer after the avatar changed (ticket 07).
+  onAvatarChanged: (avatarVersion: null | number) => void;
   // The name as the server holds it now.
   fullName: string;
   // Called with the server's answer after the name changed.
@@ -65,10 +72,17 @@ type Properties = {
 // The Profile section of /settings (ADR-0024, decisions 5 and 14): the full
 // name by the sign-up rules. Comments, notifications, the lists and the
 // Share dialogs read it live, so others see it at once; an open document
-// shows the old name in presence until it connects again. One request at a
+// shows the old name in presence until it connects again. The photo above
+// the name is `AvatarField` (ADR-0024, decision 9). One request at a
 // time; what shows comes only from the server's answer (the field then holds
 // the name as stored, trimmed), a refusal keeps the typed text.
-const ProfileSection: FC<Properties> = ({ fullName, onChanged }) => {
+const ProfileSection: FC<Properties> = ({
+  userId,
+  avatarVersion,
+  onAvatarChanged,
+  fullName,
+  onChanged,
+}) => {
   const headingId = useId();
   const isPendingRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
@@ -126,6 +140,12 @@ const ProfileSection: FC<Properties> = ({ fullName, onChanged }) => {
           notifications.
         </p>
       </div>
+      <AvatarField
+        userId={userId}
+        initials={getNameParts(fullName).initials}
+        avatarVersion={avatarVersion}
+        onChanged={onAvatarChanged}
+      />
       <form
         noValidate
         aria-busy={isPending}

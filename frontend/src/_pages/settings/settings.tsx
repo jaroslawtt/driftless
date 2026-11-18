@@ -34,6 +34,7 @@ const SettingsPage: FC = async () => {
         userId={user.id}
         fullName={user.fullName}
         email={user.email}
+        avatarVersion={user.avatarVersion ?? null}
         signOutAction={userSignOutAction}
         sessionUserAction={userSessionAction}
       >
@@ -45,6 +46,7 @@ const SettingsPage: FC = async () => {
             Settings
           </h1>
           <AccountSettings
+            avatarVersion={user.avatarVersion ?? null}
             email={user.email}
             fullName={user.fullName}
             initialSessions={initialSessions}

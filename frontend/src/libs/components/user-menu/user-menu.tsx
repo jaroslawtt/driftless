@@ -5,8 +5,6 @@ import { Icon } from "../icon/icon";
 import { SignOutButton } from "../sign-out-button/sign-out-button";
 import { SignOutForm } from "../sign-out-form/sign-out-form";
 import {
-  Avatar,
-  AvatarFallback,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -15,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
+import { UserAvatar } from "~/libs/components/user-avatar/user-avatar";
 import { AppRoute } from "~/libs/enums/enums";
 import { ensureSessionMarker } from "~/libs/helpers/ensure-session-marker.helper";
 import { getNameParts } from "~/libs/helpers/helpers";
@@ -29,6 +28,9 @@ type Properties = {
   userId: string;
   fullName: string;
   email: string;
+  // The version of the user's own avatar, null without one (ADR-0024,
+  // decision 9): the picture, else the initials.
+  avatarVersion: null | number;
   // The sign-out server action and the one that says whose session the
   // cookie holds (SignOutForm). They come from the page, so this shared
   // component does not import the users domain package.
@@ -54,6 +56,7 @@ const UserMenu: FC<Properties> = ({
   userId,
   fullName,
   email,
+  avatarVersion,
   signOutAction,
   sessionUserAction,
 }) => {
@@ -96,11 +99,13 @@ const UserMenu: FC<Properties> = ({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex w-full items-center gap-[9px] rounded-lg px-1.5 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent">
-        <Avatar aria-hidden="true" className="size-[26px] after:hidden">
-          <AvatarFallback className="bg-primary text-[10.5px] font-medium text-primary-foreground">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
+        <UserAvatar
+          userId={userId}
+          avatarVersion={avatarVersion}
+          initials={initials}
+          className="size-[26px]"
+          fallbackClassName="bg-primary text-[10.5px] font-medium text-primary-foreground"
+        />
         <span className="truncate text-[12.5px] font-medium">{shortName}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-56">

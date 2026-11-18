@@ -12,6 +12,9 @@ const AccountApiPath = {
   // decision 11). A POST, not a DELETE with a body: some proxies drop it.
   DELETION_SUMMARY: "/deletion-summary",
   DELETE: "/delete",
+  // The caller's own avatar (ADR-0024, decision 9): PUT with the picture's
+  // bytes as the body, DELETE to remove it.
+  AVATAR: "/avatar",
 } as const;
 
 export { AccountApiPath };

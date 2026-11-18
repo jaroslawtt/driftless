@@ -1,3 +1,5 @@
+export { accountAvatarRemoveAction } from "./account-avatar-remove.action";
+export { accountAvatarUploadAction } from "./account-avatar-upload.action";
 export { accountDeleteAction } from "./account-delete.action";
 export { accountDeletionStatusAction } from "./account-deletion-status.action";
 export { accountDeletionSummaryAction } from "./account-deletion-summary.action";

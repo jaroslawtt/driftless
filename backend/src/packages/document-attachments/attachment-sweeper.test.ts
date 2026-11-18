@@ -16,11 +16,11 @@ import { documentAttachmentModel } from "./document-attachment.model";
 import { DocumentAttachmentRepository } from "./document-attachment.repository";
 import { attachmentStorage } from "./document-attachments";
 import { AttachmentSweepRule } from "./libs/constants/constants";
-import { LocalDiskAttachmentStorage } from "./libs/packages/attachment-storage/attachment-storage";
 import {
   AttachmentSweeper,
   startAttachmentSweeper,
 } from "./libs/packages/attachment-sweeper/attachment-sweeper";
+import { LocalDiskAttachmentStorage } from "~/libs/packages/attachment-storage/attachment-storage";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -395,6 +395,33 @@ describe("passes 2 and 3: files with no row, temporary files", () => {
     expect(await place.storage.exists(fresh)).toBe(true);
     // Two days old and unreferenced, but seven days are what a row needs.
     expect(await place.storage.exists(withRow.key)).toBe(true);
+  });
+
+  test("never touches an avatar in avatars/, however old (ADR-0024, decision 9)", async () => {
+    const place = await newStorage();
+    // The avatars' storage as the user-avatars barrel builds it, under the
+    // attachments' directory.
+    const avatars = {
+      directory: join(place.directory, "avatars"),
+      storage: new LocalDiskAttachmentStorage({
+        directory: join(place.directory, "avatars"),
+      }),
+    };
+    const avatar = crypto.randomUUID();
+    const orphan = crypto.randomUUID();
+
+    await putFile(avatars, avatar, 30);
+    await mkdir(join(avatars.directory, "tmp"), { recursive: true });
+    await writeFile(join(avatars.directory, "tmp", crypto.randomUUID()), "x");
+    // A control: an attachment file with no row, as old, does go.
+    await putFile(place, orphan, 30);
+
+    const result = await sweeperOver(place.storage).sweep();
+
+    expect(result?.orphans).toBe(1);
+    expect(result?.temporary).toBe(0);
+    expect(await place.storage.exists(orphan)).toBe(false);
+    expect(await avatars.storage.exists(avatar)).toBe(true);
   });
 
   test("a temporary file goes after a day, a younger one stays", async () => {

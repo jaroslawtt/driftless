@@ -1,3 +1,7 @@
+export {
+  ACCOUNT_AVATAR_TYPES,
+  type AccountAvatarType,
+} from "./account-avatar-types.enum";
 export { AccountApiPath } from "./account-api-path.enum";
 export {
   AccountErrorCode,

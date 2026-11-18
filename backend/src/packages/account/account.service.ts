@@ -35,6 +35,10 @@ import {
 } from "~/packages/password-reset/password-reset";
 import { type SessionService } from "~/packages/sessions/sessions";
 import {
+  type AvatarUpload,
+  type UserAvatarService,
+} from "~/packages/user-avatars/user-avatars";
+import {
   normalizeEmail,
   type UserObject,
   type UserRepository,
@@ -62,6 +66,10 @@ type Constructor = {
     | "revokeAllOfUser"
     | "revokeOfUser"
     | "revokeOthersOfUser"
+  >;
+  userAvatarService: Pick<
+    UserAvatarService,
+    "deleteFile" | "lockStorageKey" | "readUpload" | "remove" | "save"
   >;
   userRepository: Pick<
     UserRepository,
@@ -98,6 +106,8 @@ class AccountService {
 
   private readonly sessionService: Constructor["sessionService"];
 
+  private readonly userAvatarService: Constructor["userAvatarService"];
+
   private readonly userRepository: Constructor["userRepository"];
 
   public constructor({
@@ -111,6 +121,7 @@ class AccountService {
     now = Date.now,
     passwordResetService,
     sessionService,
+    userAvatarService,
     userRepository,
   }: Constructor) {
     this.accountRepository = accountRepository;
@@ -121,6 +132,7 @@ class AccountService {
     this.mailer = mailer;
     this.passwordResetService = passwordResetService;
     this.sessionService = sessionService;
+    this.userAvatarService = userAvatarService;
     this.userRepository = userRepository;
     this.passwordLimiter = new RateLimiter({ ...limits.PASSWORD, now });
     this.profileLimiter = new RateLimiter({ ...limits.PROFILE, now });
@@ -216,6 +228,30 @@ class AccountService {
     return updated.toObject();
   }
 
+  // Sets the caller's avatar (ADR-0024, decision 9) and answers its version.
+  // The order of refusals is decision 15's: the upload is read and checked
+  // first (400, 411, 413, 422; at most 512 KiB, in memory, nothing written),
+  // then the profile bucket (429), then it is stored.
+  public async updateAvatar(
+    { userId }: Caller,
+    request: Parameters<Constructor["userAvatarService"]["readUpload"]>[0],
+  ): Promise<number> {
+    const upload: AvatarUpload =
+      await this.userAvatarService.readUpload(request);
+
+    this.takeProfileToken(userId);
+
+    return await this.userAvatarService.save(userId, upload);
+  }
+
+  // Removes the caller's avatar, if any. Rejects with RateLimitedError (the
+  // profile bucket).
+  public async removeAvatar({ userId }: Caller): Promise<void> {
+    this.takeProfileToken(userId);
+
+    await this.userAvatarService.remove(userId);
+  }
+
   // Sets the caller's email once the password is checked; in one transaction
   // the address changes and every reset token of the user is deleted (a link
   // that went to the old address works no more, decision 4). After the
@@ -297,10 +333,11 @@ class AccountService {
   // email is the account's and the password is right; documents others use
   // go with it (the owner's decision A). In one transaction: the caller's
   // spaces and documents are locked in id order, the documents' attachment
-  // keys read, every session deleted (its hash kept) and the user row
-  // deleted, which takes the rest by cascade. After the commit: the
-  // sessions' connections close (4401), the documents' rooms close without
-  // a write (4404) and their files are deleted, and an "account deleted"
+  // keys read, every session deleted (its hash kept), the avatar's key read
+  // and the user row deleted, which takes the rest by cascade. After the
+  // commit: the sessions' connections close (4401), the documents' rooms
+  // close without a write (4404) and their files and the avatar's are
+  // deleted, and an "account deleted"
   // mail goes to the address the row held, never awaited; a failure there
   // is logged and changes no answer. Rejects with RateLimitedError (5 in 15
   // minutes per user, shared with the password and email changes),
@@ -349,11 +386,17 @@ class AccountService {
         userId,
         executor,
       );
+      // Under the user's avatar lock, so an upload still running cannot
+      // leave a file the deletion did not see.
+      const avatarKey = await this.userAvatarService.lockStorageKey(
+        userId,
+        executor,
+      );
       const address = await this.userRepository.delete(userId, executor);
 
       return address === null
         ? null
-        : { address, documentIds, storageKeys, tokenHashes };
+        : { address, avatarKey, documentIds, storageKeys, tokenHashes };
     });
 
     // Another deletion of the same account committed first and did the rest.
@@ -366,6 +409,10 @@ class AccountService {
       documentIds: deleted.documentIds,
       storageKeys: deleted.storageKeys,
     });
+
+    if (deleted.avatarKey !== null) {
+      await this.userAvatarService.deleteFile(deleted.avatarKey);
+    }
     notifyDetached("account deleted mail failed", () =>
       this.mailer.send(getAccountDeletedMail(deleted.address)),
     );

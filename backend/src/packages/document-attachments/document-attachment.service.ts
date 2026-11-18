@@ -7,20 +7,18 @@ import {
 } from "@shared/index";
 import { DocumentAttachmentEntity } from "./document-attachment.entity";
 import { type DocumentAttachmentRepository } from "./document-attachment.repository";
-import {
-  AttachmentStorageError,
-  DocumentAttachmentError,
-} from "./libs/exceptions/exceptions";
+import { DocumentAttachmentError } from "./libs/exceptions/exceptions";
 import {
   createUploadInspector,
   sanitizeAttachmentName,
 } from "./libs/helpers/helpers";
-import {
-  type IAttachmentStorage,
-  type IStagedAttachment,
-} from "./libs/interfaces/interfaces";
 import { type AttachmentAccess, type AttachmentRow } from "./libs/types/types";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import {
+  AttachmentStorageError,
+  type IAttachmentStorage,
+  type IStagedAttachment,
+} from "~/libs/packages/attachment-storage/attachment-storage";
 import { TokenBucket } from "~/libs/packages/token-bucket/token-bucket";
 
 type Actor = { documentId: string; userId: string };

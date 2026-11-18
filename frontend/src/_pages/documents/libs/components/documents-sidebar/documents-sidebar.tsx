@@ -28,6 +28,8 @@ type Properties = {
   userId: string;
   fullName: string;
   email: string;
+  // The version of the user's own avatar, null without one (ADR-0024).
+  avatarVersion: null | number;
   // The tab on screen: its item is the current one.
   tab: DocumentsTab;
   // The view and the list's filters, order and search, from the URL: the
@@ -57,6 +59,7 @@ const DocumentsSidebar: FC<Properties> = ({
   userId,
   fullName,
   email,
+  avatarVersion,
   tab,
   view,
   query,
@@ -69,6 +72,7 @@ const DocumentsSidebar: FC<Properties> = ({
       userId={userId}
       fullName={fullName}
       email={email}
+      avatarVersion={avatarVersion}
       signOutAction={userSignOutAction}
       sessionUserAction={userSessionAction}
       search={{

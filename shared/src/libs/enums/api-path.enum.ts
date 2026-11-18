@@ -12,6 +12,8 @@ const ApiPath = {
   SPACE_LINKS: "/space-links",
   // The owner's spaces and their folders (ADR-0020).
   SPACES: "/spaces",
+  // A user's avatar (ADR-0024, decision 9).
+  USERS: "/users",
 } as const;
 
 export { ApiPath };

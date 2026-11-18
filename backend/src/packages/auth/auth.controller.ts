@@ -26,7 +26,10 @@ import {
   InvalidResetTokenError,
   type PasswordResetService,
 } from "~/packages/password-reset/password-reset";
-import { UserEmailTakenError } from "~/packages/users/users";
+import {
+  UserEmailTakenError,
+  type UserAvatarRepository,
+} from "~/packages/users/users";
 
 type Constructor = {
   authService: Pick<
@@ -35,6 +38,9 @@ type Constructor = {
   >;
   passwordResetService: Pick<PasswordResetService, "confirm" | "request">;
   sessionPlugin: SessionPlugin;
+  // GET /auth/me names the version of the user's own avatar (ADR-0024,
+  // decision 9).
+  userAvatarRepository: Pick<UserAvatarRepository, "findVersion">;
 };
 
 // The address the Next server forwarded (ADR-0024, decision 6), as the key
@@ -73,6 +79,7 @@ class AuthController {
     authService,
     passwordResetService,
     sessionPlugin,
+    userAvatarRepository,
   }: Constructor) {
     // The reset routes take no session; their bodies are small (ADR-0024,
     // decision 15): past 4 KiB, 413 before the body is read.
@@ -235,12 +242,14 @@ class AuthController {
     this.routes.get(AuthApiPath.ME, sessionPlugin, async (context) => {
       // The session was valid a moment ago; null only if it ended in
       // between, and then the field is simply absent.
-      const expiresAt = await authService.getSessionExpiry(
-        context.get("sessionToken"),
-      );
+      const user = context.get("user");
+      const [expiresAt, avatarVersion] = await Promise.all([
+        authService.getSessionExpiry(context.get("sessionToken")),
+        userAvatarRepository.findVersion(user.id),
+      ]);
 
       return context.json({
-        user: context.get("user"),
+        user: { ...user, avatarVersion },
         ...(expiresAt === null ? {} : { session: { expiresAt } }),
       } satisfies AuthMeResponseDto);
     });

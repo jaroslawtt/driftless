@@ -2,8 +2,8 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { AttachmentStorageError } from "../../exceptions/exceptions";
 import { LocalDiskAttachmentStorage } from "./attachment-storage";
+import { AttachmentStorageError } from "./attachment-storage-error.exception";
 
 let directory = "";
 

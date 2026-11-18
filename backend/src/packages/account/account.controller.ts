@@ -1,5 +1,6 @@
 import {
   AccountApiPath,
+  type AccountAvatarResponseDto,
   type AccountDeletionSummaryResponseDto,
   AccountErrorCode,
   AccountMessage,
@@ -29,6 +30,10 @@ import {
   CurrentSessionError,
   SessionNotFoundError,
 } from "~/packages/sessions/sessions";
+import {
+  toAvatarHttpError,
+  UserAvatarError,
+} from "~/packages/user-avatars/user-avatars";
 import { UserEmailTakenError } from "~/packages/users/users";
 
 type Constructor = {
@@ -38,9 +43,11 @@ type Constructor = {
     | "changePassword"
     | "deleteAccount"
     | "listSessions"
+    | "removeAvatar"
     | "revokeOtherSessions"
     | "revokeSession"
     | "summarizeDeletion"
+    | "updateAvatar"
     | "updateFullName"
   >;
   sessionPlugin: SessionPlugin;
@@ -62,6 +69,10 @@ const readCaller = (
 // `current-session`, 422 `same-email`) are answered by their routes.
 // Anything else goes on to the server's onError (500).
 const toHttpError = (error: unknown): never => {
+  if (error instanceof UserAvatarError) {
+    toAvatarHttpError(error);
+  }
+
   if (error instanceof RateLimitedError) {
     throw new HttpError({
       cause: error,
@@ -361,6 +372,35 @@ class AccountController {
             HttpCode.CONFLICT,
           );
         }
+
+        return context.body(null, HttpCode.NO_CONTENT);
+      },
+    );
+
+    // The picture's bytes are the body (ADR-0024, decision 9), read by the
+    // service within 512 KiB: no body parser, no `bodyLimit`.
+    this.routes.put(AccountApiPath.AVATAR, sessionPlugin, async (context) => {
+      const header = context.req.header("content-length");
+      const isCount = header === undefined || /^\d{1,15}$/.test(header);
+      const avatarVersion = await accountService
+        .updateAvatar(readCaller(context), {
+          body: context.req.raw.body,
+          contentLength:
+            header === undefined || !isCount ? null : Number(header),
+          lengthError: isCount ? null : new UserAvatarError("bad-length"),
+        })
+        .catch(toHttpError);
+
+      return context.json({ avatarVersion } satisfies AccountAvatarResponseDto);
+    });
+
+    this.routes.delete(
+      AccountApiPath.AVATAR,
+      sessionPlugin,
+      async (context) => {
+        await accountService
+          .removeAvatar(readCaller(context))
+          .catch(toHttpError);
 
         return context.body(null, HttpCode.NO_CONTENT);
       },

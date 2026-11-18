@@ -25,7 +25,7 @@ import { sessionModel } from "~/packages/sessions/session.model";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { SessionService } from "~/packages/sessions/session.service";
 import { userModel } from "~/packages/users/user.model";
-import { userRepository } from "~/packages/users/users";
+import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
 // driftless_test is shared by every worktree: each test signs up a random
 // address and afterEach deletes only the users it created, by id. Sessions
@@ -198,6 +198,7 @@ const build = (): Built => {
         authService,
         passwordResetService: service,
         sessionPlugin,
+        userAvatarRepository,
       }),
       [ApiPath.COLLABORATION]: { routes: new Hono() },
       [ApiPath.DOCUMENTS]: { routes: new Hono() },
@@ -205,6 +206,7 @@ const build = (): Built => {
       [ApiPath.SHARE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACE_LINKS]: { routes: new Hono() },
       [ApiPath.SPACES]: { routes: new Hono() },
+      [ApiPath.USERS]: { routes: new Hono() },
     },
     port: 0,
   }).app;

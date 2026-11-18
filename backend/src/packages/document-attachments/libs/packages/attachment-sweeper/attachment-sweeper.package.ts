@@ -1,6 +1,6 @@
 import { type DocumentAttachmentRepository } from "../../../document-attachment.repository";
-import { type IAttachmentStorage } from "../../interfaces/interfaces";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
+import { type IAttachmentStorage } from "~/libs/packages/attachment-storage/attachment-storage";
 
 type Constructor = {
   // Documents per step of pass 1, files per query of pass 2.

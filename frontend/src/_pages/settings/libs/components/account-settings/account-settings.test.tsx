@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type SessionsList } from "../../types/types";
 import { AccountSettings } from "./account-settings";
 import {
+  accountAvatarRemoveAction,
   accountEmailChangeAction,
   accountPasswordChangeAction,
   accountProfileUpdateAction,
@@ -26,6 +27,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("~/packages/users/users", () => ({
+  accountAvatarRemoveAction: vi.fn(),
+  accountAvatarUploadAction: vi.fn(),
   accountDeleteAction: vi.fn(),
   accountDeletionStatusAction: vi.fn(),
   accountDeletionSummaryAction: vi.fn(),
@@ -114,6 +117,7 @@ const ACCOUNT = {
 const renderSettings = (sessions: SessionsList = loaded([CURRENT])) => {
   return render(
     <AccountSettings
+      avatarVersion={null}
       email={ACCOUNT.email}
       fullName={ACCOUNT.fullName}
       initialSessions={sessions}
@@ -416,6 +420,17 @@ const profileRegion = (): HTMLElement => {
   return screen.getByRole("region", { name: "Profile" });
 };
 
+// The name's form: the photo above it has its own status and alert lines.
+const profileForm = (): HTMLElement => {
+  const form = profileRegion().querySelector("form");
+
+  if (form === null) {
+    throw new Error("The Profile section has no form");
+  }
+
+  return form;
+};
+
 const emailRegion = (): HTMLElement => {
   return screen.getByRole("region", { name: "Email" });
 };
@@ -430,6 +445,33 @@ const typeEmailChange = (email: string, password: string): void => {
 };
 
 describe("Profile", () => {
+  it("holds the photo: Remove refreshes the page so the user menu draws the initials", async () => {
+    vi.mocked(accountAvatarRemoveAction).mockResolvedValue({
+      status: "success",
+      data: null,
+    });
+    render(
+      <AccountSettings
+        avatarVersion={4}
+        email={ACCOUNT.email}
+        fullName={ACCOUNT.fullName}
+        initialSessions={loaded([CURRENT])}
+        userId={ACCOUNT.id}
+      />,
+    );
+
+    fireEvent.click(
+      within(profileRegion()).getByRole("button", { name: "Remove photo" }),
+    );
+
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      within(profileRegion()).queryByRole("button", { name: "Remove photo" }),
+    ).toBeNull();
+  });
+
   it("shows the current name; Save sends the trimmed name, then shows the server's answer and refreshes the page", async () => {
     const answer =
       deferred<Awaited<ReturnType<typeof accountProfileUpdateAction>>>();
@@ -468,7 +510,7 @@ describe("Profile", () => {
       await answer.promise;
     });
 
-    expect(within(profileRegion()).getByRole("status")).toHaveTextContent(
+    expect(within(profileForm()).getByRole("status")).toHaveTextContent(
       "Name saved.",
     );
     expect(field).toHaveValue("Grace Hopper");
@@ -511,7 +553,7 @@ describe("Profile", () => {
       within(profileRegion()).getByRole("button", { name: "Save name" }),
     );
 
-    expect(await within(profileRegion()).findByRole("alert")).toHaveTextContent(
+    expect(await within(profileForm()).findByRole("alert")).toHaveTextContent(
       "Too many attempts. Try again later.",
     );
     expect(field).toHaveValue("Grace Hopper");

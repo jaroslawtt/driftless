@@ -8,12 +8,12 @@ import {
   unlink,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { AttachmentStorageError } from "../../exceptions/exceptions";
+import { AttachmentStorageError } from "./attachment-storage-error.exception";
 import {
   type IAttachmentStorage,
   type IStagedAttachment,
   type IStoredAttachmentInfo,
-} from "../../interfaces/interfaces";
+} from "./attachment-storage.interface";
 
 // A server UUID and nothing else: no separator, no dot, no name.
 const KEY_PATTERN =

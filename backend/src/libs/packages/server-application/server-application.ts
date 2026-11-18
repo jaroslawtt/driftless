@@ -17,6 +17,7 @@ import { documentVersionController } from "~/packages/document-versions/document
 import { documentController } from "~/packages/documents/documents";
 import { notificationController } from "~/packages/notifications/notifications";
 import { spaceController, spaceLinkController } from "~/packages/spaces/spaces";
+import { userAvatarController } from "~/packages/user-avatars/user-avatars";
 
 const serverApp = new ServerApplication({
   controllers: {
@@ -43,6 +44,8 @@ const serverApp = new ServerApplication({
     [ApiPath.SPACES]: spaceController,
     // The join route of a space's link (ADR-0020, decision 4).
     [ApiPath.SPACE_LINKS]: spaceLinkController,
+    // A user's avatar (ADR-0024, decision 9).
+    [ApiPath.USERS]: userAvatarController,
   },
   port: config.app.port,
 });

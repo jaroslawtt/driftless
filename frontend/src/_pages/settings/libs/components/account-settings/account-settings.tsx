@@ -10,6 +10,8 @@ import { SessionsSection } from "../sessions-section/sessions-section";
 import { accountSessionsListAction } from "~/packages/users/users";
 
 type Properties = {
+  // The version of the user's avatar as the server read it, null without one.
+  avatarVersion: null | number;
   // The account as the server read it for this page.
   email: string;
   fullName: string;
@@ -20,13 +22,14 @@ type Properties = {
 };
 
 // The sections of /settings (ADR-0024): Profile, Email, Password, Sessions
-// and Delete account; ticket 07 adds the avatar. A change of the
-// name or the email shows the server's answer here and refreshes the page,
-// so the sidebar's user menu draws the new name and email (and, mounted
+// and Delete account; the Profile section holds the avatar (ticket 07). A
+// change of the avatar, the name or the email shows the server's answer here and refreshes the page,
+// so the sidebar's user menu draws the new picture, name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
 // ends the other sessions, so it reads the list again. Only the newest
 // read's answer is drawn: an older one that comes back later is dropped.
 const AccountSettings: FC<Properties> = ({
+  avatarVersion: initialAvatarVersion,
   email,
   fullName,
   initialSessions,
@@ -34,6 +37,7 @@ const AccountSettings: FC<Properties> = ({
 }) => {
   const router = useRouter();
   const [account, setAccount] = useState({ email, fullName });
+  const [avatarVersion, setAvatarVersion] = useState(initialAvatarVersion);
   const [sessions, setSessions] = useState(initialSessions);
   const readRef = useRef(0);
 
@@ -61,6 +65,12 @@ const AccountSettings: FC<Properties> = ({
   return (
     <div className="flex flex-col gap-10">
       <ProfileSection
+        userId={userId}
+        avatarVersion={avatarVersion}
+        onAvatarChanged={(version) => {
+          setAvatarVersion(version);
+          router.refresh();
+        }}
         fullName={account.fullName}
         onChanged={(user) => {
           setAccount({ email: user.email, fullName: user.fullName });
