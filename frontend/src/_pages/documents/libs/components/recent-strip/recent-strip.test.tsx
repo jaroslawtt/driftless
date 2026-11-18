@@ -17,7 +17,7 @@ import { AvatarTone } from "~/libs/enums/enums";
 // The menu reads the screen's actions from DocumentActionsProvider; here
 // they are spies, so a test sees which action a menu item asked for.
 const actions = vi.hoisted(() => ({
-  isPending: false,
+  isPending: false as boolean,
   runAction: vi.fn(() => Promise.resolve(true)),
   openMove: vi.fn(),
 }));
@@ -35,6 +35,7 @@ vi.mock("../unsent-changes-badge/unsent-changes-badge", () => ({
 
 afterEach(() => {
   cleanup();
+  actions.isPending = false;
   actions.runAction.mockClear();
   actions.openMove.mockClear();
 });
@@ -234,6 +235,22 @@ describe("RecentStrip", () => {
         expect(fromGroup).toMatchObject({ action, documents: [OWN] });
       },
     );
+
+    it("пока действие экрана идёт, кнопка полосы aria-disabled и меню не открывается (блокировка экрана)", () => {
+      actions.isPending = true;
+      render(<RecentStrip tab="all" documents={[OWN]} owner={OWNER} />);
+
+      const button = screen.getByRole("button", {
+        name: "More options for Plan",
+      });
+
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      act(() => {
+        button.focus();
+      });
+      fireEvent.keyDown(button, { key: "Enter" });
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
 
     it("«Move to…» из полосы открывает тот же диалог перемещения", async () => {
       render(<RecentStrip tab="all" documents={[OWN]} owner={OWNER} />);
