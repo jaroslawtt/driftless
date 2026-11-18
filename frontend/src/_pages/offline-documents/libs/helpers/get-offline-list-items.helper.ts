@@ -32,9 +32,11 @@ const getOfflineListItems = (
         trashedAt: null,
         // A snapshot keeps no owner id or avatar version: offline the
         // owner is drawn by the initials (ADR-0023; ADR-0024, decision 9).
+        // With no version no picture is asked for, so the empty id is never
+        // part of an address.
         owner: {
           ...(head.owner ?? UNKNOWN_OWNER),
-          id: null,
+          id: "",
           avatarVersion: null,
         },
         access: head.access,

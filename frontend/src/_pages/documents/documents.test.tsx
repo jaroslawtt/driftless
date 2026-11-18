@@ -158,14 +158,24 @@ type SummaryDocument = {
   updatedAt: string;
   archivedAt: string | null;
   trashedAt: string | null;
-  owner: { email: string; fullName: string };
+  owner: {
+    id: string;
+    email: string;
+    fullName: string;
+    avatarVersion: null | number;
+  };
   access: "editor" | "owner" | "viewer";
   snippet: { text: string; matches: [number, number][] } | null;
 };
 
 // Свой документ: владелец — сам пользователь (ADR-0013, решение 2).
 const OWN = {
-  owner: { email: USER.email, fullName: USER.fullName },
+  owner: {
+    id: USER.id,
+    email: USER.email,
+    fullName: USER.fullName,
+    avatarVersion: null,
+  },
   access: "owner",
 } as const;
 
@@ -200,8 +210,10 @@ const makeSharedDocuments = (count: number): SharedDocument[] => {
     id: `00000000-0000-4000-9000-${String(index).padStart(12, "0")}`,
     title: `Shared document ${index + 1}`,
     owner: {
+      id: `00000000-0000-4000-a000-${String(index).padStart(12, "0")}`,
       email: `owner${index + 1}@example.com`,
       fullName: `Owner ${index + 1}`,
+      avatarVersion: null,
     },
     access: index % 2 === 0 ? "editor" : "viewer",
   }));

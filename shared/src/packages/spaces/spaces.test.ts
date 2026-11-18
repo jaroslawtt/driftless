@@ -148,7 +148,12 @@ describe("responses", () => {
       updatedAt: now,
       archivedAt: null,
       trashedAt: null,
-      owner: { email: "a@example.com", fullName: "A" },
+      owner: {
+        id: "u1",
+        email: "a@example.com",
+        fullName: "A",
+        avatarVersion: null,
+      },
       access: "owner",
       snippet: null,
     };

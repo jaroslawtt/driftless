@@ -9,6 +9,7 @@ import {
 import { type AccountRepository } from "./account.repository";
 import { AccountLimit, type AccountLimits } from "./libs/constants/constants";
 import {
+  AccountGoneError,
   EmailMismatchError,
   SameEmailError,
   WrongPasswordError,
@@ -155,9 +156,9 @@ class AccountService {
     const user = await this.userRepository.find(userId);
 
     // The session was valid a moment ago; a user deleted since is no
-    // account to change.
+    // account to change: 401, as a session that no longer exists.
     if (user === null) {
-      throw new WrongPasswordError();
+      throw new AccountGoneError();
     }
 
     const isCurrentValid = await this.encrypt.verify({
@@ -272,8 +273,9 @@ class AccountService {
 
     const user = await this.userRepository.find(userId);
 
+    // A user deleted since the session was read: 401 (AccountGoneError).
     if (user === null) {
-      throw new WrongPasswordError();
+      throw new AccountGoneError();
     }
 
     const newEmail = normalizeEmail(email);
@@ -342,7 +344,8 @@ class AccountService {
   // is logged and changes no answer. Rejects with RateLimitedError (5 in 15
   // minutes per user, shared with the password and email changes),
   // EmailMismatchError and WrongPasswordError, all before anything is
-  // written.
+  // written, and AccountGoneError when another deletion committed before
+  // this one read the account.
   public async deleteAccount(
     { userId }: Caller,
     { email, password }: AccountDeleteRequestDto,
@@ -354,9 +357,10 @@ class AccountService {
     const user = await this.userRepository.find(userId);
 
     // The session was valid a moment ago; an account deleted since (a
-    // second deletion at the same moment) has no password to check.
+    // second deletion that committed first) has no password to check: 401,
+    // as the session plugin answers for the session that is gone with it.
     if (user === null) {
-      throw new WrongPasswordError();
+      throw new AccountGoneError();
     }
 
     if (normalizeEmail(email) !== user.toObject().email) {

@@ -36,13 +36,12 @@ const documentSummary = z.object({
   owner: z.object({
     // The owner's id and avatar version (ADR-0024, decision 10): the
     // picture's address is the id's, with `?v=<avatarVersion>`; a null
-    // version draws initials. The backend is deployed first, so a missing
-    // key reads as null (as `space` does) and a frontend from before simply
-    // drops both.
-    id: z.string().nullable().default(null),
+    // version draws initials. Both required since ticket account/09, the
+    // second step of decision 10 (the backend and the frontend together).
+    id: z.string(),
     email: z.string(),
     fullName: z.string(),
-    avatarVersion: avatarVersion.default(null),
+    avatarVersion,
   }),
   access: z.enum(DocumentAccess),
   // The owner's own place of the document, null for everyone else and for a

@@ -12,7 +12,12 @@ const row = {
   updatedAt: "2026-10-26T10:00:00.000Z",
   archivedAt: null,
   trashedAt: null,
-  owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+  owner: {
+    id: "u1",
+    email: "ada@example.com",
+    fullName: "Ada Lovelace",
+    avatarVersion: null,
+  },
   access: "owner",
   snippet: null,
   space: null,
@@ -57,16 +62,13 @@ describe("a list row's owner and access", () => {
       ...page,
     });
 
-    expect(parsed.items[0]).toEqual({
-      ...row,
-      owner: { ...row.owner, id: null, avatarVersion: null },
-    });
+    expect(parsed.items[0]).toEqual(row);
   });
 });
 
-// The owner's id and avatar version (ADR-0024, decision 10; ticket
-// account/08). The backend is deployed first, so this step reads both as
-// optional: a missing key is null, as `space` is.
+// The owner's id and avatar version (ADR-0024, decision 10; tickets
+// account/08 and 09). Both are required since the second step: the backend
+// and the frontend go out together, and a missing key is refused.
 describe("a list row's owner avatar", () => {
   const parse = (owner: unknown): unknown =>
     documentListResponseValidationSchema.parse({
@@ -74,12 +76,17 @@ describe("a list row's owner avatar", () => {
       ...page,
     }).items[0]?.owner;
 
-  it("reads an answer from a backend before the fields as null", () => {
-    expect(parse(row.owner)).toEqual({
-      ...row.owner,
-      id: null,
-      avatarVersion: null,
-    });
+  it("refuses an owner without the id or the version", () => {
+    const ownerWithout = (field: string): unknown =>
+      Object.fromEntries(
+        Object.entries(row.owner).filter(([key]) => key !== field),
+      );
+
+    expect(parses({ ...row, owner: ownerWithout("avatarVersion") })).toBe(
+      false,
+    );
+    expect(parses({ ...row, owner: ownerWithout("id") })).toBe(false);
+    expect(parses({ ...row, owner: { ...row.owner, id: null } })).toBe(false);
   });
 
   it("keeps the id and the version the backend sends", () => {

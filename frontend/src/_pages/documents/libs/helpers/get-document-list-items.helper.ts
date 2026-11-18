@@ -57,7 +57,7 @@ const getSharing = ({
 
   return {
     ownerAvatar:
-      owner.id === null || owner.avatarVersion === null
+      owner.avatarVersion === null
         ? null
         : { userId: owner.id, version: owner.avatarVersion },
     ownerEmail: owner.email,

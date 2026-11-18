@@ -18,6 +18,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type AccountService } from "./account.service";
 import {
+  AccountGoneError,
   EmailMismatchError,
   SameEmailError,
   WrongPasswordError,
@@ -63,12 +64,22 @@ const readCaller = (
   };
 };
 
-// The refusals the service makes, as HTTP (ADR-0024, decision 5): 429 with
+// The refusals the service makes, as HTTP (ADR-0024, decision 5): 401 for an
+// account gone since the session was read (the session plugin's answer), 429 with
 // the seconds to the next token, 404, 409 with the sign-up message for a
 // taken email. The coded refusals (403 `wrong-password`, 409
 // `current-session`, 422 `same-email`) are answered by their routes.
 // Anything else goes on to the server's onError (500).
 const toHttpError = (error: unknown): never => {
+  if (error instanceof AccountGoneError) {
+    throw new HttpError({
+      cause: error,
+      headers: { "WWW-Authenticate": "Bearer" },
+      message: AccountMessage.AUTHENTICATION_REQUIRED,
+      status: HttpCode.UNAUTHORIZED,
+    });
+  }
+
   if (error instanceof UserAvatarError) {
     toAvatarHttpError(error);
   }

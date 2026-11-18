@@ -229,7 +229,11 @@ type Built = {
 // service whose lifecycle listener and attachment storage the test reads,
 // and a session service whose revocation listener it reads. The session
 // plugin is the barrel's: it reads the sessions from the database.
-const build = (): Built => {
+// `beforeUserRead` runs before each read of the account by the service (not
+// by the session plugin), so a test can order two requests around it.
+const build = ({
+  beforeUserRead,
+}: { beforeUserRead?: () => Promise<void> } = {}): Built => {
   const clock = { now: Date.now() };
   const box = new InMemoryMailer();
   const revoked: string[] = [];
@@ -285,7 +289,18 @@ const build = (): Built => {
     passwordResetService,
     sessionService,
     userAvatarService,
-    userRepository,
+    userRepository: {
+      delete: userRepository.delete.bind(userRepository),
+      find: async (id) => {
+        await beforeUserRead?.();
+
+        return await userRepository.find(id);
+      },
+      updateEmail: userRepository.updateEmail.bind(userRepository),
+      updateFullName: userRepository.updateFullName.bind(userRepository),
+      updatePasswordHash:
+        userRepository.updatePasswordHash.bind(userRepository),
+    },
   });
   const app = new ServerApplication({
     controllers: {
@@ -650,5 +665,123 @@ describe("POST /account/delete", () => {
     const after = await readSummary(app, secondSession);
 
     expect(after.status).toBe(401);
+  });
+
+  // Ticket account/09 (debt of account/06). Two deletions of one account at
+  // the same moment, with one session: whichever reads the account first
+  // deletes it. The other answers by the moment it read the account: before
+  // the first committed, it waits on the first one's locks, finds no row to
+  // delete and answers 204 with nothing more; after, the account (and the
+  // session) is gone and it answers 401, as the session plugin would. Never
+  // 403 `wrong-password`: the typed password was right. Either way one mail.
+  test("of two deletions at once, a second that reads the account after the first committed is 401: one mail", async () => {
+    const reads = { count: 0 };
+    const firstCommitted = Promise.withResolvers<void>();
+    const { app, box, revoked } = build({
+      beforeUserRead: async () => {
+        reads.count += 1;
+
+        // The second read waits until the first deletion has answered.
+        if (reads.count === 2) await firstCommitted.promise;
+      },
+    });
+    const user = await signUp();
+    const body = { email: user.email, password: PASSWORD };
+    const requests = [
+      deleteAccount(app, user.token, body),
+      deleteAccount(app, user.token, body),
+    ];
+
+    // Only the ungated one can answer first.
+    const first = await Promise.race(requests);
+
+    expect(first.status).toBe(204);
+    firstCommitted.resolve();
+
+    const statuses = (await Promise.all(requests)).map(({ status }) => status);
+
+    expect([...statuses].sort()).toEqual([204, 401]);
+
+    const refused = (await Promise.all(requests)).find(
+      ({ status }) => status === 401,
+    );
+
+    expect(refused?.headers.get("www-authenticate")).toBe("Bearer");
+    expect(await refused?.json()).toEqual({
+      message: "Authentication required",
+    });
+    expect(await userExists(user.id)).toBe(false);
+    expect(revoked).toEqual([token.hash(user.token)]);
+    await Bun.sleep(10);
+    expect(box.findByKind("account-deleted")).toHaveLength(1);
+    expect(box.sent).toHaveLength(1);
+  });
+
+  test("of two deletions at once, a second that read the account before the first committed is 204 and does nothing more: one mail", async () => {
+    const reads = { count: 0 };
+    const bothRead = Promise.withResolvers<void>();
+    const { app, box, revoked } = build({
+      beforeUserRead: async () => {
+        reads.count += 1;
+
+        // Both requests read the account before either deletes it.
+        if (reads.count === 2) bothRead.resolve();
+        await bothRead.promise;
+      },
+    });
+    const user = await signUp();
+    const body = { email: user.email, password: PASSWORD };
+    const responses = await Promise.all([
+      deleteAccount(app, user.token, body),
+      deleteAccount(app, user.token, body),
+    ]);
+
+    expect(responses.map(({ status }) => status)).toEqual([204, 204]);
+    expect(await userExists(user.id)).toBe(false);
+    // The sessions are told once: the second transaction found none left.
+    expect(revoked).toEqual([token.hash(user.token)]);
+    await Bun.sleep(10);
+    expect(box.findByKind("account-deleted")).toHaveLength(1);
+    expect(box.sent).toHaveLength(1);
+  });
+
+  test("the password and email changes of an account deleted while the request ran are 401 too, never 403", async () => {
+    for (const [path, body] of [
+      [
+        "/account/password",
+        { currentPassword: PASSWORD, newPassword: "babbage12" },
+      ],
+      [
+        "/account/email",
+        {
+          email: `gone-${crypto.randomUUID()}@example.com`,
+          password: PASSWORD,
+        },
+      ],
+    ] as const) {
+      const user = await signUp();
+      // The account goes after the session plugin read it, before the
+      // service does.
+      const { app, box } = build({
+        beforeUserRead: async () => {
+          await database.client
+            .delete(userModel)
+            .where(eq(userModel.id, user.id));
+        },
+      });
+      const response = await app.request(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${user.token}`,
+        },
+        body: JSON.stringify(body),
+      });
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe("Bearer");
+      await Bun.sleep(10);
+      expect(box.sent).toEqual([]);
+    }
   });
 });

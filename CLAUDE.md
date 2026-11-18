@@ -416,6 +416,54 @@ in Trash is static text (no editor), so a broken picture there stays broken.
 The measurements of the epic (the sweeper's run on 5 000 rows and the streaming
 spike) are in `.scratch/attachments/spec.md`, "Итог эпика".
 
+Verification of account (ticket account/09; ADR-0024).
+`account-process.test.ts` (in `backend/src/packages/account/`) starts a
+separate backend process on `driftless_test` (an `ATTACHMENTS_DIR` of its
+own, `NODE_ENV=development` so the mailer barrel picks `SmtpMailer`,
+`SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`) and drives it with HTTP and
+y-websocket clients; **it needs Mailpit** (`docker compose up -d`, as every
+backend test needs PostgreSQL; `MAILPIT_URL` overrides `http://127.0.0.1:8025`)
+and reads the mails through Mailpit's HTTP API (`/api/v1/search?query=to:"…"`,
+`/api/v1/message/<id>`), only its own recipients (`account-process-<run>-`),
+deleting none. The backend starts under advisory locks 5005004, 5005003 and
+5005002, in that order (the sweeper's and the purgers' test keys), let go
+when it first answers. It covers: the reset's same 202 for an unknown address
+and no mail to it, the one-use link from the mail (`#token=`, a second use 400
+`invalid-token`), every session 401 and its open connection 4401, the new
+password signing in and the `password-changed` mail; one session ended, then
+the others (`{ revoked: 1 }`), the current one 409 `current-session`, a wrong
+password 403, the change ending the other sessions (4401) and keeping the
+current one; the email change mailing the previous address with the new one
+masked and nothing to the new one, no session ended; the avatar seen through a
+shared document and a shared space with no document, 404 for a stranger, a
+member of nothing of the space's owner and after the document goes to Trash,
+the owner's `id` and `avatarVersion` in `GET /documents` and in presence;
+the deletion's 422 and 403 refusals, a member's open room 4404, the attachment
+and avatar files gone from the disk, the owner's thread in the member's
+document left with `author: null`, one `account-deleted` mail; two deletions
+at once (one 204, the other 204 or 401, one mail). At the end every mail of
+the run is checked: one recipient, the account's own address, no Cc or Bcc,
+and no title, document text or name the file made. `pnpm e2e:account`
+(Playwright, `e2e/account/`, not part of `pnpm test`, the gate or CI; ports
+3100/3101 as `e2e:history`, the backend's mail to Mailpit, an
+`ATTACHMENTS_DIR` made for the run, users `e2e-account-<tag>-`, deleted with
+the directory at the end by `backend/src/scripts/e2e-account-database.ts`;
+screenshots in `e2e/account/results/`) has an owner and an editor: the owner,
+signed out, asks for a link on `/forgot-password`, opens it from the mail, sets
+a new password and signs in with it; with both on the shared document, the
+owner's new name on `/settings` shows in the editor's Documents table at once
+and in presence from the owner's next connection; the owner's photo shows in
+the table's "Owner" and in presence; the owner deletes the account from the
+dialog (summary "Documents: 1, 1 of them shared"), lands on
+`/sign-in?status=account-deleted`, the editor's open document says "This
+document was deleted." and its reload is the 404 page; the run's mails are the
+reset, the password change and the deletion, all to the owner, none naming a
+person or the document. Debts closed there too:
+`collaboration-restore.test.ts` orders two confirmations of one token through
+the room queue (an `already-current` one first spends the token, the second is
+`stale`, no `before-restore` version), and `account-deletion.test.ts` orders
+two deletions both ways (204 and 401; 204 and 204; one mail each).
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -1511,8 +1559,14 @@ spaces with folders, links and members, the user's memberships, mentions,
 notifications and preferences; `SET NULL` keeps the user's threads and
 comments in others' documents with no author ("Deleted user"), and
 `resolved_by`, `actor_id`, `checkpoint_creator_id`, `initiator_id`,
-`uploader_id`. A row already gone (a second deletion at the same moment)
-answers 204 and does nothing more. After the commit, in this order:
+`uploader_id`. Of two deletions at the same moment, the one that read the
+account before the other committed finds no row to delete and answers 204 with
+nothing more; one that reads it after is **401** `{ message: "Authentication
+required" }` with `WWW-Authenticate: Bearer` (`AccountGoneError`, as the
+session plugin answers for the session that went with the account), never 403
+`wrong-password`; the password and email changes answer an account gone
+mid-request the same way (ticket account/09). Either way one mail. After the
+commit, in this order:
 `announceRevoked` closes the sessions' connections (4401);
 `DocumentService.announceDeleted({ documentIds, storageKeys })` calls the new
 `IDocumentLifecycleListener.onDocumentsDeleted`, whose room registry
@@ -1550,7 +1604,8 @@ sent; a failure there `not-sent`), then `POST /account/delete`: a 204 deletes
 the `session` and `session-expires` cookies (`closeDeletedSession`, session
 package) and answers `deleted`; 403, 422 and 429 are `refused`
 (`wrong-password`, `email-mismatch`, `invalid`, `rate-limited`); any other
-outcome (no answer, a 5xx) asks `GET /auth/me` again through
+outcome (no answer, a 5xx, and a 401 of the delete itself, which is no
+redirect: `requestApiWithSessionOrUnauthorized`) asks `GET /auth/me` again through
 `requestApiWithSessionOrUnauthorized` (`checkAccountDeletion`): 401 or no cookie
 is `deleted` (cookies deleted), 200 `refused` `not-deleted` ("Your account
 wasn't deleted. Try again."), no answer `unknown` ("Couldn't tell whether the
@@ -1639,13 +1694,13 @@ connection carry it (`ICollaborationConnection.avatarVersion`, optional, as
 `generation`), and the room writes it over whatever a client sends, as the
 name; a new avatar shows in presence from the next connection (ADR-0024,
 decision 14). `COLLABORATION_PROTOCOL_VERSION` stays 2: presence is JSON and an
-old client's `z.object` drops the key. **Deploy order** (decision 10): the
-backend first. This ticket is its first step: the shared schemas read the new
-keys as optional (`owner.id` and `owner.avatarVersion` with `.default(null)` in
-`documentListResponseValidationSchema`, `avatarVersion` with `.default(null)` in
-`collaborationUserValidationSchema`), so a frontend before the backend parses
-the old answers and an old frontend drops the new keys; requiring them is a
-later change, once the backend is deployed. **Frontend**: `Collaborator` has
+old client's `z.object` drops the key. **Deploy order** (decision 10 and its
+«Уточнение 2026-11-18»): ticket 08 read the new keys as optional, ticket
+account/09 requires them: `owner.id` (a string) and `owner.avatarVersion` in
+`documentListResponseValidationSchema` and `avatarVersion` in
+`collaborationUserValidationSchema` (a number or `null`, no default), so deploy
+the backend and the frontend together. The offline list builds its rows with
+`id: ""` and no version (no picture is asked for). **Frontend**: `Collaborator` has
 `avatar: { userId, version } | null`, which `CollaboratorAvatars` draws with
 `AvatarImage` over the initials (tiles, the table's "Owner", the Recent strip,
 `SharedByLabel`; `DocumentListItemSharing.ownerAvatar` from the item's owner,
@@ -2793,6 +2848,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:spaces`                                              | Owner and member spaces run (Playwright)     |
 | `pnpm e2e:notifications`                                       | Owner and viewer bell run (Playwright)       |
 | `pnpm e2e:attachments`                                         | Owner and viewer files run (Playwright)      |
+| `pnpm e2e:account`                                             | Reset, rename, photo, deletion (Playwright)  |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,

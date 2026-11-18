@@ -435,7 +435,14 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
     addRemote(
       setup,
-      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      {
+        user: {
+          id: "grace",
+          name: "Grace Hopper",
+          color: "teal",
+          avatarVersion: null,
+        },
+      },
       { anchor: 1, head: 6 },
     );
     await nextTask();
@@ -460,7 +467,14 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
     addRemote(
       setup,
-      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      {
+        user: {
+          id: "grace",
+          name: "Grace Hopper",
+          color: "teal",
+          avatarVersion: null,
+        },
+      },
       { anchor: 3, head: 3 },
     );
     await nextTask();
@@ -486,7 +500,14 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
     addRemote(
       setup,
-      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      {
+        user: {
+          id: "grace",
+          name: "Grace Hopper",
+          color: "teal",
+          avatarVersion: null,
+        },
+      },
       { anchor: 3, head: 3 },
     );
     await nextTask();
@@ -513,7 +534,14 @@ describe("DocumentCollaborationCaret в редакторе", () => {
 
     addRemote(
       setup,
-      { user: { id: "grace", name: "Grace Hopper", color: "teal" } },
+      {
+        user: {
+          id: "grace",
+          name: "Grace Hopper",
+          color: "teal",
+          avatarVersion: null,
+        },
+      },
       { anchor: 3, head: 3 },
     );
     await nextTask();

@@ -52,7 +52,9 @@ afterEach(() => {
 const join = (user: Partial<CollaborationUser> & { id: string }): Awareness => {
   const remote = new Awareness(new Doc());
 
-  remote.setLocalState({ user: { color: "teal", name: user.id, ...user } });
+  remote.setLocalState({
+    user: { color: "teal", name: user.id, avatarVersion: null, ...user },
+  });
   applyAwarenessUpdate(
     page.awareness!,
     encodeAwarenessUpdate(remote, [remote.clientID]),
@@ -76,10 +78,19 @@ const getNames = (): string[] => {
 describe("getPresenceUsers", () => {
   it("сам пользователь первым, остальные по приходу, каждый один раз", () => {
     const states = new Map<number, Record<string, unknown>>([
-      [1, { user: { id: "b", name: "Bea", color: "red" } }],
+      [
+        1,
+        { user: { id: "b", name: "Bea", color: "red", avatarVersion: null } },
+      ],
       [2, { user: SELF }],
-      [3, { user: { id: "a", name: "Alan", color: "pink" } }],
-      [4, { user: { id: "b", name: "Bea", color: "red" } }],
+      [
+        3,
+        { user: { id: "a", name: "Alan", color: "pink", avatarVersion: null } },
+      ],
+      [
+        4,
+        { user: { id: "b", name: "Bea", color: "red", avatarVersion: null } },
+      ],
       [5, { cursor: null }],
       [6, { user: { id: "x", name: "No colour" } }],
     ]);
@@ -108,7 +119,12 @@ describe("CollaboratorPresence", () => {
     act(() => {
       alan = join({ id: "alan", name: "Alan Turing" });
       join({ id: "alan", name: "Alan Turing" });
-      join({ id: "ada", name: "Ada Lovelace", color: "purple" });
+      join({
+        id: "ada",
+        name: "Ada Lovelace",
+        color: "purple",
+        avatarVersion: null,
+      });
       // Своя вторая вкладка — тот же человек.
       join({ ...SELF });
     });

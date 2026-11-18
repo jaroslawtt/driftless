@@ -100,20 +100,12 @@ describe("getDocumentListItems", () => {
     ]);
   });
 
-  it("ответ backend без id или версии владельца — инициалы (ownerAvatar: null)", () => {
-    const [noId, noVersion] = getDocumentListItems(
-      [
-        {
-          ...DOCUMENT,
-          owner: { ...DOCUMENT.owner, id: null, avatarVersion: 4 },
-          access: "editor",
-        },
-        { ...DOCUMENT, access: "viewer" },
-      ],
+  it("владелец без аватара (avatarVersion: null) — инициалы (ownerAvatar: null)", () => {
+    const [noVersion] = getDocumentListItems(
+      [{ ...DOCUMENT, access: "viewer" }],
       NOW,
     );
 
-    expect(noId?.sharing?.ownerAvatar).toBeNull();
     expect(noVersion?.sharing?.ownerAvatar).toBeNull();
   });
 
