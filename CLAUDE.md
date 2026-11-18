@@ -1307,6 +1307,52 @@ with a paragraph holding the file's name (the picture's alt text, else "Image" /
 exists and access to the source may be gone; the status that offers the button
 says "Images and files aren't copied, only their names."
 
+Export serializers (ADR-0025; ticket export-import/02;
+`shared/src/packages/documents/libs/helpers/content-to-markdown/`,
+`content-to-html/`, `create-export-attachment-collector/`,
+`get-export-file-name/`, `clean-file-name/`). Plain TypeScript with no DOM,
+so the backend can call them (the editor's extensions live in the frontend);
+no route and no interface yet (tickets 03 and 04). `contentToMarkdown(content,
+{ attachments })` and `contentToHtml(content, { attachments })` answer
+`{ text, assets, report }`: `attachments` is the document's map `attachmentId →
+{ name, isAvailable }`, `assets` the files to write into `assets/` (`{
+attachmentId, path: "assets/<id>-<name>" }`, each once; empty with no
+attachments, so ticket 03 returns one file) and `report` one line per
+unavailable attachment, `File unavailable: <name> (<id>)`, for
+`export-report.txt`. An attachment the map lacks or marks unavailable is the
+text `File unavailable: <name>`, never a link. Links to assets escape only
+what breaks a URL (`%`, `#`, `?`, whitespace, brackets, quotes). Both walk the
+schema with an exhaustive `switch` over the node and the mark types, so a new
+node or mark without a branch is a `tsc` error. **Markdown** is GFM: the tree is
+our own mdast and `mdast-util-to-markdown` 2.2.3 with `mdast-util-gfm` 3.1.0
+writes it and escapes the text; a callout is a GitHub alert (`> [!NOTE]` for
+`info`, `> [!WARNING]` for `warning`, written as a raw `html` node so the
+marker is not escaped); a table's first row is its header, a cell's paragraphs
+and line breaks are `<br>`, a merged cell is followed by empty cells so the
+columns stay in place; a link `getLinkHref` refuses is plain text; whitespace
+stays outside `**`/`_`/`~~`. **HTML** is a whole document in the markup of the
+extensions' `renderHTML` (`aside[data-type=callout]`, `mark[data-color]`,
+`colgroup`, `div[data-type=image|file]`, the task list as the editor draws it),
+with an inline `<style>` and `<meta http-equiv="Content-Security-Policy"
+content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'">`;
+no script, text escaped, links through `getLinkHref`; the editor reads it back
+to the same JSON (the attachment nodes' ids are replaced by the import), held
+by `document-export.roundtrip.test.ts` in the frontend. **What a Markdown
+export loses** (spec, decision 7): underline, highlight colour, text
+alignment, the numbering type (`a`, `i`; the start number stays), the merging
+and widths of table cells; HTML loses none of them. **Names**: `cleanFileName`
+(shared) is the one cleaning of a name that is shown or written as a file name
+(NFC, controls and bidi marks out, `/` and `\` become `_`, edge dots and
+spaces out, a byte limit); the backend's `sanitizeAttachmentName` decodes the
+header and calls it. `getExportFileName(title)` adds `<>:"|?*` to what becomes
+`_`, a reserved Windows name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
+`LPT1`-`LPT9`, with any extension) gets a `_` in front, 120 bytes at most,
+`Untitled` when nothing is left; `allocateExportName({ taken, title, extension
+})` numbers repeats in one folder, without case: `Plan`, `Plan (2)`, `Plan
+(3)`. Tests: `shared/.../document-export.test.ts`, the frontend round trip, and
+`backend/src/packages/documents/document-export.test.ts` (the functions import
+and run under Bun).
+
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
