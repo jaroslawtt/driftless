@@ -10,6 +10,7 @@ export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";
 export { getDocumentLabels } from "./get-document-labels.helper";
+export { getStartBlockType } from "./get-start-block-type.helper";
 export {
   formatDocumentVersionBytes,
   formatDocumentVersionDate,

@@ -949,7 +949,9 @@ describe("NewDocumentEditorPage", () => {
 
     const tools = getToolbarTools();
 
-    expect(tools[0]).toHaveAccessibleName("Block type: Paragraph");
+    // Неактивная панель называет блок под курсором — заголовок, как и после
+    // первой буквы, а не «Paragraph».
+    expect(tools[0]).toHaveAccessibleName("Block type: Heading 1");
     for (const tool of tools) {
       expect(tool).toHaveAttribute("aria-disabled", "true");
     }
