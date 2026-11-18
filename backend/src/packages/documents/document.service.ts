@@ -263,6 +263,13 @@ class DocumentService {
     this.liveDocuments = source;
   }
 
+  // The open room's content, title and last change when it holds changes the
+  // row has not got yet; the set export reads documents in batches and asks
+  // for the room itself. The caller has checked access.
+  public findLive(documentId: string): LiveDocumentObject | null {
+    return this.liveDocuments.findLive(documentId);
+  }
+
   // Called once, by the collaboration barrel with its room registry
   // (ADR-0011, decision 6): from then on `trash` closes the rooms of the
   // documents it moved. A setter for the reason above.

@@ -1,6 +1,7 @@
 export { DocumentAccess } from "./document-access.enum";
 export { DocumentEditedWithin } from "./document-edited-within.enum";
 export { DocumentExportErrorCode } from "./document-export-error-code.enum";
+export { DocumentExportScope } from "./document-export-scope.enum";
 export { DocumentExportFormat } from "./document-export-format.enum";
 export { DocumentErrorMessage } from "./document-error-message.enum";
 export { DocumentListScope } from "./document-list-scope.enum";

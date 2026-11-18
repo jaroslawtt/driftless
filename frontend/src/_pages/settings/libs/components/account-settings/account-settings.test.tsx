@@ -658,4 +658,42 @@ describe("Email", () => {
     ).toBeVisible();
     expect(accountEmailChangeAction).not.toHaveBeenCalled();
   });
+
+  it("has an Export all documents section whose dialog downloads the account's documents", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      renderSettings();
+
+      expect(
+        screen.getByRole("heading", { name: "Export all documents" }),
+      ).toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Export all documents…" }),
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Export documents",
+      });
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        "/api/documents/export?scope=account&format=markdown&preflight=1",
+      );
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

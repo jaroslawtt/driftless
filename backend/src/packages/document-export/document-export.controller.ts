@@ -1,31 +1,27 @@
 import {
   DocumentErrorMessage,
-  DocumentExportErrorCode,
   DocumentExportFormat,
   DocumentsApiPath,
   documentExportQueryValidationSchema,
+  documentExportSetQueryValidationSchema,
 } from "@shared/index";
-import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { type DocumentExportService } from "./document-export.service";
-import { DocumentExportInTrashError } from "./libs/exceptions/exceptions";
+import { toDocumentExportHttpError } from "./libs/helpers/helpers";
 import { HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { getContentDisposition } from "~/libs/helpers/helpers";
-import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
 import { type SessionPlugin } from "~/libs/plugins/plugins";
-import { DocumentNotFoundError } from "~/packages/documents/documents";
+import { toSpaceHttpError } from "~/packages/spaces/spaces";
 
 type Constructor = {
-  documentExportService: Pick<DocumentExportService, "exportDocument">;
+  documentExportService: Pick<
+    DocumentExportService,
+    "exportDocument" | "exportSet"
+  >;
   sessionPlugin: SessionPlugin;
 };
-
-const RATE_LIMITED_MESSAGE = "Too many exports. Try again shortly.";
-
-const IN_TRASH_MESSAGE =
-  "The document is in Trash. Restore it first, or export all documents.";
 
 const notFound = (cause?: unknown): HttpError => {
   return new HttpError({
@@ -38,38 +34,34 @@ const notFound = (cause?: unknown): HttpError => {
 // A malformed id is the same 404 as a missing one.
 const documentIdSchema = z.guid();
 
-// The service's domain errors as ADR-0025's answers: no access, a stranger's
-// and a missing document are one 404, the owner's document in Trash is a
-// 409 with a `code` (HttpError answers `{ message }` only, so the code goes
-// through Hono's HTTPException), a spent limiter is a 429 with Retry-After.
-const toHttpError = (error: unknown): unknown => {
-  if (error instanceof DocumentNotFoundError) {
-    return notFound(error);
+// The idle timeout of Bun (10 seconds) ends a connection that is silent, and
+// a client reading a large archive slowly is silent for the server's side;
+// a set export lifts it for its own request (ADR-0025, decision 6). Tests
+// call the application with no server, and there is nothing to lift.
+const liftIdleTimeout = (context: Context): void => {
+  const server: unknown = context.env;
+
+  if (
+    typeof server === "object" &&
+    server !== null &&
+    "timeout" in server &&
+    typeof server.timeout === "function"
+  ) {
+    server.timeout(context.req.raw, 0);
+  }
+};
+
+// The query of a request, a repeated key as 422 as an unknown one is.
+const readQuery = (context: Context): Record<string, string> | null => {
+  const query = context.req.queries();
+
+  if (Object.values(query).some((values) => values.length > 1)) {
+    return null;
   }
 
-  if (error instanceof DocumentExportInTrashError) {
-    return new HTTPException(HttpCode.CONFLICT, {
-      cause: error,
-      res: Response.json(
-        {
-          code: DocumentExportErrorCode.DOCUMENT_IN_TRASH,
-          message: IN_TRASH_MESSAGE,
-        },
-        { status: HttpCode.CONFLICT },
-      ),
-    });
-  }
-
-  if (error instanceof RateLimitedError) {
-    return new HttpError({
-      cause: error,
-      headers: { "Retry-After": String(error.retryAfterSeconds) },
-      message: RATE_LIMITED_MESSAGE,
-      status: HttpCode.TOO_MANY_REQUESTS,
-    });
-  }
-
-  return error;
+  return Object.fromEntries(
+    Object.entries(query).map(([key, values]) => [key, values[0] ?? ""]),
+  );
 };
 
 // GET /documents/:id/export (ADR-0025, decisions 7 to 9): any reader of the
@@ -79,6 +71,58 @@ class DocumentExportController {
   public routes = new Hono();
 
   public constructor({ documentExportService, sessionPlugin }: Constructor) {
+    // Before `/:id` of the documents controller, which this controller is
+    // mounted ahead of: `export` is no id.
+    this.routes.get(DocumentsApiPath.EXPORT, sessionPlugin, async (context) => {
+      const query = readQuery(context);
+      const result = documentExportSetQueryValidationSchema.safeParse(query);
+
+      if (query === null || !result.success) {
+        return context.json(
+          { message: DocumentErrorMessage.INVALID_EXPORT_QUERY },
+          HttpCode.UNPROCESSABLE_ENTITY,
+        );
+      }
+
+      const isPreflight = result.data.preflight === "1";
+
+      if (!isPreflight) {
+        liftIdleTimeout(context);
+      }
+
+      const outcome = await documentExportService
+        .exportSet({
+          format: result.data.format,
+          ids: "ids" in result.data ? result.data.ids : undefined,
+          isPreflight,
+          scope: result.data.scope,
+          signal: context.req.raw.signal,
+          spaceId: "space" in result.data ? result.data.space : undefined,
+          userId: context.get("user").id,
+        })
+        .catch((error: unknown) => {
+          throw toSpaceHttpError(toDocumentExportHttpError(error));
+        });
+
+      if (outcome.type === "preflight") {
+        return context.body(null, HttpCode.NO_CONTENT, {
+          "Cache-Control": "private, no-store",
+        });
+      }
+
+      return new Response(outcome.body, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "Content-Disposition": getContentDisposition({
+            isInline: false,
+            name: outcome.fileName,
+          }),
+          "Content-Type": outcome.contentType,
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    });
+
     this.routes.get(
       DocumentsApiPath.$ID_EXPORT,
       sessionPlugin,
@@ -115,7 +159,7 @@ class DocumentExportController {
             userId: context.get("user").id,
           })
           .catch((error: unknown) => {
-            throw toHttpError(error);
+            throw toDocumentExportHttpError(error);
           });
 
         if (outcome.type === "preflight") {

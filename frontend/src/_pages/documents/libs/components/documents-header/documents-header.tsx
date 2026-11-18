@@ -16,6 +16,7 @@ import { DocumentsFilter } from "../documents-filter/documents-filter";
 import { DocumentsSearchChip } from "../documents-search-chip/documents-search-chip";
 import { DocumentsSortMenu } from "../documents-sort-menu/documents-sort-menu";
 import { DocumentsViewSwitch } from "../documents-view-switch/documents-view-switch";
+import { SpaceExportButton } from "../space-export-button/space-export-button";
 import { SpaceShareButton } from "../space-share-button/space-share-button";
 import { cn, getSpacePath } from "~/libs/helpers/helpers";
 
@@ -106,6 +107,12 @@ const DocumentsHeader: FC<Properties> = ({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {place !== null && (
+          <SpaceExportButton
+            space={place.space}
+            className={TOOL_BUTTON_CLASS}
+          />
+        )}
         {place?.space.access === "owner" && (
           <SpaceShareButton space={place.space} className={TOOL_BUTTON_CLASS} />
         )}

@@ -19,6 +19,7 @@ import { z } from "zod";
 import { DocumentExportController } from "./document-export.controller";
 import { DocumentExportRepository } from "./document-export.repository";
 import { DocumentExportService } from "./document-export.service";
+import { ConcurrencyLimiter } from "~/libs/packages/concurrency-limiter/concurrency-limiter";
 import { database } from "~/libs/packages/database/database";
 import { RateLimiter } from "~/libs/packages/rate-limiter/rate-limiter";
 import { serverApp } from "~/libs/packages/server-application/server-application";
@@ -30,6 +31,7 @@ import { attachmentStorage } from "~/packages/document-attachments/document-atta
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
 import { documentService } from "~/packages/documents/documents";
+import { SpaceRepository } from "~/packages/spaces/space.repository";
 import { userModel } from "~/packages/users/user.model";
 
 // Export of one document (ADR-0025, decisions 4 and 7 to 9; ticket
@@ -222,6 +224,31 @@ const setup = async (): Promise<Setup> => {
   return { documentId, owner, editor, viewer, stranger };
 };
 
+// Dependencies only the set export uses; the single-document tests do not
+// touch them.
+const setDependencies = (): {
+  concurrency: ConcurrencyLimiter;
+  setLimiter: RateLimiter;
+  spaceRepository: SpaceRepository;
+} => ({
+  concurrency: new ConcurrencyLimiter({ perKey: 1, perProcess: 4 }),
+  setLimiter: new RateLimiter({ limit: 10, windowMs: 3_600_000 }),
+  spaceRepository: new SpaceRepository(database.client),
+});
+
+// A repository whose every read fails: a test that must refuse before any
+// read passes it.
+const forbidden = async (): Promise<never> => {
+  throw new Error("the repository was read");
+};
+const forbiddenRepository = {
+  findAttachments: forbidden,
+  findContents: forbidden,
+  findOwned: forbidden,
+  findReadable: forbidden,
+  findReadableInSpace: forbidden,
+};
+
 // The real controller and service on a limiter whose clock the test holds, so
 // "60 a minute" does not depend on how long the run takes.
 const withFrozenLimiter = (): {
@@ -237,6 +264,7 @@ const withFrozenLimiter = (): {
       windowMs: 60_000,
     }),
     repository: new DocumentExportRepository(database.client),
+    ...setDependencies(),
     storage: attachmentStorage,
   });
   const empty = { routes: new Hono() };
@@ -579,6 +607,7 @@ describe("DocumentExportService", () => {
     const attachmentId = crypto.randomUUID();
     const service = new DocumentExportService({
       documentService: {
+        findLive: () => null,
         find: async () =>
           ({
             id: documentId,
@@ -601,11 +630,14 @@ describe("DocumentExportService", () => {
           }) as never,
       },
       limiter: new RateLimiter({ limit: 5, windowMs: 60_000 }),
+      ...setDependencies(),
       repository: {
+        ...forbiddenRepository,
         findAttachments: async () => [
           {
             id: attachmentId,
             name: "secret-name.txt",
+            sizeBytes: 1,
             storageKey: crypto.randomUUID(),
           },
         ],

@@ -1172,4 +1172,4 @@ class DocumentRepository implements Pick<
   }
 }
 
-export { DocumentRepository };
+export { DocumentRepository, readableBy };

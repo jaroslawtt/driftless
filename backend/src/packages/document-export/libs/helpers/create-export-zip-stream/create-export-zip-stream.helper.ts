@@ -1,19 +1,33 @@
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
-import { type ExportZipEntry } from "../../types/types";
+import { type ExportZipSource } from "../../types/types";
+
+type ExportZipStreamOptions = {
+  onClose?: () => void;
+  onError?: (error: unknown) => void;
+};
 
 const encoder = new TextEncoder();
 
 // A zip written as a stream, one step per `pull` (ADR-0025, decision 6):
 // texts are deflated, streams copied without compression. fflate writes no
-// zip64, so the archive must stay under 4 GiB and 65 535 entries; one
-// document is far below both (200 MiB of attachments at most). A failing
-// entry errors the stream: the client gets a broken download, never a
-// complete-looking archive without its central directory.
+// zip64, so the archive must stay under 4 GiB and 65 535 entries: a set
+// source keeps to its limits (`createExportSetSource`), one document is far
+// below both (200 MiB of attachments at most). A failing entry errors the
+// stream: the client gets a broken download, never a complete-looking
+// archive without its central directory. `onClose` runs once, when the
+// stream ends, fails or is cancelled by the client.
 const createExportZipStream = (
-  entries: readonly ExportZipEntry[],
-  onError?: (error: unknown) => void,
+  source: ExportZipSource,
+  { onClose, onError }: ExportZipStreamOptions = {},
 ): ReadableStream<Uint8Array> => {
-  const queue = [...entries];
+  let isClosed = false;
+
+  const close = (): void => {
+    if (!isClosed) {
+      isClosed = true;
+      onClose?.();
+    }
+  };
   let zip: Zip | null = null;
   // Chunks the zip has emitted; a pull that emitted none must go on, since a
   // stream calls `pull` again only after it enqueued something.
@@ -33,12 +47,7 @@ const createExportZipStream = (
   const cancelRest = async (): Promise<void> => {
     await current?.reader.cancel().catch(() => undefined);
     current = null;
-
-    for (const entry of queue.splice(0)) {
-      if (entry.type === "stream") {
-        await entry.stream.cancel().catch(() => undefined);
-      }
-    }
+    await source.cancel?.().catch(() => undefined);
   };
 
   // Writes the next piece: a chunk of the open stream, a whole text, the
@@ -62,9 +71,9 @@ const createExportZipStream = (
       return;
     }
 
-    const entry = queue.shift();
+    const entry = await source.next();
 
-    if (entry === undefined) {
+    if (entry === null) {
       isEnded = true;
       zip.end();
 
@@ -100,6 +109,7 @@ const createExportZipStream = (
 
         if (final) {
           controller.close();
+          close();
         }
       });
     },
@@ -115,11 +125,16 @@ const createExportZipStream = (
         await cancelRest();
         zip?.terminate();
         controller.error(error);
+        close();
       }
     },
     async cancel() {
-      await cancelRest();
-      zip?.terminate();
+      try {
+        await cancelRest();
+        zip?.terminate();
+      } finally {
+        close();
+      }
     },
   });
 };

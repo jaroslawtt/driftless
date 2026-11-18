@@ -506,4 +506,37 @@ describe("SpacesNav", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("the owner's menu has Export…, which opens the export dialog of that space", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      renderNav();
+      await choose("More options for Plans", "Export…");
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Export documents",
+      });
+
+      expect(dialog).toHaveTextContent("Plans");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        `/api/documents/export?scope=space&format=markdown&space=${PLANS.id}&preflight=1`,
+      );
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
 });

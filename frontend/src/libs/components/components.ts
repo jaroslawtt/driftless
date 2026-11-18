@@ -1,6 +1,10 @@
 export { AppSidebar } from "./app-sidebar/app-sidebar";
 export { CollaboratorAvatars } from "./collaborator-avatars/collaborator-avatars";
 export { DisabledLink } from "./disabled-link/disabled-link";
+export {
+  ExportDocumentsDialog,
+  type ExportRequest,
+} from "./export-documents-dialog/export-documents-dialog";
 export { Icon, type IconName } from "./icon/icon";
 export { MoveDocumentsDialog } from "./move-documents-dialog/move-documents-dialog";
 export { NotificationsBell } from "./notifications-bell/notifications-bell";
