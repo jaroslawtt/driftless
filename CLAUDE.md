@@ -1511,6 +1511,70 @@ cases of `document-export-bridge.test.ts`, `export-documents-dialog.test.tsx`,
 `documents.test.tsx`, `spaces-nav.test.tsx`, `account-settings.test.tsx` and
 `delete-account-section.test.tsx`.
 
+Import parsing (ADR-0025, decisions 2, 5, 12 and 14; ticket export-import/05;
+`frontend/src/_pages/documents/libs/import-document/`, no migration, no request,
+no UI: the dialog is ticket 06). `parseImportFile({ fileName, text, assets?,
+baseDirectory?, limits? })` turns the text of one `.md`, `.markdown`, `.html`
+or `.htm` file (by the name's extension) into an `ImportResult`: `{ status:
+"ok", state, title, document, attachments, report }` or `{ status: "refused",
+reason, message, report }`. **It is loaded only with `import()`** by the import
+dialog (nothing in `/` or `/documents/[id]` imports it; the dependencies
+`mdast-util-from-markdown` 2.1.0, `mdast-util-gfm` 3.1.0,
+`micromark-extension-gfm` 3.0.0, `mdast-util-to-hast` 13.2.2 and
+`hast-util-to-html` 9.0.7 are pinned exactly in `frontend/package.json`;
+`pnpm-workspace.yaml` lists `hast-util-to-html@9.0.7` in
+`minimumReleaseAgeExclude`). The chain: Markdown → mdast (GFM) → hast → HTML
+text (`markdownToHtml`: `allowDangerousHtml` off, so raw HTML is never read;
+the `html` nodes are counted) → `DOMParser` (nothing runs, nothing loads) →
+**the DOM pass** (`prepareImportDom`) → the editor's own parse rules over that
+DOM (`htmlToJson`: ProseMirror's `DOMParser` on `getSchema(getDocumentExtensions(""))`,
+what `generateJSON` does, since `@tiptap/html` is not a dependency) → the
+assembly (`buildImportedDocument`, after `buildDocumentCopy`). **The DOM pass**
+exists because the editor's rules do not read `<img>`, a GFM checkbox or an
+alert: scripts, styles and media elements are removed; each
+`div[data-attachment-id]` of Driftless's own export becomes a placeholder
+(bytes found in `assets` by the path of its `<img>`/`<a>` or by an
+`assets/<attachmentId>-…` name) or the paragraph "Image not imported: <name>" /
+"File not imported: <name>"; each `<img>` is a placeholder with an entry (a
+`data:` PNG, JPEG, GIF or WebP with its decoded bytes; a relative path with the
+bytes from `assets` or none), a link through `getLinkHref` (an `http:` /
+`https:` / `//` address: never requested, `Image`/`fetch` are never called) or
+"Image not imported" (an unsupported scheme, other data types such as SVG, an
+empty `src`); a block is never inside a paragraph, so a stub takes the place of
+a paragraph that held only the picture and follows it otherwise; `h4`-`h6` →
+`h3`; a leading checkbox in an `li` → `ul[data-type=taskList]` /
+`li[data-type=taskItem][data-checked]`; a `blockquote` whose first line is
+`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]` (→ `info`) or `[!WARNING]`, `[!CAUTION]`
+(→ `warning`), any case, becomes `aside[data-type=callout]` with the marker
+cut (an empty one gets an empty paragraph); an `a` keeps only an address with a
+scheme that `getLinkHref` accepts, otherwise its text stays and the link is
+counted (a relative link has no page to point at). **The assembly**:
+`repairDocumentContent`, `documentContentValidationSchema`,
+`sanitizeDocumentContent`, then the file's title: the text starts with a
+non-empty heading (the title), else a level-1 heading with the file name
+without its extension is put first (only the first block counts: a heading
+further down would be the stored title but not the editor's first line); the
+placeholders are filled with their final text and their place recorded; a new
+`Y.Doc` from the JSON (`documentContentToYXmlFragment`), `checkYjsDocument`,
+`documentCreateValidationSchema`. **Over 1 MiB of JSON
+(`CONTENT_MAX_BYTES`) or 1.5 MiB of base64 state (`STATE_MAX_LENGTH`) the whole
+file is refused** with "This file is too large for one document" and nothing is
+cut or returned; any other failure of the schema or the checks is "This file
+can't be imported as a document". **Placeholders**: each `ImportAttachment`
+(`kind`, `name`, `alt`, `bytes` or null, `contentType`, `path`) holds
+`placeholder`, the `Y.XmlElement` of its paragraph in the result's
+`Y.XmlFragment`, found by position in the final JSON (ticket 08 finds it by
+identity, not text), and the paragraph reads "Image not imported: <name>" from
+the start (decision 5: if the replacement never happens, it is still true). No
+`attachmentId` of the file ever reaches the new document. The caller owns
+`document` and destroys it. **The report** (`ImportReport`: counts and `lines`,
+a line only for an event that happened): "N heading(s) became level 3", "N web
+image(s) became links", "N image(s) not imported" and "N file(s) not imported"
+(including entries with no bytes), "N HTML fragment(s) weren't imported" (Markdown
+only), "N link(s) with an unsupported address became text", "N unsupported
+block(s) became paragraphs" (`details`, `dl`, `figure`, `form`, `fieldset`,
+media). Tests: `import-document.test.ts` (jsdom).
+
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
