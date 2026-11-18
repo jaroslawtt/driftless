@@ -93,13 +93,19 @@ DOCX — главный путь из Word и Google Docs (спека, разв�
 ## Критерии приёмки
 
 - [ ] Импорт `.docx` и `.zip` создаёт документы через диалог тикета 06 (тесты).
+  - evidence: test-run pass · `pnpm exec vitest run import-documents-dialog.test.tsx` exit 0 · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
 - [ ] Картинки DOCX и zip попадают в список байтов; до тикета 08 названы «Image not imported»
       в документе и итоге (тест).
+  - evidence: test-run pass · `pnpm test` exit 0 (import-docx, import-archive, dialog tests) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
 - [ ] Zip-бомба, `../` в имени и превышение числа записей отклоняются до записи (тесты).
+  - evidence: test-run pass · `pnpm test` exit 0 (import-archive refusals, dialog unsafe path and 101 documents) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
 - [ ] `mammoth` грузится только диалогом импорта (тест или вывод
       `pnpm --filter @driftless/frontend build` в результате).
+  - evidence: test-run pass · `pnpm --filter @driftless/frontend build` exit 0, mammoth chunk in no first load · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
 - [ ] Снимок итога импорта `.docx` и `.zip` с потерями DOCX в строке «created with changes».
+  - evidence: screenshot pass · `07-screenshots/import-docx-zip.png` · mac dev · d8484f09b85736e492677d17e4a0b0bc4ee09b8f · scrub: 2026-11-19
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` описывает DOCX и zip.
+  - evidence: test-run pass · `gate fast` exit 0 (lint, typecheck, test) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
 
 ## Вне тикета
 
@@ -109,4 +115,16 @@ DOCX — главный путь из Word и Google Docs (спека, разв�
 
 ## Результат
 
-_Заполняет реализатор._
+Диалог импорта принимает ещё `.docx` и `.zip`. DOCX: `parseDocxFile` (`import-document/parse-docx-file.ts`) судит DOCX как zip по каталогу (число записей, пути, объявленные размеры, отношение), затем `mammoth` 1.13.0 даёт HTML с картинками `data:`, который идёт тем же разбором, что файл `.html` (проход по DOM тикета 05 кладёт байты картинок в список, в тексте «Image not imported: <имя>»). `mammoth` грузится только `import("mammoth")` внутри `parseDocxFile`, до которого диалог добирается только через `import()`. Потери DOCX (`getDocxLosses`, читает несколько XML-частей через `fflate`) называются в строке «created with changes» только если они есть в файле: шрифты и цвета текста, колонтитулы, примечания рецензента, исправления. Zip: `readImportArchive` читает `fflate` 0.8.3 `unzipSync` в два прохода (каталог с `filter`, всегда `false`; затем распаковка выбранных записей); отказ всего архива: нечитаемый, метод не 0 и не 8, небезопасный путь («This archive has an unsafe path», до документов), больше 500 записей, объявлено больше 250 MiB или отношение больше 100 (для записи от 1 MiB тоже), запись больше своего предела (5 MiB текст, `IMAGE_MAX_BYTES`, `FILE_MAX_BYTES` под `assets/`), нет ни одного `.md`/`.html`. Папки, `__MACOSX/`, `.DS_Store` молча пропускаются; прочие файлы считаются в «N files in the archive were skipped». Один документ на файл `.md`/`.markdown`/`.html`/`.htm` любой вложенности; предел прогона `ImportLimit.DOCUMENTS_MAX` = 100 на файлы выбора и архивов вместе. `draftId` теперь по ключу «файл + путь», повтор («Try again») отправляет только упавшие. `.docx` > 25 MiB и `.zip` > 200 MiB — отказ до чтения. `CLAUDE.md`: абзац «Importing DOCX and zip».
+
+`mammoth` и чанки (`pnpm --filter @driftless/frontend build`, код 0): чанк с `mammoth` `static/chunks/348281fysixwk.js`, 379 572 байта; в `.next/diagnostics/route-bundle-stats.json` его нет в первой загрузке `/`, `/documents/[id]` и `/documents/new`; в первой загрузке `/` есть только 12 КБ чанк с картой ленивых загрузок диалога (он не тянет `mammoth`). Тест `import-docx.test.ts` держит: `mammoth` называет один исходный файл, через `import()`, а диалог берёт разбор только через `import()`.
+
+Снимок: `07-screenshots/import-docx-zip.png` — `report.docx` (шрифты и цвета, колонтитулы, примечания, «1 image not imported»), `notes.zip` («1 file in the archive was skipped», три документа, одна картинка без замены) и `unsafe.zip` («not created: This archive has an unsafe path»). Снят на dev-сервере (порты 3100/3101 были заняты чужими процессами, взяты 3110/3111; свои процессы остановлены) в базе `driftless_test`, аккаунт `e2e-import07-…@example.com`.
+
+Проверки: `pnpm lint`, `pnpm typecheck`, `pnpm test` — коды выхода 0 (vitest 3071, bun 920 тестов).
+
+Заметки: образцы DOCX собираются в тесте (`libs/test-helpers/build-docx.helper.ts`), готовых файлов Word нет, поэтому разбор настоящего Word-документа (сложные стили, нумерация) не проверялся. Зашифрованный zip отдельно не тестировался: он приходит ошибкой распаковки и отказывает архив целиком. У `vitest` в рабочем дереве внутри `.claude/worktrees/` фильтр по пути к файлу ничего не находит (исключение `.claude/worktrees/**` совпадает с абсолютным путём), полный `pnpm test` идёт нормально.
+
+### Раунд доработки 1
+
+Верификатор показал: `.docx`, где `word/document.xml` объявлен в 1000 B, а поток разжимается в 300 MiB, раздувал RSS на 313 МБ, потому что `mammoth` (jszip) разжимает по настоящему потоку, а не по объявленному размеру. Теперь `parseDocxFile` после проверки каталога распаковывает все части `fflate` `unzipSync` (буфер вывода равен объявленному размеру, обман обрезается) и пересобирает их `zipSync` без сжатия (`repackBounded`); `mammoth` получает только эти байты. Обрезанный XML не разбирается, файл отказывается; обрезанная картинка теряется. Тест `import-docx.test.ts` («bounds what mammoth unpacks»): подменённый `mammoth` записывает вход, тест проверяет, что все части хранятся (метод 0), а ложная часть имеет объявленный размер, и что файл отказан; краснеет без пересборки. Заодно закрыты пробелы мутантов: предел картинки по виду (`import-archive.test.ts`), вторая распаковка только выбранных записей, общий предел 250 MiB при отношении 1, и `used >= DOCUMENTS_MAX` в диалоге (`import-documents-dialog.test.tsx`); каждый тест краснеет на своём мутанте. `CLAUDE.md` (абзац «Importing DOCX and zip») обновлён.

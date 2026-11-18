@@ -1,6 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { type FC, useId, useRef, useState } from "react";
+import { ImportLimit } from "../../import-document/libs/constants/import-limit.constant";
+import { type ImportResult } from "../../import-document/libs/types/types";
 import {
   Button,
   Dialog,
@@ -19,9 +21,38 @@ import {
 import { documentsMoveAction } from "~/packages/spaces/spaces";
 
 const IMPORT_FILES_MAX = 20;
-const IMPORT_FILE_BYTES_MAX = 5 * 1024 * 1024;
-const FILE_PATTERN = /\.(?:md|markdown|html?)$/i;
-const ACCEPT = ".md,.markdown,.html,.htm";
+const TEXT_PATTERN = /\.(?:md|markdown|html?)$/i;
+const DOCX_PATTERN = /\.docx$/i;
+const ZIP_PATTERN = /\.zip$/i;
+const ACCEPT = ".md,.markdown,.html,.htm,.docx,.zip";
+const MIB = 1024 * 1024;
+
+type FileKind = "docx" | "text" | "zip";
+
+// The size a file may have before it is read (spec, "Limits before parsing").
+const FILE_BYTES_MAX = {
+  docx: ImportLimit.DOCX_MAX_BYTES,
+  text: ImportLimit.DOCUMENT_FILE_MAX_BYTES,
+  zip: ImportLimit.ZIP_MAX_BYTES,
+} satisfies Record<FileKind, number>;
+const FILE_BYTES_MAX_LABEL = {
+  docx: `${String(ImportLimit.DOCX_MAX_BYTES / MIB)} MiB`,
+  text: `${String(ImportLimit.DOCUMENT_FILE_MAX_BYTES / MIB)} MiB`,
+  zip: `${String(ImportLimit.ZIP_MAX_BYTES / MIB)} MiB`,
+} satisfies Record<FileKind, string>;
+const LIMIT_MESSAGE = `up to ${String(ImportLimit.DOCUMENTS_MAX)} documents can be imported at a time`;
+
+const getFileKind = (name: string): FileKind | null => {
+  if (TEXT_PATTERN.test(name)) {
+    return "text";
+  }
+
+  if (DOCX_PATTERN.test(name)) {
+    return "docx";
+  }
+
+  return ZIP_PATTERN.test(name) ? "zip" : null;
+};
 
 const SESSION_CHANGED_MESSAGE =
   "You're signed in as another user now. Reload the page and try again.";
@@ -37,6 +68,16 @@ type Row = {
   text: string;
   tone: "created" | "failed";
 };
+
+// One document to make: a file, or a text file inside a zip. `load` parses it
+// afresh (a retry needs a new Y.Doc, the earlier one was destroyed).
+type Loaded = {
+  // What a DOCX holds that is not kept (see getDocxLosses).
+  losses: string[];
+  result: ImportResult;
+};
+
+type Item = { key: string; load: () => Promise<Loaded>; name: string };
 
 type Target = { spaceId: string; folderId: string | null };
 
@@ -84,7 +125,7 @@ const getFailure = (
 };
 
 // The "Import…" dialog (ADR-0025, decisions 5, 11, 12 and 15): up to 20
-// Markdown or HTML files, each a new document made one after another through
+// Markdown, HTML, DOCX or zip files, each a new document made one after another through
 // POST /documents with a draft id of its own (a retry of a lost answer sends
 // the same one, so it never makes a second document). The parser is loaded
 // with import() only when a run starts, so no page imports it statically.
@@ -102,7 +143,8 @@ const ImportDocumentsDialog: FC<Properties> = ({
   const [rows, setRows] = useState<readonly Row[]>([]);
   const [error, setError] = useState<null | string>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const draftIds = useRef(new Map<File, string>());
+  const draftIds = useRef(new Map<string, string>());
+  const itemsRef = useRef(new Map<string, Item>());
   const running = useRef(false);
   const created = useRef(false);
 
@@ -114,50 +156,43 @@ const ImportDocumentsDialog: FC<Properties> = ({
     onOpenChange(false);
   };
 
-  const importFile = async (
-    file: File,
-    index: number,
+  const createItem = async (
+    item: Item,
   ): Promise<
     { type: "row"; row: Row } | { type: "session-changed"; row: Row }
   > => {
-    const key = `${String(index)}:${file.name}`;
     const failed = (
       text: string,
       canRetry = false,
     ): { type: "row"; row: Row } => ({
       type: "row",
-      row: { canRetry, key, name: file.name, text, tone: "failed" },
+      row: {
+        canRetry,
+        key: item.key,
+        name: item.name,
+        text,
+        tone: "failed",
+      },
     });
-
-    if (!FILE_PATTERN.test(file.name)) {
-      return failed(
-        "not created: only .md, .markdown, .html and .htm files can be imported",
-      );
-    }
-
-    if (file.size > IMPORT_FILE_BYTES_MAX) {
-      return failed("not created: this file is larger than 5 MiB");
-    }
-
-    let text: string;
+    let loaded: Loaded;
 
     try {
-      text = await file.text();
+      loaded = await item.load();
     } catch {
       return failed("not created: the file couldn't be read");
     }
 
-    const { getImportReport, parseImportFile } =
+    const { getImportReport } =
       await import("../../import-document/import-document");
-    const parsed = parseImportFile({ fileName: file.name, text });
+    const { losses, result: parsed } = loaded;
 
     if (parsed.status === "refused") {
       return failed(`not created: ${parsed.message}`);
     }
 
-    const draftId = draftIds.current.get(file) ?? crypto.randomUUID();
+    const draftId = draftIds.current.get(item.key) ?? crypto.randomUUID();
 
-    draftIds.current.set(file, draftId);
+    draftIds.current.set(item.key, draftId);
 
     let result: DocumentCreateActionResult;
 
@@ -176,8 +211,8 @@ const ImportDocumentsDialog: FC<Properties> = ({
       const failure = getFailure(result);
       const row: Row = {
         canRetry: failure.canRetry,
-        key,
-        name: file.name,
+        key: item.key,
+        name: item.name,
         text: `not created: ${failure.text}`,
         tone: "failed",
       };
@@ -194,9 +229,10 @@ const ImportDocumentsDialog: FC<Properties> = ({
     // each is counted in the summary too.
     const withBytes = (kind: "file" | "image"): number =>
       parsed.attachments.filter(
-        (item) => item.kind === kind && item.bytes !== null,
+        (entry) => entry.kind === kind && entry.bytes !== null,
       ).length;
     const changes = [
+      ...losses,
       ...getImportReport({
         ...parsed.report,
         filesNotImported: parsed.report.filesNotImported + withBytes("file"),
@@ -221,8 +257,8 @@ const ImportDocumentsDialog: FC<Properties> = ({
       type: "row",
       row: {
         canRetry: false,
-        key,
-        name: file.name,
+        key: item.key,
+        name: item.name,
         text:
           changes.length === 0
             ? "created"
@@ -232,9 +268,142 @@ const ImportDocumentsDialog: FC<Properties> = ({
     };
   };
 
-  const run = async (queue: readonly File[]): Promise<void> => {
-    if (running.current || queue.length === 0) {
-      return;
+  // One chosen file as the documents it makes: a Markdown, HTML or DOCX file
+  // is one, a zip is one for each text file inside (ADR-0025, decisions 14 and
+  // 15). `used` counts the documents the run already holds, so the 100-document
+  // limit covers the chosen files and the archives together.
+  const expand = async (
+    file: File,
+    index: number,
+    used: number,
+  ): Promise<{ items: Item[]; rows: Row[] }> => {
+    const key = `${String(index)}:${file.name}`;
+    const failure = (text: string): { items: Item[]; rows: Row[] } => ({
+      items: [],
+      rows: [
+        {
+          canRetry: false,
+          key,
+          name: file.name,
+          text: `not created: ${text}`,
+          tone: "failed",
+        },
+      ],
+    });
+    const kind = getFileKind(file.name);
+
+    if (kind === null) {
+      return failure(
+        "only .md, .markdown, .html, .htm, .docx and .zip files can be imported",
+      );
+    }
+
+    if (file.size > FILE_BYTES_MAX[kind]) {
+      return failure(`this file is larger than ${FILE_BYTES_MAX_LABEL[kind]}`);
+    }
+
+    if (used >= ImportLimit.DOCUMENTS_MAX) {
+      return failure(LIMIT_MESSAGE);
+    }
+
+    const { parseDocxFile, parseImportFile, readImportArchive } =
+      await import("../../import-document/import-document");
+
+    if (kind === "text") {
+      return {
+        items: [
+          {
+            key,
+            name: file.name,
+            load: async () => ({
+              losses: [],
+              result: parseImportFile({
+                fileName: file.name,
+                text: await file.text(),
+              }),
+            }),
+          },
+        ],
+        rows: [],
+      };
+    }
+
+    let bytes: Uint8Array;
+
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return failure("the file couldn't be read");
+    }
+
+    if (kind === "docx") {
+      return {
+        items: [
+          {
+            key,
+            name: file.name,
+            load: () => parseDocxFile({ bytes, fileName: file.name }),
+          },
+        ],
+        rows: [],
+      };
+    }
+
+    const archive = readImportArchive(bytes);
+
+    if (archive.status === "refused") {
+      return failure(archive.message);
+    }
+
+    if (used + archive.documents.length > ImportLimit.DOCUMENTS_MAX) {
+      return failure(
+        used === 0
+          ? `This archive holds ${String(archive.documents.length)} documents; up to ${String(ImportLimit.DOCUMENTS_MAX)} can be imported at a time`
+          : `This archive holds ${String(archive.documents.length)} documents, and ${String(used)} others are already chosen; up to ${String(ImportLimit.DOCUMENTS_MAX)} can be imported at a time`,
+      );
+    }
+
+    const rows: Row[] = [];
+
+    if (archive.skipped > 0) {
+      rows.push({
+        canRetry: false,
+        key: `${key}:skipped`,
+        name: file.name,
+        text: `${String(archive.skipped)} ${archive.skipped === 1 ? "file" : "files"} in the archive ${archive.skipped === 1 ? "was" : "were"} skipped`,
+        tone: "created",
+      });
+    }
+
+    return {
+      items: archive.documents.map((entry) => ({
+        key: `${key}:${entry.path}`,
+        name: `${file.name} › ${entry.path}`,
+        load: () =>
+          Promise.resolve({
+            losses: [],
+            result: parseImportFile({
+              assets: archive.assets,
+              baseDirectory: entry.baseDirectory,
+              fileName: entry.fileName,
+              text: entry.text,
+            }),
+          }),
+      })),
+      rows,
+    };
+  };
+
+  const addRow = (row: Row): void => {
+    setRows((previous) => [
+      ...previous.filter((item) => item.key !== row.key),
+      row,
+    ]);
+  };
+
+  const start = (): boolean => {
+    if (running.current) {
+      return false;
     }
 
     running.current = true;
@@ -242,38 +411,10 @@ const ImportDocumentsDialog: FC<Properties> = ({
     setIsRunning(true);
     setError(null);
 
-    const indexOf = (file: File): number => files.indexOf(file);
+    return true;
+  };
 
-    setRows((previous) =>
-      previous.filter((row) => !queue.some((file) => row.name === file.name)),
-    );
-
-    let stopped = false;
-
-    for (const file of queue) {
-      let row: Row;
-
-      if (stopped) {
-        row = {
-          canRetry: false,
-          key: `${String(indexOf(file))}:${file.name}`,
-          name: file.name,
-          text: `not created: ${SESSION_CHANGED_MESSAGE}`,
-          tone: "failed",
-        };
-      } else {
-        const outcome = await importFile(file, indexOf(file));
-
-        row = outcome.row;
-        stopped = outcome.type === "session-changed";
-      }
-
-      setRows((previous) => [
-        ...previous.filter((item) => item.key !== row.key),
-        row,
-      ]);
-    }
-
+  const finish = (): void => {
     running.current = false;
     setIsRunning(false);
 
@@ -282,9 +423,93 @@ const ImportDocumentsDialog: FC<Properties> = ({
     }
   };
 
-  const retryable = files.filter((file) =>
-    rows.some((row) => row.canRetry && row.name === file.name),
-  );
+  // Documents are made one at a time. Once the session is another user's
+  // ("session-changed") the rest of the run is "not created".
+  const createAll = async (queue: readonly Item[]): Promise<boolean> => {
+    for (const [position, item] of queue.entries()) {
+      const outcome = await createItem(item);
+
+      addRow(outcome.row);
+
+      if (outcome.type === "session-changed") {
+        for (const rest of queue.slice(position + 1)) {
+          addRow({
+            canRetry: false,
+            key: rest.key,
+            name: rest.name,
+            text: `not created: ${SESSION_CHANGED_MESSAGE}`,
+            tone: "failed",
+          });
+        }
+
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  const run = async (queue: readonly File[]): Promise<void> => {
+    if (queue.length === 0 || !start()) {
+      return;
+    }
+
+    setRows([]);
+    itemsRef.current = new Map();
+
+    let used = 0;
+    let stopped = false;
+
+    for (const file of queue) {
+      const index = files.indexOf(file);
+
+      if (stopped) {
+        addRow({
+          canRetry: false,
+          key: `${String(index)}:${file.name}`,
+          name: file.name,
+          text: `not created: ${SESSION_CHANGED_MESSAGE}`,
+          tone: "failed",
+        });
+
+        continue;
+      }
+
+      const { items, rows: notes } = await expand(file, index, used);
+
+      used += items.length;
+
+      for (const note of notes) {
+        addRow(note);
+      }
+
+      for (const item of items) {
+        itemsRef.current.set(item.key, item);
+      }
+
+      stopped = await createAll(items);
+    }
+
+    finish();
+  };
+
+  const retry = async (): Promise<void> => {
+    const queue = [...itemsRef.current.values()].filter((item) =>
+      rows.some((row) => row.canRetry && row.key === item.key),
+    );
+
+    if (queue.length === 0 || !start()) {
+      return;
+    }
+
+    setRows((previous) =>
+      previous.filter((row) => !queue.some((item) => item.key === row.key)),
+    );
+    await createAll(queue);
+    finish();
+  };
+
+  const hasRetry = rows.some((row) => row.canRetry);
 
   return (
     <Dialog
@@ -312,15 +537,16 @@ const ImportDocumentsDialog: FC<Properties> = ({
           <DialogTitle>Import documents</DialogTitle>
           <DialogDescription>
             {target === null
-              ? "Each Markdown or HTML file becomes a new document."
-              : `Each Markdown or HTML file becomes a new document in ${target.name}.`}{" "}
+              ? "Each Markdown, HTML or Word file, and each text file in a zip, becomes a new document."
+              : `Each Markdown, HTML or Word file, and each text file in a zip, becomes a new document in ${target.name}.`}{" "}
             Pictures and files aren&apos;t imported: their names stay in the
             text.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-files`} className="text-[13px] font-medium">
-            Files (up to {IMPORT_FILES_MAX}, .md, .markdown, .html, .htm)
+            Files (up to {IMPORT_FILES_MAX}: .md, .markdown, .html, .htm, .docx,
+            .zip)
           </Label>
           <input
             id={`${id}-files`}
@@ -376,12 +602,12 @@ const ImportDocumentsDialog: FC<Properties> = ({
           >
             {rows.length > 0 && !isRunning ? "Done" : "Cancel"}
           </Button>
-          {retryable.length > 0 && !isRunning && (
+          {hasRetry && !isRunning && (
             <Button
               type="button"
               variant="outline"
               onClick={() => {
-                void run(retryable);
+                void retry();
               }}
             >
               Try again
