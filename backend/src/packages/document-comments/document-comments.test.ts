@@ -8,7 +8,7 @@ import {
   encodeCollaborationState,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentCommentThreadModel } from "./document-comment-thread.model";
@@ -21,11 +21,16 @@ import { documentMemberModel } from "~/packages/document-sharing/document-member
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { documentModel } from "~/packages/documents/document.model";
+import { notificationProducer } from "~/packages/notifications/notifications";
 import { userModel } from "~/packages/users/user.model";
 
 const ids: string[] = [];
 
 afterEach(async () => {
+  // A comment write tells the notification producer after its commit and does
+  // not wait for it; deleting the users while those writes run deadlocks.
+  await notificationProducer.settled();
+
   if (ids.length > 0) {
     await database.client
       .delete(userModel)
@@ -637,7 +642,12 @@ describe("document comments API", () => {
     const [resolved] = await database.client
       .select()
       .from(documentCommentThreadModel)
-      .where(eq(documentCommentThreadModel.quote, "hi"));
+      .where(
+        and(
+          eq(documentCommentThreadModel.documentId, documentId),
+          eq(documentCommentThreadModel.quote, "hi"),
+        ),
+      );
 
     await database.client
       .update(documentCommentThreadModel)
