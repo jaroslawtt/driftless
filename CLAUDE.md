@@ -1582,7 +1582,7 @@ the header of "All documents" (`tab` `all`) and of the screen of the user's
 **own** space or folder; a member of someone else's space has none, and Archive
 and Trash have none. The offline list draws it `aria-disabled` with `title`
 "Not available offline", as Search and Filter. The dialog takes up to 20 files
-(`.md`, `.markdown`, `.html`, `.htm`; `.docx` and `.zip` are ticket 07's): more
+(`.md`, `.markdown`, `.html`, `.htm`; `.docx` and `.zip`, "Importing DOCX and zip" below): more
 than 20 are refused before any is read, a file over 5 MiB or of another
 extension is "not created" without being read, and the rest go on. Files go
 **one at a time, in the order chosen**: `import()` of `parseImportFile` (the
@@ -1609,6 +1609,68 @@ click, Cancel and the close button are ignored) and the start button is
 is no local copy (ADR-0014) for an import: a file that is not created stays
 with the user. Tests: `import-documents-dialog.test.tsx` (real parser, fake
 actions), the header cases of `documents.test.tsx`, `offline-documents.test.tsx`.
+
+Importing DOCX and zip (ADR-0025, decisions 5, 11, 14 and 15; ticket
+export-import/07; `import-document/parse-docx-file.ts`,
+`libs/helpers/read-zip-catalogue.helper.ts`, `read-import-archive.helper.ts`,
+`get-docx-losses.helper.ts`, `libs/constants/import-limit.constant.ts`; no
+migration). The dialog also takes `.docx` and `.zip`. **DOCX**:
+`parseDocxFile({ bytes, fileName })` judges the DOCX as a zip first (the
+catalogue rules below), then `mammoth` 1.13.0 turns it into HTML with the
+pictures as `data:` addresses, and that HTML goes through `parseImportFile` as
+a `.html` file: the DOM pass of ticket 05 puts each picture's bytes in the list
+and the text says "Image not imported: <name>" (nothing uploads before ticket
+08). `mammoth` is loaded with `import("mammoth")` inside `parseDocxFile`, which
+the dialog itself reaches only through `import()`, so it sits in a lazy chunk
+(379 572 bytes) that no page's first load names (`pnpm --filter
+@driftless/frontend build`, `diagnostics/route-bundle-stats.json`;
+`import-docx.test.ts` holds that one source file names it, by `import()`). The
+browser build reads `{ arrayBuffer }`, the Node one (tests) `{ buffer }`, so
+both are passed where Node's `Buffer` exists. What a DOCX has that the import
+does not keep is told in the file's "created with changes" line, only for what
+the file really holds (`getDocxLosses`, a few XML parts read through fflate):
+"fonts and text colors weren't imported" (`w:rFonts`, a `w:color` that is not
+auto or black), "headers and footers weren't imported" (a header or footer part
+with text), "reviewer comments weren't imported" (`word/comments.xml` with a
+comment) and "tracked changes weren't kept (inserted text stayed, deleted text
+is gone)" (`w:ins`, `w:del`). **Zip**: `readImportArchive(bytes)` reads it with
+`fflate` 0.8.3 `unzipSync` **in two passes** (decision 15; no streaming
+`Unzip`): the first has a `filter` that always returns false and so unpacks
+nothing, it hands over the catalogue (name, `size`, `originalSize`, method),
+which is judged before one byte is unpacked; the second has a `filter` that
+names only the chosen entries, and fflate never unpacks more than an entry
+declares, so a liar cuts its own entry short. **Refused whole** (the file is
+"not created" with the reason, nothing is made): bytes fflate cannot read, a
+method other than stored or deflate and any unpacking error ("This archive
+can't be read"); a path with `..`, a leading `/`, a drive letter, a backslash
+or a NUL ("This archive has an unsafe path", checked on every entry, before
+any document); more than 500 entries; declared sizes over 250 MiB in all, a
+ratio of unpacked to packed over 100 (also for a single entry over 1 MiB); an
+entry over its size limit (a `.md`/`.html` 5 MiB, a picture
+`AttachmentLimit.IMAGE_MAX_BYTES`, any other file under `assets/`
+`FILE_MAX_BYTES`); no Markdown or HTML file at all. A `.docx` over 25 MiB and a
+`.zip` over 200 MiB are refused before they are read. Directories, `__MACOSX/`
+and `.DS_Store` are skipped silently. fflate gives no entry attributes, so a
+symbolic link is an ordinary file whose text is its target path: nothing is
+dereferenced and nothing is written to a disk (`import-archive.test.ts` holds
+it). Zip64 is read by fflate when an archive has it; import needs none.
+**Documents**: one for each `.md`, `.markdown`, `.html` and `.htm` at any depth
+(`foo.md` and `foo.html` are two), none for the folders (the documents land by
+decision 11), a `.docx` inside is not read; pictures and files under `assets/`
+are found by their normalized path, relative to the Markdown file's directory
+(a result outside the archive's root is "not found", "Image not imported"), and
+an export of Driftless's own (`div[data-attachment-id]`) gets its bytes from
+`assets/` of the same zip, the old `attachmentId` never reaching the new
+document. Other files are counted in one line of the summary, "N files in the
+archive were skipped". **The run**: a zip's documents are rows "<zip> › <path>";
+one run holds at most `ImportLimit.DOCUMENTS_MAX` = 100 documents, the chosen
+files and the archives' files together, and an archive that would pass it is
+refused whole ("This archive holds N documents; up to 100 can be imported at a
+time"); each document has its own `draftId` (keyed by file and path), so
+"Try again" repeats only the failed ones. Tests: `import-archive.test.ts`,
+`import-docx.test.ts` (a DOCX built in memory,
+`libs/test-helpers/build-docx.helper.ts`), the zip and DOCX cases of
+`import-documents-dialog.test.tsx`.
 
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
