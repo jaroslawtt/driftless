@@ -106,7 +106,9 @@ const RecentDocuments: FC<Properties> = ({
 
   return (
     <div className="flex flex-col gap-[26px]">
-      {isRecentShown && <RecentStrip documents={documents} owner={owner} />}
+      {isRecentShown && (
+        <RecentStrip tab={tab} documents={documents} owner={owner} />
+      )}
       {sections.map(({ id, heading, documents: sectionDocuments }, index) => (
         <section key={id} aria-labelledby={id}>
           <div className="flex items-baseline justify-between pb-2.5">
