@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -17,6 +18,7 @@ import {
 import { DocumentActionsProvider } from "../document-actions-provider/document-actions-provider";
 import { DocumentsColumnsProvider } from "../documents-columns-provider/documents-columns-provider";
 import { DocumentsTable } from "./documents-table";
+import { stubAvatarImages } from "~/libs/components/user-avatar/user-avatar.test-helpers";
 import { AvatarTone } from "~/libs/enums/enums";
 import { documentsTrashAction } from "~/packages/documents/documents";
 
@@ -63,6 +65,7 @@ const makeItems = (tab: DocumentsTab, hasSpace = false): DocumentListItem[] => {
     sharing:
       tab === "all" && index === 2
         ? {
+            ownerAvatar: null,
             ownerEmail: "ada@example.com",
             ownerFullName: "Ada Lovelace",
             role: "editor",
@@ -103,7 +106,7 @@ const renderTable = (
         <DocumentsTable
           tab={tab}
           documents={documents}
-          owner={{ initials: "GH", tone: AvatarTone.DARK }}
+          owner={{ initials: "GH", tone: AvatarTone.DARK, avatar: null }}
           query={query}
           page={1}
           newDocumentPath={NEW_DOCUMENT_PATH}
@@ -134,6 +137,7 @@ const getSorted = (): [string | null, string | null][] => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   document.cookie = "documents-hidden-columns=; Path=/; Max-Age=0";
 });
 
@@ -273,7 +277,7 @@ describe("DocumentsTable: сортировка по заголовку (document
           <DocumentsTable
             tab="all"
             documents={documents}
-            owner={{ initials: "GH", tone: AvatarTone.DARK }}
+            owner={{ initials: "GH", tone: AvatarTone.DARK, avatar: null }}
             query={query}
             page={page}
             newDocumentPath={NEW_DOCUMENT_PATH}
@@ -595,6 +599,7 @@ const makeItemsWithViewer = (): DocumentListItem[] => {
       ? {
           ...item,
           sharing: {
+            ownerAvatar: null,
             ownerEmail: "grace@example.com",
             ownerFullName: "Grace Hopper",
             role: "viewer" as const,
@@ -636,6 +641,42 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
     expect(cell).toHaveAccessibleName("You");
     expect(getAccessCell("Document 1")).toHaveAccessibleName("Owner");
     expect(getAccessCell("Document 1")).toHaveTextContent(/^Owner$/);
+  });
+
+  // ADR-0024, decision 10 (ticket account/08): the owner's picture by the
+  // id and version of the list; the initials until it loads.
+  it("чужая строка с аватаром владельца: в Owner его картинка по адресу с ?v=", async () => {
+    stubAvatarImages("load");
+
+    const ownerId = "00000000-0000-4000-8000-0000000000f1";
+    const documents = makeItems("all").map((item) =>
+      item.sharing === null
+        ? item
+        : {
+            ...item,
+            sharing: {
+              ...item.sharing,
+              ownerAvatar: { userId: ownerId, version: 12 },
+            },
+          },
+    );
+
+    renderTable("all", {}, ["created"], documents);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const cell = getOwnerCell("Document 2");
+
+    expect(cell.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/users/${ownerId}/avatar?v=12`,
+    );
+    expect(within(cell).queryByText("AL")).toBeNull();
+    expect(cell).toHaveAccessibleName("Ada Lovelace, ada@example.com");
+    // The user's own row has no avatar here: the initials, no picture.
+    expect(getOwnerCell("Document 1").querySelector("img")).toBeNull();
   });
 
   it("чужая строка (editor): Owner — аватар и имя владельца, без email на экране; Access — «Can edit»", () => {
@@ -700,6 +741,7 @@ describe("DocumentsTable: колонки Owner и Access, бейдж Shared (ADR
           id: "00000000-0000-4000-8000-0000000000a2",
           title: "From the second Ada",
           sharing: {
+            ownerAvatar: null,
             ownerEmail: "ada.other@example.com",
             ownerFullName: "Ada Lovelace",
             role: "viewer",
@@ -942,6 +984,7 @@ describe("DocumentsTable: действия только над своими ст
     return makeItems("all").map((item) => ({
       ...item,
       sharing: {
+        ownerAvatar: null,
         ownerEmail: "ada@example.com",
         ownerFullName: "Ada Lovelace",
         role: "viewer",

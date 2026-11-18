@@ -23,7 +23,12 @@ const LIST = {
       updatedAt: "2026-09-25T09:30:00.000Z",
       archivedAt: null,
       trashedAt: null,
-      owner: { email: "grace@example.com", fullName: "Grace Hopper" },
+      owner: {
+        id: "7d1c2a8e-0000-4000-8000-000000000001",
+        email: "grace@example.com",
+        fullName: "Grace Hopper",
+        avatarVersion: 2,
+      },
       access: "owner",
       snippet: null,
       space: null,

@@ -242,6 +242,9 @@ const OfflineDocuments: FC = () => {
                   key={item.id}
                   document={item}
                   owner={{
+                    // No picture offline: the service worker caches only
+                    // code (ADR-0023), so the initials stay.
+                    avatar: null,
                     initials: getNameParts(item.sharing?.ownerFullName ?? "You")
                       .initials,
                     tone: AvatarTone.DARK,

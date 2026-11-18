@@ -10,6 +10,7 @@ import {
 import { Doc } from "yjs";
 import { getPresenceUsers } from "../../helpers/helpers";
 import { CollaboratorPresence } from "./collaborator-presence";
+import { stubAvatarImages } from "~/libs/components/user-avatar/user-avatar.test-helpers";
 
 // Аватары в верхней панели (тикет collaboration/04, ADR-0010, решение 14):
 // из присутствия страницы, сам пользователь первым, каждый человек один раз.
@@ -18,6 +19,7 @@ const SELF: CollaborationUser = {
   id: "self",
   name: "Grace Brewster Hopper",
   color: "blue",
+  avatarVersion: null,
 };
 
 const page = vi.hoisted(() => ({
@@ -37,6 +39,7 @@ vi.mock("../document-save-provider/document-save-provider", () => ({
 const remotes: Awareness[] = [];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   page.awareness?.destroy();
   page.awareness = null;
 
@@ -172,5 +175,57 @@ describe("CollaboratorPresence", () => {
 
     expect(names).toHaveLength(4);
     expect(names.at(-1)).toBe("+2and 2 more: Cy Day, Di Fox");
+  });
+
+  // ADR-0024, decision 10 (ticket account/08): the avatar version is the
+  // one the room wrote into presence; without one, or when the picture
+  // fails, the initials.
+  it("draws the picture of a person whose presence carries an avatar version", async () => {
+    stubAvatarImages("load");
+    page.awareness = new Awareness(new Doc());
+
+    const { container } = render(<CollaboratorPresence />);
+
+    act(() => {
+      join({ id: "ada", name: "Ada Lovelace", avatarVersion: 5 });
+      join({ id: "bob", name: "Bob Ray", avatarVersion: null });
+      // A room from before the field: initials.
+      join({ id: "cy", name: "Cy Day" });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const images = [...container.querySelectorAll("img")];
+
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([
+      "/api/users/ada/avatar?v=5",
+    ]);
+    expect(images[0]?.getAttribute("alt")).toBe("");
+    expect(getNames()).toEqual([
+      "GHGrace Brewster Hopper (you)",
+      "Ada Lovelace",
+      "BRBob Ray",
+      "CDCy Day",
+    ]);
+  });
+
+  it("keeps the initials when the picture fails to load", async () => {
+    stubAvatarImages("error");
+    page.awareness = new Awareness(new Doc());
+
+    const { container } = render(<CollaboratorPresence />);
+
+    act(() => {
+      join({ id: "ada", name: "Ada Lovelace", avatarVersion: 5 });
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(getNames()).toContain("ALAda Lovelace");
   });
 });

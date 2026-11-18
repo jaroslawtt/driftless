@@ -13,7 +13,12 @@ const DOCUMENT = {
   updatedAt: "2026-10-26T11:58:00.000Z",
   archivedAt: null,
   trashedAt: null,
-  owner: { email: "me@example.com", fullName: "Me Myself" },
+  owner: {
+    id: "7d1c2a8e-0000-4000-8000-000000000001",
+    email: "me@example.com",
+    fullName: "Me Myself",
+    avatarVersion: null,
+  },
   access: "owner",
   snippet: null,
   space: null,
@@ -52,13 +57,23 @@ describe("getDocumentListItems", () => {
       [
         {
           ...DOCUMENT,
-          owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+          owner: {
+            id: "7d1c2a8e-0000-4000-8000-000000000002",
+            email: "ada@example.com",
+            fullName: "Ada Lovelace",
+            avatarVersion: 4,
+          },
           access: "editor",
         },
         {
           ...DOCUMENT,
           id: "0b6f9f3e-3c55-4c55-9c0a-2f1f3b9a1c02",
-          owner: { email: "bob@example.com", fullName: "Bob Stone" },
+          owner: {
+            id: "7d1c2a8e-0000-4000-8000-000000000003",
+            email: "bob@example.com",
+            fullName: "Bob Stone",
+            avatarVersion: null,
+          },
           access: "viewer",
         },
       ],
@@ -69,14 +84,37 @@ describe("getDocumentListItems", () => {
       {
         ownerEmail: "ada@example.com",
         ownerFullName: "Ada Lovelace",
+        // ADR-0024, decision 10: the picture of the owner's id and version.
+        ownerAvatar: {
+          userId: "7d1c2a8e-0000-4000-8000-000000000002",
+          version: 4,
+        },
         role: "editor",
       },
       {
         ownerEmail: "bob@example.com",
         ownerFullName: "Bob Stone",
+        ownerAvatar: null,
         role: "viewer",
       },
     ]);
+  });
+
+  it("ответ backend без id или версии владельца — инициалы (ownerAvatar: null)", () => {
+    const [noId, noVersion] = getDocumentListItems(
+      [
+        {
+          ...DOCUMENT,
+          owner: { ...DOCUMENT.owner, id: null, avatarVersion: 4 },
+          access: "editor",
+        },
+        { ...DOCUMENT, access: "viewer" },
+      ],
+      NOW,
+    );
+
+    expect(noId?.sharing?.ownerAvatar).toBeNull();
+    expect(noVersion?.sharing?.ownerAvatar).toBeNull();
   });
 
   // The group of the card view (ADR-0015, decision 1): UTC calendar days

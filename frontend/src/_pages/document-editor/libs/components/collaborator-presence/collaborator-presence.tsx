@@ -4,8 +4,8 @@ import { type FC, useEffect, useState } from "react";
 import { type Awareness } from "y-protocols/awareness";
 import { getPresenceUsers } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
-import { Avatar, AvatarFallback } from "~/libs/components/ui/ui";
-import { cn, getNameParts } from "~/libs/helpers/helpers";
+import { Avatar, AvatarFallback, AvatarImage } from "~/libs/components/ui/ui";
+import { cn, getAvatarUrl, getNameParts } from "~/libs/helpers/helpers";
 
 // Avatars before the rest is folded into "+N": four fit next to Share
 // without pushing the breadcrumb to a few letters.
@@ -64,8 +64,10 @@ const usePresenceUsers = (
 // first, then everyone else in the room, from the page's presence — the
 // people whose carets the editor draws, each once however many tabs they
 // have open, a viewer too. A list named "People in this document"; each
-// avatar's initials are drawn for the eye and its full name is the text a
-// screen reader reads (and the tooltip). Coming and going is not announced:
+// avatar's picture (the version the room wrote into presence, ADR-0024,
+// decision 10), else its initials, is drawn for the eye and its full name is
+// the text a screen reader reads (and the tooltip). The picture fails to
+// load (a 404, no network) back to the initials. Coming and going is not announced:
 // the list is there to be read when wanted, not a feed of notices.
 const CollaboratorPresence: FC = () => {
   const { presence, user } = useDocumentSave();
@@ -81,12 +83,19 @@ const CollaboratorPresence: FC = () => {
       aria-label="People in this document"
       className="flex shrink-0 items-center -space-x-[3px]"
     >
-      {visible.map(({ id, name, color }) => {
+      {visible.map(({ avatarVersion, id, name, color }) => {
         const label = id === user.id ? `${name} (you)` : name;
 
         return (
           <li key={id} title={label} className="flex">
             <Avatar className="size-[26px] ring-2 ring-background after:hidden">
+              {avatarVersion !== null && (
+                <AvatarImage
+                  aria-hidden="true"
+                  src={getAvatarUrl(id, avatarVersion)}
+                  alt=""
+                />
+              )}
               <AvatarFallback
                 aria-hidden="true"
                 className={cn(

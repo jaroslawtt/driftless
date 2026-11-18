@@ -37,7 +37,7 @@ const makeDocument = (id: string): DocumentListItem => ({
   space: null,
 });
 
-const OWNER = { initials: "GH", tone: AvatarTone.DARK } as const;
+const OWNER = { initials: "GH", tone: AvatarTone.DARK, avatar: null } as const;
 
 describe("RecentStrip", () => {
   // Tailwind makes only the classes written out whole in the source; a class

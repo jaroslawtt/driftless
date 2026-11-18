@@ -163,6 +163,7 @@ const DocumentsTableRow: FC<Properties> = ({
                 <CollaboratorAvatars
                   collaborators={[
                     {
+                      avatar: document.sharing.ownerAvatar,
                       initials: getNameParts(document.sharing.ownerFullName)
                         .initials,
                       tone: AvatarTone.MEDIUM,

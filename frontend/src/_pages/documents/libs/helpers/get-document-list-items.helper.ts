@@ -45,14 +45,25 @@ const getTrashLabels = (
 
 // Who shared the document with the user and their role in it, from the
 // row's `owner` and `access` (ADR-0013, decision 2); none for the user's
-// own document.
+// own document. The owner's picture needs both their id and avatar version
+// (ADR-0024, decision 10): a backend from before them gives initials.
 const getSharing = ({
   owner,
   access,
 }: DocumentSummaryDto): DocumentListItemSharing => {
-  return access === DocumentAccess.OWNER
-    ? null
-    : { ownerEmail: owner.email, ownerFullName: owner.fullName, role: access };
+  if (access === DocumentAccess.OWNER) {
+    return null;
+  }
+
+  return {
+    ownerAvatar:
+      owner.id === null || owner.avatarVersion === null
+        ? null
+        : { userId: owner.id, version: owner.avatarVersion },
+    ownerEmail: owner.email,
+    ownerFullName: owner.fullName,
+    role: access,
+  };
 };
 
 // The card view's group of an edit: the UTC calendar days from it to `now`,
