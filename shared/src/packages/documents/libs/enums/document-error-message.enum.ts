@@ -17,6 +17,9 @@ const DocumentErrorMessage = {
   // A body the schema refuses, or a POST /documents state that is not a
   // valid document (ADR-0010, decision 6).
   INVALID_PAYLOAD: "Invalid document payload",
+  // GET /documents/:id/export with a `format` outside the list, a repeated
+  // or another key (ADR-0025, decision 7).
+  INVALID_EXPORT_QUERY: "Invalid export query",
   // GET /documents with a key of documentListQueryValidationSchema that is
   // invalid or repeated: a `page` or `pageSize` out of range or not a
   // number, an unknown `scope`, `edited` or `sort`, a text filter that is

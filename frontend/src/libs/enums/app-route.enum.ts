@@ -3,6 +3,9 @@ const AppRoute = {
   // A pattern, not a URL: `:id` stands for one path segment. Links build the
   // URL with getDocumentPath(); the access map below matches it as is.
   DOCUMENT: "/documents/:id",
+  // The print page of a stored document (ADR-0025, decision 3): the text
+  // alone, printed once its pictures have loaded. A pattern, like DOCUMENT.
+  DOCUMENT_PRINT: "/documents/:id/print",
   // A document not yet saved, so without an id. Its own static route, which
   // App Router matches before /documents/:id.
   NEW_DOCUMENT: "/documents/new",
@@ -45,6 +48,7 @@ const APP_ROUTE_ACCESS = {
   // Also covered by the pattern above; listed so it stays guarded if the
   // document pattern ever changes shape.
   [AppRoute.NEW_DOCUMENT]: RouteAccess.SIGNED_IN,
+  [AppRoute.DOCUMENT_PRINT]: RouteAccess.SIGNED_IN,
   [AppRoute.SHARE]: RouteAccess.SIGNED_IN,
   [AppRoute.SPACE_INVITE]: RouteAccess.SIGNED_IN,
   [AppRoute.SETTINGS]: RouteAccess.SIGNED_IN,

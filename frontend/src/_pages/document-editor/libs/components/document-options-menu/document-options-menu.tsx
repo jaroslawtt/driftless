@@ -1,12 +1,15 @@
 "use client";
 import {
   DocumentAccess,
+  type DocumentExportFormatValue,
   type DocumentSpaceDto,
   type SpaceDto,
 } from "@shared/index";
 import { useRouter } from "next/navigation";
-import { type FC, useEffect, useRef, useState } from "react";
+import { type FC, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { DOCUMENT_EXPORT_OPTIONS } from "../../constants/constants";
+import { startDocumentExport } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { Icon, MoveDocumentsDialog } from "~/libs/components/components";
 import {
@@ -14,11 +17,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
 import {
   getDocumentPath,
+  getDocumentPrintPath,
   getMoveMessage,
   isStaleMoveFailure,
   MOVE_STALE_MESSAGES,
@@ -86,12 +92,18 @@ const DisabledTrigger: FC = () => {
   );
 };
 
-// "More options" in the editor's top bar (ADR-0011, decision 9). Only the
-// owner archives and moves to Trash, so only the owner's button opens a
-// menu: Archive (Unarchive on an archived document) and Move to Trash. A
-// member's — and a new document's before its first edit created it —
-// stays a button marked aria-disabled, as it was before this menu: a menu
-// with no items would offer nothing.
+// "More options" in the editor's top bar (ADR-0011, decision 9; ADR-0025,
+// decisions 8 and 9). Every reader of a stored document gets a menu with
+// "Export": Markdown and HTML go through the export route and the PDF is the
+// print page, opened in a new tab. Only the owner archives, moves and moves
+// to Trash, so only the owner's menu has Move to…, Archive (Unarchive on an
+// archived document) and Move to Trash besides. A new document's button
+// before its first edit created it stays marked aria-disabled, as it was
+// before this menu: there is nothing to export yet.
+//
+// A file export first asks the route with `preflight=1` (startDocumentExport):
+// a refusal (Trash, the limit) is shown inside the open menu in a
+// `role="alert"` line, and the menu closes only when the download starts.
 //
 // Archive and Unarchive set the provider's archived state, so the
 // "Archived" badge and this menu follow at once. They do not draw the
@@ -119,6 +131,10 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [isMoveOpen, setIsMoveOpen] = useState(false);
+  // An export in flight, and the reason the last one was refused.
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const idPrefix = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   // The page is still open: a trash that ends after the user left must not
   // move them off the page they went to.
@@ -132,12 +148,34 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
     };
   }, []);
 
-  if (access !== DocumentAccess.OWNER || document === null) {
+  if (document === null) {
     return <DisabledTrigger />;
   }
 
+  const isOwner = access === DocumentAccess.OWNER;
   const { id } = document;
   const path = getDocumentPath(id);
+
+  const onExport = async (format: DocumentExportFormatValue): Promise<void> => {
+    setIsExporting(true);
+    setExportError(null);
+
+    const result = await startDocumentExport(id, format);
+
+    if (!isMounted.current) {
+      return;
+    }
+
+    setIsExporting(false);
+
+    if (result.status === "error") {
+      setExportError(result.message);
+
+      return;
+    }
+
+    setIsOpen(false);
+  };
 
   const onArchiveToggle = async (): Promise<void> => {
     setIsPending(true);
@@ -270,6 +308,8 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
       <DropdownMenu
         open={isOpen}
         onOpenChange={(open) => {
+          // A menu left open by a refused export closes with its reason.
+          setExportError(null);
           setIsOpen(open && !isPending);
         }}
       >
@@ -286,8 +326,8 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
             <Icon name="more" className="size-[15px]" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
-          {place !== undefined && (
+        <DropdownMenuContent align="end" className="w-72">
+          {isOwner && place !== undefined && (
             <DropdownMenuItem
               onSelect={() => {
                 setIsMoveOpen(true);
@@ -297,26 +337,88 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
               Move to…
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => {
-              void onArchiveToggle();
-            }}
-          >
-            <Icon name="archive" className="size-4" />
-            {isArchived ? "Unarchive" : "Archive"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={() => {
-              void onTrash();
-            }}
-          >
-            <Icon name="trash" className="size-4" />
-            Move to Trash
-          </DropdownMenuItem>
+          {isOwner && place !== undefined && <DropdownMenuSeparator />}
+          <DropdownMenuLabel>Export</DropdownMenuLabel>
+          {DOCUMENT_EXPORT_OPTIONS.map((option) => {
+            const labelId = `${idPrefix}-${option.id}-label`;
+            const hintId = `${idPrefix}-${option.id}-hint`;
+            const content = (
+              <>
+                <Icon name={option.icon} className="size-4" />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span id={labelId}>{option.label}</span>
+                  <span
+                    id={hintId}
+                    className="text-xs whitespace-normal text-foreground-600"
+                  >
+                    {option.hint}
+                  </span>
+                </span>
+              </>
+            );
+
+            return option.kind === "print" ? (
+              <DropdownMenuItem
+                key={option.id}
+                asChild
+                aria-labelledby={labelId}
+                aria-describedby={hintId}
+              >
+                <a
+                  href={getDocumentPrintPath(id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {content}
+                </a>
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                key={option.id}
+                disabled={isExporting}
+                aria-labelledby={labelId}
+                aria-describedby={hintId}
+                onSelect={(event) => {
+                  // Stays open: a refusal is read here, not in a toast that
+                  // would leave with the menu.
+                  event.preventDefault();
+                  void onExport(option.format);
+                }}
+              >
+                {content}
+              </DropdownMenuItem>
+            );
+          })}
+          {exportError !== null && (
+            <p role="alert" className="px-2 py-1.5 text-xs text-destructive">
+              {exportError}
+            </p>
+          )}
+          {isOwner && <DropdownMenuSeparator />}
+          {isOwner && (
+            <DropdownMenuItem
+              onSelect={() => {
+                void onArchiveToggle();
+              }}
+            >
+              <Icon name="archive" className="size-4" />
+              {isArchived ? "Unarchive" : "Archive"}
+            </DropdownMenuItem>
+          )}
+          {isOwner && (
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => {
+                void onTrash();
+              }}
+            >
+              <Icon name="trash" className="size-4" />
+              Move to Trash
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {place !== undefined && (
+      {isOwner && place !== undefined && (
         <MoveDocumentsDialog
           isOpen={isMoveOpen}
           onOpenChange={setIsMoveOpen}

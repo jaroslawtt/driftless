@@ -15,6 +15,10 @@ type Options = {
   // of the node, so a copy of the node in another document carries no id of
   // this one. Without it (a version preview) the image is "unavailable".
   documentId: null | string;
+  // The picture loads at once instead of when it nears the screen: the print
+  // page prints after every picture has loaded (ADR-0025, decision 3), and
+  // a lazy one far down the page would never start.
+  isEager: boolean;
 };
 
 const getUnavailableSpec = (
@@ -41,6 +45,7 @@ const getImageSpec = (
   documentId: null | string,
   attachmentId: string,
   alt: string,
+  isEager: boolean,
 ): DOMOutputSpec => {
   if (documentId === null) {
     return getUnavailableSpec(attachmentId, alt);
@@ -59,7 +64,7 @@ const getImageSpec = (
       {
         src: getAttachmentUrl(documentId, attachmentId),
         alt,
-        loading: "lazy",
+        loading: isEager ? "eager" : "lazy",
         draggable: "false",
       },
     ],
@@ -90,7 +95,7 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
   selectable: true,
 
   addOptions() {
-    return { documentId: null };
+    return { documentId: null, isEager: false };
   },
 
   addStorage() {
@@ -131,6 +136,7 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
       this.storage.documentId ?? this.options.documentId,
       attachmentId,
       alt,
+      this.options.isEager,
     );
   },
 
@@ -142,7 +148,7 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
       const [attachmentId, alt] = getAttribute(node.attrs);
       const { dom } = DOMSerializer.renderSpec(
         document,
-        getImageSpec(documentId, attachmentId, alt),
+        getImageSpec(documentId, attachmentId, alt, options.isEager),
       );
       const image = dom.querySelector("img");
 

@@ -1312,7 +1312,8 @@ Export serializers (ADR-0025; ticket export-import/02;
 `content-to-html/`, `create-export-attachment-collector/`,
 `get-export-file-name/`, `clean-file-name/`). Plain TypeScript with no DOM,
 so the backend can call them (the editor's extensions live in the frontend);
-no route and no interface yet (tickets 03 and 04). `contentToMarkdown(content,
+the route and the editor's menu are "Exporting one document" below, the set is
+ticket 04. `contentToMarkdown(content,
 { attachments })` and `contentToHtml(content, { attachments })` answer
 `{ text, assets, report }`: `attachments` is the document's map `attachmentId →
 { name, isAvailable }`, `assets` the files to write into `assets/` (`{
@@ -1352,6 +1353,75 @@ header and calls it. `getExportFileName(title)` adds `<>:"|?*` to what becomes
 (3)`. Tests: `shared/.../document-export.test.ts`, the frontend round trip, and
 `backend/src/packages/documents/document-export.test.ts` (the functions import
 and run under Bun).
+
+Exporting one document (ADR-0025, decisions 3, 6-9, 12 and 16; ticket
+export-import/03; `backend/src/packages/document-export/`, no migration).
+`GET /documents/:id/export?format=markdown|html` (`DocumentsApiPath.$ID_EXPORT`,
+`DocumentExportFormat`, behind `sessionPlugin`; the query is a
+`z.strictObject`, anything else is 422 `{ message: "Invalid export query" }`)
+is open to every reader, a viewer too: `DocumentExportService.exportDocument`
+reads the document through `DocumentService.find`, so access, the 404 of a
+stranger, a missing or a malformed id and the unwritten changes of an open
+room are the editor's own. A document in Trash is 404 for a member and 409
+`{ code: "document-in-trash", message }` for the owner
+(`DocumentExportInTrashError`); the order of refusals is 401, 403 (Next), 422,
+404, 409, 429. A document with no attachment and no report line is one
+`<name>.md` / `<name>.html` (`Content-Type` of the format); one whose content
+names an attachment is a zip (`fflate`, `createExportZipStream`: the
+document file, `assets/<id>-<name>` stored without compression, read from
+`IAttachmentStorage` as streams, and `export-report.txt` when a file is
+gone from the disk: the text says "File unavailable: <name>", the report has
+the line). The name is `getExportFileName(title)`, and
+`Content-Disposition: attachment; filename*=UTF-8''…`, `X-Content-Type-Options:
+nosniff` and `Cache-Control: private, no-store` always come with it
+(`getContentDisposition` moved to `backend/src/libs/helpers/`, the attachments
+use it from there). Asset names also lose the characters Windows refuses
+(`: ? * " < > |`, `WINDOWS_FORBIDDEN`). 60 exports a minute per user
+(`ExportLimit.DOCUMENT_PER_MINUTE`, `RateLimiter`), then 429 `{ message }` with
+`Retry-After`; **`preflight=1`** runs every check and answers 204 with no
+body, spending nothing (`RateLimiter.peek`, `TokenBucket.peek`), so the menu
+can show the reason of a refusal. Logs hold ids, sizes and codes, never a
+title, a name or a text. **The bridge**: `GET /api/documents/<id>/export`
+(`frontend/src/packages/documents/api/document-export-bridge.ts`, on
+`file-bridge`, whose success now also covers 204) answers its own 401 with no
+redirect when there is no session (`hasSession`, session package), then 403
+`{ message }` unless `Sec-Fetch-Site` is `same-origin` or `none` (no header
+too), then 404 for a non-UUID id; the backend's 404, 409, 422 and 429 pass
+with status and `{ code?, message }` (429 with its `Retry-After`), anything
+else is 502; only `Content-Type`, `Content-Length`, `Content-Disposition`,
+`Cache-Control`, `X-Content-Type-Options` and `Content-Security-Policy` go
+back, and the body is streamed. The proxy matcher is unchanged (a GET with no
+body passes through it; `proxy.test.ts` holds that the path is not excluded
+by mistake). **The editor's menu**: "More options" (`DocumentOptionsMenu`)
+opens for every role on a stored document and has an "Export" group,
+before Archive for the owner (Move to…, Export, Archive, Move to Trash) and
+alone for an editor and a viewer; it stays inert on a draft before its first
+edit and is not drawn in Trash or offline. "Markdown (.md)" and "HTML (.html)"
+(`DOCUMENT_EXPORT_OPTIONS`, each with its one-line loss hint of ADR-0025,
+decision 12, as `aria-describedby`) call `startDocumentExport`, which asks the
+route with `preflight=1` first and on 204 clicks a hidden `<a download>`
+to the same address without it; a refusal is its message in a `role="alert"`
+line inside the menu, which stays open, and the next opening forgets it.
+"PDF (print)" is a link to the print page in a new tab. **The print page**
+`/documents/[id]/print` (`AppRoute.DOCUMENT_PRINT`, signed-in; `_pages/document-print/`)
+reads the document as the editor's page does (`getDocument`: 404 `notFound()`
+for a stranger or a member's document in Trash; the owner's document in Trash
+gets a message page), draws `StaticDocumentContent` with
+`getDocumentExtensions("", { documentId, isImageEager: true })` (no editor, no
+sidebar, no top bar; pictures are not `loading="lazy"`), and `PrintDocument`
+calls `window.print()` once every picture has loaded or failed
+(`waitForImages`, at most 15 s) and keeps a "Print" button that is not itself
+printed. `@media print` in `globals.css` sets the page margin, never cuts a
+table row, a picture or a file card between two pages, keeps a heading with
+the block after it and wraps long code lines. The HTML export's CSP
+(`img-src 'self' data:`, ticket 02) was checked in Chromium: the unzipped
+file opened from `file://` draws the picture of `assets/` (ticket
+export-import/03 result), so it needed no change; other browsers were not
+tried. Tests: `document-export.test.ts` (backend, real `driftless_test`, a
+temporary `ATTACHMENTS_DIR`, a frozen limiter clock), `document-export-bridge.test.ts`
+(a real `node:http` backend), `document-print.test.tsx`,
+`start-document-export.helper.test.ts` and the menu tests of
+`document-editor.test.tsx`.
 
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail

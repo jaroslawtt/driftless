@@ -3,7 +3,10 @@ import {
   type DocumentExportOptions,
 } from "../../types/types";
 import { cleanFileName } from "../clean-file-name/clean-file-name.helper";
-import { EXPORT_NAME_MAX_BYTES } from "../get-export-file-name/get-export-file-name.helper";
+import {
+  EXPORT_NAME_MAX_BYTES,
+  WINDOWS_FORBIDDEN,
+} from "../get-export-file-name/get-export-file-name.helper";
 
 type ResolvedAttachment =
   | { isAvailable: false; name: string }
@@ -59,7 +62,11 @@ const createExportAttachmentCollector = ({
     }
 
     const fileName =
-      cleanFileName({ value: name, maxBytes: EXPORT_NAME_MAX_BYTES }) ?? "file";
+      cleanFileName({
+        value: name,
+        maxBytes: EXPORT_NAME_MAX_BYTES,
+        replace: WINDOWS_FORBIDDEN,
+      }) ?? "file";
     const path = `assets/${attachmentId}-${fileName}`;
 
     if (!assetIds.has(attachmentId)) {

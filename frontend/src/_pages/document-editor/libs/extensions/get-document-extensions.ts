@@ -84,8 +84,12 @@ const getDocumentExtensions = (
     isEditable = false,
     collaboration = null,
     documentId = null,
+    isImageEager = false,
   }: {
     isEditable?: boolean;
+    // Pictures load at once, not lazily: the print page (ADR-0025,
+    // decision 3).
+    isImageEager?: boolean;
     // The document the page shows, for the address of image and file nodes
     // (ADR-0022, decision 3). Without it they read "File unavailable".
     documentId?: null | string;
@@ -133,7 +137,7 @@ const getDocumentExtensions = (
     ChecklistItem,
     DocumentCodeBlock,
     Callout,
-    DocumentImage.configure({ documentId }),
+    DocumentImage.configure({ documentId, isEager: isImageEager }),
     DocumentFile.configure({ documentId }),
     DocumentTable,
     DocumentTableRow,

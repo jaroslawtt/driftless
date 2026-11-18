@@ -39,7 +39,8 @@ type Properties = {
 // with its dialog (the owner's, once the document exists), the version
 // history panel (DocumentVersionHistory, a stored document's), the Comment
 // button (DocumentCommentsButton, whose panel sits beside the text) and More options
-// (DocumentOptionsMenu: the owner's Archive or Unarchive and Move to Trash).
+// (DocumentOptionsMenu: Export for every reader; the owner's Move to…, Archive
+// or Unarchive and Move to Trash besides).
 // An archived document shows "Archived" after the breadcrumb. A document
 // in Trash has no connection, so no save state, presence, Share or menu:
 // only the breadcrumb, and the page's Trash banner below.

@@ -39,3 +39,4 @@ export {
   type DocumentExportOptions,
   type DocumentExportResult,
 } from "./document-export.type";
+export { type DocumentExportFormatValue } from "./document-export-format-value.type";

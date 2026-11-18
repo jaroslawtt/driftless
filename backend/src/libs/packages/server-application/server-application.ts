@@ -9,6 +9,7 @@ import {
 } from "~/packages/collaboration/collaboration";
 import { documentAttachmentController } from "~/packages/document-attachments/document-attachments";
 import { documentCommentController } from "~/packages/document-comments/document-comments";
+import { documentExportController } from "~/packages/document-export/document-export";
 import {
   documentSharingController,
   shareLinkController,
@@ -36,6 +37,7 @@ const serverApp = new ServerApplication({
       documentVersionController,
       documentCommentController,
       documentAttachmentController,
+      documentExportController,
     ],
     // The caller's notifications and preferences (ADR-0021).
     [ApiPath.NOTIFICATIONS]: notificationController,

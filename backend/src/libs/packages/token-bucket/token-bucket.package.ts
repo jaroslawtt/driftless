@@ -27,14 +27,15 @@ class TokenBucket {
     this.updatedAt = now();
   }
 
-  public take(amount: number): boolean {
-    const now = this.now();
+  // Whether `amount` could be taken now; nothing is spent.
+  public peek(amount: number): boolean {
+    this.refill();
 
-    this.tokens = Math.min(
-      this.capacity,
-      this.tokens + ((now - this.updatedAt) / 1000) * this.rate,
-    );
-    this.updatedAt = now;
+    return amount <= this.tokens;
+  }
+
+  public take(amount: number): boolean {
+    this.refill();
 
     if (amount > this.tokens) {
       return false;
@@ -43,6 +44,16 @@ class TokenBucket {
     this.tokens -= amount;
 
     return true;
+  }
+
+  private refill(): void {
+    const now = this.now();
+
+    this.tokens = Math.min(
+      this.capacity,
+      this.tokens + ((now - this.updatedAt) / 1000) * this.rate,
+    );
+    this.updatedAt = now;
   }
 }
 
