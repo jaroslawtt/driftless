@@ -13,6 +13,9 @@ type Properties = PropsWithChildren<{
   userId: string;
   fullName: string;
   email: string;
+  // The version of the user's own avatar, null without one (ADR-0024,
+  // decision 9): the menu draws the picture, else the initials.
+  avatarVersion: null | number;
   signOutAction: ComponentProps<typeof UserMenu>["signOutAction"];
   sessionUserAction: ComponentProps<typeof UserMenu>["sessionUserAction"];
   // What the search keeps of the screen's URL and how its field reads
@@ -31,6 +34,7 @@ const AppSidebar: FC<Properties> = ({
   userId,
   fullName,
   email,
+  avatarVersion,
   signOutAction,
   sessionUserAction,
   search,
@@ -71,6 +75,7 @@ const AppSidebar: FC<Properties> = ({
             userId={userId}
             fullName={fullName}
             email={email}
+            avatarVersion={avatarVersion}
             signOutAction={signOutAction}
             sessionUserAction={sessionUserAction}
           />

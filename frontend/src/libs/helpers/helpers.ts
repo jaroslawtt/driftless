@@ -12,6 +12,7 @@ export {
   getPlaceValue,
   type MovePlace,
 } from "./get-move-places.helper";
+export { getAvatarUrl } from "./get-avatar-url.helper";
 export { getNameParts } from "./get-name-parts.helper";
 export { getNewDocumentPath } from "./get-new-document-path.helper";
 export { getPathWithNext } from "./get-path-with-next.helper";

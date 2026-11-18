@@ -8,9 +8,9 @@ import { DocumentAttachmentError } from "../../exceptions/exceptions";
 import {
   type DetectedType,
   detectAttachmentType,
+  readImageDimensions,
   SNIFF_BYTES,
-} from "../detect-attachment-type/detect-attachment-type.helper";
-import { readImageDimensions } from "../detect-attachment-type/read-image-dimensions.helper";
+} from "~/libs/packages/attachment-storage/attachment-storage";
 
 // How much of the start is kept to read a picture's header. A JPEG's frame
 // header comes after its APP segments, which can be long.

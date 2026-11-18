@@ -1,4 +1,5 @@
 export {
+  type AccountAvatarResponseDto,
   type AccountDeleteRequestDto,
   type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,

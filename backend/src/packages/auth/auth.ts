@@ -5,7 +5,7 @@ import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { createSessionPlugin } from "~/libs/plugins/plugins";
 import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionService } from "~/packages/sessions/sessions";
-import { userRepository } from "~/packages/users/users";
+import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
 const authService = new AuthService({
   database,
@@ -22,6 +22,7 @@ const authController = new AuthController({
   authService,
   passwordResetService,
   sessionPlugin,
+  userAvatarRepository,
 });
 
 export { authController, sessionPlugin };

@@ -1,4 +1,8 @@
 export {
+  accountAvatarResponse as accountAvatarResponseValidationSchema,
+  avatarVersion as avatarVersionValidationSchema,
+} from "./account-avatar.validation-schema";
+export {
   accountDelete as accountDeleteValidationSchema,
   accountDeletionSummary as accountDeletionSummaryValidationSchema,
 } from "./account-deletion.validation-schema";

@@ -1202,6 +1202,7 @@ describe("rate limits", () => {
         [ApiPath.SHARE_LINKS]: { routes: new Hono() },
         [ApiPath.SPACE_LINKS]: { routes: new Hono() },
         [ApiPath.SPACES]: { routes: new Hono() },
+        [ApiPath.USERS]: { routes: new Hono() },
       },
       port: 0,
     }).app;

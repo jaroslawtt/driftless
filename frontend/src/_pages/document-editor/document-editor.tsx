@@ -110,13 +110,17 @@ const getSpacesOrEmpty = async (): Promise<SpaceDto[]> => {
 const DocumentEditorPage: FC<Properties> = async ({ params }) => {
   const { id } = await params;
   const now = new Date();
-  const [{ id: userId, fullName, email }, document, recentDocuments, spaces] =
-    await Promise.all([
-      getCurrentUser(),
-      getDocument(id),
-      getRecentDocuments(now),
-      getSpacesOrEmpty(),
-    ]);
+  const [
+    { id: userId, fullName, email, avatarVersion = null },
+    document,
+    recentDocuments,
+    spaces,
+  ] = await Promise.all([
+    getCurrentUser(),
+    getDocument(id),
+    getRecentDocuments(now),
+    getSpacesOrEmpty(),
+  ]);
 
   if (document === null) {
     notFound();
@@ -168,6 +172,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
             userId={userId}
             fullName={fullName}
             email={email}
+            avatarVersion={avatarVersion}
             signOutAction={userSignOutAction}
             sessionUserAction={userSessionAction}
           >
@@ -261,13 +266,17 @@ type NewDocumentProperties = {
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
-  const [{ id: userId, fullName, email }, { draft }, recentDocuments, spaces] =
-    await Promise.all([
-      getCurrentUser(),
-      searchParams,
-      getRecentDocuments(new Date()),
-      getSpacesOrEmpty(),
-    ]);
+  const [
+    { id: userId, fullName, email, avatarVersion = null },
+    { draft },
+    recentDocuments,
+    spaces,
+  ] = await Promise.all([
+    getCurrentUser(),
+    searchParams,
+    getRecentDocuments(new Date()),
+    getSpacesOrEmpty(),
+  ]);
   const draftId = typeof draft === "string" ? draft : "";
   const draftPath =
     draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId);
@@ -298,6 +307,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
             userId={userId}
             fullName={fullName}
             email={email}
+            avatarVersion={avatarVersion}
             signOutAction={userSignOutAction}
             sessionUserAction={userSessionAction}
           >

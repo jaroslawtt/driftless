@@ -13,6 +13,13 @@ const AccountErrorCode = {
   // 422 of POST /account/delete: the typed email is not the account's after
   // normalization; nothing is deleted.
   EMAIL_MISMATCH: "email-mismatch",
+  // 413 of PUT /account/avatar: a body past AccountRule.AVATAR_MAX_BYTES.
+  AVATAR_TOO_LARGE: "avatar-too-large",
+  // 422 of PUT /account/avatar: not a PNG, JPEG or WebP by its first bytes,
+  // or a header the server cannot read the size from.
+  INVALID_AVATAR: "invalid-avatar",
+  // 422 of PUT /account/avatar: a side past AccountRule.AVATAR_MAX_SIDE.
+  AVATAR_DIMENSIONS: "avatar-dimensions",
 } as const;
 
 type AccountErrorCodeValue =

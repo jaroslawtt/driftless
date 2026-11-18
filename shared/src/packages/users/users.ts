@@ -1,4 +1,8 @@
-export { UserValidationMessage, UserValidationRule } from "./libs/enums/enums";
+export {
+  UserApiPath,
+  UserValidationMessage,
+  UserValidationRule,
+} from "./libs/enums/enums";
 export { hasControlCharacter } from "./libs/helpers/helpers";
 export {
   type UserSignInRequestDto,

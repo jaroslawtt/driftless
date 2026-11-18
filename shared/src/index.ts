@@ -106,7 +106,10 @@ export {
   type DocumentVersionRestoreResponseDto,
 } from "./packages/document-versions/document-versions";
 export {
+  ACCOUNT_AVATAR_TYPES,
   AccountApiPath,
+  type AccountAvatarType,
+  type AccountAvatarResponseDto,
   AccountErrorCode,
   type AccountErrorCodeValue,
   type AccountDeleteRequestDto,
@@ -120,6 +123,7 @@ export {
   type AccountSessionsResponseDto,
   type AccountSessionsRevokeOthersResponseDto,
   type AccountUserResponseDto,
+  accountAvatarResponseValidationSchema,
   accountDeleteValidationSchema,
   accountDeletionSummaryValidationSchema,
   accountEmailChangeValidationSchema,
@@ -129,6 +133,7 @@ export {
   accountSessionsRevokeOthersResponseValidationSchema,
   accountSessionValidationSchema,
   accountUserResponseValidationSchema,
+  avatarVersionValidationSchema,
 } from "./packages/account/account";
 export {
   AuthApiPath,
@@ -287,6 +292,7 @@ export {
   type UserSignInResponseDto,
   type UserSignUpRequestDto,
   type UserSignUpResponseDto,
+  UserApiPath,
   UserValidationMessage,
   UserValidationRule,
   userEmailValidationSchema,

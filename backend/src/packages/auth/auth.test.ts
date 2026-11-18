@@ -16,7 +16,11 @@ import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userModel } from "~/packages/users/user.model";
-import { UserEmailTakenError, userRepository } from "~/packages/users/users";
+import {
+  UserEmailTakenError,
+  userAvatarRepository,
+  userRepository,
+} from "~/packages/users/users";
 
 // The 409 text is a contract with the frontend, which shows it as is: written
 // as a literal so a silent change of UserValidationMessage fails here.
@@ -353,6 +357,7 @@ describe("rate limits of sign-in (ADR-0024, decision 7)", () => {
           }),
           passwordResetService,
           sessionPlugin,
+          userAvatarRepository,
         }),
         [ApiPath.COLLABORATION]: { routes: new Hono() },
         [ApiPath.DOCUMENTS]: { routes: new Hono() },
@@ -360,6 +365,7 @@ describe("rate limits of sign-in (ADR-0024, decision 7)", () => {
         [ApiPath.SHARE_LINKS]: { routes: new Hono() },
         [ApiPath.SPACE_LINKS]: { routes: new Hono() },
         [ApiPath.SPACES]: { routes: new Hono() },
+        [ApiPath.USERS]: { routes: new Hono() },
       },
       port: 0,
     }).app;
@@ -589,7 +595,7 @@ describe("GET /auth/me", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      user,
+      user: { ...user, avatarVersion: null },
       session: { expiresAt: session.expiresAt },
     });
   });

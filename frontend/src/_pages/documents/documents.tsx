@@ -123,8 +123,11 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
   // The user's own spaces come first: the place in the URL is looked up among
   // them (a deleted space is a redirect, not the backend's 404), and the
   // sidebar and "Move to…" list them.
-  const [{ id: userId, fullName, email }, spaces, cookieStore] =
-    await Promise.all([getCurrentUser(), getSpaces(), cookies()]);
+  const [
+    { id: userId, fullName, email, avatarVersion = null },
+    spaces,
+    cookieStore,
+  ] = await Promise.all([getCurrentUser(), getSpaces(), cookies()]);
   const { place, query, isStale } = getDocumentsPlace(requestedQuery, spaces);
 
   if (isStale) {
@@ -216,6 +219,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         userId={userId}
         fullName={fullName}
         email={email}
+        avatarVersion={avatarVersion}
         tab={tab}
         view={view}
         query={query}

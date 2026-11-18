@@ -11,6 +11,7 @@ import {
 } from "~/packages/documents/documents";
 import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionService } from "~/packages/sessions/sessions";
+import { userAvatarService } from "~/packages/user-avatars/user-avatars";
 import { userRepository } from "~/packages/users/users";
 
 const accountService = new AccountService({
@@ -22,6 +23,7 @@ const accountService = new AccountService({
   mailer,
   passwordResetService,
   sessionService,
+  userAvatarService,
   userRepository,
 });
 const accountController = new AccountController({

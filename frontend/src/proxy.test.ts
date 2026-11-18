@@ -58,6 +58,13 @@ describe("proxy", () => {
       ).toBe(false);
     });
 
+    // ADR-0024, decision 9: the avatar's route handler checks the session
+    // itself, like the attachments'.
+    it("does not run for the avatar route", () => {
+      expect(matcher.test(`/api/users/${DOCUMENT_ID}/avatar`)).toBe(false);
+      expect(matcher.test(`/api/users/${DOCUMENT_ID}/avatarx`)).toBe(true);
+    });
+
     it("does not run for the service worker, the manifest and the icons", () => {
       expect(matcher.test("/sw.js")).toBe(false);
       expect(matcher.test("/manifest.webmanifest")).toBe(false);
