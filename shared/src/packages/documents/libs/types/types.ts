@@ -39,4 +39,5 @@ export {
   type DocumentExportOptions,
   type DocumentExportResult,
 } from "./document-export.type";
+export { type DocumentExportScopeValue } from "./document-export-scope-value.type";
 export { type DocumentExportFormatValue } from "./document-export-format-value.type";

@@ -1423,6 +1423,94 @@ temporary `ATTACHMENTS_DIR`, a frozen limiter clock), `document-export-bridge.te
 `start-document-export.helper.test.ts` and the menu tests of
 `document-editor.test.tsx`.
 
+Exporting a set of documents (ADR-0025, decisions 6-10; ticket
+export-import/04; `backend/src/packages/document-export/`, no migration).
+**The backend needs Bun 1.4.0 or newer** for the set export: older Bun has no
+streaming backpressure and does not cancel a stream when the client drops
+(`engines.bun` `>=1.4.0` in `backend/package.json`, which pnpm does not
+enforce; the real guard is `EXPORT_MIN_BUN_VERSION` and
+`isBunVersionSupported`, and the full `pnpm test` was run under Bun 1.4.4).
+`DocumentExportService` takes `bunVersion` (default `Bun.version`) and its
+set methods (`exportSet`, `preflightSet`) throw
+`DocumentExportUnavailableError` as their first statement, which the controller
+answers as 503 `{ code: "export-unavailable", message }`; the one document
+export does not depend on it; one `console.warn` at construction on an old Bun.
+`GET /documents/export?scope=selection|space|account&format=markdown|html
+&ids=&space=&preflight=` (`DocumentsApiPath.EXPORT`, behind `sessionPlugin`, a
+`z.discriminatedUnion("scope", …)` of `z.strictObject`s: `ids` 1-50 lowercase
+UUIDs joined by commas, `space` only with `scope=space`, any other or repeated
+key 422 `{ message: "Invalid export query" }`) answers one streamed zip.
+**Route order**: `documentExportController` is the first controller of the
+documents mount in `server-application.ts`, so `/documents/export` is not read
+as `GET /documents/:id`. **Composition**: `selection` is flat in the zip root
+and takes any document the caller reads (one id the caller cannot read is 404
+for the whole request, then an own document in Trash 409 `document-in-trash`);
+`space` is the documents of a space the caller owns or belongs to, the
+folders as directories, Trash excluded (404 for another's or a missing
+space, as `GET /documents?space=`); `account` is all the caller's own
+documents in any state, in `<Space>/<Folder>/`, `<Space>/`, the root,
+`Archive/` and `Trash/` (those two names are reserved in the root), and no
+document the caller is only a member of. Names are `allocateExportName`'s
+(`Plan`, `Plan (2)`), never from the request; the archive is
+`driftless-selection-<UTC date>.zip`, `<space name>.zip` or
+`driftless-documents-<UTC date>.zip`. **Reading**: documents come in batches of
+`ExportLimit.BATCH_SIZE` = 20 with no row lock (the room's write never waits),
+the content is `DocumentService.findLive` (the open room's unwritten changes
+too), each document goes through the ticket 02 serializers and its attachments
+are read from `IAttachmentStorage` as streams, stored without compression; a
+file gone from the disk is "File unavailable: <name>" in the text and a line in
+the one `export-report.txt`, which comes last and only when it has lines. A
+document is written whole or not at all: fflate writes no zip64, so the writer
+stays under `ZIP_ENTRIES_MAX` = 65 000 entries (one is kept for the report) and
+`ZIP_BYTES_MAX` = 4000 MiB, estimated before a document's bundle (text,
+1 KiB per entry, attachments' sizes); what does not fit becomes "Not included
+(the archive limit of 4 GB or 65,000 files was reached): <path>" lines in the
+report (1000 at most, then "and N more") and the zip still closes with a valid
+directory (`unzip -t`). **Limits and the order of refusals** (decision 7): 401,
+403 (Next), 422, 503 `export-unavailable`, 404, 409 `document-in-trash`, 409
+`export-in-progress` / 503 `export-busy`, 429 last. 10 set exports an hour per
+user (`ExportLimit.SET_PER_HOUR`, `RateLimiter`, `Retry-After` 360) spent
+after the counter is taken, so a 409 or a 404 costs no token. **The
+in-progress counter** is a `ConcurrencyLimiter`
+(`backend/src/libs/packages/concurrency-limiter/`: `canAcquire`, `tryAcquire`,
+an idempotent `release`; a token bucket cannot give a token back at the end of
+a stream): 1 per user (409 `export-in-progress`) and 4 per process (503
+`export-busy` with a constant `Retry-After: 30`), taken before the first byte
+and released once at the end of the stream, on a mid-stream error, when the
+client cancels and when the request aborts (`createExportZipStream`'s
+`onClose`). `preflight=1` runs every step above, takes no place and no token and
+answers 204. The handler lifts Bun's idle timeout for its own request
+(`server.timeout(request, 0)` through `context.env`, not for a preflight); on
+Bun 1.4.4 the slow-client test (`python3` raw socket, 11.5 s of silence, 24 MiB
+file) passes with and without it for this async-pull route, so the lift is
+implemented as the ADR prescribes but its effect was not observed. **The bridge**
+`GET /api/documents/export` (`getDocumentsExportResponse`, on `file-bridge`
+with the Sec-Fetch-Site rule and its own 401 of `GET /api/documents/<id>/export`;
+409, 429 and 503 pass with `{ code, message }` and `Retry-After`; an abort
+cancels the backend request). **Entry points** (`ExportDocumentsDialog`,
+`frontend/src/libs/components/export-documents-dialog/`: Markdown or HTML with
+the loss hints, a note about the archive limit, "Download" asks the route with
+`preflight=1` through `startExportDownload` and only then clicks a hidden
+`<a download>`, `aria-disabled` while checking, a refusal's reason in a
+`role="alert"`): the selection bar's "Export…" (every tab but Trash, the
+selected own rows), the space's "…" menu in the sidebar (the owner's) and
+`SpaceExportButton` in the header of a space's screen (owner and member),
+`/settings`' "Export all documents" (`ExportSection`, `scope=account`) and
+"Download your documents first" in the account deletion dialog (the deletion
+stays immediate). `pnpm --filter @driftless/backend bench:document-export`
+(`TEST_DATABASE_URL` exported, an `ATTACHMENTS_DIR` of its own made and removed
+by the script, a labelled user deleted at the end) exports one account of 2000
+documents (5 spaces of 2 folders, some archived and in Trash, 500 with a
+64 KiB file) through the real route: first byte 47 ms, whole 991 ms, 31.9 MiB
+and 2500 entries (`unzip -t` exit 0), process RSS 80 MiB before and 110 MiB at
+the peak, and the room's write median 0.5 ms (p95 0.8) alone against 0.9 ms
+(p95 3.0, max 5.2) during the export, so it does not wait for it. Tests:
+`document-export-set.test.ts` (backend, real `driftless_test`), the set
+cases of `document-export-bridge.test.ts`, `export-documents-dialog.test.tsx`,
+`get-documents-export-url.helper.test.ts` and the entry-point cases of
+`documents.test.tsx`, `spaces-nav.test.tsx`, `account-settings.test.tsx` and
+`delete-account-section.test.tsx`.
+
 Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
@@ -2970,6 +3058,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:document-comments`     | Comments list, writes and notice cost        |
 | `pnpm --filter @driftless/backend bench:spaces`                | Space join, move and room-write cost         |
 | `pnpm --filter @driftless/backend bench:notifications`         | Unread-count and list cost at 500 rows       |
+| `pnpm --filter @driftless/backend bench:document-export`       | Account export of 2000 documents, room write |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |

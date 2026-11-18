@@ -12,6 +12,7 @@ import {
 } from "../../types/types";
 import { useDocumentActions } from "../document-actions-provider/document-actions-provider";
 import { DocumentPurgeDialog } from "../document-purge-dialog/document-purge-dialog";
+import { ExportDocumentsDialog } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
 const BUTTON_CLASS =
@@ -36,7 +37,9 @@ type Properties = {
 // Shown above the table while at least one row is selected, on every tab:
 // on "All documents" "Move to…" (the Move dialog, ADR-0020), and the tab's
 // archive and Trash actions (DOCUMENTS_TAB_ACTIONS) for every
-// selected row in one request (ADR-0011, decision 9). Delete forever asks
+// selected row in one request (ADR-0011, decision 9). "Export…" (all tabs but
+// Trash, ADR-0025, decision 10) opens the export dialog for the selected
+// rows, which are the user's own. Delete forever asks
 // first. While any action of the screen is pending the buttons are
 // aria-disabled and ignore clicks. A refusal keeps the selection. The
 // count is hidden from screen readers: the table's status line right
@@ -48,6 +51,7 @@ const DocumentsSelectionBar: FC<Properties> = ({
 }) => {
   const { isPending, runAction, openMove } = useDocumentActions();
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
   const purgeButtonRef = useRef<HTMLButtonElement>(null);
   const moveButtonRef = useRef<HTMLButtonElement>(null);
@@ -101,6 +105,19 @@ const DocumentsSelectionBar: FC<Properties> = ({
             Move to…
           </Button>
         )}
+        {tab !== DocumentListScope.TRASHED && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={BUTTON_CLASS}
+            onClick={() => {
+              setIsExportOpen(true);
+            }}
+          >
+            Export…
+          </Button>
+        )}
         {INERT_ACTIONS[tab].map((label) => (
           <Button
             key={label}
@@ -140,6 +157,21 @@ const DocumentsSelectionBar: FC<Properties> = ({
           </Button>
         ))}
       </div>
+      {tab !== DocumentListScope.TRASHED && (
+        <ExportDocumentsDialog
+          isOpen={isExportOpen}
+          onOpenChange={setIsExportOpen}
+          description={
+            documents.length === 1
+              ? "The selected document, as one .zip."
+              : `The ${documents.length} selected documents, as one .zip.`
+          }
+          request={{
+            scope: "selection",
+            ids: documents.map(({ id }) => id),
+          }}
+        />
+      )}
       {actions.includes("purge") && (
         <DocumentPurgeDialog
           isOpen={isConfirmOpen}

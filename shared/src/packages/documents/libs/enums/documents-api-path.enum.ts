@@ -19,6 +19,9 @@ const DocumentsApiPath = {
   $ID_MEMBERS_$USER_ID: "/:id/members/:userId",
   // Any reader of the document, a viewer too (ADR-0025, decisions 8 and 9):
   // one file or a zip, or with `preflight=1` a 204 after the same checks.
+  // A set of documents as one zip (ADR-0025, decision 8). Registered before
+  // `$ID`, or `export` would be read as an id.
+  EXPORT: "/export",
   $ID_EXPORT: "/:id/export",
   // A single-use pass to the document's websocket room (ADR-0010,
   // decision 3), for its owner and members.

@@ -4,6 +4,7 @@ import { type FC, useCallback, useRef, useState } from "react";
 import { type SessionsList } from "../../types/types";
 import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
 import { EmailSection } from "../email-section/email-section";
+import { ExportSection } from "../export-section/export-section";
 import { PasswordSection } from "../password-section/password-section";
 import { ProfileSection } from "../profile-section/profile-section";
 import { SessionsSection } from "../sessions-section/sessions-section";
@@ -22,7 +23,7 @@ type Properties = {
 };
 
 // The sections of /settings (ADR-0024): Profile, Email, Password, Sessions
-// and Delete account; the Profile section holds the avatar (ticket 07). A
+// Export all documents and Delete account; the Profile section holds the avatar (ticket 07). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
@@ -90,6 +91,7 @@ const AccountSettings: FC<Properties> = ({
         }}
       />
       <SessionsSection list={sessions} onReload={reloadSessions} />
+      <ExportSection />
       <DeleteAccountSection email={account.email} userId={userId} />
     </div>
   );

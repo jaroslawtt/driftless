@@ -30,7 +30,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
 }));
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 vi.mock("~/packages/users/users", () => ({
   accountDeleteAction: vi.fn(),
@@ -272,5 +272,45 @@ describe("DeleteAccountSection", () => {
       within(dialog()).getByRole("button", { name: "Try again" }),
     );
     await within(dialog()).findByText("Documents: 5, 2 of them shared");
+  });
+
+  it("offers to download the documents first: the link opens the export dialog for the account, nothing is deleted", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await open();
+      fireEvent.click(
+        within(dialog()).getByRole("button", {
+          name: "Download your documents first",
+        }),
+      );
+
+      const exportDialog = await screen.findByRole("dialog", {
+        name: "Export documents",
+      });
+
+      fireEvent.click(
+        within(exportDialog).getByRole("button", { name: "Download" }),
+      );
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(
+        "/api/documents/export?scope=account&format=markdown&preflight=1",
+      );
+      expect(accountDeleteAction).not.toHaveBeenCalled();
+      expect(await browserData()).toEqual(KEPT);
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

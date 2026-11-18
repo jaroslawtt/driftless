@@ -2227,9 +2227,12 @@ describe("действия архива и корзины", () => {
 
       // «Move to…» стоит первой, перед ещё неактивным Share (spaces/04).
       const moves = tab === "all" ? ["Move to…"] : [];
+      // «Export…» — на всех вкладках, кроме Trash (export-import/04).
+      const exports = tab === "trashed" ? [] : ["Export…"];
 
       expect(buttons.map((button) => button.textContent)).toEqual([
         ...moves,
+        ...exports,
         ...inert,
         ...actions,
       ]);
@@ -2242,6 +2245,58 @@ describe("действия архива и корзины", () => {
       });
     },
   );
+
+  it("панель выбора: «Export…» открывает диалог для выбранных строк, Download спрашивает preflight с их id", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    try {
+      await renderTab({ view: "table" });
+      // После renderTab: stubBackend подменяет fetch своим.
+      vi.stubGlobal("fetch", fetchMock);
+      selectRows(["Document 1", "Document 2"]);
+      fireEvent.click(
+        within(getSelectionBar()).getByRole("button", { name: "Export…" }),
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Export documents",
+      });
+
+      expect(dialog).toHaveTextContent("The 2 selected documents");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");
+
+      expect(url.pathname).toBe("/api/documents/export");
+      expect(url.searchParams.get("scope")).toBe("selection");
+      expect(url.searchParams.get("preflight")).toBe("1");
+      expect(url.searchParams.get("ids")?.split(",")).toHaveLength(2);
+      await waitFor(() => {
+        expect(click).toHaveBeenCalledOnce();
+      });
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("панель выбора: на вкладке Trash нет «Export…»", async () => {
+    await renderTab({ tab: "trashed", view: "table" });
+    selectRows(["Trashed document 1"]);
+
+    expect(
+      within(getSelectionBar()).queryByRole("button", { name: "Export…" }),
+    ).toBeNull();
+  });
 
   it("панель выбора: три строки → один запрос с тремя id, выбор сброшен, фокус на заголовке", async () => {
     await renderTab({ view: "table" });
@@ -5943,9 +5998,12 @@ describe("пространства: раздел, экран места, «Move 
     await render_({ space: SPACE_ID });
 
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    // «Export…» в шапке есть у владельца и у участника (export-import/04).
+    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
 
     cleanup();
     await render_({ space: INVITED_SPACE_ID });
+    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", { level: 1, name: "Grace's plans" }),

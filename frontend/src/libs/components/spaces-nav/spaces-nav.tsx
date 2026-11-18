@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { ExportDocumentsDialog } from "../export-documents-dialog/export-documents-dialog";
 import { Icon } from "../icon/icon";
 import { SpaceShareDialog } from "../space-share-dialog/space-share-dialog";
 import {
@@ -70,6 +71,7 @@ type DialogState =
   | { kind: "create-folder"; space: SpaceDto }
   | { kind: "rename-folder"; space: SpaceDto; folder: SpaceFolderDto }
   | { kind: "share-space"; space: SpaceDto }
+  | { kind: "export-space"; space: SpaceDto }
   | { kind: "delete-space"; space: SpaceDto }
   | { kind: "delete-folder"; space: SpaceDto; folder: SpaceFolderDto };
 
@@ -580,6 +582,22 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
           />
         );
       }
+      case "export-space": {
+        const { space } = dialog;
+
+        return (
+          <ExportDocumentsDialog
+            isOpen
+            onOpenChange={(isOpen) => {
+              if (!isOpen) {
+                close();
+              }
+            }}
+            description={`All the documents of ${space.name}, as one .zip. Folders become directories.`}
+            request={{ scope: "space", spaceId: space.id }}
+          />
+        );
+      }
       case "delete-space": {
         const { space } = dialog;
 
@@ -753,6 +771,12 @@ const SpacesNav: FC<Properties> = ({ spaces, current, canManage }) => {
                           label: "Share",
                           onSelect: (trigger) => {
                             open({ kind: "share-space", space }, trigger);
+                          },
+                        },
+                        {
+                          label: "Export…",
+                          onSelect: (trigger) => {
+                            open({ kind: "export-space", space }, trigger);
                           },
                         },
                         {

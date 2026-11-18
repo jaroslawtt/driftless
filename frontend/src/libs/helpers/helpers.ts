@@ -5,6 +5,11 @@ export {
   getDocumentPrintPath,
 } from "./get-document-path.helper";
 export { getDocumentExportUrl } from "./get-document-export-url.helper";
+export { getDocumentsExportUrl } from "./get-documents-export-url.helper";
+export {
+  startExportDownload,
+  type StartExportDownloadResult,
+} from "./start-export-download.helper";
 export { getDocumentPlace } from "./get-document-place.helper";
 export {
   getMoveMessage,

@@ -8,7 +8,10 @@ import { useRouter } from "next/navigation";
 import { type FC, type FormEvent, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { eraseDeletedAccountData } from "../../helpers/helpers";
-import { PasswordInput } from "~/libs/components/components";
+import {
+  ExportDocumentsDialog,
+  PasswordInput,
+} from "~/libs/components/components";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -134,6 +137,7 @@ const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
   const passwordId = useId();
   const emailId = useId();
   const [isOpen, setIsOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [summary, setSummary] = useState<Summary>({ status: "loading" });
   const [localCount, setLocalCount] = useState<LocalCount>("loading");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -422,6 +426,18 @@ const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
                   <li>{getLocalCountLine(localCount)}</li>
                 </ul>
               )}
+              <p>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0 text-sm underline underline-offset-4"
+                  onClick={() => {
+                    setIsExportOpen(true);
+                  }}
+                >
+                  Download your documents first
+                </Button>
+              </p>
               <FieldGroup className="gap-4">
                 <Field data-invalid={fieldErrors.password !== undefined}>
                   <FieldLabel htmlFor={passwordId}>Password</FieldLabel>
@@ -502,6 +518,12 @@ const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
               )}
             </AlertDialogFooter>
           </form>
+          <ExportDocumentsDialog
+            isOpen={isExportOpen}
+            onOpenChange={setIsExportOpen}
+            description="All the documents you own, in any state, as one .zip. Deleting the account doesn't wait for it."
+            request={{ scope: "account" }}
+          />
         </AlertDialogContent>
       </AlertDialog>
     </section>

@@ -19,7 +19,10 @@ import {
   it,
   vi,
 } from "vitest";
-import { getDocumentExportResponse } from "./document-export-bridge";
+import {
+  getDocumentExportResponse,
+  getDocumentsExportResponse,
+} from "./document-export-bridge";
 
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -370,6 +373,136 @@ describe("getDocumentExportResponse", () => {
         controller.signal,
       ),
       DOCUMENT_ID,
+    );
+
+    expect(response.status).toBe(200);
+    controller.abort();
+    await response.body?.cancel().catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(isClosedEarly).toBe(true);
+    });
+  });
+});
+
+// Мост выгрузки набора (ticket export-import/04): тот же файловый мост,
+// запрос идёт на /documents/export с тем же query.
+const makeSetRequest = (
+  query = "scope=account&format=markdown",
+  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+  signal?: AbortSignal,
+): Request => {
+  return new Request(`http://app.test/api/documents/export?${query}`, {
+    headers,
+    ...(signal === undefined ? {} : { signal }),
+  });
+};
+
+describe("getDocumentsExportResponse", () => {
+  it("passes the query on as it is and the file back", async () => {
+    handler = (_request, response) => {
+      response.statusCode = 200;
+      response.setHeader("content-type", "application/zip");
+      response.setHeader(
+        "content-disposition",
+        "attachment; filename*=UTF-8''Team.zip",
+      );
+      response.setHeader("x-internal", "must-not-pass");
+      response.end("zip");
+    };
+
+    const query = `scope=selection&format=html&ids=${DOCUMENT_ID},${DOCUMENT_ID.replace("0b8f", "1b8f")}`;
+    const response = await getDocumentsExportResponse(makeSetRequest(query));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("zip");
+    expect(response.headers.get("content-type")).toBe("application/zip");
+    expect(response.headers.get("x-internal")).toBeNull();
+    expect(seen[0]?.url).toBe(`/documents/export?${query}`);
+    expect(seen[0]?.headers["authorization"]).toBe("Bearer raw-token");
+  });
+
+  it.each([
+    ["cross-site", { "sec-fetch-site": "cross-site" }],
+    ["same-site", { "sec-fetch-site": "same-site" }],
+    ["no header", {}],
+  ])("answers 403 for %s with no backend request", async (_name, headers) => {
+    const response = await getDocumentsExportResponse(
+      makeSetRequest("scope=account&format=markdown", headers),
+    );
+
+    expect(response.status).toBe(403);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("answers 401 first, ahead of the 403, without a session", async () => {
+    cookieStore.get.mockReturnValue(undefined);
+
+    const response = await getDocumentsExportResponse(
+      makeSetRequest("scope=account&format=markdown", {}),
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ status: "unauthorized" });
+    expect(seen).toHaveLength(0);
+  });
+
+  it("answers the preflight's 204 with no body", async () => {
+    handler = (_request, response) => {
+      response.statusCode = 204;
+      response.end();
+    };
+
+    const response = await getDocumentsExportResponse(
+      makeSetRequest("scope=account&format=markdown&preflight=1"),
+    );
+
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+  });
+
+  it.each([
+    [
+      409,
+      { code: "export-in-progress", message: "Another export is running." },
+    ],
+    [429, { message: "Too many exports. Try again later." }],
+    [503, { code: "export-busy", message: "Busy. Try again later." }],
+  ])("passes %i with its body and Retry-After on", async (status, body) => {
+    handler = (_request, response) => {
+      response.statusCode = status;
+      response.setHeader("content-type", "application/json");
+      response.setHeader("retry-after", "30");
+      response.end(JSON.stringify(body));
+    };
+
+    const response = await getDocumentsExportResponse(
+      makeSetRequest("scope=account&format=markdown&preflight=1"),
+    );
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual(body);
+    expect(response.headers.get("retry-after")).toBe("30");
+  });
+
+  it("cancels the backend request when the client leaves", async () => {
+    const controller = new AbortController();
+    let isClosedEarly = false;
+
+    handler = (_request, response) => {
+      response.statusCode = 200;
+      response.setHeader("content-type", "application/zip");
+      response.on("close", () => {
+        isClosedEarly = !response.writableFinished;
+      });
+      response.write(chunkAt(0));
+    };
+
+    const response = await getDocumentsExportResponse(
+      makeSetRequest(
+        "scope=account&format=markdown",
+        { "sec-fetch-site": "same-origin" },
+        controller.signal,
+      ),
     );
 
     expect(response.status).toBe(200);

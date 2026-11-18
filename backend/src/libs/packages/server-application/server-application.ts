@@ -31,13 +31,15 @@ const serverApp = new ServerApplication({
     // the collaboration ticket under /documents/:id/collaboration-ticket
     // (ADR-0010).
     [ApiPath.DOCUMENTS]: [
+      // First: GET /documents/export must not reach `/:id` of the documents
+      // controller (ADR-0025, decision 8).
+      documentExportController,
       documentController,
       documentSharingController,
       collaborationTicketController,
       documentVersionController,
       documentCommentController,
       documentAttachmentController,
-      documentExportController,
     ],
     // The caller's notifications and preferences (ADR-0021).
     [ApiPath.NOTIFICATIONS]: notificationController,
