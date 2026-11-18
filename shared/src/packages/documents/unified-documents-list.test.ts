@@ -53,10 +53,50 @@ describe("a list row's owner and access", () => {
 
   it("a field it does not know is dropped, not refused", () => {
     const parsed = documentListResponseValidationSchema.parse({
-      items: [{ ...row, color: "blue", owner: { ...row.owner, id: "u1" } }],
+      items: [{ ...row, color: "blue", owner: { ...row.owner, phone: "1" } }],
       ...page,
     });
 
-    expect(parsed.items[0]).toEqual(row);
+    expect(parsed.items[0]).toEqual({
+      ...row,
+      owner: { ...row.owner, id: null, avatarVersion: null },
+    });
+  });
+});
+
+// The owner's id and avatar version (ADR-0024, decision 10; ticket
+// account/08). The backend is deployed first, so this step reads both as
+// optional: a missing key is null, as `space` is.
+describe("a list row's owner avatar", () => {
+  const parse = (owner: unknown): unknown =>
+    documentListResponseValidationSchema.parse({
+      items: [{ ...row, owner }],
+      ...page,
+    }).items[0]?.owner;
+
+  it("reads an answer from a backend before the fields as null", () => {
+    expect(parse(row.owner)).toEqual({
+      ...row.owner,
+      id: null,
+      avatarVersion: null,
+    });
+  });
+
+  it("keeps the id and the version the backend sends", () => {
+    const owner = { ...row.owner, id: "u1", avatarVersion: 7 };
+
+    expect(parse(owner)).toEqual(owner);
+    expect(parse({ ...owner, avatarVersion: null })).toEqual({
+      ...owner,
+      avatarVersion: null,
+    });
+  });
+
+  it("refuses a version that is no positive whole number", () => {
+    for (const avatarVersion of [0, -1, 1.5, "7"]) {
+      expect(parses({ ...row, owner: { ...row.owner, avatarVersion } })).toBe(
+        false,
+      );
+    }
   });
 });

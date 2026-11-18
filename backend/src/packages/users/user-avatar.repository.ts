@@ -1,5 +1,5 @@
 import { type AccountAvatarType } from "@shared/index";
-import { eq, sql } from "drizzle-orm";
+import { type SQL, and, eq, sql } from "drizzle-orm";
 import { userAvatarModel } from "./user-avatar.model";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
 
@@ -12,6 +12,56 @@ type NewUserAvatar = {
   storageKey: string;
   userId: string;
 };
+
+// Whether `a` and `b` (two different users) share a document not in Trash
+// or a space now: both members of one document, one the owner and the other
+// a member of it, both members of one space, or one the owner and the other
+// a member of it. Two owners of one document or space are one user. One
+// `exists` per case, each starting from a user's index (an OR inside one
+// would read the whole member table): about 1 ms for two users with 2 000
+// documents and 500 memberships each among 200 000 memberships (ticket
+// account/08).
+const sharesWith = (a: string, b: string): SQL => sql`(
+  exists (
+    select 1
+    from document_members mine
+    join document_members theirs
+      on theirs.document_id = mine.document_id and theirs.user_id = ${b}::uuid
+    join documents d on d.id = mine.document_id and d.trashed_at is null
+    where mine.user_id = ${a}::uuid
+  )
+  or exists (
+    select 1
+    from document_members m
+    join documents d on d.id = m.document_id and d.trashed_at is null
+    where m.user_id = ${a}::uuid and d.owner_id = ${b}::uuid
+  )
+  or exists (
+    select 1
+    from document_members m
+    join documents d on d.id = m.document_id and d.trashed_at is null
+    where m.user_id = ${b}::uuid and d.owner_id = ${a}::uuid
+  )
+  or exists (
+    select 1
+    from space_members mine
+    join space_members theirs
+      on theirs.space_id = mine.space_id and theirs.user_id = ${b}::uuid
+    where mine.user_id = ${a}::uuid
+  )
+  or exists (
+    select 1
+    from space_members m
+    join spaces s on s.id = m.space_id
+    where m.user_id = ${a}::uuid and s.owner_id = ${b}::uuid
+  )
+  or exists (
+    select 1
+    from space_members m
+    join spaces s on s.id = m.space_id
+    where m.user_id = ${b}::uuid and s.owner_id = ${a}::uuid
+  )
+)`;
 
 // The `user_avatars` rows (ADR-0024, decision 9). The files are the
 // account package's; this knows only rows.
@@ -27,6 +77,33 @@ class UserAvatarRepository {
       .select()
       .from(userAvatarModel)
       .where(eq(userAvatarModel.userId, userId))
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  // The row of `userId`'s avatar when `viewerId` may see it now (ADR-0024,
+  // decision 9): the user, and whoever shares a document not in Trash
+  // (owner or member) or a space (owner or member) with them. Null for
+  // anyone else and for a user with no avatar, so the two read alike.
+  // A member of a space has a `document_members` row for each of its
+  // documents, and the owner is never a member row (ADR-0008, ADR-0020).
+  public async findVisible({
+    userId,
+    viewerId,
+  }: {
+    userId: string;
+    viewerId: string;
+  }): Promise<null | UserAvatarRow> {
+    const [row] = await this.client
+      .select()
+      .from(userAvatarModel)
+      .where(
+        and(
+          eq(userAvatarModel.userId, userId),
+          userId === viewerId ? undefined : sharesWith(userId, viewerId),
+        ),
+      )
       .limit(1);
 
     return row ?? null;

@@ -15,6 +15,7 @@ import {
   DocumentNotFoundError,
 } from "~/packages/documents/documents";
 import { type SessionRepository } from "~/packages/sessions/session.repository";
+import { type UserAvatarRepository } from "~/packages/users/users";
 
 type Constructor = {
   documentRepository: Pick<DocumentRepository, "findAccessibleVersion">;
@@ -28,6 +29,9 @@ type Constructor = {
   strictProtocol?: boolean;
   tickets: Pick<CollaborationTicketStore, "issue" | "redeem">;
   token: Pick<Token, "hash">;
+  // The avatar version a ticket carries into presence (ADR-0024, decision
+  // 10).
+  userAvatarRepository: Pick<UserAvatarRepository, "findVersion">;
 };
 
 type AdmitParameters = {
@@ -63,6 +67,8 @@ class CollaborationService {
 
   private readonly token: Constructor["token"];
 
+  private readonly userAvatarRepository: Constructor["userAvatarRepository"];
+
   public constructor({
     documentRepository,
     frontendOrigin,
@@ -71,7 +77,9 @@ class CollaborationService {
     strictProtocol = false,
     tickets,
     token,
+    userAvatarRepository,
   }: Constructor) {
+    this.userAvatarRepository = userAvatarRepository;
     this.strictProtocol = strictProtocol;
     this.documentRepository = documentRepository;
     this.frontendOrigin = frontendOrigin;
@@ -133,6 +141,7 @@ class CollaborationService {
       status: "admitted",
       data: {
         accessReadAt,
+        avatarVersion: grant.avatarVersion,
         closeCode: this.getCloseCode(grant, found),
         documentId,
         generation: grant.generation,
@@ -175,10 +184,15 @@ class CollaborationService {
       throw new CollaborationTicketRefusedError("client-update-required");
     }
 
-    const found = await this.documentRepository.findAccessibleVersion({
-      id: documentId,
-      userId,
-    });
+    // The avatar version is read with the access, as the name was with the
+    // session: presence shows it from this ticket on (ADR-0024, decision 10).
+    const [found, avatarVersion] = await Promise.all([
+      this.documentRepository.findAccessibleVersion({
+        id: documentId,
+        userId,
+      }),
+      this.userAvatarRepository.findVersion(userId),
+    ]);
 
     if (found === null) {
       throw new DocumentNotFoundError();
@@ -195,6 +209,7 @@ class CollaborationService {
 
     const { expiresAt, ticket } = this.tickets.issue({
       access: found.access,
+      avatarVersion,
       documentId,
       generation: found.generation,
       protocolVersion: protocolVersion ?? null,

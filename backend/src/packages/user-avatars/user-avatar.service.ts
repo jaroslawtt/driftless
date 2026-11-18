@@ -25,7 +25,7 @@ type Constructor = {
   database: Pick<Database, "transaction">;
   repository: Pick<
     UserAvatarRepository,
-    "delete" | "find" | "findStorageKey" | "lock" | "upsert"
+    "delete" | "findStorageKey" | "findVisible" | "lock" | "upsert"
   >;
   // The avatars' own storage, under `<ATTACHMENTS_DIR>/avatars`, which the
   // attachment sweeper never lists (ADR-0024, decision 9).
@@ -245,9 +245,10 @@ class UserAvatarService {
     return await this.repository.findStorageKey(userId, executor);
   }
 
-  // The row of `userId`'s avatar as `viewerId` may read it. In this ticket
-  // only one's own (ADR-0024, decision 9; who else sees it is ticket
-  // account/08): anyone else, and a user with no avatar, get one 404.
+  // The row of `userId`'s avatar as `viewerId` may read it (ADR-0024,
+  // decision 9): their own, or someone's they share a document not in Trash
+  // or a space with now. Anyone else, and a user with no avatar, get one
+  // 404, checked on every request.
   public async find({
     userId,
     viewerId,
@@ -255,7 +256,7 @@ class UserAvatarService {
     userId: string;
     viewerId: string;
   }): Promise<UserAvatarRow> {
-    const row = viewerId === userId ? await this.repository.find(userId) : null;
+    const row = await this.repository.findVisible({ userId, viewerId });
 
     if (row === null) {
       throw new UserAvatarError("not-found");

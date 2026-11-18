@@ -9,6 +9,10 @@ import { type DocumentAccessValue } from "@shared/index";
 // the session when the ticket was issued, at most a ticket's lifetime ago.
 type CollaborationTicketGrant = {
   access: DocumentAccessValue;
+  // The user's avatar version when the ticket was issued, null without an
+  // avatar: presence carries it as it carries the name (ADR-0024, decision
+  // 10), so a client never names its own.
+  avatarVersion: null | number;
   documentId: string;
   // The document's generation when the ticket was issued; the upgrade reads
   // it again and refuses a ticket of another one (ADR-0017, decision 6).

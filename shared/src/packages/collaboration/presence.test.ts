@@ -51,4 +51,25 @@ describe("collaborationUserValidationSchema", () => {
       );
     }
   });
+
+  // The room writes the avatar version with the name (ADR-0024, decision
+  // 10). A room from before it sends none: read as null.
+  it("reads avatarVersion, null when the room sends none", () => {
+    const user = { id: "user", name: "Ada", color: "teal" };
+
+    expect(collaborationUserValidationSchema.parse(user)).toEqual({
+      ...user,
+      avatarVersion: null,
+    });
+    expect(
+      collaborationUserValidationSchema.parse({ ...user, avatarVersion: 3 }),
+    ).toEqual({ ...user, avatarVersion: 3 });
+
+    for (const avatarVersion of [0, -2, 1.5, "3"]) {
+      expect(
+        collaborationUserValidationSchema.safeParse({ ...user, avatarVersion })
+          .success,
+      ).toBe(false);
+    }
+  });
 });

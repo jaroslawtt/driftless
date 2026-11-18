@@ -43,6 +43,7 @@ import { getSearchTextHash } from "~/packages/documents/documents";
 import { DocumentRepository } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { userModel } from "~/packages/users/user.model";
+import { userAvatarRepository } from "~/packages/users/users";
 
 // Restore against real rooms and the real database (ADR-0017, decisions
 // 4–6). Clients are Y.Docs whose messages the test carries by hand into the
@@ -1075,6 +1076,7 @@ describe("tickets, sockets and the protocol release", () => {
         token,
       }),
       token,
+      userAvatarRepository,
     });
 
   const ticketFor = async (

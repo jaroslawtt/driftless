@@ -398,7 +398,12 @@ describe("GET /documents?scope=", () => {
           updatedAt: document.updatedAt,
           archivedAt: null,
           trashedAt: null,
-          owner: { email: owner.email, fullName: "Alan Turing" },
+          owner: {
+            id: owner.id,
+            email: owner.email,
+            fullName: "Alan Turing",
+            avatarVersion: null,
+          },
           access: "editor",
           snippet: null,
           // The place is the owner's alone (ADR-0020, decision 3).
