@@ -33,3 +33,9 @@ export {
   type ShareLinkJoinResponseDto,
   type ShareLinkResponseDto,
 } from "./document-sharing-dto.type";
+export {
+  type DocumentExportAsset,
+  type DocumentExportAttachment,
+  type DocumentExportOptions,
+  type DocumentExportResult,
+} from "./document-export.type";

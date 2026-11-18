@@ -11,3 +11,11 @@ export {
   normalizeAttachmentSize,
 } from "./normalize-attachment-text/normalize-attachment-text.helper";
 export { getDocumentAttachmentIds } from "./get-document-attachment-ids/get-document-attachment-ids.helper";
+export { cleanFileName } from "./clean-file-name/clean-file-name.helper";
+export { contentToHtml } from "./content-to-html/content-to-html.helper";
+export { contentToMarkdown } from "./content-to-markdown/content-to-markdown.helper";
+export {
+  allocateExportName,
+  EXPORT_NAME_MAX_BYTES,
+  getExportFileName,
+} from "./get-export-file-name/get-export-file-name.helper";
