@@ -1,7 +1,8 @@
 # 01 — Спайк библиотек и ADR-0025: выгрузка и импорт документов (docs)
 
 Type: task
-Status: open
+Status: done 2026-11-18T18:09Z
+PR: #218
 Branch: export-import/01
 Blocked by: —
 Source: ../spec.md (развилки 1–10; разделы «Границы и безопасность», «Связи с другими эпиками», «Тикеты и порядок»); docs/product/critic/export-import-2026-11-18.md
