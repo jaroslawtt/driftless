@@ -1,5 +1,7 @@
 export { DocumentAccess } from "./document-access.enum";
 export { DocumentEditedWithin } from "./document-edited-within.enum";
+export { DocumentExportErrorCode } from "./document-export-error-code.enum";
+export { DocumentExportFormat } from "./document-export-format.enum";
 export { DocumentErrorMessage } from "./document-error-message.enum";
 export { DocumentListScope } from "./document-list-scope.enum";
 export { DocumentListSort } from "./document-list-sort.enum";
@@ -7,5 +9,6 @@ export { DocumentMarkType } from "./document-mark-type.enum";
 export { DocumentNodeType } from "./document-node-type.enum";
 export { DocumentRole } from "./document-role.enum";
 export { DocumentValidationRule } from "./document-validation-rule.enum";
+export { ExportLimit } from "./export-limit.enum";
 export { DocumentsApiPath } from "./documents-api-path.enum";
 export { ShareLinksApiPath } from "./share-links-api-path.enum";

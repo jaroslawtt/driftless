@@ -6,4 +6,9 @@ const getDocumentPath = (id: string): string => {
   return AppRoute.DOCUMENT.replace(":id", encodeURIComponent(id));
 };
 
-export { getDocumentPath };
+// The URL of one document's print page (ADR-0025, decision 3).
+const getDocumentPrintPath = (id: string): string => {
+  return AppRoute.DOCUMENT_PRINT.replace(":id", encodeURIComponent(id));
+};
+
+export { getDocumentPath, getDocumentPrintPath };

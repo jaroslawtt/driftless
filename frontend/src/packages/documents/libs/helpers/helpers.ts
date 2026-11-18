@@ -9,3 +9,4 @@ export {
 } from "./to-document-save-failure.helper";
 export { toDocumentSharingMember } from "./to-document-sharing-member.helper";
 export { requestDocumentLifecycle } from "./request-document-lifecycle.helper";
+export { getDocumentExportApiPath } from "./get-document-export-api-path.helper";

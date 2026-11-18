@@ -2,6 +2,7 @@ export {
   closeDeletedSession,
   closeRejectedSession,
   endSession,
+  hasSession,
   hasSessionCookie,
   refreshSessionExpiryMarker,
   type SessionExpiryResult,

@@ -8,3 +8,4 @@ export {
   toSafeLogEntry,
 } from "./to-safe-log-entry/to-safe-log-entry.helper";
 export { notifyDetached } from "./notify-detached/notify-detached.helper";
+export { getContentDisposition } from "./content-disposition/content-disposition.helper";

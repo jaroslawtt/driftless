@@ -281,6 +281,18 @@ describe("contentToMarkdown", () => {
     expect(result.report).toEqual([]);
   });
 
+  it("writes asset names without the characters Windows refuses", () => {
+    const result = contentToMarkdown(doc(fileNode()), {
+      attachments: new Map([
+        [FILE_ID, { name: "a:b?c*d\u0022e<f>g|h.pdf", isAvailable: true }],
+      ]),
+    });
+
+    expect(result.assets).toEqual([
+      { attachmentId: FILE_ID, path: `assets/${FILE_ID}-a_b_c_d_e_f_g_h.pdf` },
+    ]);
+  });
+
   it("names an unavailable file in the text and in the report", () => {
     const result = contentToMarkdown(doc(imageNode(), fileNode()), {
       attachments: new Map([

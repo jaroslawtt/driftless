@@ -86,6 +86,24 @@ describe("DocumentImage и DocumentFile", () => {
     );
   });
 
+  it("с isImageEager картинка грузится сразу, а не лениво (страница печати)", () => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: getDocumentExtensions("", {
+        documentId: DOCUMENT_ID,
+        isImageEager: true,
+      }),
+      content: CONTENT,
+    });
+
+    editors.push(editor);
+
+    const image = editor.view.dom.querySelector("img");
+
+    expect(image?.getAttribute("loading")).toBe("eager");
+    expect(editor.getHTML()).not.toContain(attribute("loading", "lazy"));
+  });
+
   it("без documentId показывают «File unavailable» и не строят адрес", () => {
     const { dom } = createEditor(CONTENT, null).view;
 

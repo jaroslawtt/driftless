@@ -12,3 +12,4 @@ export {
   shareLinkResponse as shareLinkResponseValidationSchema,
 } from "./document-sharing.validation-schema";
 export { documentSpace as documentSpaceValidationSchema } from "./document-space.validation-schema";
+export { documentExportQuery as documentExportQueryValidationSchema } from "./document-export-query.validation-schema";

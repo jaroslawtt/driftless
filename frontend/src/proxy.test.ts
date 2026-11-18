@@ -39,6 +39,16 @@ describe("proxy", () => {
     expect(getLocation("/reset-password", "session=token")).toBeNull();
   });
 
+  // ADR-0025, decision 3: the print page of a document is for the signed-in.
+  it("уводит без сессии со страницы печати документа и пускает с сессией", () => {
+    const path = "/documents/0b8f2c1e-5d4a-4f3b-9c2d-1e0f9a8b7c6d/print";
+
+    expect(getLocation(path)).toBe(
+      `${ORIGIN}/sign-in?next=${encodeURIComponent(path)}`,
+    );
+    expect(getLocation(path, "session=token")).toBeNull();
+  });
+
   // ADR-0022, decision 2: the proxy clones a request body and cuts it at
   // 10 MB, so the attachment route handlers must stay outside the matcher.
   // Next anchors a matcher entry; so does this check.
@@ -75,6 +85,12 @@ describe("proxy", () => {
     it("runs for a page that only has the worker's name inside", () => {
       expect(matcher.test("/sw.json")).toBe(true);
       expect(matcher.test("/documents/sw.js")).toBe(true);
+    });
+
+    // ADR-0025, decision 8: the export is a GET with no body, so it may pass
+    // the proxy; its handler checks the session itself.
+    it("still runs for the export route handler, a GET with no body", () => {
+      expect(matcher.test(`/api/documents/${DOCUMENT_ID}/export`)).toBe(true);
     });
 
     it("still runs for the pages", () => {

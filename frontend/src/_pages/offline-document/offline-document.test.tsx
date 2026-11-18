@@ -169,6 +169,9 @@ describe("OfflineDocument", () => {
     ).toBeTruthy();
     expect(actions.collaborationTicketAction).not.toHaveBeenCalled();
     expect(actions.documentCreateAction).not.toHaveBeenCalled();
+    // ADR-0025, decision 13: nothing to export offline, no menu at all.
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+    expect(screen.queryByText("Export")).toBeNull();
   });
 
   it("writes an edit into the local copy and brings it back after a reload", async () => {

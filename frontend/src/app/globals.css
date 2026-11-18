@@ -1107,3 +1107,50 @@
     }
   }
 }
+
+/* Print (ADR-0025, decision 3): the document's print page (`/documents/<id>/
+   print`) is printed by the browser, and "Save as PDF" in its dialog is the
+   PDF export. Margins are the page's own, a table row is never cut between
+   two pages, and a long line of code wraps instead of running off the paper
+   (the pre's `white-space: pre` is inline, so it takes `!important`). */
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .document-content tr {
+    break-inside: avoid;
+  }
+
+  .document-content thead {
+    display: table-header-group;
+  }
+
+  .document-content .tableWrapper {
+    overflow: visible;
+  }
+
+  .document-content .document-code-block pre {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap !important;
+  }
+
+  .document-content .document-image,
+  .document-content .document-file,
+  .document-content h1,
+  .document-content h2,
+  .document-content h3 {
+    break-inside: avoid;
+  }
+
+  .document-content h1,
+  .document-content h2,
+  .document-content h3 {
+    break-after: avoid;
+  }
+}

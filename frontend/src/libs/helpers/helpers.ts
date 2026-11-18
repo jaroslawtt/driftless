@@ -1,6 +1,10 @@
 export { cn } from "cn";
 export { getAccessRedirect } from "./get-access-redirect.helper";
-export { getDocumentPath } from "./get-document-path.helper";
+export {
+  getDocumentPath,
+  getDocumentPrintPath,
+} from "./get-document-path.helper";
+export { getDocumentExportUrl } from "./get-document-export-url.helper";
 export { getDocumentPlace } from "./get-document-place.helper";
 export {
   getMoveMessage,

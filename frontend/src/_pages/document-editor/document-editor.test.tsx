@@ -24,6 +24,7 @@ import {
   describe,
   expect,
   it,
+  type MockInstance,
   vi,
 } from "vitest";
 import * as Y from "yjs";
@@ -2986,11 +2987,22 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     return await screen.findByRole("menu");
   };
 
-  const getMenuItems = (menu: HTMLElement): string[] => {
+  // Имя пункта: у пунктов «Export» оно в aria-labelledby, а подсказка о
+  // потерях — в aria-describedby, поэтому textContent их не годится.
+  const getMenuItems = (menu: HTMLElement): (string | null | undefined)[] => {
     return within(menu)
       .getAllByRole("menuitem")
-      .map((item) => item.textContent);
+      .map((item) => {
+        const labelId = item.getAttribute("aria-labelledby");
+
+        return labelId === null
+          ? item.textContent
+          : document.getElementById(labelId)?.textContent;
+      });
   };
+
+  // ADR-0025, решение 8: «Export» есть у каждой роли.
+  const EXPORT_ITEMS = ["Markdown (.md)", "HTML (.html)", "PDF (print)"];
 
   const chooseItem = async (name: string): Promise<void> => {
     const menu = await openMenu();
@@ -3005,6 +3017,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     expect(getMoreOptions()).toHaveAttribute("aria-haspopup", "menu");
     expect(getMenuItems(await openMenu())).toEqual([
       "Move to…",
+      ...EXPORT_ITEMS,
       "Archive",
       "Move to Trash",
     ]);
@@ -3062,6 +3075,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     ).toBeVisible();
     expect(getMenuItems(await openMenu())).toEqual([
       "Move to…",
+      ...EXPORT_ITEMS,
       "Unarchive",
       "Move to Trash",
     ]);
@@ -3092,6 +3106,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     });
     expect(getMenuItems(await openMenu())).toEqual([
       "Move to…",
+      ...EXPORT_ITEMS,
       "Archive",
       "Move to Trash",
     ]);
@@ -3116,6 +3131,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
     expect(getMenuItems(await openMenu())).toEqual([
       "Move to…",
+      ...EXPORT_ITEMS,
       "Archive",
       "Move to Trash",
     ]);
@@ -3134,6 +3150,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     expect(screen.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
     expect(getMenuItems(await openMenu())).toEqual([
       "Move to…",
+      ...EXPORT_ITEMS,
       "Unarchive",
       "Move to Trash",
     ]);
@@ -3158,7 +3175,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
   });
 
   it.each(["editor", "viewer"] as const)(
-    "участник (%s): More options неактивна, меню не открывается; бейдж архива виден",
+    "участник (%s): меню открывается и содержит только Export; бейдж архива виден",
     async (access) => {
       await renderDocument({
         access,
@@ -3166,15 +3183,155 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
       });
       await findEditor();
 
-      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
-      fireEvent.keyDown(getMoreOptions(), { key: "Enter" });
-      fireEvent.pointerDown(getMoreOptions(), { button: 0 });
-      expect(screen.queryByRole("menu")).toBeNull();
       expect(
         within(screen.getByRole("banner")).getByText("Archived"),
       ).toBeVisible();
+      expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
+      expect(getMenuItems(await openMenu())).toEqual(EXPORT_ITEMS);
     },
   );
+
+  it("Export: у каждого пункта подсказка о потерях (aria-describedby)", async () => {
+    await renderDocument({ access: "viewer" });
+    await findEditor();
+
+    const menu = await openMenu();
+    const hints = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => {
+        const hintId = item.getAttribute("aria-describedby");
+
+        return hintId === null
+          ? null
+          : document.getElementById(hintId)?.textContent;
+      });
+
+    expect(hints).toEqual([
+      "Underline, highlights, alignment and table layout aren't kept.",
+      "Keeps formatting. A document with pictures or files downloads as a .zip.",
+      "Opens the print dialog; choose Save as PDF.",
+    ]);
+  });
+
+  it("Export → PDF: ссылка на страницу печати в новой вкладке", async () => {
+    await renderDocument({ access: "viewer" });
+    await findEditor();
+
+    const link = within(await openMenu()).getByRole("menuitem", {
+      name: "PDF (print)",
+    });
+
+    expect(link).toHaveAttribute("href", `/documents/${DOCUMENT_ID}/print`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+  });
+
+  describe("Export файлом", () => {
+    let click: MockInstance<() => void>;
+
+    beforeEach(() => {
+      click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      click.mockRestore();
+    });
+
+    it.each([
+      ["Markdown (.md)", "markdown"],
+      ["HTML (.html)", "html"],
+    ])(
+      "%s: сначала preflight=1, затем ссылка на скачивание без него",
+      async (name, format) => {
+        await renderDocument({ access: "viewer" });
+        await findEditor();
+
+        const exportFetch = stubFetch(
+          () => new Response(null, { status: 204 }),
+        );
+
+        fireEvent.click(
+          within(await openMenu()).getByRole("menuitem", { name }),
+        );
+
+        await waitFor(() => {
+          expect(click).toHaveBeenCalledOnce();
+        });
+        expect(exportFetch).toHaveBeenCalledOnce();
+        expect(exportFetch.mock.calls[0]?.[0]).toBe(
+          `/api/documents/${DOCUMENT_ID}/export?format=${format}&preflight=1`,
+        );
+
+        const link = click.mock.contexts[0] as HTMLAnchorElement;
+
+        expect(link.getAttribute("href")).toBe(
+          `/api/documents/${DOCUMENT_ID}/export?format=${format}`,
+        );
+        // Скачивание началось: меню закрыто, ошибки нет.
+        await waitFor(() => {
+          expect(screen.queryByRole("menu")).toBeNull();
+        });
+        expect(screen.queryByRole("alert")).toBeNull();
+      },
+    );
+
+    it("отказ (409): причина в role=alert внутри меню, скачивания нет, меню открыто", async () => {
+      await renderDocument({});
+      await findEditor();
+      stubFetch(() =>
+        Response.json(
+          {
+            code: "document-in-trash",
+            message:
+              "The document is in Trash. Restore it first, or export all documents.",
+          },
+          { status: 409 },
+        ),
+      );
+      fireEvent.click(
+        within(await openMenu()).getByRole("menuitem", {
+          name: "HTML (.html)",
+        }),
+      );
+
+      const alert = await screen.findByRole("alert");
+
+      expect(alert).toHaveTextContent(
+        "The document is in Trash. Restore it first, or export all documents.",
+      );
+      expect(within(screen.getByRole("menu")).getByRole("alert")).toBe(alert);
+      expect(click).not.toHaveBeenCalled();
+      // Меню не закрылось, пункты снова доступны для повторной попытки.
+      expect(
+        within(screen.getByRole("menu")).getByRole("menuitem", {
+          name: "HTML (.html)",
+        }),
+      ).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("после закрытия меню прежняя причина отказа не показывается", async () => {
+      await renderDocument({ access: "editor" });
+      await findEditor();
+      stubFetch(() =>
+        Response.json({ message: "Too many exports." }, { status: 429 }),
+      );
+      fireEvent.click(
+        within(await openMenu()).getByRole("menuitem", {
+          name: "Markdown (.md)",
+        }),
+      );
+      await screen.findByRole("alert");
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByRole("menu")).toBeNull();
+      });
+      await openMenu();
+
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
 
   it("Move to Trash без вопроса: action, переход на /, уведомление с Undo, Undo восстанавливает", async () => {
     await renderDocument({});
@@ -3365,6 +3522,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
       expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
     });
     expect(getMenuItems(await openMenu())).toEqual([
+      ...EXPORT_ITEMS,
       "Archive",
       "Move to Trash",
     ]);
@@ -3485,20 +3643,6 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     });
     expect(getMoreOptions()).not.toHaveAttribute("aria-disabled");
   });
-
-  it.each(["editor", "viewer"] as const)(
-    "участник (%s): неактивная More options выглядит как прежде, не бледнеет",
-    async (access) => {
-      await renderDocument({ access });
-      await findEditor();
-
-      expect(getMoreOptions()).toHaveAttribute("aria-disabled", "true");
-      // Как до меню: только `disabled:` кнопки, без бледности по aria-disabled.
-      expect(getMoreOptions().className).not.toContain(
-        "aria-disabled:opacity-50",
-      );
-    },
-  );
 
   it("удалённый у владельца: без соединения, статичный текст, полоса корзины", async () => {
     // 20 марта: срок 9 апреля ещё впереди. После срока полоса назвала бы

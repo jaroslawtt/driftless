@@ -78,7 +78,7 @@ const getFailureResponse = (request: Request, timedOut: boolean): Response => {
 /**
  * A file the backend streams, passed to the browser by a route handler
  * (ADR-0022, decisions 2 and 7; ADR-0024, decision 9): the backend's body
- * unread and only the `headers` named, unchanged, a 304 included. The
+ * unread and only the `headers` named, unchanged, a 304 and a 204 included. The
  * browser's `If-None-Match` goes to the backend, which answers it only after
  * its access check. No session, or a backend 401, is the handler's own 401
  * with no redirect (a browser's image or `fetch` would follow one silently).
@@ -124,7 +124,11 @@ const getFileResponse = async (
 
   const response = upstream;
 
-  if (response.status !== 200 && response.status !== 304) {
+  if (
+    response.status !== 200 &&
+    response.status !== 204 &&
+    response.status !== 304
+  ) {
     return await passOnRefusal(response);
   }
 
@@ -138,12 +142,15 @@ const getFileResponse = async (
     }
   }
 
-  if (response.status === 304) {
-    // A 304 has no body to pass on: release the backend's connection.
+  // A 304 and a 204 (an export's preflight: the checks passed, no file) have
+  // no body to pass on: release the backend's connection.
+  const hasNoBody = response.status === 304 || response.status === 204;
+
+  if (hasNoBody) {
     await response.body?.cancel().catch(() => undefined);
   }
 
-  return new Response(response.status === 304 ? null : response.body, {
+  return new Response(hasNoBody ? null : response.body, {
     status: response.status,
     headers: passed,
   });

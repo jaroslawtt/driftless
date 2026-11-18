@@ -56,4 +56,9 @@ const allocateExportName = ({
   }
 };
 
-export { allocateExportName, EXPORT_NAME_MAX_BYTES, getExportFileName };
+export {
+  allocateExportName,
+  EXPORT_NAME_MAX_BYTES,
+  getExportFileName,
+  WINDOWS_FORBIDDEN,
+};

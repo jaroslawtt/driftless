@@ -173,6 +173,16 @@ const hasSessionCookie = (requestCookies: {
 };
 
 /**
+ * Whether the request's session cookie is there, read from `cookies()` in a
+ * route handler. Like `hasSessionCookie` it does not ask the backend; a
+ * handler that must refuse "no session" before anything else (ADR-0025,
+ * decision 7, step 1) uses this one.
+ */
+const hasSession = async (): Promise<boolean> => {
+  return (await getSessionToken()) !== undefined;
+};
+
+/**
  * A backend request on behalf of the signed-in user: adds
  * `Authorization: Bearer <token>` from the cookie. Without a cookie it
  * redirects to sign-in. On a 401 — the session was revoked on another device
@@ -371,6 +381,7 @@ export {
   closeDeletedSession,
   closeRejectedSession,
   endSession,
+  hasSession,
   hasSessionCookie,
   refreshSessionExpiryMarker,
   requestApiStreamWithSession,

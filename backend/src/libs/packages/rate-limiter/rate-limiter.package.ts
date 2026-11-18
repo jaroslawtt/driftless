@@ -38,6 +38,13 @@ class RateLimiter {
     this.sweptAt = now();
   }
 
+  // Whether the key could spend one token now, without spending it (the
+  // preflight of an export, ADR-0025, decision 8). A key with no bucket has
+  // a full one.
+  public peek(key: string): boolean {
+    return this.buckets.get(key)?.bucket.peek(1) ?? true;
+  }
+
   // Spends one token of the key's bucket; false when none is left.
   public take(key: string): boolean {
     const now = this.now();
