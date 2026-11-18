@@ -154,3 +154,29 @@ const repackBounded = (bytes: Uint8Array): Uint8Array => {
 3. What stops a DOCX whose `word/document.xml` declares 1 kB and inflates to hundreds of MiB, given that mammoth's jszip inflates by the real stream?
    - Answer: mammoth never sees the original: every part is unpacked by fflate into a buffer of its declared size (the lie is cut) and written back stored, so jszip inflates nothing; the cut XML then fails to parse and the file is refused.
    - Lines: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:23-29`
+
+## 9. What review found and what remains
+
+> VERIFIED; debt: repackBounded holds the unpacked parts plus a stored copy, about 2x the declared size at the 250 MiB cap (parse-docx-file.ts:22-33)
+> Noted: a throw inside repackBounded is caught by the surrounding try (parse-docx-file.ts:75-91) and refuses the file — no separate handling needed.
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 163447
+>
+> Could not verify: the browser build of mammoth (arrayBuffer) on the repacked bytes; tests run the Node build.
+
+Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:22-33` · key lines: 23
+
+```ts
+const repackBounded = (bytes: Uint8Array): Uint8Array => {
+  const parts = unzipSync(bytes, { filter: ({ name }) => !name.endsWith("/") });
+
+  return zipSync(
+    Object.fromEntries(
+      Object.entries(parts).map(([name, content]) => [
+        name,
+        [content, { level: 0 }],
+      ]),
+    ),
+  );
+};
+```

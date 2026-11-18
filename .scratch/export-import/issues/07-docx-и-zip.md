@@ -1,7 +1,8 @@
 # 07 — Импорт DOCX (mammoth) и zip с Markdown и картинками: пределы распаковки и пути (frontend)
 
 Type: task
-Status: open
+Status: done 2026-11-18T23:24Z
+PR: #231
 Branch: export-import/07
 Blocked by: 06
 Source: ../spec.md (развилки 1, 3, 7, 10; раздел «Границы и безопасность»); принятый ADR тикета 01
@@ -94,18 +95,24 @@ DOCX — главный путь из Word и Google Docs (спека, разв�
 
 - [ ] Импорт `.docx` и `.zip` создаёт документы через диалог тикета 06 (тесты).
   - evidence: test-run pass · `pnpm exec vitest run import-documents-dialog.test.tsx` exit 0 · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 - [ ] Картинки DOCX и zip попадают в список байтов; до тикета 08 названы «Image not imported»
       в документе и итоге (тест).
   - evidence: test-run pass · `pnpm test` exit 0 (import-docx, import-archive, dialog tests) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 - [ ] Zip-бомба, `../` в имени и превышение числа записей отклоняются до записи (тесты).
   - evidence: test-run pass · `pnpm test` exit 0 (import-archive refusals, dialog unsafe path and 101 documents) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 - [ ] `mammoth` грузится только диалогом импорта (тест или вывод
       `pnpm --filter @driftless/frontend build` в результате).
   - evidence: test-run pass · `pnpm --filter @driftless/frontend build` exit 0, mammoth chunk in no first load · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 - [ ] Снимок итога импорта `.docx` и `.zip` с потерями DOCX в строке «created with changes».
   - evidence: screenshot pass · `07-screenshots/import-docx-zip.png` · mac dev · d8484f09b85736e492677d17e4a0b0bc4ee09b8f · scrub: 2026-11-19
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` зелёные; `CLAUDE.md` описывает DOCX и zip.
   - evidence: test-run pass · `gate fast` exit 0 (lint, typecheck, test) · mac - · d8484f09b85736e492677d17e4a0b0bc4ee09b8f
+  - evidence: review pass · PR #231 · - - · 929649e6513aedfc990b6472adc511469d693b6c
 
 ## Вне тикета
 
@@ -128,3 +135,10 @@ DOCX — главный путь из Word и Google Docs (спека, разв�
 ### Раунд доработки 1
 
 Верификатор показал: `.docx`, где `word/document.xml` объявлен в 1000 B, а поток разжимается в 300 MiB, раздувал RSS на 313 МБ, потому что `mammoth` (jszip) разжимает по настоящему потоку, а не по объявленному размеру. Теперь `parseDocxFile` после проверки каталога распаковывает все части `fflate` `unzipSync` (буфер вывода равен объявленному размеру, обман обрезается) и пересобирает их `zipSync` без сжатия (`repackBounded`); `mammoth` получает только эти байты. Обрезанный XML не разбирается, файл отказывается; обрезанная картинка теряется. Тест `import-docx.test.ts` («bounds what mammoth unpacks»): подменённый `mammoth` записывает вход, тест проверяет, что все части хранятся (метод 0), а ложная часть имеет объявленный размер, и что файл отказан; краснеет без пересборки. Заодно закрыты пробелы мутантов: предел картинки по виду (`import-archive.test.ts`), вторая распаковка только выбранных записей, общий предел 250 MiB при отношении 1, и `used >= DOCUMENTS_MAX` в диалоге (`import-documents-dialog.test.tsx`); каждый тест краснеет на своём мутанте. `CLAUDE.md` (абзац «Importing DOCX and zip») обновлён.
+
+### Проверка и долги
+
+Раунд 1 проверки — `REJECTED` (PR #231): средняя находка про DOCX, раздуваемый `mammoth` сверх объявленного размера, исправлена в раунде доработки 1; три низких пробела тестов закрыты там же. Раунд 2 — `VERIFIED` на 929649e: тот же ложный `.docx` (300 MiB под объявленными 1000 B) теперь отказывается с ростом RSS около 2,7 МБ вместо 313 МБ; мутант без `repackBounded` краснеет. Слито 2f4b261.
+
+- debt: `repackBounded` держит в памяти распакованные части и их копию без сжатия вместе — до примерно двух объявленных размеров при пределе 250 MiB (`parse-docx-file.ts:22-33`).
+- Не проверено: браузерная сборка `mammoth` (путь `arrayBuffer`) на пересобранных байтах — тесты идут на сборке Node; настоящий документ Word и зашифрованный zip.
