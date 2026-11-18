@@ -291,7 +291,12 @@ const getSummary = (
   updatedAt: new Date(Date.now() - ago).toISOString(),
   archivedAt: null,
   trashedAt: null,
-  owner: { email: "grace@example.com", fullName: "Grace Hopper" },
+  owner: {
+    id: "7d1c2a8e-0000-4000-8000-000000000001",
+    email: "grace@example.com",
+    fullName: "Grace Hopper",
+    avatarVersion: null,
+  },
   access: "owner",
   snippet: null,
 });
@@ -532,7 +537,12 @@ describe("DocumentEditorPage", () => {
         current,
         {
           ...getSummary(SHARED_ID, "Team roadmap", HOUR + 5 * MINUTE),
-          owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+          owner: {
+            id: "7d1c2a8e-0000-4000-8000-000000000002",
+            email: "ada@example.com",
+            fullName: "Ada Lovelace",
+            avatarVersion: null,
+          },
           access: "editor",
         },
         ...others,

@@ -38,6 +38,7 @@ import { DocumentVersionController } from "~/packages/document-versions/document
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { DocumentVersionRepository } from "~/packages/document-versions/document-version.repository";
 import { DocumentVersionService } from "~/packages/document-versions/document-version.service";
+import { type RestoreExclusiveAccess } from "~/packages/document-versions/document-versions";
 import { documentModel } from "~/packages/documents/document.model";
 import { getSearchTextHash } from "~/packages/documents/documents";
 import { DocumentRepository } from "~/packages/documents/documents";
@@ -512,6 +513,82 @@ describe("restore of a version under a live room", () => {
     await expect(restore(v2, b.token)).rejects.toMatchObject({ code: "stale" });
     expect((await readRow(documentId)).generation).toBe(generation);
     expect(service).toBeDefined();
+  });
+
+  // Ticket account/09 (debt of version-history/04): the race above names v1
+  // twice, so the order where an `already-current` confirmation takes the
+  // room's queue first and spends the token was never checked. Here the
+  // order is fixed, not timed: the first confirmation holds the per-document
+  // queue (`exclusive`) until the second one has been queued behind it.
+  test("an already-current confirmation that takes the queue first spends the token: the second is stale and writes no safeguard", async () => {
+    const { checkpoint, documentId, editor, prepare, registry, restore } =
+      await setup();
+    const v1 = await checkpoint("v1");
+    const first = await editor();
+    first.edit("one");
+    await settle();
+    // v2 equals the current text: restoring it is `already-current`.
+    const v2 = await checkpoint("v2");
+    const preparation = await prepare();
+    const before = await readRow(documentId);
+    const exclusive = registry.exclusive.bind(registry);
+    const firstQueued = Promise.withResolvers<void>();
+    const secondQueued = Promise.withResolvers<void>();
+    let calls = 0;
+
+    spyOn(registry, "exclusive").mockImplementation(
+      async <T>(
+        id: string,
+        work: (access: RestoreExclusiveAccess) => Promise<T>,
+      ): Promise<T> => {
+        calls += 1;
+
+        if (calls === 1) {
+          firstQueued.resolve();
+
+          // Holds the queue until the second confirmation waits in it.
+          return await exclusive(id, async (access) => {
+            await secondQueued.promise;
+
+            return await work(access);
+          });
+        }
+
+        const queued = exclusive(id, work);
+
+        secondQueued.resolve();
+
+        return await queued;
+      },
+    );
+
+    // Event order: the `already-current` confirmation (v2) enters the queue,
+    // then the restoring one (v1) of the same token queues behind it.
+    const current = restore(v2, preparation.token);
+
+    await firstQueued.promise;
+
+    const restoring = restore(v1, preparation.token);
+
+    expect((await current).outcome).toBe("already-current");
+    await expect(restoring).rejects.toMatchObject({ code: "stale" });
+    expect(calls).toBe(2);
+
+    const after = await readRow(documentId);
+
+    expect(after.generation).toBe(before.generation);
+    expect(after.version).toBe(before.version);
+    expect(
+      (await readVersions(documentId)).filter(
+        ({ kind }) => kind === "before-restore",
+      ),
+    ).toHaveLength(0);
+    // The stored results: one `already-current`, nothing restored.
+    expect(
+      (await readOperations(documentId)).map(({ outcome }) => outcome),
+    ).toEqual(["already-current"]);
+    await settle();
+    expect(first.closes).toEqual([]);
   });
 
   test("a repeated operation id returns the stored result; another payload is a conflict", async () => {

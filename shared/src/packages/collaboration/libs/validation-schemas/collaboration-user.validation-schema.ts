@@ -13,9 +13,10 @@ const collaborationUserValidationSchema = z.object({
   name: z.string().max(UserValidationRule.FULL_NAME_MAX_LENGTH),
   color: z.enum(PRESENCE_COLORS),
   // The user's avatar version as the room read it with the name, when the
-  // ticket was issued (ADR-0024, decision 10): never the client's own. A
-  // room from before it sends none, read as null (initials).
-  avatarVersion: avatarVersion.default(null),
+  // ticket was issued (ADR-0024, decision 10): never the client's own; null
+  // for no avatar (initials). Required since ticket account/09, the second
+  // step of decision 10: the backend and the frontend go out together.
+  avatarVersion,
 });
 
 export { collaborationUserValidationSchema };

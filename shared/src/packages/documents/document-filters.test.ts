@@ -221,7 +221,12 @@ describe("snippet in list answers", () => {
     updatedAt: "2026-10-26T10:00:00.000Z",
     archivedAt: null,
     trashedAt: null,
-    owner: { email: "ada@example.com", fullName: "Ada Lovelace" },
+    owner: {
+      id: "u1",
+      email: "ada@example.com",
+      fullName: "Ada Lovelace",
+      avatarVersion: null,
+    },
     access: "owner",
   };
   const parsesWith = (snippet: unknown): boolean => {

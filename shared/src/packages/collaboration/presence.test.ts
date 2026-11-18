@@ -28,23 +28,24 @@ describe("getPresenceColor", () => {
 });
 
 describe("collaborationUserValidationSchema", () => {
-  it("принимает id, имя и ключ палитры", () => {
+  it("принимает id, имя, ключ палитры и версию аватара", () => {
     expect(
       collaborationUserValidationSchema.safeParse({
         id: "user",
         name: "Ada Lovelace",
         color: "teal",
+        avatarVersion: null,
       }).success,
     ).toBe(true);
   });
 
   it("отвергает цвет не из палитры (hex, CSS) и пустой id", () => {
     for (const user of [
-      { id: "user", name: "Ada", color: "#ff0000" },
-      { id: "user", name: "Ada", color: "yellow" },
-      { id: "", name: "Ada", color: "blue" },
-      { id: "user", name: "a".repeat(101), color: "blue" },
-      { name: "Ada", color: "blue" },
+      { id: "user", name: "Ada", color: "#ff0000", avatarVersion: null },
+      { id: "user", name: "Ada", color: "yellow", avatarVersion: null },
+      { id: "", name: "Ada", color: "blue", avatarVersion: null },
+      { id: "user", name: "a".repeat(101), color: "blue", avatarVersion: null },
+      { name: "Ada", color: "blue", avatarVersion: null },
     ]) {
       expect(collaborationUserValidationSchema.safeParse(user).success).toBe(
         false,
@@ -53,14 +54,16 @@ describe("collaborationUserValidationSchema", () => {
   });
 
   // The room writes the avatar version with the name (ADR-0024, decision
-  // 10). A room from before it sends none: read as null.
-  it("reads avatarVersion, null when the room sends none", () => {
+  // 10). Required since ticket account/09: a state without it is refused.
+  it("reads avatarVersion, a number or null, and refuses a state without it", () => {
     const user = { id: "user", name: "Ada", color: "teal" };
 
-    expect(collaborationUserValidationSchema.parse(user)).toEqual({
-      ...user,
-      avatarVersion: null,
-    });
+    expect(collaborationUserValidationSchema.safeParse(user).success).toBe(
+      false,
+    );
+    expect(
+      collaborationUserValidationSchema.parse({ ...user, avatarVersion: null }),
+    ).toEqual({ ...user, avatarVersion: null });
     expect(
       collaborationUserValidationSchema.parse({ ...user, avatarVersion: 3 }),
     ).toEqual({ ...user, avatarVersion: 3 });

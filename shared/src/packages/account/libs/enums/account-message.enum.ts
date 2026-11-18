@@ -2,6 +2,9 @@ const AccountMessage = {
   WRONG_PASSWORD: "The current password is incorrect",
   CURRENT_SESSION: "This is your current session. Use Sign out to end it.",
   SESSION_NOT_FOUND: "Session not found",
+  // The session plugin's 401 text, for an account deleted while its request
+  // ran (a second deletion at the same moment).
+  AUTHENTICATION_REQUIRED: "Authentication required",
   INVALID_PASSWORD_PAYLOAD: "Invalid password payload",
   INVALID_PROFILE_PAYLOAD: "Invalid profile payload",
   INVALID_EMAIL_PAYLOAD: "Invalid email payload",

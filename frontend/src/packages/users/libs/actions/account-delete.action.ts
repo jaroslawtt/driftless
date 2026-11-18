@@ -18,6 +18,7 @@ import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import {
   closeDeletedSession,
   requestApiWithSession,
+  requestApiWithSessionOrUnauthorized,
 } from "~/libs/packages/session/session";
 
 const HTTP_FORBIDDEN = 403;
@@ -67,8 +68,11 @@ const getRefusal = ({
  * user. First GET /auth/me with the same cookie: a session of another user
  * (someone signed in as another user in this browser since the page was
  * drawn) is `session-changed` and nothing is sent, since the browser's data
- * the page would erase afterwards is the page's user's. A 401 of either call
- * goes to /session-expired as for the other account routes.
+ * the page would erase afterwards is the page's user's. A 401 of that check
+ * goes to /session-expired as for the other account routes; a 401 of the
+ * delete itself does not (ticket account/09): the backend answers it to a
+ * deletion that ran while another deletion of the account committed, so it
+ * is read as an unknown outcome below, whose GET /auth/me says `deleted`.
  *
  * A 204 deletes the session cookies and answers `deleted`; a 403
  * `wrong-password`, a 422 (`email-mismatch` or the schema's) and a 429 are
@@ -107,10 +111,9 @@ const accountDeleteAction = async (
     return refused("session-changed");
   }
 
-  const result = await requestApiWithSession(
+  const result = await requestApiWithSessionOrUnauthorized(
     `${ApiPath.ACCOUNT}${AccountApiPath.DELETE}`,
     { method: "POST", body: parsed.data },
-    AppRoute.SETTINGS,
   );
 
   if (result.status === "success") {
@@ -119,13 +122,15 @@ const accountDeleteAction = async (
     return { status: "deleted" };
   }
 
-  const refusal =
-    result.statusCode === null
-      ? null
-      : getRefusal({ code: result.code, statusCode: result.statusCode });
+  if (result.status === "error" && result.statusCode !== null) {
+    const refusal = getRefusal({
+      code: result.code,
+      statusCode: result.statusCode,
+    });
 
-  if (refusal !== null) {
-    return refused(refusal, result.message);
+    if (refusal !== null) {
+      return refused(refusal, result.message);
+    }
   }
 
   const status = await checkAccountDeletion();

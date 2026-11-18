@@ -183,6 +183,42 @@ describe("accountDeleteAction", () => {
       expect(cookieStore.delete).not.toHaveBeenCalled();
     });
 
+    // Ticket account/09: a deletion that runs while another deletion of the
+    // same account commits gets 401 from POST /account/delete. No redirect to
+    // /session-expired (which would keep the browser's data of a deleted
+    // account): the outcome is read as any unknown one, and GET /auth/me's
+    // 401 makes it `deleted`.
+    it("a 401 of the delete itself is not a redirect: GET /auth/me decides, 401 is deleted", async () => {
+      const fetchMock = stubFetch(
+        { status: 200, body: ME },
+        { status: 401, body: { message: "Authentication required" } },
+        { status: 401, body: { message: "Authentication required" } },
+      );
+
+      await expect(accountDeleteAction(PAYLOAD, USER_ID)).resolves.toEqual({
+        status: "deleted",
+      });
+      expect(calledPaths(fetchMock)).toEqual([
+        "GET /auth/me",
+        "POST /account/delete",
+        "GET /auth/me",
+      ]);
+      expect(deletedCookies().sort()).toEqual(["session", "session-expires"]);
+    });
+
+    it("a 401 of the delete with the account still there (a session ended another way) is not-deleted, the cookies kept", async () => {
+      stubFetch(
+        { status: 200, body: ME },
+        { status: 401, body: { message: "Authentication required" } },
+        { status: 200, body: ME },
+      );
+
+      await expect(accountDeleteAction(PAYLOAD, USER_ID)).resolves.toEqual(
+        expect.objectContaining({ status: "refused", reason: "not-deleted" }),
+      );
+      expect(cookieStore.delete).not.toHaveBeenCalled();
+    });
+
     it("no answer again: unknown, the cookies kept", async () => {
       stubFetch(
         { status: 200, body: ME },

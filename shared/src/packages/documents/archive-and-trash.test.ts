@@ -23,7 +23,12 @@ const summary = {
   updatedAt: "2026-10-19T10:00:00.000Z",
   archivedAt: null,
   trashedAt: null,
-  owner: { email: "a@b.c", fullName: "Ada Lovelace" },
+  owner: {
+    id: "u1",
+    email: "a@b.c",
+    fullName: "Ada Lovelace",
+    avatarVersion: null,
+  },
   access: "owner",
   snippet: null,
 };
