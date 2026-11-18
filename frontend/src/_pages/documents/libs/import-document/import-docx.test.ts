@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COLLABORATION_FRAGMENT_NAME } from "@shared/index";
-import { afterEach, describe, expect, it } from "vitest";
+import { unzipSync } from "fflate";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseDocxFile } from "./import-document";
 import {
   buildDocx,
@@ -15,6 +16,28 @@ import {
   W,
 } from "./libs/test-helpers/build-docx.helper";
 import { type ParsedImport } from "./libs/types/types";
+
+type ConvertInput = { arrayBuffer?: ArrayBuffer; buffer?: Uint8Array };
+type Mammoth = {
+  convertToHtml: (input: ConvertInput) => Promise<unknown>;
+};
+
+// Every input mammoth is given, to see what it is handed (not what it did).
+const mammothInputs = vi.hoisted(() => ({ calls: [] as unknown[] }));
+
+vi.mock("mammoth", async (importOriginal) => {
+  const actual = await importOriginal<Mammoth & { default?: Mammoth }>();
+  const wrap = (mammoth: Mammoth): Mammoth => ({
+    ...mammoth,
+    convertToHtml: (input) => {
+      mammothInputs.calls.push(input);
+
+      return mammoth.convertToHtml(input);
+    },
+  });
+
+  return { ...wrap(actual), default: wrap(actual.default ?? actual) };
+});
 
 const documents: ParsedImport[] = [];
 
@@ -40,6 +63,8 @@ const getContent = (parsed: ParsedImport): string => {
 };
 
 afterEach(() => {
+  mammothInputs.calls.length = 0;
+
   for (const document of documents.splice(0)) {
     document.document.destroy();
   }
@@ -115,6 +140,88 @@ describe("parseDocxFile", () => {
     });
 
     expect(result.status).toBe("refused");
+  });
+});
+
+// Rewrites what the central directory declares for one entry: the liar's
+// archive of a DOCX bomb, without the bomb in memory.
+const declareEntrySize = (
+  bytes: Uint8Array,
+  name: string,
+  size: number,
+): Uint8Array => {
+  const copy = bytes.slice();
+  const view = new DataView(copy.buffer);
+
+  for (let index = 0; index < copy.length - 46; index += 1) {
+    if (view.getUint32(index, true) !== 0x02014b50) {
+      continue;
+    }
+
+    const nameLength = view.getUint16(index + 28, true);
+    const entryName = new TextDecoder().decode(
+      copy.subarray(index + 46, index + 46 + nameLength),
+    );
+
+    if (entryName === name) {
+      view.setUint32(index + 24, size, true);
+
+      return copy;
+    }
+  }
+
+  throw new Error(`no entry ${name}`);
+};
+
+// ADR-0025, decisions 14 and 15: mammoth (jszip) inflates by the real stream,
+// so it is handed only bytes that fflate already bounded by the declared sizes.
+describe("parseDocxFile bounds what mammoth unpacks", () => {
+  const getLyingDocx = (): Uint8Array => {
+    const honest = buildDocx({ body: paragraph("x".repeat(3_000_000)) });
+
+    return declareEntrySize(honest, "word/document.xml", 1000);
+  };
+
+  it("hands mammoth stored parts cut to their declared size, and refuses the cut XML", async () => {
+    const { result } = await parseDocxFile({
+      bytes: getLyingDocx(),
+      fileName: "bomb.docx",
+    });
+
+    expect(result.status).toBe("refused");
+    expect(mammothInputs.calls).toHaveLength(1);
+
+    const input = mammothInputs.calls[0] as ConvertInput;
+    const sizes: { compression: number; name: string; original: number }[] = [];
+
+    unzipSync(new Uint8Array(input.arrayBuffer as ArrayBuffer), {
+      filter: ({ compression, name, originalSize }) => {
+        sizes.push({ compression, name, original: originalSize });
+
+        return false;
+      },
+    });
+
+    // Nothing inflates in jszip: every part is stored, and the lying part is
+    // as long as it declared, not as long as its stream.
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(sizes.every(({ compression }) => compression === 0)).toBe(true);
+    expect(
+      sizes.find(({ name }) => name === "word/document.xml")?.original,
+    ).toBe(1000);
+    // The Node build reads `buffer`: the same bounded bytes.
+    expect(input.buffer?.byteLength).toBe(
+      (input.arrayBuffer as ArrayBuffer).byteLength,
+    );
+  });
+
+  it("still reads an honest DOCX through the repacked bytes", async () => {
+    const { parsed } = await parse(
+      buildDocx({ body: paragraph("Hello", "Heading1") }),
+    );
+
+    expect(getContent(parsed)).toContain("Hello");
+    expect(mammothInputs.calls).toHaveLength(1);
   });
 });
 

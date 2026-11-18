@@ -347,6 +347,27 @@ describe("ImportDocumentsDialog", () => {
     expect(documentCreateAction).not.toHaveBeenCalled();
   });
 
+  it("refuses a file after 100 documents are already held, and makes none of it", async () => {
+    renderDialog();
+
+    const hundred = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [
+        `d${String(index)}.md`,
+        "# T",
+      ]),
+    );
+
+    pick([makeZip(hundred), makeFile("one-more.md", "# More")]);
+    await start();
+
+    expect(
+      await screen.findByText(/up to 100 documents can be imported at a time/),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(documentCreateAction).toHaveBeenCalledTimes(100);
+    });
+  });
+
   it("refuses a .docx over 25 MiB and a .zip over 200 MiB without reading them", async () => {
     renderDialog();
 

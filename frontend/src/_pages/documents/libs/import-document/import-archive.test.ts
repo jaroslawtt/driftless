@@ -1,3 +1,4 @@
+import { AttachmentLimit } from "@shared/index";
 import { zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -55,6 +56,22 @@ const declareSize = (bytes: Uint8Array, size: number): Uint8Array => {
   for (let index = 0; index < copy.length - 4; index += 1) {
     if (view.getUint32(index, true) === 0x02014b50) {
       view.setUint32(index + 24, size, true);
+
+      return copy;
+    }
+  }
+
+  throw new Error("no central directory");
+};
+
+// Declares the same size as packed and as unpacked for the first entry.
+const declareSizes = (bytes: Uint8Array, size: number): Uint8Array => {
+  const copy = declareSize(bytes, size);
+  const view = new DataView(copy.buffer);
+
+  for (let index = 0; index < copy.length - 4; index += 1) {
+    if (view.getUint32(index, true) === 0x02014b50) {
+      view.setUint32(index + 20, size, true);
 
       return copy;
     }
@@ -210,6 +227,18 @@ describe("readImportArchive", () => {
     ]);
   });
 
+  it("unpacks only the chosen entries in the second pass, not the skipped ones", () => {
+    const skippedBytes = new Uint8Array(2000).map((_, index) => index % 251);
+
+    ok(
+      readImportArchive(
+        zip({ "a.md": "# A", "notes/other.bin": skippedBytes }),
+      ),
+    );
+
+    expect(Object.keys(unzipCalls.results[1] as object)).toEqual(["a.md"]);
+  });
+
   it("reads a symbolic link entry as a plain file holding the target's text", () => {
     const archive = ok(
       readImportArchive(
@@ -286,6 +315,37 @@ describe("readImportArchive refusals", () => {
     );
 
     expect(readImportArchive(bytes).status).toBe("refused");
+    expect(unzipCalls.results).toHaveLength(1);
+  });
+
+  it("refuses a picture over its own limit, though the rest of the archive is within limits", () => {
+    // Stored (level 0): the ratio is 1, so only the per-kind limit refuses.
+    const bytes = zipSync({
+      "a.md": encode("# A"),
+      "big.png": [
+        new Uint8Array(AttachmentLimit.IMAGE_MAX_BYTES + 1),
+        { level: 0 },
+      ],
+    });
+
+    expect(readImportArchive(bytes)).toEqual({
+      message: "This archive holds a file that is too large to import",
+      status: "refused",
+    });
+    expect(unzipCalls.results).toHaveLength(1);
+  });
+
+  it("refuses an unpacked total over 250 MiB even when the ratio is 1", () => {
+    // Both sizes declared past the limit: the ratio is fine, the total is not.
+    const bytes = declareSizes(
+      zip({ "a.md": "# A" }),
+      ImportLimit.ARCHIVE_UNPACKED_MAX_BYTES + 1,
+    );
+
+    expect(readImportArchive(bytes)).toEqual({
+      message: "This archive is too large when unpacked",
+      status: "refused",
+    });
     expect(unzipCalls.results).toHaveLength(1);
   });
 

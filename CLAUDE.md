@@ -1616,7 +1616,12 @@ export-import/07; `import-document/parse-docx-file.ts`,
 `get-docx-losses.helper.ts`, `libs/constants/import-limit.constant.ts`; no
 migration). The dialog also takes `.docx` and `.zip`. **DOCX**:
 `parseDocxFile({ bytes, fileName })` judges the DOCX as a zip first (the
-catalogue rules below), then `mammoth` 1.13.0 turns it into HTML with the
+catalogue rules below), then repacks it (`repackBounded`: every part is
+unpacked by fflate, whose output buffer is the size the catalogue declares, so
+a liar's stream is cut there, and written back stored with level 0; mammoth's
+jszip inflates by the real stream and would otherwise unpack a DOCX that
+declares 1 kB and holds 300 MiB; a cut part is broken XML and the file is
+refused, a cut picture is lost), then `mammoth` 1.13.0 turns the bounded bytes into HTML with the
 pictures as `data:` addresses, and that HTML goes through `parseImportFile` as
 a `.html` file: the DOM pass of ticket 05 puts each picture's bytes in the list
 and the text says "Image not imported: <name>" (nothing uploads before ticket

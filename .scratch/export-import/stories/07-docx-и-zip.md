@@ -76,14 +76,15 @@ Code: `frontend/src/_pages/documents/libs/components/import-documents-dialog/imp
 
 ## 5. mammoth is loaded by import() and fed both buffer kinds
 
-Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:54-70` · key lines: 55, 64
+Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:75-92` · key lines: 76, 85
 
 ```ts
   try {
     const mammoth = await import("mammoth");
-    const arrayBuffer = bytes.buffer.slice(
-      bytes.byteOffset,
-      bytes.byteOffset + bytes.byteLength,
+    const bounded = repackBounded(bytes);
+    const arrayBuffer = bounded.buffer.slice(
+      bounded.byteOffset,
+      bounded.byteOffset + bounded.byteLength,
     ) as ArrayBuffer;
 
     // The browser build of mammoth reads `arrayBuffer`, its Node build only
@@ -91,25 +92,50 @@ Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:54-
     ({ value: html } = await mammoth.convertToHtml(
       typeof Buffer === "undefined"
         ? { arrayBuffer }
-        : { arrayBuffer, buffer: Buffer.from(bytes) },
+        : { arrayBuffer, buffer: Buffer.from(bounded) },
     ));
   } catch {
     return refused(UNREADABLE_MESSAGE);
   }
 ```
 
-- What it does: loads mammoth with a dynamic `import()`, converts the DOCX to HTML (pictures as `data:` addresses) with `arrayBuffer` and, where Node's `Buffer` exists, `buffer` too, and turns any failure into a refusal.
+- What it does: loads mammoth with a dynamic `import()`, converts the already bounded DOCX bytes (next section) to HTML (pictures as `data:` addresses) with `arrayBuffer` and, where Node's `Buffer` exists, `buffer` too, and turns any failure into a refusal.
 - Why here: the ticket requires mammoth to load only through the dialog's `import()`; why mammoth's Node build ignores `arrayBuffer` is not recorded in the ticket (found while writing the test).
 - Without it: mammoth's 379 572-byte chunk would join a page's first load, or the test would not read the DOCX.
 - Requirement: [Ticket 07, the point](../issues/07-docx-и-zip.md#суть)
 - Risks and test gaps: the browser path (`arrayBuffer` only) is exercised by the screenshot run, not by vitest, which runs mammoth's Node build.
 
-## 6. What was deliberately not changed
+## 6. Rework round 1: mammoth is handed only bytes bounded by the declared sizes
+
+Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:22-33` · key lines: 23, 29
+
+```ts
+const repackBounded = (bytes: Uint8Array): Uint8Array => {
+  const parts = unzipSync(bytes, { filter: ({ name }) => !name.endsWith("/") });
+
+  return zipSync(
+    Object.fromEntries(
+      Object.entries(parts).map(([name, content]) => [
+        name,
+        [content, { level: 0 }],
+      ]),
+    ),
+  );
+};
+```
+
+- What it does: unpacks every part with fflate, whose output buffer is the size the catalogue declares (a liar's stream is cut at that size, not refused), and writes the parts back as a zip with no compression.
+- Why here: the verifier measured a DOCX declaring 1 kB for `word/document.xml` whose stream inflated to 300 MiB: jszip, inside mammoth, inflates by the real stream and the process grew by 313 MB. After this step jszip inflates nothing, so the DOCX path is bounded like the zip path; a cut part is broken XML (the file is refused) or a cut picture.
+- Without it: a 25 MiB DOCX at a 1000:1 ratio could aim at about 25 GB and freeze the tab.
+- Requirement: [Ticket 07, the point](../issues/07-docx-и-zip.md#суть)
+- Risks and test gaps: the unpacked parts and the stored copy are in memory together (at most the catalogue's 250 MiB twice); `import-docx.test.ts` holds that mammoth gets only stored parts and the lying part at its declared size, and turns red without the repack.
+
+## 7. What was deliberately not changed
 
 - Nothing is uploaded: every picture stays "Image not imported: <name>" in the document and the summary (ticket 08).
 - `parseImportFile` and the DOM pass of ticket 05 are untouched; a DOCX goes through them as the HTML mammoth makes.
 
-## 7. How it was checked
+## 8. How it was checked
 
 - `pnpm lint && pnpm typecheck && pnpm test`: exit 0 (3071 frontend and shared tests, 920 backend tests).
 - `pnpm --filter @driftless/frontend build`: exit 0; the mammoth chunk (379 572 bytes) is in no page's first load (`.next/diagnostics/route-bundle-stats.json`).
@@ -124,3 +150,7 @@ Code: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:54-
 2. What stops a liar's zip that declares 100 bytes and holds 100 MiB?
    - Answer: the second pass unpacks each chosen entry only up to its declared size, and the limits are judged on the declared sizes in the catalogue, so the lie truncates its own entry.
    - Lines: `frontend/src/_pages/documents/libs/import-document/libs/helpers/read-import-archive.helper.ts:118`
+
+3. What stops a DOCX whose `word/document.xml` declares 1 kB and inflates to hundreds of MiB, given that mammoth's jszip inflates by the real stream?
+   - Answer: mammoth never sees the original: every part is unpacked by fflate into a buffer of its declared size (the lie is cut) and written back stored, so jszip inflates nothing; the cut XML then fails to parse and the file is refused.
+   - Lines: `frontend/src/_pages/documents/libs/import-document/parse-docx-file.ts:23-29`
