@@ -313,7 +313,12 @@ class DocumentExportService {
         throw new RateLimitedError(this.setLimiter.retryAfterSeconds);
       }
 
-      request.signal?.addEventListener("abort", release, { once: true });
+      // A signal that is aborted already never fires again.
+      if (request.signal?.aborted === true) {
+        release();
+      } else {
+        request.signal?.addEventListener("abort", release, { once: true });
+      }
 
       const source = createExportSetSource({
         ...this.limits,

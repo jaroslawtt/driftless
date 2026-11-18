@@ -11,7 +11,7 @@ import {
   encodeCollaborationState,
   ExportLimit,
 } from "@shared/index";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { strFromU8, unzipSync } from "fflate";
 import { Hono } from "hono";
@@ -982,6 +982,67 @@ describe("refusals and the counter", () => {
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+describe("the idle timeout of Bun", () => {
+  test("a set export lifts it for its own request, in every scope, and a preflight does not", async () => {
+    const { app } = buildApp();
+    const owner = await signUp();
+    const id = await createDocument(owner, "Timeout");
+    const spaceId = await createSpace(owner, "Timeout space");
+    const queries = [
+      accountQuery,
+      `scope=selection&format=markdown&ids=${id}`,
+      `scope=space&format=markdown&space=${spaceId}`,
+    ];
+
+    for (const query of queries) {
+      const timeout = mock((..._arguments: unknown[]) => undefined);
+      const response = await app.request(
+        `/documents/export?${query}`,
+        { headers: { authorization: `Bearer ${owner.token}` } },
+        { timeout },
+      );
+
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+      expect(timeout).toHaveBeenCalledTimes(1);
+
+      const [request, seconds] = timeout.mock.calls[0] ?? [];
+
+      expect(request).toBeInstanceOf(Request);
+      expect(seconds).toBe(0);
+
+      const preflightTimeout = mock((..._arguments: unknown[]) => undefined);
+      const preflight = await app.request(
+        `/documents/export?${query}&preflight=1`,
+        { headers: { authorization: `Bearer ${owner.token}` } },
+        { timeout: preflightTimeout },
+      );
+
+      expect(preflight.status).toBe(204);
+      expect(preflightTimeout).not.toHaveBeenCalled();
+    }
+  });
+
+  test("a signal aborted before the slot is taken gives the slot back at once", async () => {
+    const concurrency = new ConcurrencyLimiter({ perKey: 1, perProcess: 4 });
+    const { service } = buildApp({ concurrency });
+    const owner = await signUp();
+    const controller = new AbortController();
+
+    controller.abort();
+
+    await service.exportSet({
+      format: "markdown",
+      isPreflight: false,
+      scope: "account",
+      signal: controller.signal,
+      userId: owner.id,
+    });
+
+    expect(concurrency.canAcquire(owner.id)).toBeNull();
   });
 });
 
