@@ -109,13 +109,19 @@ Backend входа через Google и привязки паролем гото
 
 - [ ] Без Google на `/sign-in` и `/sign-up` ничего не меняется; с Google — ссылка «Continue
       with Google».
+  - evidence: test-run pass · `vitest run` sign-in and sign-up page tests exit 0 · mac - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 - [ ] Поток проходит против backend тикетов 02–03 с поддельным провайдером: новый адрес
       входит, `lastUser` и маркер сеанса записаны через `/auth/complete`.
+  - evidence: test-run pass · `vitest run` callback handler and auth-complete tests exit 0 · mac - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 - [ ] Неверный, отсутствующий, повторённый или не строковый `state` (библиотека `state` не проверяет: ADR-0026, решение 1), отсутствие куки, `error` — отказ без сеанса и нужный статус.
+  - evidence: test-run pass · `vitest run` callback handler tests exit 0 · mac - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 - [ ] Занятый адрес ведёт на экран привязки; привязка паролем входит; «Forgot password?»
       ведёт в сброс.
+  - evidence: test-run pass · `vitest run` link-google and google-link action tests exit 0 · mac - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 - [ ] Кука `session` по-прежнему пишется только пакетом сеанса.
+  - evidence: test-run pass · `vitest run` session package tests exit 0 · mac - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 - [ ] `CLAUDE.md` описывает вход через Google в интерфейсе.
+  - evidence: commit pass · feat(google-sign-in): Continue with Google, flow handlers, /auth/complete and link screen (google-sign-in/05) · - - · 2a37f2a4e9316b16162ed85cb42731405dff589d
 
 ## Проверка
 
