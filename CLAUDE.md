@@ -2312,6 +2312,86 @@ and the read of the user, before the body's own refusals and before `encrypt.ver
 Google identity (the subject signs in to the same account). Logs hold an event name and a reason only. Tests:
 `account-google.test.ts` (the fake provider and `InMemoryMailer`).
 
+Google sign-in in the interface (ADR-0026, decision 11; ticket google-sign-in/05;
+`frontend/src/packages/google-sign-in/`, `frontend/src/_pages/(auth)/`,
+`frontend/src/_pages/auth-complete/`; no migration, no backend change). The
+browser never talks to the backend or to a secret: two route handlers and one
+screen carry the flow, against the backend of "Google sign-in on the backend"
+above. **Enabled**: `getGoogleEnabled` (`packages/google-sign-in/api/`,
+`GET /auth/google`, `cache()` per render) is read by `/sign-in` and `/sign-up`;
+an error or an answer off the schema is "off", and then the pages are as they
+were. On: `GoogleButton` draws "Continue with Google" as a plain `<a>` (not a
+`Link`, which would prefetch a route handler) to `/api/auth/google/start?next=`
+(`next` only when `getSafeNextPath` accepts it) and an "or" separator before the
+form. **`GET /api/auth/google/start`** (`getGoogleStartResponse`) reads only
+`next`, through `getSafeNextPath` (any `intent` is a plain sign-in until the
+settings' "Connect Google", ticket 06), asks `POST /auth/google/authorization {}`
+with the forwarded client headers, keeps `{ state, nonce, codeVerifier, next,
+intent }` in the cookie `google-oauth` (httpOnly, SameSite=Lax because the
+callback is a top-level navigation from another site, `Path=/api/auth/google`,
+10 minutes, `Secure` outside development) and answers 302 to the backend's
+`url`; a 404 or 502 of the backend is `/sign-in?status=google-unavailable`,
+anything else `google-failed`. **`GET /api/auth/google/callback`**
+(`getGoogleCallbackResponse`) reads and deletes `google-oauth` in every outcome;
+a missing or broken cookie (Zod), a `state` that is missing, empty, repeated or
+different (`isSameState`: both hashed, `timingSafeEqual`), an `error` from
+Google (`access_denied` is `google-cancelled`, any other `google-failed`) and a
+missing or repeated `code` end without calling the backend and without a
+session. Otherwise `POST /auth/google { code, codeVerifier, nonce }` with
+`X-Driftless-Client-Address` and `X-Driftless-User-Agent`
+(`getForwardedClientHeaders`, now also exported by `packages/users/api/`); it
+reads the body itself through `requestApiStream`, since `requestApi` keeps only a
+refusal's message and `code`, and 409 `link-required` also carries the token. A
+200 or 201 opens the session with `startSession` (the session package stays the
+only writer of `session` and `session-expires`) and goes to
+`/auth/complete?next=`; 409 `link-required` sets the cookie `google-link`
+(`{ linkToken, email }`, httpOnly, Lax, `Path=/`, 10 minutes, Zod on read, a
+broken one counts as missing) and goes to `/sign-in/link-google?next=`; the rest
+are statuses of `/sign-in` (`GoogleSignInStatus`, with `next` kept): 409
+`already-linked` `google-already-linked`, 422 `email-unverified`
+`google-email-unverified`, 502 `google-unavailable` `google-unavailable`, and
+401, 429 and anything unexpected `google-failed`. The redirects carry a relative
+`Location`. `proxy.ts`'s matcher is unchanged: both handlers are outside
+`APP_ROUTE_ACCESS` and check their cookies themselves; the service worker
+already ignores `/auth/*` and `/api/*` (`get-request-route.test.ts` names
+`/auth/complete` and both handlers). **`/auth/complete`**
+(`AppRoute.AUTH_COMPLETE`, `SIGNED_IN`) is a server component that asks
+`getCurrentUser()` (so neither id nor address is in the URL; no session is
+sign-in, a rejected one `/session-expired`) and gives `{ userId, email, next }`
+to `AuthCompleteClient`, which does what the sign-in form does after its action:
+`writeLastUser` over any earlier user, `recordSessionMarker`, each bounded by
+`LAST_USER_WRITE_TIMEOUT` (`settleWithin`), then `router.replace(next or "/")`
+(checked again); it runs once under Strict Mode and shows "Signing you in…".
+**`/sign-in/link-google`** (`AppRoute.SIGN_IN_LINK_GOOGLE`, `SIGNED_OUT`, with
+the sign-in aside) reads `google-link` on the server (none: back to `/sign-in`),
+says "An account with <address> already exists. Enter its password to connect
+Google." and holds `LinkGoogleForm`: a password field, "Connect Google"
+(one request at a time, `aria-disabled`), "Forgot password?" to
+`/forgot-password?source=google-link` and "Cancel" (`googleLinkCancelAction`
+deletes the cookie, back to `/sign-in`). `googleLinkAction(password, next)`
+reads the token from the cookie (the browser never holds it), sends
+`POST /auth/google/link` and answers: success (the session by `startSession`,
+cookie deleted, the form goes to `/auth/complete?next=`); a wrong password
+(401), 422, 429 and a failure to reach the backend stay on the screen as a
+`role="alert"` with the text kept and the link unspent; a 404 `link-expired` and
+a 409 `account-changed` (`google-link-expired`), `already-linked`
+(`google-already-linked`) or `identity-taken` (`google-identity-taken`) spent the
+link, so the cookie is deleted and the answer is a `/sign-in?status=` path.
+**`/forgot-password`** is now a server component with `searchParams`: with
+`?source=google-link` it reads `google-link` and hands the form `defaultEmail`
+(a flag in the URL, never the address; editable; no flag or a broken cookie is
+the empty field of before). **Statuses** (`SignInStatus`, `SIGN_IN_STATUS_MESSAGES`):
+`google-failed`, `google-cancelled`, `google-unavailable`,
+`google-email-unverified`, `google-already-linked`, `google-identity-taken`,
+`google-link-expired`, shown in the sign-in page's `role="status"` line; none
+names its cause in more detail than the person needs. Tests:
+`get-google-start-response.test.ts`, `get-google-callback-response.test.ts`,
+`get-google-enabled.test.ts`, `google-link.action.test.ts`,
+`link-google.test.tsx`, `auth-complete.test.tsx`, the Google cases of
+`sign-in.test.tsx`, `sign-up.test.tsx` and `reset-password.test.tsx`
+(forgot-password), `get-access-redirect.helper.test.ts`,
+`sw/get-request-route.test.ts`. A real sign-in with Google is the owner's step.
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

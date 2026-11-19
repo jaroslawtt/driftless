@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -15,6 +16,7 @@ import {
   readLastUser,
   writeLastUser,
 } from "~/libs/packages/local-copies/local-copies";
+import { getGoogleEnabled } from "~/packages/google-sign-in/api/api";
 import { userSignUpAction } from "~/packages/users/users";
 
 // Форма после успешного входа уводит на главную через useRouter, а вне App
@@ -23,6 +25,11 @@ const replace = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: (): { replace: typeof replace } => ({ replace }),
+}));
+
+// Включённость Google спрашивает backend; тест решает за него.
+vi.mock("~/packages/google-sign-in/api/api", () => ({
+  getGoogleEnabled: vi.fn(),
 }));
 
 // Действие ходит в backend и ставит cookie — здесь проверяется только форма.
@@ -101,6 +108,7 @@ const signUpSucceeds = (): void => {
 };
 
 beforeEach(() => {
+  vi.mocked(getGoogleEnabled).mockResolvedValue(false);
   globalThis.indexedDB = new IDBFactory();
   lastUserWrite.isHeld = false;
   lastUserWrite.isHanging = false;
@@ -128,6 +136,24 @@ afterEach(() => {
 // layout (ADR-0004), и проверяются они в auth-layout.test.tsx и в тестах самих
 // полос: отрендерить страницу в одиночку и увидеть их больше нельзя.
 describe("SignUpPage", () => {
+  it("draws Continue with Google only when the backend has Google on", async () => {
+    await renderSignUpPage();
+
+    expect(
+      screen.queryByRole("link", { name: "Continue with Google" }),
+    ).toBeNull();
+
+    cleanup();
+    vi.mocked(getGoogleEnabled).mockResolvedValue(true);
+    await renderSignUpPage({ next: "/documents/1" });
+
+    expect(
+      screen
+        .getByRole("link", { name: "Continue with Google" })
+        .getAttribute("href"),
+    ).toBe("/api/auth/google/start?next=%2Fdocuments%2F1");
+  });
+
   it("несёт заголовок и подзаголовок регистрации", async () => {
     await renderSignUpPage();
 
