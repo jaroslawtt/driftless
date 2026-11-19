@@ -162,6 +162,13 @@
       "when": 1794959519908,
       "tag": "0022_natural_energizer",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795107557232,
+      "tag": "0023_loving_beast",
+      "breakpoints": true
     }
   ]
 }

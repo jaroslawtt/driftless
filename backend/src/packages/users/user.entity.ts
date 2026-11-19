@@ -13,7 +13,7 @@ class UserEntity implements IEntity<UserObject, UserNewObject> {
   // null until the repository has saved the user.
   private readonly id: null | string;
 
-  private readonly passwordHash: string;
+  private readonly passwordHash: null | string;
 
   private constructor({ email, fullName, id, passwordHash }: Constructor) {
     this.email = email;
@@ -41,9 +41,15 @@ class UserEntity implements IEntity<UserObject, UserNewObject> {
     return new UserEntity({ email, fullName, id: null, passwordHash });
   }
 
-  // For the sign-in check only. Never put it in a response.
-  public getPasswordHash(): string {
+  // For the password checks only. Never put it in a response. null for an
+  // account with no password: it must never reach `encrypt.verify` and never
+  // counts as a correct password (ADR-0026, decision 2).
+  public getPasswordHash(): null | string {
     return this.passwordHash;
+  }
+
+  public hasPassword(): boolean {
+    return this.passwordHash !== null;
   }
 
   // Includes the password hash, for the repository to write it. Never put it

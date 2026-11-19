@@ -2193,6 +2193,64 @@ avatar, and the offline snapshot's `owner` stays `{ email, fullName }` (the
 editor's Recent hands it only those), so earlier snapshots read as before.
 Comments, notifications and history draw no avatars (the spec's «Вне эпика»).
 
+Google sign-in on the backend (ADR-0026; ticket google-sign-in/02; no UI yet;
+`backend/src/packages/google-sign-in/`, `backend/src/libs/packages/oidc-client/`,
+`backend/src/libs/packages/fake-oidc-provider/`; migration `0023`). Table
+`user_identities` (`user_id` cascades on user delete, `provider` `google` by a
+check, `subject` the provider's `sub`, `email` the address Google reported at
+the link, checks on all three; unique `(provider, subject)` and unique
+`(user_id, provider)`, so a Google subject belongs to one account and an
+account has one Google identity). **`users.password_hash` is nullable**: an
+account made through Google has no password. `UserEntity.getPasswordHash()`
+answers `string | null` and `hasPassword()` says which; `GET /auth/me` carries
+`hasPassword`. Four places read the hash and none lets `null` reach
+`encrypt.verify`: password sign-in (a `null` hash is verified against
+`DUMMY_PASSWORD_HASH` like an unknown email, a match with it never counts, so the
+answer and the timing are a plain 401), and `POST /account/password`,
+`POST /account/email` and `POST /account/delete`, which answer 409 `{ code:
+"password-required" }` (`AccountErrorCode.PASSWORD_REQUIRED`) right after the
+429 and the read of the user, before `same-email` and `email-mismatch`, and write
+nothing. Environment (Zod): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (both or
+neither: one alone stops the start) and `GOOGLE_ISSUER` (default
+`https://accounts.google.com`; https with no trailing slash, query or fragment,
+http only outside production, which is how the fake provider is used); all
+empty means Google is off and `config.google` is `null`; the redirect URI is
+`FRONTEND_ORIGIN` + `/api/auth/google/callback`. Off, `GET /auth/google` answers
+`{ enabled: false }` and the other two routes 404. Routes of the `auth`
+controller: `GET /auth/google` (`{ enabled }`), `POST /auth/google/authorization
+{ state, nonce, codeChallenge }` → `{ url }` (the authorization URL; the PKCE
+verifier stays with Next) and `POST /auth/google { code, codeVerifier, nonce }`;
+bodies `z.strictObject`, 4 KiB. Order of refusals: 404 (off), 413, 422, 429 (the
+sign-in buckets of password sign-in, **shared**: `createSignInLimiters`, per
+client address and per normalized email), the provider's errors (502
+`google-unavailable`, 401 `google-rejected`, 422 `email-unverified`), then the
+database. Outcomes of `POST /auth/google`: a known `sub` signs in (200, even if
+the account's address changed since); a new address makes the user with no
+password, the identity and the session in one transaction (201); an address
+taken by an account that has no Google identity is 409 `link-required` with
+`{ linkToken, email }` and nothing written (ticket 03 spends the token); one
+taken by an account with another Google identity is 409 `already-linked`. Two
+sign-ins racing for one new address end on the unique indexes and are re-read:
+the loser gets `already-linked` or `link-required` by what the winner is, never
+a 500. `OidcClient` (`openid-client` 6.9.0, pinned) discovers the issuer (cached
+an hour, one request in flight), calls `enableNonRepudiationChecks` in that one
+place (without it a forged signature is accepted; tests push `bad-signature` and
+`unknown-kid` through the real exchange), exchanges the code with PKCE, and
+checks `iss`, `aud`/`azp`, `exp` (60 s tolerance), `nonce`, `alg` and
+`email_verified`; the library's JWKS cache is 300 s. `PendingLinkStore` keeps a
+pending link in memory only: keyed by the SHA-256 of the token, 10 minutes, one
+use, one entry per `(kind, subject)`, at most 1000. Logs hold an event name and
+a reason, never a code, token, `sub`, email or name. **The fake provider**
+(`createFakeOidcProvider`, a `Bun.serve` on 127.0.0.1) serves discovery,
+`/authorize`, `/token`, `/jwks` and `/__control/*`, signs with a key made at
+start and can be told to misbehave (`bad-signature`, `unknown-kid`, `wrong-aud`,
+`wrong-iss`, `wrong-nonce`, `expired`, `email-unverified`, `alg-none`, `alg-hs256`
+and others); every test of the epic runs on it, never on the real Google, and
+`pnpm --filter @driftless/backend google:fake-provider` starts it alone for the
+e2e of ticket 07. Tests: `google-sign-in.test.ts`, `pending-link-store.test.ts`,
+`oidc-client.test.ts`, `fake-oidc-provider.test.ts`, the config and entity cases.
+A real sign-in with Google is not tested (the owner's step).
+
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership
 floors. The existing `documents.version` still counts room writes. This migration

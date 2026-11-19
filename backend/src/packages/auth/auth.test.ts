@@ -595,7 +595,7 @@ describe("GET /auth/me", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      user: { ...user, avatarVersion: null },
+      user: { ...user, avatarVersion: null, hasPassword: true },
       session: { expiresAt: session.expiresAt },
     });
   });

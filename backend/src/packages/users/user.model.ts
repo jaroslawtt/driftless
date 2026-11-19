@@ -21,7 +21,8 @@ const userModel = pgTable(
     // Stored trimmed and lowercased; UserRepository is the only writer.
     email: text("email").notNull(),
     fullName: text("full_name").notNull(),
-    passwordHash: text("password_hash").notNull(),
+    // null for an account that signs in with Google only (ADR-0026, decision 2).
+    passwordHash: text("password_hash"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

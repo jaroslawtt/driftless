@@ -16,10 +16,12 @@ import {
 } from "@shared/index";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
 import { type AccountService } from "./account.service";
 import {
   AccountGoneError,
   EmailMismatchError,
+  PasswordRequiredError,
   SameEmailError,
   WrongPasswordError,
 } from "./libs/exceptions/exceptions";
@@ -64,6 +66,8 @@ const readCaller = (
   };
 };
 
+const PASSWORD_REQUIRED_MESSAGE = "Set a password for this account first";
+
 // The refusals the service makes, as HTTP (ADR-0024, decision 5): 401 for an
 // account gone since the session was read (the session plugin's answer), 429 with
 // the seconds to the next token, 404, 409 with the sign-up message for a
@@ -77,6 +81,22 @@ const toHttpError = (error: unknown): never => {
       headers: { "WWW-Authenticate": "Bearer" },
       message: AccountMessage.AUTHENTICATION_REQUIRED,
       status: HttpCode.UNAUTHORIZED,
+    });
+  }
+
+  // 409 `password-required` (ADR-0026, decision 5): the account has no
+  // password. Answered here, for every route that needs one, with the code
+  // the plain HttpError cannot carry.
+  if (error instanceof PasswordRequiredError) {
+    throw new HTTPException(HttpCode.CONFLICT, {
+      cause: error,
+      res: Response.json(
+        {
+          code: AccountErrorCode.PASSWORD_REQUIRED,
+          message: PASSWORD_REQUIRED_MESSAGE,
+        },
+        { status: HttpCode.CONFLICT },
+      ),
     });
   }
 

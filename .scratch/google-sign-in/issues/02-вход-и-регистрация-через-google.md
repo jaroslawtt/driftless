@@ -1,7 +1,8 @@
 # 02 — Вход и регистрация через Google на backend, nullable пароль, поддельный провайдер (backend)
 
 Type: task
-Status: open
+Status: done 2026-11-19T17:22Z
+PR: #240
 Blocked by: 01
 Source: ../spec.md (решения 1, 2, 3, 6, 7, 9; разделы «Поток входа» (шаги 2, 4, 6), «Аккаунт без пароля» (вход паролем), «Граница безопасности»); принятый ADR тикета 01
 
@@ -122,16 +123,24 @@ codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `
 
 - [ ] Миграция создаёт `user_identities` с двумя уникальными индексами и делает
       `password_hash` nullable; применяется к `driftless_test` preload-ом.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Новый адрес через Google создаёт аккаунт без пароля и личность; известный `sub` входит,
       даже если адрес аккаунта сменён.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Занятый адрес даёт 409 `link-required` и не пишет в базу.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Неверный `nonce`, `aud`, подпись, срок или `email_verified: false` — отказ без сеанса.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Вход паролем в аккаунт без пароля — 401 как всегда; ни одно место проверки пароля не
       пропускает `null` в `encrypt.verify`.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Без `GOOGLE_*` прежние тесты зелёные, маршруты Google — 404, `GET /auth/google` —
       `{ enabled: false }`.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Поддельный провайдер запускается из тестов и отдельно.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] `CLAUDE.md` описывает вход через Google на backend.
+  - evidence: commit pass · feat(google-sign-in): backend sign-in and sign-up through Google, nullable password, fake provider (google-sign-in/02) · - - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 
 ## Проверка
 
@@ -145,3 +154,22 @@ codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `
   (тикет 04).
 - Обработчики Next, кука потока, кнопки, `/auth/complete` (тикет 05).
 - Ограничитель регистрации паролем (спека, «Вне эпика»).
+
+## Результат
+
+Сделано на backend, без интерфейса: миграция `0023` (`user_identities`, nullable
+`users.password_hash`), конфиг `GOOGLE_*`, `GET /auth/google`, `POST /auth/google/authorization`,
+`POST /auth/google`, хранилище ожидающих привязок в памяти, клиент OIDC на `openid-client` 6.9.0
+и поддельный провайдер (`createFakeOidcProvider`, отдельный запуск `google:fake-provider`).
+
+Где ADR-0026 победил тикет:
+
+- `intent` убран из тела `POST /auth/google/authorization` (решение ADR: намерение живёт в cookie
+  `google-oauth`, его ведёт Next).
+- Проигравший гонку за новый адрес получает `already-linked`, потому что у победителя уже есть
+  личность Google (решение 1, пункт 3); `link-required` остаётся для аккаунта без личности.
+- 409 `password-required` сделан сразу во всех трёх маршрутах аккаунта (пароль, email, удаление), а не
+  оставлен тикету 04: иначе `null` дошёл бы до `encrypt.verify`.
+
+Что не проверено: вход через настоящий Google (шаг владельца); все тесты идут на поддельном
+провайдере.

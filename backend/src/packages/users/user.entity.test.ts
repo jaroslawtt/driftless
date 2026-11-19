@@ -37,6 +37,15 @@ describe("UserEntity", () => {
     );
   });
 
+  test("an account with no password says so and never answers a hash", () => {
+    const user = UserEntity.initialize({ ...SAVED_USER, passwordHash: null });
+
+    expect(user.hasPassword()).toBe(false);
+    expect(user.getPasswordHash()).toBeNull();
+    expect(user.toNewObject().passwordHash).toBeNull();
+    expect(UserEntity.initialize(SAVED_USER).hasPassword()).toBe(true);
+  });
+
   test("toObject() refuses an entity that was never saved", () => {
     const entity = UserEntity.initializeNew({
       email: SAVED_USER.email,

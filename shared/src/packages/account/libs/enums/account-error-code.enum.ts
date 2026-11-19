@@ -13,6 +13,9 @@ const AccountErrorCode = {
   // 422 of POST /account/delete: the typed email is not the account's after
   // normalization; nothing is deleted.
   EMAIL_MISMATCH: "email-mismatch",
+  // 409 of the routes that need the account's password, for an account with
+  // none (ADR-0026, decision 5): nothing is written.
+  PASSWORD_REQUIRED: "password-required",
   // 413 of PUT /account/avatar: a body past AccountRule.AVATAR_MAX_BYTES.
   AVATAR_TOO_LARGE: "avatar-too-large",
   // 422 of PUT /account/avatar: not a PNG, JPEG or WebP by its first bytes,
