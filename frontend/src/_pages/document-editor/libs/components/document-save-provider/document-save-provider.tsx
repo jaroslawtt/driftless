@@ -37,6 +37,7 @@ import {
   createCollaborationConnection,
   createPendingChanges,
 } from "../../helpers/create-collaboration-connection.helper";
+import { deliverDocumentChanges } from "../../helpers/deliver-document-changes.helper";
 import {
   createDraftKey,
   isCollaborationFinal,
@@ -250,10 +251,6 @@ const OFFLINE_UNSYNCED: CollaborationConnectionState = {
   hasChanged: false,
 };
 
-// How long a page that was left keeps trying to deliver its last changes
-// (sendAfterLeaving) before it gives up.
-const SEND_AFTER_LEAVING_TIMEOUT = 30_000;
-
 // How long waitForSavedChanges waits for the room's acknowledgement.
 const SAVED_CHANGES_TIMEOUT = 10_000;
 
@@ -262,7 +259,7 @@ const SAVED_CHANGES_TIMEOUT = 10_000;
 // with changes made during POST /documents, or the room had not
 // acknowledged them yet. They exist only in this Y.Doc. One connection
 // delivers them: it closes once the room has acknowledged them, on a
-// refusal, or after SEND_AFTER_LEAVING_TIMEOUT. Best effort, as the old
+// refusal, or after DELIVERY_TIMEOUT (30 s). Best effort, as the old
 // autosave's flush on unmount was. Its ticket never redirects
 // (collaborationTicketAfterLeavingAction): the user is on another page by
 // then, which a redirect would move; without a session it just closes. It
@@ -283,71 +280,20 @@ const emitCommentEvent = (
 };
 
 const sendAfterLeaving = ({
-  access,
-  document,
-  documentId,
-  generation,
-  knownClientIds,
-  pendingChanges,
-  userId,
   onSaved,
-}: Pick<
-  Parameters<typeof createCollaborationConnection>[0],
-  | "access"
-  | "document"
-  | "documentId"
-  | "generation"
-  | "knownClientIds"
-  | "pendingChanges"
-  | "userId"
-> & {
-  // The room has acknowledged them: the page's local copy goes (ADR-0014,
-  // decision 3). Not after a refusal or the timeout: the copy stays for the
-  // next opening.
-  onSaved?: () => void;
-}): void => {
-  let timer: null | ReturnType<typeof setTimeout> = null;
-  let isClosed = false;
-  const close = (): void => {
-    if (isClosed) {
-      return;
-    }
-
-    isClosed = true;
-
-    if (timer !== null) {
-      clearTimeout(timer);
-    }
-
-    connection.destroy();
-  };
-  const connection = createCollaborationConnection({
-    documentId,
-    document,
-    pendingChanges,
-    awareness: null,
-    knownClientIds,
-    generation,
-    access,
-    userId,
+  ...options
+}: Omit<
+  Parameters<typeof deliverDocumentChanges>[0],
+  "getTicket" | "onEnd" | "onSynced"
+>): void => {
+  deliverDocumentChanges({
+    ...options,
     getTicket: collaborationTicketAfterLeavingAction,
-    onStateChange: (state) => {
-      if (state.isSynced && !state.hasUnconfirmedChanges && !isClosed) {
-        onSaved?.();
-      }
-
-      if (
-        isCollaborationFinal(state.status) ||
-        (state.isSynced && !state.hasUnconfirmedChanges)
-      ) {
-        close();
-      }
-    },
-    onAccessChange: close,
+    // The room has acknowledged them: the page's local copy goes (ADR-0014,
+    // decision 3). Not after a refusal or the timeout: the copy stays for the
+    // next opening.
+    ...(onSaved === undefined ? {} : { onSaved }),
   });
-
-  timer = setTimeout(close, SEND_AFTER_LEAVING_TIMEOUT);
-  connection.connect();
 };
 
 const NEW_DOCUMENT_CONTENT = documentContentValidationSchema.parse(

@@ -30,6 +30,7 @@ class FakeXhr {
     },
   };
   public listeners: Record<string, Listener> = {};
+  public responseHeaders: Record<string, string> = {};
 
   public constructor() {
     FakeXhr.last = this;
@@ -46,6 +47,10 @@ class FakeXhr {
 
   public addEventListener(name: string, listener: Listener): void {
     this.listeners[name] = listener;
+  }
+
+  public getResponseHeader(name: string): null | string {
+    return this.responseHeaders[name.toLowerCase()] ?? null;
   }
 
   public send(body: unknown): void {
@@ -140,6 +145,26 @@ describe("uploadAttachment", () => {
 
       expect(await pending).toMatchObject({ status: "error", reason });
     }
+  });
+
+  it("carries a 429's whole-number Retry-After", async () => {
+    const pending = start();
+
+    FakeXhr.last.responseHeaders["retry-after"] = "2";
+    FakeXhr.last.answer(429, { message: "Slow down" });
+
+    expect(await pending).toMatchObject({
+      status: "error",
+      reason: "rate-limited",
+      retryAfterSeconds: 2,
+    });
+
+    const odd = start();
+
+    FakeXhr.last.responseHeaders["retry-after"] = "Wed, 21 Oct 2026";
+    FakeXhr.last.answer(429, { message: "Slow down" });
+
+    expect(await odd).not.toHaveProperty("retryAfterSeconds");
   });
 
   it("does not take a 201 that is no attachment for a created file", async () => {

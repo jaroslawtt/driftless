@@ -143,6 +143,8 @@ const ImportDocumentsDialog: FC<Properties> = ({
   const [rows, setRows] = useState<readonly Row[]>([]);
   const [error, setError] = useState<null | string>(null);
   const [isRunning, setIsRunning] = useState(false);
+  // What the run is doing now while it uploads a file's pictures and files.
+  const [progress, setProgress] = useState<null | string>(null);
   const draftIds = useRef(new Map<string, string>());
   const itemsRef = useRef(new Map<string, Item>());
   const running = useRef(false);
@@ -184,10 +186,22 @@ const ImportDocumentsDialog: FC<Properties> = ({
 
     const { getImportReport } =
       await import("../../import-document/import-document");
+    const { attachImportedFiles, getAttachmentLimitRefusal } =
+      await import("../../import-attachments/import-attachments");
     const { losses, result: parsed } = loaded;
 
     if (parsed.status === "refused") {
       return failed(`not created: ${parsed.message}`);
+    }
+
+    // More pictures and files than a document takes: the file is refused
+    // whole, before anything is created (ADR-0025, decision 5).
+    const limitRefusal = getAttachmentLimitRefusal(parsed.attachments);
+
+    if (limitRefusal !== null) {
+      parsed.document.destroy();
+
+      return failed(`not created: ${limitRefusal}`);
     }
 
     const draftId = draftIds.current.get(item.key) ?? crypto.randomUUID();
@@ -203,11 +217,11 @@ const ImportDocumentsDialog: FC<Properties> = ({
       );
     } catch {
       result = { status: "error", message: UNREACHABLE_MESSAGE };
-    } finally {
-      parsed.document.destroy();
     }
 
     if (result.status !== "success") {
+      parsed.document.destroy();
+
       const failure = getFailure(result);
       const row: Row = {
         canRetry: failure.canRetry,
@@ -224,20 +238,65 @@ const ImportDocumentsDialog: FC<Properties> = ({
 
     created.current = true;
 
-    // Nothing is uploaded yet (ticket 08): every picture and file the file
-    // named, bytes or not, stays the text "… not imported" in the document, so
-    // each is counted in the summary too.
-    const withBytes = (kind: "file" | "image"): number =>
-      parsed.attachments.filter(
-        (entry) => entry.kind === kind && entry.bytes !== null,
-      ).length;
+    // The pictures and files go to the new document one at a time and
+    // replace their placeholder paragraphs through the room; whatever is not
+    // uploaded or placed stays the text "… not imported" and is counted
+    // here, with the reason (ADR-0025, decision 5). A 200 means an earlier
+    // try already made this document from another Y.Doc: nothing is
+    // uploaded, since the placeholders here are not that document's.
+    const withBytes = parsed.attachments.filter(
+      (entry) => entry.bytes !== null,
+    );
+    let attached: Awaited<ReturnType<typeof attachImportedFiles>> = {
+      lines: [],
+      notImported: { files: 0, images: 0 },
+    };
+
+    try {
+      if (!result.created && withBytes.length > 0) {
+        attached = {
+          lines: [
+            "pictures and files weren't uploaded: this document was already made by an earlier try",
+          ],
+          notImported: {
+            files: withBytes.filter((entry) => entry.kind === "file").length,
+            images: withBytes.filter((entry) => entry.kind === "image").length,
+          },
+        };
+      } else {
+        attached = await attachImportedFiles({
+          attachments: parsed.attachments,
+          document: parsed.document,
+          documentId: result.data.id,
+          userId,
+          onProgress: (text) => {
+            setProgress(`${item.name}: ${text}`);
+          },
+        });
+      }
+    } catch {
+      attached = {
+        lines: ["pictures and files weren't uploaded: something went wrong"],
+        notImported: {
+          files: withBytes.filter((entry) => entry.kind === "file").length,
+          images: withBytes.filter((entry) => entry.kind === "image").length,
+        },
+      };
+    } finally {
+      parsed.document.destroy();
+      setProgress(null);
+    }
+
     const changes = [
       ...losses,
       ...getImportReport({
         ...parsed.report,
-        filesNotImported: parsed.report.filesNotImported + withBytes("file"),
-        imagesNotImported: parsed.report.imagesNotImported + withBytes("image"),
+        filesNotImported:
+          parsed.report.filesNotImported + attached.notImported.files,
+        imagesNotImported:
+          parsed.report.imagesNotImported + attached.notImported.images,
       }).lines,
+      ...attached.lines,
     ];
 
     if (target !== null) {
@@ -539,8 +598,8 @@ const ImportDocumentsDialog: FC<Properties> = ({
             {target === null
               ? "Each Markdown, HTML or Word file, and each text file in a zip, becomes a new document."
               : `Each Markdown, HTML or Word file, and each text file in a zip, becomes a new document in ${target.name}.`}{" "}
-            Pictures and files aren&apos;t imported: their names stay in the
-            text.
+            Pictures and files are uploaded to the new document; any that
+            can&apos;t be keep their names in the text.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
@@ -579,6 +638,11 @@ const ImportDocumentsDialog: FC<Properties> = ({
         <div role="alert" className="min-h-0 text-[13px] text-destructive">
           {error}
         </div>
+        {progress !== null && (
+          <p role="status" className="text-[13px] text-muted-foreground">
+            {progress}
+          </p>
+        )}
         {rows.length > 0 && (
           <ul className="grid max-h-60 gap-1.5 overflow-y-auto text-[13px]">
             {rows.map((row) => (
