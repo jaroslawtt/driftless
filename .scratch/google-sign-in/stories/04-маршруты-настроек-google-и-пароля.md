@@ -175,3 +175,11 @@ ticket 02 and is covered again here.
 3. What happens to open connections of other sessions when Google is disconnected?
    - Answer: the sessions are deleted in the transaction and, after the commit, `announceRevoked` tells the room registry, which closes them with 4401; the current session stays.
    - Lines: `backend/src/packages/account/account.service.ts:766-775`
+
+## 8. What review found and what remains
+
+> REJECTED: [med] account.service.ts disconnectGoogle: no test guards that revokeOthersOfUser runs in the same transaction as deleteByUserId (a mutant passing no executor keeps all 25 tests green); add a test where the revoke step throws and the identity row is still there afterwards.
+> Noted: [low] user-identity.repository.ts: the comment "By the provider's subject only, never by address" now sits above deleteByUserId instead of findBySubject.
+> VERIFIED; debt: [low] the gate's green on 50c5b0f was a cache hit of the same tree, not a fresh run.
+> Noted: [low] account-google.test.ts is 1153 lines (gate warning over 1000); split into link / disconnect / setup files later.
+> Could not verify: a real 4401 websocket close (only the listener receiving the hashes is tested).

@@ -1,7 +1,8 @@
 # 04 — Маршруты настроек: Google в аккаунте, Set a password, отказ password-required (backend)
 
 Type: task
-Status: open
+Status: done 2026-11-19T22:46Z
+PR: #244
 Blocked by: 02
 Source: ../spec.md (решения 4, 5, 7, 8; разделы «Аккаунт без пароля», «/settings: Connected accounts», «Граница безопасности», «Связи с другими эпиками» (account, collaboration)); принятый ADR тикета 01
 
@@ -100,18 +101,24 @@ Source: ../spec.md (решения 4, 5, 7, 8; разделы «Аккаунт �
 
 - [ ] Привязка и отвязка Google в настройках — только с паролем; письма на адрес аккаунта.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 - [ ] Отвязка завершает остальные сеансы (4401), текущий остаётся.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 - [ ] Аккаунт без пароля задаёт пароль письмом `password-setup` через существующее
       подтверждение сброса.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 - [ ] Смена email, удаление и отвязка у аккаунта без пароля — 409 `password-required`,
       ничего не записано.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 - [ ] Смена email сохраняет личность Google.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 - [ ] `CLAUDE.md` описывает новые маршруты, письма и `password-required`.
   - evidence: commit pass · docs(google-sign-in): CLAUDE.md for the Google settings routes, Code story of ticket 04 · - - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
+  - evidence: review pass · PR #244 · - - · 50c5b0fc2321ab8454b1b2f42c4c7ed2ce00b9f7
 
 ## Проверка
 
@@ -161,3 +168,14 @@ Set a password (токен, письмо со ссылкой `#token=`, подт
 (как и `assertIdentityFree` тикета 03); гонку решают уникальные индексы.
 
 Code story: `../stories/04-маршруты-настроек-google-и-пароля.md`.
+
+Ревью (PR #244). Раунд 1 — REJECTED: [med] не было теста на то, что отзыв остальных сеансов при
+отвязке идёт в одной транзакции с удалением личности (мутант без `executor` оставлял все 25 тестов
+зелёными); [low] комментарий `findBySubject` стоял над `deleteByUserId`. Доработка (50c5b0f): тест
+«a failure after the session revoke rolls the whole disconnect back» (500, личность и оба сеанса
+на месте, никто не уведомлён, письма нет; на мутанте падает), комментарий возвращён. Раунд 2 —
+VERIFIED. Отмечено, не блокирует:
+
+- [low] `backend/src/packages/account/account-google.test.ts` — 1153 строки (предупреждение gate
+  свыше 1000); разделить на привязку, отвязку и Set a password.
+- [low] зелёный gate второго раунда — попадание в кеш того же дерева, а не свежий прогон.
