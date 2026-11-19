@@ -136,14 +136,20 @@ ADR неизменны: ADR-0024 не переписывается. ADR-0026 о�
 
 - [x] Спайк: выбранная библиотека под Bun прошла discovery, PKCE, обмен кода и проверку RS256
       по JWKS против локального провайдера — команды, коды выхода и версии записаны в ADR.
+  - evidence: test-run pass · spike run.ts under Bun 1.4.4: 51 PASS, exit 0 (jose + fetch against a fake provider) · mac - · 5e951159717d63533bb9fbe432779b0817d958d8
 - [x] Спайк: неизвестный `kid` перечитывает JWKS один раз; токен с `alg` не RS256 отклонён.
+  - evidence: test-run pass · spike run.ts and google-jwks-check.ts under Bun 1.4.4, exit 0 (versions, licences, timings in ADR-0026) · mac - · 5e951159717d63533bb9fbe432779b0817d958d8
 - [x] ADR-0026 принят; каждое решение 1–9 спеки и каждый пункт выше принят или заменён, замена
       записана, отвергнутые варианты названы.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
 - [x] ADR называет все маршруты, коды отказов (в том числе пункты 5–7) и порядок отказов
       каждого маршрута.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
 - [x] ADR записывает отказ от повторной аутентификации через Google как ответ на решение 16
       ADR-0024 и уточнение решений 3 и 11; в ADR-0024 — только отметка-ссылка.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
 - [x] `.scratch/google-sign-in/spec.md` («Решения до реализации») отражает принятое.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
 
 ## Проверка
 
