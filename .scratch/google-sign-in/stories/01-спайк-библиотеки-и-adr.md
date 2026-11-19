@@ -10,35 +10,53 @@ rate-limit buckets, what a pending link holds and whether a wrong password spend
 frontend learns the user after a redirect. The spec left the library to a spike (run it, do not
 read about it) and the rest to this ADR, and the gaps the ticket lists contradicted ADR-0024
 (`DELETE` with a body). The ticket adds ADR-0026, a spike that was run under Bun 1.4.4, and a
-"Решения до реализации" section in the spec. It changes no source code.
+"Решения до реализации" section in the spec. It changes no source code. Review of the first round
+found that the library choice rested on a false claim, and that the tickets still named routes the ADR
+replaced; the second round fixes both.
 
 - Requirement: [Суть](../issues/01-спайк-библиотеки-и-adr.md#суть)
 
-## 2. The library was chosen by running it: jose + fetch
+## 2. The first choice rested on a wrong claim about openid-client
 
-Code: `docs/adr/0026-google-sign-in.md:197-205` · key lines: 197, 202
+Code: `docs/adr/0026-google-sign-in.md:206-212` · key lines: 206, 210, 211
 
 ```md
-1. **`openid-client` не проверяет подпись** (токен с испорченной подписью и токен, подписанный
-   неопубликованным ключом, он принимает; OIDC Core 3.1.3.7 разрешает пропуск, когда токен пришёл
-   прямо с token endpoint по TLS). Спека требует подпись по JWKS как вторую линию защиты;
-   значит, поверх `openid-client` пришлось бы ставить тот же `jose`, который он и так тянет, и
-   всё равно писать кеш JWKS. Отвергнут: цена выше, чем у `jose` + `fetch`, без выигрыша.
-2. **`arctic` отвергнут трижды:** deprecated на npm; `Google` с зашитыми `accounts.google.com` и
-   `oauth2.googleapis.com` не умеет `GOOGLE_ISSUER`, то есть поддельный провайдер (решение 6 спеки)
-   невозможен; `decodeIdToken` подписи не проверяет. Общий `OAuth2Client` обменивает код, но это
-   то же, что `fetch`.
+1. **`openid-client` без `enableNonRepudiationChecks` не проверяет подпись:** он принимает токен с
+   испорченной подписью и токен неопубликованного ключа (OIDC Core 3.1.3.7 разрешает пропуск,
+   когда токен пришёл прямо с token endpoint по TLS). Первая запись решения сочла это свойством
+   библиотеки и вывела, что поверх неё нужны `jose` и свой кеш JWKS. Вывод был неверен:
+   `enableNonRepudiationChecks(config)` (`build/index.js:767–780` пакета; `authorizationCodeGrant`
+   зовёт его на `:711`) запускает `validateApplicationLevelSignature` из `oauth4webapi`, и тот сам
+   ходит за JWKS и кеширует его; есть и `setJwksCache` / `getJwksCache`. Повтор с вызовом — ниже.
 ```
 
-- What it does: records what the spike showed about the two rejected candidates: `openid-client` accepted a token with a broken signature and a token of an unpublished key, and `arctic` is deprecated, hard-codes Google's addresses and only decodes the ID token.
-- Why here: the ticket asks for the library by version, licence and what was verified under Bun, and the spec says the ADR picks it ([Что должен решить ADR, item 2](../issues/01-спайк-библиотеки-и-adr.md#что-должен-решить-adr)); why each candidate was rejected is the spike's own result.
-- Without it: tickets 02–07 would have kept `openid-client`, the spec's first candidate, whose answer to a forged signature is to trust TLS, and the fake provider for tests (spec decision 6) would have been impossible with `arctic`.
+- What it does: corrects the first round's claim. `openid-client` 6.9.0 verifies the ID-token signature against the JWKS once `enableNonRepudiationChecks(config)` is called; it is off by default, and the first spike run did not call it.
+- Why here: the ticket asks for the library by version, licence and what was verified under Bun ([Что должен решить ADR, item 2](../issues/01-спайк-библиотеки-и-adr.md#что-должен-решить-adr)); the verifier's finding named the library's source lines, and the spike was re-run with the call (34 PASS and 1 PASS, exit 0): forged signature and a key outside the JWKS refused, `aud`, `iss`, `exp`, both nonces, `azp`, `alg: none` and HS256 refused.
+- Without it: the ADR would keep saying that `openid-client` cannot verify the signature, so tickets 02–07 would build their own JWKS cache and claim checks on a wrong premise.
 - Requirement: [Критерии приёмки, items 1 and 2](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
-- Risks and test gaps: the spike ran against a fake provider on loopback, so its timings say nothing about Google's latency; the real Google was only read (public discovery and JWKS), a real sign-in is the owner's step; the spike code is thrown away, so ticket 02 rebuilds the client from the ADR's rules and its own tests.
+- Risks and test gaps: the re-run is against a fake provider on loopback, so its timings say nothing about Google's latency; the real Google was only read (public discovery and JWKS) and a real sign-in is the owner's step; the spike code is thrown away, so ticket 02 rebuilds the client from the ADR's rules and its own tests.
 
-## 3. Google re-authentication is refused, the password stays
+## 3. The library is openid-client, and the opt-in call is the price
 
-Code: `docs/adr/0026-google-sign-in.md:243-253` · key lines: 245, 246, 247
+Code: `docs/adr/0026-google-sign-in.md:275-279` · key lines: 275, 276, 278
+
+```md
+- **`enableNonRepudiationChecks` — выключатель, а не режим по умолчанию:** забытый вызов молча
+  отключает проверку подписи, это и случилось в первом запуске. Защита: вызов стоит в одном месте
+  (`discover`), а тесты тикета 02 пропускают `bad-signature` и `unknown-kid` через настоящий
+  `exchangeCode` и требуют отказа; если убрать вызов, оба краснеют (без него токены приняты:
+  контрастный блок повтора).
+```
+
+- What it does: records the main cost of choosing `openid-client` over `jose` + `fetch`: signature verification is an opt-in call, so the ADR puts it in one place (`discover`) and requires ticket 02's tests to push a forged signature and an unpublished key through the real code path.
+- Why here: the verifier's finding asked to decide again with the true reasons; the reasons for (less own security code, the same refusal matrix) and the accepted costs (fixed 300 s JWKS cache, no `Cache-Control`, a 60 s reread rule, no single request on a cold cache, an exact `iss`) are written in the ADR's decision 2 next to it, from the re-run's numbers.
+- Without it: a later change could drop the call and the signature would silently stop being checked, which is exactly what the first spike run showed.
+- Requirement: [Критерии приёмки, items 1 and 2](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
+- Risks and test gaps: the protecting tests are ticket 02's and do not exist yet, so the statement that removing the call turns them red is a requirement, shown today only by the re-run's contrast block (without the call both tokens are accepted); the fixed 300 s cache and the 60 s reread rule were measured with a faked `Date.now`, not against Google.
+
+## 4. Google re-authentication is refused, the password stays
+
+Code: `docs/adr/0026-google-sign-in.md:330-340` · key lines: 332, 333, 334
 
 ```md
 ### 3. Отказ от повторной аутентификации через Google
@@ -60,9 +78,9 @@ Code: `docs/adr/0026-google-sign-in.md:243-253` · key lines: 245, 246, 247
 - Requirement: [Критерии приёмки, item 5](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
 - Risks and test gaps: the Google claims are the critic's reading of Google's documentation, not something this ticket tested; the cost is accepted in the ADR: a Google-only user gets one email before changing the email address or deleting the account.
 
-## 4. Disconnecting Google is a POST, not a DELETE with a body
+## 5. Disconnecting Google is a POST, not a DELETE with a body
 
-Code: `docs/adr/0026-google-sign-in.md:398-406` · key lines: 400, 401, 403
+Code: `docs/adr/0026-google-sign-in.md:486-494` · key lines: 488, 489, 491
 
 ```md
 ### 6. Отвязка: `POST`, а не `DELETE` с телом
@@ -80,11 +98,26 @@ DELETE с телом: некоторые прокси тело теряют» (`
 - Why here: ADR-0024 recorded the rule "POST, not DELETE with a body" in `account-api-path.enum.ts`, and the ticket asks the ADR to decide and give the reason ([Что должен решить ADR, item 6](../issues/01-спайк-библиотеки-и-adr.md#что-должен-решить-adr)).
 - Without it: the project would carry a second exception to the rule, and a proxy that drops the body of `DELETE` would turn a correct request into a 422.
 - Requirement: [Критерии приёмки, item 4](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
-- Risks and test gaps: tickets 04, 06 and 07 still name `DELETE /account/google` in their text; the ADR says the ADR wins, but their text is not edited here.
+- Risks and test gaps: the replacement is carried by text only; no code or test uses the new path until ticket 04.
 
-## 5. A wrong password does not spend the pending link, a 409 does
+## 6. The tickets and the spec now name the ADR's routes
 
-Code: `docs/adr/0026-google-sign-in.md:515-524` · key lines: 515, 516, 517
+Code: `.scratch/google-sign-in/issues/04-маршруты-настроек-google-и-пароля.md:37-38` · key lines: 37
+
+```md
+4. Отвязка: `POST /account/google/disconnect { password }` (по ADR-0026, решение 6: правило «POST, а не
+   DELETE с телом» записано в `account-api-path.enum.ts:11–14`). Без пароля — 409
+```
+
+- What it does: replaces `DELETE /account/google` with `POST /account/google/disconnect` in the spec and tickets 04 and 06, and drops `intent` from the body of `POST /auth/google/authorization` in the spec and tickets 02, 05 and 06 (the intent stays in the `google-oauth` cookie, as the ADR decides); ticket 07 held neither name.
+- Why here: the verifier's finding listed the contradictions between the ADR and the ticket texts; the ADR's "Последствия" says the ADR wins, and the finding asked for minimal edits rather than leaving the choice to whoever picks the ticket up.
+- Without it: an implementer who reads ticket 02, 04, 05 or 06 first would build the route and the body the ADR rejected.
+- Requirement: [Критерии приёмки, item 6](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
+- Risks and test gaps: a text edit only; nothing checks the tickets against the ADR except reading, and the cookie's `intent` field remains in tickets 05 and 06 on purpose.
+
+## 7. A wrong password does not spend the pending link, a 409 does
+
+Code: `docs/adr/0026-google-sign-in.md:603-612` · key lines: 603, 604, 605
 
 ```md
 - **Что тратит запись.** **Тратят** успех и любой 409 привязки (`account-changed`, `already-linked`,
@@ -105,29 +138,31 @@ Code: `docs/adr/0026-google-sign-in.md:515-524` · key lines: 515, 516, 517
 - Requirement: [Критерии приёмки, item 4](../issues/01-спайк-библиотеки-и-adr.md#критерии-приёмки)
 - Risks and test gaps: guessing is bounded only by in-process buckets (10 in 15 minutes per email, 20 per client address, 5 per user), which a restart resets; the pending store is one process's memory by design.
 
-## 6. What was deliberately not changed
+## 8. What was deliberately not changed
 
-No source code, no `package.json`, no migration and no `CLAUDE.md`: the spike lives in a scratch directory
-outside the repository, and ticket 02 adds `jose` and the migration. ADR-0024 is untouched; the "Уточнено
-ADR-0026" mark in it is ticket 02's. The text of tickets 02–07, which still names `DELETE /account/google`
-and an `intent` in the body of `authorization`, was not edited; the ADR's "Последствия" says to take the
-names from the ADR. Those tickets are outside this ticket's trail.
+No source code, no `package.json`, no migration and no `CLAUDE.md`: the spike and its re-run live in
+scratch directories outside the repository, and ticket 02 adds `openid-client`, `jose` (for the fake
+provider only) and the migration. ADR-0024 is untouched; the "Уточнено ADR-0026" mark in it is ticket
+02's. Other lines of the tickets and the spec were not reformatted: the spec's ticket table, which
+Prettier would realign, is left as it was.
 
-## 7. How it was checked
+## 9. How it was checked
 
-- Spike, in a scratch directory under Bun 1.4.4: `bun run run.ts; echo "EXIT=$?"` gave EXIT=0 with 51
-  PASS and 0 FAIL (two runs); `bun run google-jwks-check.ts; echo "EXIT=$?"` gave EXIT=0.
-- `pnpm lint && pnpm typecheck && pnpm test` exit 0 (930 backend tests pass).
-- `gate fast` exit 0, `[gate] green (fast)`.
+- Spike, in a scratch directory under Bun 1.4.4: `bun run run.ts; echo "EXIT=$?"` (first round,
+  `jose` + `fetch`, 51 PASS) gave EXIT=0; `bun run google-jwks-check.ts; echo "EXIT=$?"` gave EXIT=0;
+  `bun run rerun.ts; echo "EXIT=$?"` (`openid-client` with `enableNonRepudiationChecks`, 34 PASS, 0 FAIL)
+  gave EXIT=0; `bun run nostate.ts; echo "EXIT=$?"` (a callback URL with a code and no state) gave EXIT=0.
+- `pnpm exec prettier --check` of the ADR (the file Prettier formats) exit 0.
+- `pnpm lint && pnpm typecheck && pnpm test` and `gate fast`: see the PR comment of this round.
 
 ## Check yourself
 
-1. Why does the ADR refuse to build the JWKS cache on `createRemoteJWKSet` from `jose`, and what does its own cache still cost?
-   - Answer: `createRemoteJWKSet` ignores `Cache-Control` and refuses a key rotation within its 30 s cooldown after the previous load; the own `JwksCache` honours `max-age` but keeps the same 30 s cooldown for an unknown `kid`, so a rotation inside it gives one sign-in a 401 `google-rejected`.
-   - Lines: `docs/adr/0026-google-sign-in.md:206-209`, `docs/adr/0026-google-sign-in.md:232-236`
+1. Why does the ADR now call `enableNonRepudiationChecks` a price and not a detail, and what protects against forgetting it?
+   - Answer: without it `openid-client` accepts a token with a forged signature, silently; the call sits in one place (`discover`), and ticket 02's tests must push `bad-signature` and `unknown-kid` through the real exchange and expect a refusal, so deleting the call turns them red.
+   - Lines: `docs/adr/0026-google-sign-in.md:206-212`, `docs/adr/0026-google-sign-in.md:275-279`
 2. A person types a wrong password on the link screen. What happens to the pending link, and why is that safe?
    - Answer: nothing, the link is not spent: the per-email (10 in 15 minutes) and per-address (20 in 15 minutes) buckets of `link` fire before the password check and bound the guessing, while spending the link would force a new Google round trip after every typo.
-   - Lines: `docs/adr/0026-google-sign-in.md:515-524`
+   - Lines: `docs/adr/0026-google-sign-in.md:603-612`
 3. Why can a Google-only account not delete itself or change its email straight away?
    - Answer: Google cannot re-authenticate a person for this client, so the only confirmation left is the password; the account has none, so those routes answer 409 `password-required` and the interface leads to "Set a password".
-   - Lines: `docs/adr/0026-google-sign-in.md:243-253`
+   - Lines: `docs/adr/0026-google-sign-in.md:330-340`
