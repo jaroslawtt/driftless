@@ -122,3 +122,17 @@ clash with the shared `GoogleSignInRule`.
 3. Two first sign-ins for one new address arrive together. What does the loser get and why?
    - Answer: the unique index on the email makes it re-read the winner; since the winner has a Google identity the loser gets `already-linked` (ADR-0026 decision 1, item 3), never a 500.
    - Lines: `backend/src/packages/google-sign-in/google-sign-in.service.ts:209-225`
+
+## 8. What review found and what remains
+
+> VERIFIED
+> Noted: low — the order 422 before 429 and 429 before the provider call is not pinned by a test (only 413 before 422, backend/src/packages/google-sign-in/google-sign-in.test.ts:608); the code follows ADR-0026 §8.
+> Noted: low — the password-required test (google-sign-in.test.ts:771) does not check that /account/email and /account/delete answer 409 rather than a body-dependent 422 when the body is also wrong; the code does it right (account.service.ts:299, :387).
+> could not verify: real Google (no network or credentials); a true concurrent race on link-required (stubbed); the RS256-only and azp rules only through test names in oidc-client.test.ts, not line by line.
+
+Code: `backend/src/packages/account/account.service.ts:299-300` · key lines: 300
+
+```ts
+    // Before anything about the body: this is the account's state.
+    const passwordHash = requirePasswordHash(user);
+```
