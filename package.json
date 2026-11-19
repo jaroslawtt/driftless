@@ -13,7 +13,8 @@
     "e2e:full-text-search": "playwright test -c e2e/full-text-search/playwright.config.ts",
     "e2e:spaces": "playwright test -c e2e/spaces/playwright.config.ts",
     "e2e:notifications": "playwright test -c e2e/notifications/playwright.config.ts",
-    "e2e:account": "playwright test -c e2e/account/playwright.config.ts"
+    "e2e:account": "playwright test -c e2e/account/playwright.config.ts",
+    "e2e:export-import": "playwright test -c e2e/export-import/playwright.config.ts"
   },
   "keywords": [],
   "author": "jaroslawqq",
