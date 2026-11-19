@@ -71,7 +71,6 @@ class UserIdentityRepository {
     return row;
   }
 
-  // By the provider's subject only, never by address (ADR-0026, decision 2).
   // Deletes the user's identity of the provider inside the caller's
   // transaction and answers it, or null when there was none (a parallel
   // disconnect won).
@@ -93,6 +92,7 @@ class UserIdentityRepository {
     return row ?? null;
   }
 
+  // By the provider's subject only, never by address (ADR-0026, decision 2).
   public async findBySubject(
     provider: "google",
     subject: string,

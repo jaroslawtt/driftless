@@ -749,6 +749,47 @@ describe("POST /account/google/disconnect", () => {
     expect(mails[0]?.text).toContain("g***@example.com");
   });
 
+  test("a failure after the session revoke rolls the whole disconnect back: the identity stays and no session is ended", async () => {
+    const built = build();
+    const account = await createAccount(built);
+    const user = uniqueUser();
+
+    await identityRepository.create({
+      email: user.email,
+      provider: "google",
+      subject: user.sub,
+      userId: account.id,
+    });
+    await built.sessionService.create(account.id);
+
+    // Runs the real revoke with the caller's executor, then fails: only a
+    // revoke inside the disconnect's transaction is undone by that.
+    const realRevoke = built.sessionService.revokeOthersOfUser.bind(
+      built.sessionService,
+    );
+    const revoke = spyOn(
+      built.sessionService,
+      "revokeOthersOfUser",
+    ).mockImplementation(async (...args) => {
+      await realRevoke(...args);
+
+      throw new Error("revoke failed after deleting");
+    });
+    const response = await call(built, {
+      body: { password: PASSWORD },
+      path: "/google/disconnect",
+      sessionToken: account.token,
+    });
+
+    expect(revoke).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(500);
+    expect(await identitiesOf(account.id)).toHaveLength(1);
+    expect(await sessionsOf(account.id)).toHaveLength(2);
+    expect(built.revoked).toEqual([]);
+    await Bun.sleep(20);
+    expect(built.box.sent).toHaveLength(0);
+  });
+
   test("a wrong password is 403 wrong-password and changes nothing", async () => {
     const built = build();
     const account = await createAccount(built);
