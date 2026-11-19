@@ -122,16 +122,24 @@ codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `
 
 - [ ] Миграция создаёт `user_identities` с двумя уникальными индексами и делает
       `password_hash` nullable; применяется к `driftless_test` preload-ом.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Новый адрес через Google создаёт аккаунт без пароля и личность; известный `sub` входит,
       даже если адрес аккаунта сменён.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Занятый адрес даёт 409 `link-required` и не пишет в базу.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Неверный `nonce`, `aud`, подпись, срок или `email_verified: false` — отказ без сеанса.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Вход паролем в аккаунт без пароля — 401 как всегда; ни одно место проверки пароля не
       пропускает `null` в `encrypt.verify`.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Без `GOOGLE_*` прежние тесты зелёные, маршруты Google — 404, `GET /auth/google` —
       `{ enabled: false }`.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] Поддельный провайдер запускается из тестов и отдельно.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 - [ ] `CLAUDE.md` описывает вход через Google на backend.
+  - evidence: commit pass · feat(google-sign-in): backend sign-in and sign-up through Google, nullable password, fake provider (google-sign-in/02) · - - · dee29240e95d6ba012d7dc3072c07cd7f3526279
 
 ## Проверка
 
