@@ -155,6 +155,12 @@ Prettier would realign, is left as it was.
 - `pnpm exec prettier --check` of the ADR (the file Prettier formats) exit 0.
 - `pnpm lint && pnpm typecheck && pnpm test` and `gate fast`: see the PR comment of this round.
 
+## 10. What review found and what remains
+
+> REJECTED (round 1): [med] ADR-0026 said openid-client v6 does not verify ID-token signatures; 6.9.0 does, as an opt-in (`enableNonRepudiationChecks`). [low] tickets 02, 05, 06 and the spec still named `POST /auth/google/authorization { intent }` and `DELETE /account/google`.
+> VERIFIED (round 2); debt: [low] ADR-0026:212 and story §2 cite openid-client build/index.js:711 for the nonRepudiation call; it is at :984 inside authorizationCodeGrant (substance holds). [low] the library accepts a callback with a code and no state at all, so Next is the only guard; tickets 05 and 07 must test an absent, repeated or non-string state.
+> Could not verify: the spike runs (their code was discarded); live Google behaviour (`iss` without a scheme, `hd`, key rotation); the `minimumReleaseAge` status of openid-client 6.9.0 and oauth4webapi 3.8.8 (left to ticket 02).
+
 ## Check yourself
 
 1. Why does the ADR now call `enableNonRepudiationChecks` a price and not a detail, and what protects against forgetting it?
