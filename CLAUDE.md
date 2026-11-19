@@ -464,6 +464,53 @@ the room queue (an `already-current` one first spends the token, the second is
 `stale`, no `before-restore` version), and `account-deletion.test.ts` orders
 two deletions both ways (204 and 401; 204 and 204; one mail each).
 
+Verification of export-import (ticket export-import/09; ADR-0025).
+`export-import-process.test.ts` (in `backend/src/packages/document-export/`)
+starts a separate backend process on `driftless_test` (an `ATTACHMENTS_DIR` of
+its own; no Mailpit) under advisory locks 5005004, 5005003 and 5005002, in that
+order, let go when it first answers, and drives it with HTTP, y-websocket
+clients and raw `node:net` sockets. It covers: the owner, an editor and a viewer
+downloading one document as Markdown and HTML (headers, the HTML's CSP), a
+stranger 404, no session 401, a bad `format` 422; Trash: 404 for a member, 409
+`document-in-trash` for the owner on the one-document and `selection` routes
+(downloads and `preflight=1`) and the `account` export keeping the document
+under `Trash/`; a change an open room accepted and has not written yet being in
+the export; a zip whose `assets/<id>-<name>` bytes match by SHA-256 and a file
+gone from the disk reading "File unavailable" with its line in
+`export-report.txt`; 65 preflights of one document leaving all 60 downloads
+free and the 61st 429 with `Retry-After`; `account` with `Archive/`, `Trash/`,
+a space's folder and nothing of another user's document; `space` for the owner
+and a member and 404 for a stranger; 404 and 409 of a set spending no token, 15
+preflights spending none, the 11th set in an hour 429, and 404 still going
+before 429; a second set of one user while the first is open 409
+`export-in-progress` (preflight too, the one-document export unaffected) and
+the place freed when the client drops; four sets at once in the process and the
+fifth 503 `export-busy` with `Retry-After: 30`, freed after the clients drop.
+A held stream is a raw socket that reads the first bytes and pauses (a 24 MiB
+file, so backpressure stops the body), a drop is `destroy()` (not the TCP
+relay of the history test: nothing is cut mid-bytes, only closed). **Not here**:
+the 503 `export-unavailable` of Bun older than 1.4.0 (the version is the
+service's constructor option `bunVersion`, with no environment switch, so
+`document-export-set.test.ts` keeps it) and the `Sec-Fetch-Site` rule (it lives
+in the Next route handler, which this process does not run: the e2e run holds
+it). `pnpm e2e:export-import` (Playwright, `e2e/export-import/`, not part of
+`pnpm test`, the gate or CI; ports 3100/3101 as `e2e:history`
+(`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`), an `ATTACHMENTS_DIR` made for the
+run, users `e2e-export-import-<tag>-`, deleted with the directory at the end by
+`backend/src/scripts/e2e-export-import-database.ts`; screenshots in
+`e2e/export-import/results/`) has an owner: a picture added from the "/" menu,
+"Markdown (.md)" and "HTML (.html)" from "More options" (the archive unpacked
+with `unzip`: `assets/<id>-chart.png` equal to the file, the text), the print
+page in print media, then on the screen of the owner's space "Import…" of a
+`.md` with a level-4 heading ("created with changes: 1 heading became level
+3"), a `.docx` with a picture and the Markdown zip just exported (each
+picture a new attachment id, the old id in no new document's content), a file
+over 5 MiB refused with "not created: this file is larger than 5 MiB" while the
+next file is created, the account export from the delete dialog ("Download
+your documents first", nothing deleted), and the route `GET
+/api/documents/<id>/export` answering 403 to `Sec-Fetch-Site: cross-site` and
+`same-site`, 204 to `same-origin` and 401 without a session.
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -3292,6 +3339,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:notifications`                                       | Owner and viewer bell run (Playwright)       |
 | `pnpm e2e:attachments`                                         | Owner and viewer files run (Playwright)      |
 | `pnpm e2e:account`                                             | Reset, rename, photo, deletion (Playwright)  |
+| `pnpm e2e:export-import`                                       | Export, print, import, limits (Playwright)   |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
