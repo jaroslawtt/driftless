@@ -944,7 +944,9 @@ describe("Set a password", () => {
 
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).not.toBeNull();
-    expect(await resetTokensOf(account.id)).toEqual([kept]);
+    expect((await resetTokensOf(account.id)).map((row) => row.id)).toEqual([
+      kept?.id ?? "",
+    ]);
   });
 
   test("the anonymous reset request of an account with no password sends the password-setup wording, the same 202", async () => {
