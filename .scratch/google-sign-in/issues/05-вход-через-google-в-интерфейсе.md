@@ -27,7 +27,7 @@ Backend входа через Google и привязки паролем гото
    `/api/auth/google/start?next=<путь>` с `next` страницы.
 3. `GET /api/auth/google/start` (route handler; `/api/*` прокси пропускает, правка
    сопоставителя `frontend/src/proxy.ts` не нужна): `next` через `getSafeNextPath`;
-   `POST /auth/google/authorization { intent: "sign-in" }`; кука `google-oauth`
+   `POST /auth/google/authorization {}` (без `intent`: ADR-0026); кука `google-oauth`
    (`{ state, nonce, codeVerifier, next, intent }`, httpOnly, SameSite=Lax,
    `Path=/api/auth/google`, 10 минут, `Secure` вне разработки); 302 на `url`. Google выключен
    (404 backend) — `/sign-in?status=google-unavailable`.

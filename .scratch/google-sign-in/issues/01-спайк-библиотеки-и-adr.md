@@ -134,16 +134,26 @@ ADR неизменны: ADR-0024 не переписывается. ADR-0026 о�
 
 ## Критерии приёмки
 
-- [ ] Спайк: выбранная библиотека под Bun прошла discovery, PKCE, обмен кода и проверку RS256
+- [x] Спайк: выбранная библиотека под Bun прошла discovery, PKCE, обмен кода и проверку RS256
       по JWKS против локального провайдера — команды, коды выхода и версии записаны в ADR.
-- [ ] Спайк: неизвестный `kid` перечитывает JWKS один раз; токен с `alg` не RS256 отклонён.
-- [ ] ADR-0026 принят; каждое решение 1–9 спеки и каждый пункт выше принят или заменён, замена
+  - evidence: test-run pass · spike run.ts under Bun 1.4.4: 51 PASS, exit 0 (jose + fetch against a fake provider) · mac - · 5e951159717d63533bb9fbe432779b0817d958d8
+  - evidence: test-run pass · spike run.ts (jose + fetch, 51 PASS) and rerun.ts (openid-client with enableNonRepudiationChecks, 34 PASS) under Bun 1.4.4, exit 0 · mac - · dbf0fd1432594ccf631929eeeea62c1cf89823b1
+- [x] Спайк: неизвестный `kid` перечитывает JWKS один раз; токен с `alg` не RS256 отклонён.
+  - evidence: test-run pass · spike run.ts and google-jwks-check.ts under Bun 1.4.4, exit 0 (versions, licences, timings in ADR-0026) · mac - · 5e951159717d63533bb9fbe432779b0817d958d8
+  - evidence: test-run pass · rerun.ts and nostate.ts under Bun 1.4.4 exit 0: unknown kid rereads JWKS once, alg none and HS256 refused · mac - · dbf0fd1432594ccf631929eeeea62c1cf89823b1
+- [x] ADR-0026 принят; каждое решение 1–9 спеки и каждый пункт выше принят или заменён, замена
       записана, отвергнутые варианты названы.
-- [ ] ADR называет все маршруты, коды отказов (в том числе пункты 5–7) и порядок отказов
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
+  - evidence: commit pass · docs(google-sign-in): choose openid-client with enableNonRepudiationChecks, align tickets with ADR-0026 (google-sign-in/01) · - - · dbf0fd1432594ccf631929eeeea62c1cf89823b1
+- [x] ADR называет все маршруты, коды отказов (в том числе пункты 5–7) и порядок отказов
       каждого маршрута.
-- [ ] ADR записывает отказ от повторной аутентификации через Google как ответ на решение 16
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
+- [x] ADR записывает отказ от повторной аутентификации через Google как ответ на решение 16
       ADR-0024 и уточнение решений 3 и 11; в ADR-0024 — только отметка-ссылка.
-- [ ] `.scratch/google-sign-in/spec.md` («Решения до реализации») отражает принятое.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
+- [x] `.scratch/google-sign-in/spec.md` («Решения до реализации») отражает принятое.
+  - evidence: commit pass · docs/adr/0026-google-sign-in.md, commit 5e95115 · - - · 5e951159717d63533bb9fbe432779b0817d958d8
+  - evidence: commit pass · docs(google-sign-in): choose openid-client with enableNonRepudiationChecks, align tickets with ADR-0026 (google-sign-in/01) · - - · dbf0fd1432594ccf631929eeeea62c1cf89823b1
 
 ## Проверка
 
@@ -155,3 +165,66 @@ ADR неизменны: ADR-0024 не переписывается. ADR-0026 о�
 - Любой код в `src`, зависимости в `package.json`, миграции, `CLAUDE.md` (тикеты 02–07).
 - Создание OAuth-клиента в Google Cloud Console и проверка настоящим Google (владелец, спека,
   «Что нужно от владельца»).
+
+## Результат
+
+ADR: `docs/adr/0026-google-sign-in.md` (принят, 2026-11-19). Нумерация его решений 1–13 совпадает
+с пунктами «Что должен решить ADR». В `.scratch/google-sign-in/spec.md` добавлен раздел «Решения до
+реализации»: у каждого пункта записано, что принято и что заменено. В ADR-0024 в этом тикете ничего не
+менялось (отметки-ссылки «Уточнено ADR-0026» ставит тикет 02).
+
+Спайк (код вне репозитория, `/tmp/impl-01/` и повтор `/tmp/impl-01-r1/`, выброшены; Bun 1.4.4, macOS arm64):
+
+- `bun run run.ts; echo "EXIT=$?"` — EXIT=0, 51 `PASS`, 0 `FAIL` (два запуска подряд), против
+  поддельного OIDC-провайдера на `Bun.serve` с RS256, JWKS и PKCE.
+- `bun run google-jwks-check.ts; echo "EXIT=$?"` — EXIT=0: `createLocalJWKSet` принял живой JWKS Google
+  (два ключа RS256, `Cache-Control: public, max-age=21883, must-revalidate, no-transform`). Только
+  публичные GET, токены не запрашивались.
+- Первый запуск выбрал `jose` 6.2.17 и `fetch` по утверждению, что `openid-client` 6.9.0 не
+  проверяет подпись (он принял испорченную подпись и токен неопубликованного ключа). Утверждение
+  было неверно: проверка включается вызовом `enableNonRepudiationChecks(config)`, которого
+  первый запуск не делал. Доработка, раунд 1: повтор под Bun 1.4.4 против того же поддельного
+  провайдера (`/tmp/impl-01-r1/`, выброшен): `bun run rerun.ts; echo "EXIT=$?"` — EXIT=0, 34
+  `PASS`, 0 `FAIL`; `bun run nostate.ts; echo "EXIT=$?"` — EXIT=0, 1 `PASS`. С вызовом
+  `openid-client` отклоняет испорченную подпись, ключ вне JWKS, `aud`, `iss`, `exp`, `nonce`
+  (токена и куки), `azp`, `alg: none` и HS256 с открытым ключом, принимает токен с `exp` на 30 с в
+  прошлом при допуске 60 с. **Решение изменено: `openid-client` 6.9.0 с `enableNonRepudiationChecks`**
+  (причины и принятая цена — ADR, решение 2); `arctic` 3.7.0 deprecated, держит адреса Google и
+  подпись не проверяет; `jose` + `fetch` (51 `PASS`) остаётся запасным путём.
+- Числа на петле (о задержке Google не говорят): весь поток медиана 0,70 мс (`jose` + `fetch`) и
+  0,6 мс (`openid-client`) на 20 прогонах, проверка RS256 с кешированным ключом 0,02 мс (p95 0,04) на
+  500 (`jose`), первый discovery 1–5 мс.
+- Кеш JWKS у `openid-client` (повтор): срок фиксированный 300 с, `Cache-Control` не читается;
+  неизвестный `kid` перечитывает JWKS один раз, если кеш старше 60 с (пять токенов с чужими `kid` —
+  один запрос; смена ключа через 10 с после загрузки — отказ, через 61 с — успех); 20 параллельных
+  проверок на холодном кеше — от 1 до 12 запросов; `alg` не RS256 (`none`, HS256 с открытым ключом как
+  секретом) отклонён.
+
+Заменено относительно спеки и тикетов (подтвердить, решено без владельца):
+
+- Отвязка — `POST /account/google/disconnect { password }`, а не `DELETE /account/google` с телом
+  (правило ADR-0024 «POST, а не DELETE с телом»; решение 6).
+- `POST /auth/google/authorization` не принимает `intent`: он нужен только Next (решения 1 и 11).
+- `password-required` отвечает и `POST /account/password` у аккаунта без пароля;
+  `password-already-set` — `password/setup` у аккаунта с паролем; пустая корзина по email у
+  `password/setup` — 429 с `Retry-After`, а не тихий 202 (решение 5).
+- `POST /account/google/pending` тратит `PROFILE`, а не `PASSWORD`; `GET /account/google` без корзины
+  (решение 7).
+- Неверный пароль не тратит ожидающую привязку, любой 409 тратит (решение 9).
+- Задано одно из двух `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — backend не стартует; `GET /auth/google`
+  отвечает `{ enabled }` всегда (решение 10).
+- `GET /auth/me` несёт `user.hasPassword` (необязательное поле), чтобы настройки знали «аккаунт без
+  пароля» и при выключенном Google (решение 2).
+- Анонимный «Forgot password?» шлёт `password-setup` аккаунту без пароля (решение 4).
+
+Оставлено открытым для следующих тикетов:
+
+- Тексты спеки и тикетов 02, 04, 05 и 06 приведены к ADR в доработке (раунд 1): вместо
+  `DELETE /account/google` — `POST /account/google/disconnect`, `intent` в теле `authorization`
+  снят. Тикет 07 этих имён не содержал.
+- Тикет 02: точная версия `openid-client` (6.9.0 или новее, прошедшая `minimumReleaseAge`) и `jose`
+  в `devDependencies` для поддельного провайдера, вызов `enableNonRepudiationChecks` в `discover` и
+  тесты `bad-signature` / `unknown-kid`, краснеющие без него, номер миграции из `db:generate`,
+  отметки-ссылки в ADR-0024.
+- Владелец, один раз после тикета 05: вход настоящим Google. Не проверено: `iss` без схемы у живого токена
+  (`openid-client` его не примет), claim `hd`, ротация ключей и задержки Google.

@@ -34,7 +34,7 @@ Source: ../spec.md (решения 4, 5, 7, 8; разделы «Аккаунт �
    `identity-taken` (этот Google у другого аккаунта, в том числе гонка на уникальном индексе)
    и 409 `already-linked`; успех — строка личности и письмо `google-linked` после коммита.
    Аккаунт без пароля — 409 `password-required`.
-4. Отвязка: `DELETE /account/google { password }` (метод — по ADR-0026: правило «POST, а не
+4. Отвязка: `POST /account/google/disconnect { password }` (по ADR-0026, решение 6: правило «POST, а не
    DELETE с телом» записано в `account-api-path.enum.ts:11–14`). Без пароля — 409
    `password-required`; корзина `PASSWORD`; неверный пароль — 403 `wrong-password`; без
    личности — отказ по ADR-0026. Успех в одной транзакции: удаление личности и завершение
