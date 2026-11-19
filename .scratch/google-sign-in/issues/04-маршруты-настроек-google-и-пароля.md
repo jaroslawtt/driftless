@@ -117,3 +117,41 @@ Source: ../spec.md (решения 4, 5, 7, 8; разделы «Аккаунт �
 - Раздел Connected accounts, «Set a password» и «Set a password first» на `/settings`,
   обработчик ответа Google с `intent: "link"` (тикет 06).
 - Повторная аутентификация через Google (спека, «Вне эпика»).
+
+## Результат
+
+Сделано на backend, без интерфейса и без миграции. Маршруты `account` (`AccountApiPath.GOOGLE`,
+`GOOGLE_PENDING`, `GOOGLE_DISCONNECT`, `PASSWORD_SETUP`): `GET /account/google`, `POST
+/account/google/pending`, `POST /account/google`, `POST /account/google/disconnect`, `POST
+/account/password/setup`; методы `AccountService.getGoogle`, `createGooglePending`, `linkGoogle`,
+`disconnectGoogle`, `requestPasswordSetup`; `PasswordResetService.requestSetup`;
+`UserIdentityRepository.deleteByUserId`; виды писем `google-unlinked` и `password-setup`
+(`getGoogleUnlinkedMail`, `getPasswordSetupMail`, тексты решения 4 ADR-0026). Порядок отказов и корзины — по
+ADR-0026 (решения 5, 7–9): `GET` без корзины; `pending` в `PROFILE`; привязка, отвязка и `setup` в `PASSWORD`
+(общей со сменой пароля, email и удалением); `setup` у аккаунта с паролем — 409 `password-already-set`, при
+пустой корзине по email или процесса — 429 с `Retry-After` (прежний токен жив); без личности отвязка — 409
+`not-linked`. Четыре маршрута `/account/google*` без конфига Google — 404 до чтения сеанса; `password/setup` от
+конфига не зависит. Анонимный `POST /auth/password-reset/request` теперь выбирает вид письма по состоянию
+аккаунта (без пароля — `password-setup`), ответ и корзины прежние. 409 `password-required` в смене пароля,
+email и удалении уже стоял с тикета 02; здесь он закрыт тестом и описан в `CLAUDE.md`. В `CLAUDE.md`
+добавлен раздел «Google in the account settings», обновлён список видов писем.
+
+Тесты (`account-google.test.ts`, 25 новых, поддельный провайдер и `InMemoryMailer`): `GET` у обоих видов
+аккаунта, без корзины, 401 и 404 при выключенном Google; привязка (письмо с маской, неверный пароль 403 с
+живой привязкой, чужая, неизвестная, истёкшая и привязка вида «вход» — 404, `identity-taken` и
+`already-linked` на `pending` и в гонке, `password-required` без `encrypt.verify`, 429 и 413/422 до него);
+отвязка (сеансы удалены и сообщены, текущий жив, письмо; 403; 409 `password-required`; 409 `not-linked`);
+Set a password (токен, письмо со ссылкой `#token=`, подтверждение существующим маршрутом, вход с новым
+паролем, пустое тело и `{}`, 409 `password-already-set`, 429 на четвёртом запросе с токеном на месте, вид
+письма у анонимного запроса); смена email с сохранением личности; журнал без кода, токенов, `sub`, адресов и
+имени.
+
+Что не проверено: вход настоящим Google и настоящий SMTP; настоящее закрытие веб-сокета с 4401 при отвязке
+(слушателю отзыва передаются хеши, соединение не открывается). Полный `pnpm test` при первом прогоне дал
+таймауты процессных тестов из-за блокировок общей `driftless_test` (параллельные прогоны других сеансов);
+затронутые файлы (`account`, `account-google`, `password-reset`) в одиночном прогоне зелёные.
+
+Замечание: `assertGoogleFree` в транзакции привязки читает через общий клиент, а не через `executor`
+(как и `assertIdentityFree` тикета 03); гонку решают уникальные индексы.
+
+Code story: `../stories/04-маршруты-настроек-google-и-пароля.md`.
