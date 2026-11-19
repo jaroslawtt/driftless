@@ -42,15 +42,15 @@ Source: ../spec.md (решения 1, 2, 3, 6, 7, 9; разделы «Поток
    схемы и коды в `shared`; тела `z.strictObject`, до 4 KiB, 413 до чтения, 422 на нарушение;
    порядок отказов — по ADR-0026):
    - `GET /auth/google` → `{ enabled }`; без конфига `{ enabled: false }`;
-   - `POST /auth/google/authorization { intent: "sign-in" | "link" }` → `{ url, state, nonce,
+   - `POST /auth/google/authorization {}` (тело пустое, без `intent`: ADR-0026, решение 1) → `{ url, state, nonce,
 codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `redirect_uri` =
      `FRONTEND_ORIGIN` + `/api/auth/google/callback`, `code_challenge_method=S256`,
      `prompt=select_account`, scopes `openid email profile`, без `access_type=offline`.
      Ограничитель — 60 в минуту на адрес клиента (`getClientAddress`);
-   - `POST /auth/google { code, codeVerifier, nonce }`: обмен кода, проверка ID-токена (подпись
-     по JWKS с кешем по `Cache-Control` и одним перечитыванием на неизвестный `kid`, только
-     RS256, `iss` ровно `GOOGLE_ISSUER` (для Google ещё `accounts.google.com`), `aud` — client
-     id, `azp` при нескольких аудиториях, `exp` с допуском 60 с, `nonce`), затем:
+   - `POST /auth/google { code, codeVerifier, nonce }`: обмен кода, проверка ID-токена (`openid-client` 6.9.0
+     с `enableNonRepudiationChecks`, ADR-0026, решение 2: подпись по JWKS, только RS256, `iss`
+     ровно `GOOGLE_ISSUER`, `aud` — client id, `azp` при нескольких аудиториях, `exp` с допуском
+     60 с, `nonce`), затем:
      - `sub` известен — сеанс его аккаунта, 200, тело как у `POST /auth/sign-in`;
      - `sub` неизвестен, адрес свободен — в одной транзакции пользователь без пароля, личность
        и сеанс, 201;
@@ -107,7 +107,9 @@ codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `
   201, другая `link-required`;
 - неверные подпись, `aud`, `iss`, `nonce`, истёкший `exp`, `alg` не RS256 — 401
   `google-rejected`, сеанса нет; `email_verified: false` — 422 `email-unverified`;
-- неизвестный `kid` перечитывает JWKS один раз;
+- неизвестный `kid` перечитывает JWKS один раз (кеш старше 60 с), а токены `bad-signature` и
+  `unknown-kid` отклонены через настоящий `exchangeCode`: удаление `enableNonRepudiationChecks`
+  из `discover` краснит оба теста;
 - вход паролем в аккаунт без пароля — 401 тем же телом, что неверный пароль, в том числе с
   паролем, которому соответствует `DUMMY_PASSWORD_HASH`;
 - смена пароля, смена email и удаление у аккаунта без пароля ничего не записывают и не дают 500;

@@ -20,8 +20,8 @@ Source: ../spec.md (решение 4; разделы «Аккаунт без п�
    действий аккаунта. Сервер страницы читает `GET /account/google` (`identity`, `hasPassword`)
    для HTML.
 2. Ветка `intent: "link"` в обработчиках тикета 05:
-   - `start` с `/settings` просит `POST /auth/google/authorization { intent: "link" }` (как
-     `intent` попадает в `start` — по ADR-0026);
+   - `start` с `/settings` просит `POST /auth/google/authorization {}` (тело то же, что у
+     входа; `intent=link` только в куке `google-oauth` и приходит в `start` по ADR-0026);
    - `callback` при `intent: "link"` зовёт `POST /account/google/pending { code, codeVerifier,
 nonce }` с сеансом, кладёт `linkToken` в куку `google-link` и ведёт на
      `/settings?google=confirm`; отказ и `access_denied` — `/settings?google=failed|cancelled`
@@ -34,7 +34,7 @@ nonce }` с сеансом, кладёт `linkToken` в куку `google-link` �
      сервере и удаляет её по итогу). Отказы — `role="alert"` с объяснением
      (`wrong-password`, `identity-taken`, `already-linked`, истёкшая привязка — начать заново),
      пароль в поле остаётся.
-   - Disconnect (только с паролем): пароль и отвязка (`DELETE /account/google` или метод по
+   - Disconnect (только с паролем): пароль и отвязка (`POST /account/google/disconnect`,
      ADR-0026); сообщение, что остальные сеансы завершены; список сеансов читается заново.
      Без пароля вместо кнопки — «Set a password first…» со ссылкой на раздел Password.
    - Строка статуса возврата `?google=confirm|failed|cancelled`; итог привязки и отвязки —

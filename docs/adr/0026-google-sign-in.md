@@ -134,15 +134,21 @@ profile`, `prompt=select_account`, `redirect_uri` = `FRONTEND_ORIGIN` + `/api/au
    `sessions`); письмо `account-deleted` и порядок удаления прежние. Тест тикета 04 или 07: после
    удаления строк личности нет.
 
-### 2. Библиотека: `jose` и `fetch`
+### 2. Библиотека: `openid-client` 6 с `enableNonRepudiationChecks`
 
-Принято по запуску (тикет 01, спайк ниже): **`jose` 6.2.17 (MIT, нет зависимостей) и глобальный
-`fetch` Bun**; discovery, адрес авторизации, обмен кода, кеш JWKS и проверка ID-токена пишет
-свой небольшой пакет `backend/src/libs/packages/oidc-client/` (новое: `discover`,
-`buildAuthorizationUrl`, `exchangeCode`, `JwksCache`, `verifyIdToken`; около 150 строк). Версия
-пинуется точно в `backend/package.json`: тикет 02 берёт 6.2.17 или более новую версию, прошедшую
-`minimumReleaseAge` pnpm (6.2.18 вышла 2026-11-18, меньше суток до спайка, поэтому спайк шёл на
-6.2.17).
+Принято по запуску (тикет 01, спайк ниже, и его повтор в раунде 1 доработки): **`openid-client`
+6.9.0 (MIT; зависит от `oauth4webapi` 3.8.8 и `jose` ^6.2.15) с обязательным вызовом
+`enableNonRepudiationChecks(config)`**. Первая запись этого решения выбрала `jose` + `fetch` по
+утверждению, что `openid-client` не проверяет подпись ID-токена. Утверждение неверно: библиотека
+проверяет подпись по JWKS, но только если вызвать `enableNonRepudiationChecks` (по умолчанию он
+выключен, и первый запуск спайка шёл без него). Повтор с ним прошёл те же отказы (раздел «Повтор»
+ниже). Discovery, адрес авторизации, обмен кода, подпись по JWKS и заявления ID-токена делает
+библиотека; свой пакет `backend/src/libs/packages/oidc-client/` остаётся тонкой обёрткой (новое:
+`discover`, `buildAuthorizationUrl`, `exchangeCode`; около 50 строк, правила ниже). Версия
+пинуется точно в `backend/package.json`: тикет 02 берёт 6.9.0 или более новую версию, прошедшую
+`minimumReleaseAge` pnpm. `jose` 6.2.17 тоже нужен backend, но не для проверки: им подписывает
+токены поддельный провайдер (решение 12), поэтому он идёт в `devDependencies` с точной версией
+(6.2.18 вышла 2026-11-18, меньше суток до первого запуска, поэтому спайк шёл на 6.2.17).
 
 **Что запускали.** Каждый из трёх кандидатов спеки прошёл один сценарий против поддельного OIDC-
 провайдера (HTTP-сервер на `Bun.serve`, `127.0.0.1`, свои ключи RS256, JWKS, discovery, `/authorize`,
@@ -155,21 +161,24 @@ bun run run.ts; echo "EXIT=$?"                               # EXIT=0, 51 PASS, 
 bun run google-jwks-check.ts; echo "EXIT=$?"                 # EXIT=0 (только чтение публичного JWKS Google)
 ```
 
+Это первый запуск. `openid-client` в нём шёл **без** `enableNonRepudiationChecks`; повтор с ним —
+в разделе «Повтор».
+
 Среда: Bun 1.4.4 (`engines.bun` backend — `>=1.4.0`), macOS arm64. Версии: `jose` 6.2.17 (222 KB
 распакованный, 0 зависимостей), `openid-client` 6.9.0 (MIT; зависимости `jose` ^6.2.15 и
 `oauth4webapi` 3.8.8, 326 KB), `arctic` 3.7.0 (MIT; `@oslojs/crypto` 1.0.1, `@oslojs/encoding` 1.1.0,
 `@oslojs/jwt` 0.2.0 и их зависимости). Все лицензии MIT.
 
-| Проверка                                                                       | `jose` + `fetch`                                   | `openid-client` 6                                                          | `arctic` 3.7.0                                             |
-| ------------------------------------------------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Работает под Bun (discovery, адрес авторизации, обмен кода, PKCE S256, секрет) | да                                                 | да (для `http:` нужен `allowInsecureRequests`)                             | только общий `OAuth2Client`                                |
-| Любой `GOOGLE_ISSUER` (поддельный провайдер)                                   | да                                                 | да                                                                         | нет: класс `Google` держит адреса Google, опции issuer нет |
-| Подпись ID-токена по JWKS                                                      | проверяет                                          | **не проверяет**: принял токен с испорченной подписью и токен чужого ключа | **не проверяет**: `decodeIdToken` только декодирует        |
-| `iss`, `aud`, `exp`, `nonce`, `azp` при нескольких `aud`                       | проверяет (`azp` и `nonce` — свой код, три строки) | проверяет                                                                  | нет                                                        |
-| `alg: none`, HS256 с открытым ключом как секретом                              | отклонены (`JOSEAlgNotAllowed`)                    | отклонены по заголовку `alg` (сверка со списком провайдера)                | не применимо                                               |
-| Состояние на npm                                                               | поддерживается                                     | поддерживается                                                             | **deprecated** («Package no longer supported»)             |
+| Проверка                                                                       | `jose` + `fetch`                                   | `openid-client` 6                                                                                                              | `arctic` 3.7.0                                             |
+| ------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Работает под Bun (discovery, адрес авторизации, обмен кода, PKCE S256, секрет) | да                                                 | да (для `http:` нужен `allowInsecureRequests`)                                                                                 | только общий `OAuth2Client`                                |
+| Любой `GOOGLE_ISSUER` (поддельный провайдер)                                   | да                                                 | да                                                                                                                             | нет: класс `Google` держит адреса Google, опции issuer нет |
+| Подпись ID-токена по JWKS                                                      | проверяет                                          | без `enableNonRepudiationChecks` принял испорченную подпись и токен чужого ключа (первый запуск); **с ним проверяет** (повтор) | **не проверяет**: `decodeIdToken` только декодирует        |
+| `iss`, `aud`, `exp`, `nonce`, `azp` при нескольких `aud`                       | проверяет (`azp` и `nonce` — свой код, три строки) | проверяет                                                                                                                      | нет                                                        |
+| `alg: none`, HS256 с открытым ключом как секретом                              | отклонены (`JOSEAlgNotAllowed`)                    | отклонены по заголовку `alg` (сверка со списком провайдера)                                                                    | не применимо                                               |
+| Состояние на npm                                                               | поддерживается                                     | поддерживается                                                                                                                 | **deprecated** («Package no longer supported»)             |
 
-Что проверено на `jose` + `fetch`, каждый пункт — строка `PASS` в запуске:
+Что проверено на `jose` + `fetch` в первом запуске (путь, который не выбран), каждый пункт — строка `PASS`:
 
 - discovery: документ с `issuer`, равным запрошенному (OIDC Discovery 4.3), тремя адресами;
   адрес авторизации с `code_challenge_method=S256`, `state`, `nonce`, `prompt=select_account`,
@@ -192,24 +201,98 @@ bun run google-jwks-check.ts; echo "EXIT=$?"                 # EXIT=0 (толь�
   RS256 2048 бит с кешированным ключом медиана 0,02 мс (p95 0,04 мс) на 500; первый discovery 1–5
   мс.
 
-Что показал спайк кроме «работает»:
+Что показал первый запуск кроме «работает»:
 
-1. **`openid-client` не проверяет подпись** (токен с испорченной подписью и токен, подписанный
-   неопубликованным ключом, он принимает; OIDC Core 3.1.3.7 разрешает пропуск, когда токен пришёл
-   прямо с token endpoint по TLS). Спека требует подпись по JWKS как вторую линию защиты;
-   значит, поверх `openid-client` пришлось бы ставить тот же `jose`, который он и так тянет, и
-   всё равно писать кеш JWKS. Отвергнут: цена выше, чем у `jose` + `fetch`, без выигрыша.
+1. **`openid-client` без `enableNonRepudiationChecks` не проверяет подпись:** он принимает токен с
+   испорченной подписью и токен неопубликованного ключа (OIDC Core 3.1.3.7 разрешает пропуск,
+   когда токен пришёл прямо с token endpoint по TLS). Первая запись решения сочла это свойством
+   библиотеки и вывела, что поверх неё нужны `jose` и свой кеш JWKS. Вывод был неверен:
+   `enableNonRepudiationChecks(config)` (`build/index.js:767–780` пакета; `authorizationCodeGrant`
+   зовёт его на `:711`) запускает `validateApplicationLevelSignature` из `oauth4webapi`, и тот сам
+   ходит за JWKS и кеширует его; есть и `setJwksCache` / `getJwksCache`. Повтор с вызовом — ниже.
 2. **`arctic` отвергнут трижды:** deprecated на npm; `Google` с зашитыми `accounts.google.com` и
    `oauth2.googleapis.com` не умеет `GOOGLE_ISSUER`, то есть поддельный провайдер (решение 6 спеки)
    невозможен; `decodeIdToken` подписи не проверяет. Общий `OAuth2Client` обменивает код, но это
    то же, что `fetch`.
-3. **`createRemoteJWKSet` из `jose` не годится как есть:** он не читает `Cache-Control` (при
-   `max-age=1` через 1,5 с перечитывания нет, срок фиксированный) и отказывает, если ключ сменился
-   в пределах `cooldownDuration` (30 с по умолчанию) после предыдущей загрузки. Поэтому JWKS
-   кешируется своим `JwksCache` поверх `createLocalJWKSet`, а `jwtVerify` получает его `getKey`.
+3. **Цена пути `jose` + `fetch` (не выбран):** `createRemoteJWKSet` из `jose` не читает
+   `Cache-Control` (при `max-age=1` через 1,5 с перечитывания нет, срок фиксированный) и отказывает,
+   если ключ сменился в пределах `cooldownDuration` (30 с по умолчанию) после предыдущей загрузки;
+   значит, кеш JWKS пришлось бы писать самому поверх `createLocalJWKSet`.
 4. Единственный `FAIL` первого запуска был ошибкой ожидания самого спайка (он считал, что
    `openid-client` примет HS256-токен; тот отклоняет его по заголовку `alg`); ожидание исправлено,
    запуск 51/51. Это замечание о спайке, не о библиотеке.
+
+**Повтор: `openid-client` с `enableNonRepudiationChecks` (доработка, раунд 1).** Тот же поддельный
+провайдер, Bun 1.4.4, macOS arm64; код — вне репозитория (`/tmp/impl-01-r1/`), выброшен после
+тикета. Версии: `openid-client` 6.9.0, `oauth4webapi` 3.8.8, `jose` 6.2.17.
+
+```
+bun run rerun.ts; echo "EXIT=$?"      # EXIT=0, 34 PASS, 0 FAIL
+bun run nostate.ts; echo "EXIT=$?"    # EXIT=0, 1 PASS
+```
+
+- **Без вызова** (контраст, как в первом запуске): токен с испорченной подписью и токен
+  неопубликованного ключа приняты. **С вызовом** оба отклонены (`OAUTH_INVALID_RESPONSE` и
+  `OAUTH_KEY_SELECTION_FAILED` в поле `code` ошибки `ClientError`).
+- С вызовом приняты верный токен, токен с несколькими `aud` и верным `azp` и токен с `exp` на 30 с
+  в прошлом при `clockTolerance` 60 с (`{ client_secret, [clockTolerance]: 60 }` в метаданных
+  клиента; по умолчанию допуск 30 с). Отклонены, каждый отдельным запуском: испорченная подпись,
+  ключ вне JWKS, `aud`, `iss`, `exp` (час и 120 с назад), `alg: none`, HS256 с открытым ключом как
+  секретом, чужой `azp`, несколько `aud` без `azp`, `nonce` токена не тот, нет `nonce`, `nonce` из
+  куки другой. Отклонены также: discovery-документ с чужим `issuer`, `http:` issuer без
+  `allowInsecureRequests`, token endpoint, отвечающий 302 (запросы идут с `redirect: "manual"`,
+  3xx — ошибка); все как `ClientError`.
+- Библиотека **не** проверяет `email_verified` (`false` дошёл до вызывающего): это свой код при
+  любом выборе, как и форма `sub` и `email`.
+- `state` в backend не уходит (решение 1): адрес ответа, собранный из `redirect_uri` и одного
+  `code`, без `state`, `authorizationCodeGrant` принимает без `expectedState` (`nostate.ts`).
+- Кеш JWKS (`oauth4webapi`, `build/index.js:1036` и `:1091–1094`): десять проверок — один запрос;
+  **`Cache-Control` не читается** (`max-age=1`: через 1,5 с перечитывания нет), срок фиксированный
+  300 с (на 299 с — кеш, на 301 с — одно перечитывание; время подменялось в `Date.now`);
+  неизвестный `kid` перечитывает JWKS, только если кеш старше 60 с (смена ключа через 10 с после
+  загрузки — отказ, через 61 с — один запрос и успех, дальше запросов нет); пять токенов с чужими
+  `kid` при кеше старше 60 с — один запрос; двадцать параллельных проверок на холодном кеше — от 1
+  до 12 запросов JWKS в разных запусках (одиночного запроса нет).
+- `config.timeout` по умолчанию 30 с, ставится на 5. Весь поток (редирект, обмен кода, проверка
+  подписи) на петле — медиана 0,6 мс на 20 прогонах: о задержке Google это ничего не говорит.
+
+**Решение заново.** Выбран `openid-client` с `enableNonRepudiationChecks`. Причины:
+
+1. **Меньше собственного кода, от которого зависит безопасность входа.** Путь `jose` + `fetch`
+   требует своего `JwksCache` (срок, предел перечитывания, одиночный запрос, параллельные вызовы:
+   самая рискованная часть, ей нужны отдельные тесты на гонки) и своего `verifyIdToken` (`alg`,
+   `iss`, `aud`, `azp`, `exp`, `nonce`). Всё это делает `oauth4webapi`, на котором стоит
+   библиотека. Своими остаются около 50 строк: кеш discovery, настройка, `email_verified`, форма
+   `sub` и `email`.
+2. **Матрица отказов та же.** Каждый отказ решения 5, который давал путь `jose`, даёт и путь
+   `openid-client` (повтор выше).
+3. **Зависимости.** `jose` в дереве есть при обоих путях (поддельному провайдеру он нужен для
+   подписи); новое — `openid-client` и `oauth4webapi` (около 330 KB, обе MIT, обе
+   поддерживаются; `arctic` — нет).
+
+**Принятая цена** (что путь `jose` + `fetch` делал бы лучше):
+
+- **`enableNonRepudiationChecks` — выключатель, а не режим по умолчанию:** забытый вызов молча
+  отключает проверку подписи, это и случилось в первом запуске. Защита: вызов стоит в одном месте
+  (`discover`), а тесты тикета 02 пропускают `bad-signature` и `unknown-kid` через настоящий
+  `exchangeCode` и требуют отказа; если убрать вызов, оба краснеют (без него токены приняты:
+  контрастный блок повтора).
+- Срок JWKS фиксирован 300 с и не следует за `Cache-Control` Google (`max-age` порядка шести
+  часов): до 12 запросов в час на процесс вместо одного; при входах порядка десятков в сутки это
+  безразлично.
+- Неизвестный `kid` перечитывает JWKS не чаще раза в 60 с жизни кеша (на пути `jose` было бы 30 с):
+  смена ключа Google в пределах минуты после загрузки даёт одному входу 401 `google-rejected`,
+  повторный вход проходит; Google публикует новый ключ заранее и меняет ключи редко.
+- На холодном кеше параллельные входы могут запросить JWKS по разу каждый: на старте процесса и
+  после истечения 300 с.
+- `iss` сверяется точно с `issuer` discovery-документа: форма `accounts.google.com` без схемы,
+  которую документация Google называет допустимой, не принимается. Токены потока с кодом несут
+  `https://accounts.google.com`; живым Google это проверяет владелец (открытые вопросы).
+- `allowInsecureRequests` нужен для `http:` поддельного провайдера: включается только когда
+  `GOOGLE_ISSUER` — `http:` (допустим вне production, решение 10), для `https:` никогда.
+
+Путь `jose` + `fetch` (первый запуск, 51 PASS) остаётся запасным: если принятая цена окажется
+неприемлемой (нужен `Cache-Control` или `iss` без схемы), переход к нему не требует нового спайка.
 
 **Реальный Google, только публичные GET (токены не запрашивались).** Документ discovery
 (`https://accounts.google.com/.well-known/openid-configuration`): `issuer` `https://accounts.google.com`,
@@ -217,28 +300,32 @@ bun run google-jwks-check.ts; echo "EXIT=$?"                 # EXIT=0 (толь�
 `S256`, `token_endpoint_auth_methods_supported` — `client_secret_post`, `client_secret_basic`,
 `Cache-Control: public, max-age=3600`. JWKS (`https://www.googleapis.com/oauth2/v3/certs`): два
 ключа `RS256`/`RSA`/`sig`, `Cache-Control: public, max-age=21883, must-revalidate, no-transform`
-(второй запрос — 24518) и заголовок `Age`; `createLocalJWKSet` принял живой JWKS. Вход настоящим
+(второй запрос — 24518) и заголовок `Age`; `createLocalJWKSet` принял живой JWKS (первый запуск).
+Выбор ключа в `oauth4webapi` по живому JWKS не пробовали: токенов не запрашивали. Вход настоящим
 Google не пробовали: это шаг владельца (спека, «Что нужно от владельца»).
 
 **Правила пакета `oidc-client`** (то, что тикет 02 реализует и покрывает тестами по матрице
 выше):
 
-- каждый запрос к провайдеру: `AbortSignal.timeout(5000)`, `redirect: "error"`;
-- discovery: документ кешируется в памяти на час (у Google `max-age=3600`), `issuer` документа
-  равен настроенному точно, три адреса присутствуют; сбой не кешируется, один запрос на
-  одновременные вызовы;
-- обмен кода: `client_secret_post`, `grant_type=authorization_code`, тот же `redirect_uri`, что
-  в адресе авторизации; ответ без строки `id_token` — отказ;
-- `JwksCache`: срок = `max-age` минус `Age` (по умолчанию 5 минут), в пределах от 1 минуты до 24
-  часов; перечитывание на неизвестный `kid` — один раз и не чаще раза в 30 с; один запрос на
-  одновременные вызовы. Цена: смена ключа сервером в пределах 30 с после загрузки даёт одному
-  входу 401 `google-rejected`; Google публикует новый ключ заранее и меняет их редко, повторный
-  вход проходит;
-- `verifyIdToken`: `algorithms: ["RS256"]`, `iss` из списка (для Google `https://accounts.google.com`
-  и `accounts.google.com`, для `GOOGLE_ISSUER` — он один), `aud` — client id, `clockTolerance`
-  60 с, обязательны `sub`, `exp`, `iat`, `nonce`, `email`; `nonce` сравнивается постоянным по
-  времени сравнением; при нескольких `aud` `azp` равен client id; `email_verified` строго `true`
-  (иначе отдельная ошибка для 422 `email-unverified`); `sub` непустая строка до 255 символов.
+- `discover`: `discovery(new URL(GOOGLE_ISSUER), clientId, { client_secret, [clockTolerance]: 60 },
+undefined, { timeout: 5, execute: [...] })`, где `execute` держит `allowInsecureRequests` только
+  при `http:`-issuer; библиотека сверяет `issuer` документа с настроенным точно (проверено).
+  **Сразу после** `discovery` идёт `enableNonRepudiationChecks(config)`, в этом одном месте.
+  `Configuration` кешируется в памяти на час (у Google `max-age=3600`; кеш JWKS живёт внутри
+  неё); сбой не кешируется; один запрос на одновременные вызовы (свой код);
+- каждый запрос к провайдеру: `timeout` 5 с (`config.timeout`), 3xx — ошибка (библиотека), никаких
+  запросов по адресам вне discovery-документа;
+- `buildAuthorizationUrl`: `redirect_uri`, `scope` `openid email profile`, `code_challenge` S256 от
+  `randomPKCECodeVerifier()`, `state` от `randomState()`, `nonce` от `randomNonce()`,
+  `prompt=select_account`;
+- `exchangeCode`: `authorizationCodeGrant(config, <redirect_uri с одним code>, { pkceCodeVerifier,
+expectedNonce, idTokenExpected: true })` (клиентская аутентификация библиотеки по умолчанию —
+  `client_secret_post`); ответ без `id_token`, подпись, `iss`, `aud`, `exp`, `nonce`, `azp` при
+  нескольких `aud` библиотека отклоняет сама, все её ошибки — `ClientError`;
+- после обмена свой код: `sub` непустая строка до 255 символов, `email` строка, `email_verified`
+  строго `true` (иначе отдельная ошибка для 422 `email-unverified`);
+- журнал (решение 13): `reason` — `code` ошибки `ClientError` (`OAUTH_JWT_CLAIM_COMPARISON_FAILED`,
+  `OAUTH_INVALID_RESPONSE`, …), не текст.
 
 ### 3. Отказ от повторной аутентификации через Google
 
@@ -392,8 +479,9 @@ If you didn't do this, reset your password from the sign-in page now.
 не удаляется (как в запросе сброса), корзина процесса (1000 в час) отвечает так же.
 
 Название `GET /account/google` в тикетах 04 и 06 сохраняется. `DELETE /account/google` из спеки и
-тикетов 04, 06, 07 заменяется `POST /account/google/disconnect` (решение 6); `intent` в теле
-`authorization` из тикетов 02, 05 и 06 снимается (решение 1, пункт 1).
+тикетов 04 и 06 заменено на `POST /account/google/disconnect` (решение 6); `intent` в теле
+`authorization` из спеки и тикетов 02, 05 и 06 снято (решение 1, пункт 1). Тексты исправлены в
+доработке тикета 01 (раунд 1).
 
 ### 6. Отвязка: `POST`, а не `DELETE` с телом
 
@@ -529,7 +617,7 @@ pending-link-store/`, по образцу `CollaborationTicketStore`), в пам
 ### 10. Конфиг
 
 Переменные `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ISSUER` читает **только backend**
-(Zod, как остальные; `config.google`: `null` или `{ clientId, clientSecret, issuer, issuers,
+(Zod, как остальные; `config.google`: `null` или `{ clientId, clientSecret, issuer,
 redirectUri }`). Пустая строка — «не задано» (как у `PORT`): в `.env.example` значения пустые, и
 `GOOGLE_CLIENT_ID=` не включает Google.
 
@@ -541,8 +629,8 @@ redirectUri }`). Пустая строка — «не задано» (как у 
   без пары не ошибка: он ничего не включает.
 - `GOOGLE_ISSUER`: по умолчанию `https://accounts.google.com`; URL без хвостового `/`, без
   запроса и фрагмента; схема `https:`, а `http:` — только вне `NODE_ENV=production` (тесты и e2e
-  ходят на `http://127.0.0.1:<порт>`). `issuers` — для Google два допустимых `iss`
-  (`https://accounts.google.com` и `accounts.google.com`), для любого другого — один.
+  ходят на `http://127.0.0.1:<порт>`). Списка допустимых `iss` нет: библиотека сверяет
+  `iss` токена с `issuer` discovery-документа (решение 2).
 - `redirectUri` = `FRONTEND_ORIGIN` + `/api/auth/google/callback` (путь — константа shared: его
   используют backend для адреса и обмена и frontend для маршрута). Секрет и client id никогда не
   попадают в журнал, ответы и frontend.
@@ -628,7 +716,7 @@ Playwright и для процесса backend, а `bun test` может созд
 пакетом (`createFakeOidcProvider()`, порт 0). Слушает только `127.0.0.1`: тот самый адрес, на
 который браузер Playwright уходит перенаправлением и с которого backend меняет код
 (`GOOGLE_ISSUER=http://127.0.0.1:<порт>`, `http:` допустим вне production, решение 10). Подпись
-ID-токенов — `jose` (та же зависимость, что у backend). Его замысел проверен спайком (решение 2).
+ID-токенов — `jose` (`devDependencies` backend, решение 2). Его замысел проверен спайком (решение 2).
 
 Устройство спайка, которое повторяет тикет 02: `/.well-known/openid-configuration`
 (`issuer`, три адреса, `RS256`, `S256`), `/authorize` (проверяет `client_id`, `response_type=code`,
@@ -659,9 +747,10 @@ ID-токенов — `jose` (та же зависимость, что у backen
 Запись — `{ event, status?, reason? }` и `toSafeLogEntry(error)`: `event` — фиксированная строка
 из списка (`discovery-failed`, `jwks-failed`, `token-exchange-failed`, `id-token-rejected`,
 `provider-unavailable`, `link-store-full`, …), `status` — HTTP-статус ответа провайдера, `reason` —
-имя класса ошибки `jose` (`JWTExpired`, `JWSSignatureVerificationFailed`,
-`JWTClaimValidationFailed`) и имя заявления (`aud`, `nonce`), но не его значение. Текст
-сообщения ошибки провайдера и `jose` не пишется. Frontend пишет только вид события и никогда не
+поле `code` ошибки `ClientError` библиотеки (`OAUTH_JWT_CLAIM_COMPARISON_FAILED`,
+`OAUTH_JWT_TIMESTAMP_CHECK_FAILED`, `OAUTH_KEY_SELECTION_FAILED`, `OAUTH_INVALID_RESPONSE`) и имя
+заявления (`aud`, `nonce`), но не его значение. Текст сообщения ошибки провайдера и библиотеки не
+пишется. Frontend пишет только вид события и никогда не
 пишет `searchParams` (в запросе `callback` лежит одноразовый код). Принимается остаточное: dev-сервер
 Next может напечатать адрес `callback` с запросом; код одноразовый и без `codeVerifier` (он
 в httpOnly-куке, а не в адресе) бесполезен. Письма — только вид (ADR-0024). Тест тикета 07 ищет в
@@ -669,7 +758,9 @@ Next может напечатать адрес `callback` с запросом; 
 
 ## Отвергнуто целиком
 
-- **`openid-client` и `arctic`** — см. решение 2 (не проверяют подпись; deprecated и без issuer).
+- **`arctic`** — см. решение 2 (deprecated, без `GOOGLE_ISSUER`, не проверяет подпись).
+- **`jose` + `fetch` со своим пакетом** — см. решение 2: проверен и работает (51 PASS), но требует
+  своего кеша JWKS и своей проверки заявлений; остаётся запасным путём.
 - **Автоматическая привязка по совпадению адреса**, в том числе для адресов Google Workspace: адреса
   в Driftless не подтверждаются, так что это тот самый захват аккаунта до регистрации (спека,
   решение 3).
@@ -711,7 +802,7 @@ Next может напечатать адрес `callback` с запросом; 
 - Backend получает пакет `google-sign-in` (сервис, репозиторий личностей, хранилище ожидающих
   привязок, маршруты `/auth/google*`; маршруты `/account/google*` живут в контроллере `account`),
   `libs/packages/oidc-client/` и `libs/packages/fake-oidc-provider/`, таблицу `user_identities`,
-  nullable `password_hash`, зависимость `jose` (точная версия), переменные `GOOGLE_*`, три вида писем,
+  nullable `password_hash`, зависимость `openid-client` (точная версия; `jose` — в `devDependencies`), переменные `GOOGLE_*`, три вида писем,
   `user.hasPassword` в `GET /auth/me`.
 - Миграция одна, в тикете 02 (номер даёт `db:generate`; на момент ADR следующий после `0022`).
 - Тикеты: 02 (личности, конфиг, `oidc-client`, поддельный провайдер, `GET /auth/google`,
@@ -719,9 +810,9 @@ Next может напечатать адрес `callback` с запросом; 
   (`link`, `google-linked`), 04 (маршруты настроек, `google-unlinked`, `password-setup`,
   `password-required` в email, удалении, смене пароля и отвязке, `password-already-set`), 05 и 06
   frontend, 07 проверка. Порядок и зависимости прежние (спека, «Тикеты и порядок»).
-- **Тексты тикетов 02–07, которые расходятся с ADR** (заменяются при постановке в работу, при
-  расхождении верен ADR): `DELETE /account/google` в 04, 06, 07 → `POST /account/google/disconnect`;
-  `intent` в теле `authorization` в 02, 05, 06 снимается.
+- **Тексты спеки и тикетов 02–07 приведены к ADR** (доработка тикета 01, раунд 1):
+  `DELETE /account/google` → `POST /account/google/disconnect`, `intent` в теле `authorization`
+  снят (он остался в куке `google-oauth`). При новом расхождении верен ADR.
 - **Выкладка без порядка:** `user.hasPassword` необязателен, отсутствие читается как `true`;
   кнопок нет, пока `GET /auth/google` не ответил `enabled: true`; backend и frontend можно
   выкладывать в любом порядке.
