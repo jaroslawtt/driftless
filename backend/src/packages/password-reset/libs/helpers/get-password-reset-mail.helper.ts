@@ -26,6 +26,33 @@ const getPasswordResetMail = ({
   };
 };
 
+// The text of ADR-0026, decision 4, for an account that has no password: the
+// same link, lifetime and token table as the reset, another wording.
+const getPasswordSetupMail = ({
+  link,
+  to,
+}: {
+  link: string;
+  to: string;
+}): MailMessage => {
+  return {
+    kind: "password-setup",
+    subject: "Set a password for your Driftless account",
+    text: [
+      "Someone asked to set a password for the Driftless account with this email address. The account signs in with Google today. A password lets you also change the email address or delete the account.",
+      "",
+      "To choose a password, open this link within an hour. It works once:",
+      "",
+      link,
+      "",
+      "When you set it, every device signed in to the account is signed out. Sign in again with your password or with Google.",
+      "",
+      "If you didn't ask for this, ignore this email: nothing changes.",
+    ].join("\n"),
+    to,
+  };
+};
+
 // After a reset every session ends; after a change in the settings every
 // session but the one that changed it (ADR-0024, decision 8).
 const getPasswordChangedMail = (
@@ -49,4 +76,4 @@ const getPasswordChangedMail = (
   };
 };
 
-export { getPasswordChangedMail, getPasswordResetMail };
+export { getPasswordChangedMail, getPasswordResetMail, getPasswordSetupMail };

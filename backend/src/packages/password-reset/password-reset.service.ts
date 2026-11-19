@@ -12,6 +12,7 @@ import { InvalidResetTokenError } from "./libs/exceptions/exceptions";
 import {
   getPasswordChangedMail,
   getPasswordResetMail,
+  getPasswordSetupMail,
 } from "./libs/helpers/helpers";
 import { type PasswordResetRepository } from "./password-reset.repository";
 import { notifyDetached } from "~/libs/helpers/helpers";
@@ -74,6 +75,8 @@ class PasswordResetService {
 
   private readonly requestProcess: ProcessRateLimiter;
 
+  private readonly requestProcessRetryAfterSeconds: number;
+
   private readonly sessionService: Constructor["sessionService"];
 
   private readonly token: Constructor["token"];
@@ -115,6 +118,11 @@ class PasswordResetService {
         "password reset requests: the process limit is reached; no reset mail goes out until it refills",
       now,
     });
+    this.requestProcessRetryAfterSeconds = Math.ceil(
+      limits.REQUEST_PER_PROCESS.windowMs /
+        limits.REQUEST_PER_PROCESS.limit /
+        1000,
+    );
     this.confirmByAddress = new RateLimiter({
       ...limits.CONFIRM_PER_CLIENT_ADDRESS,
       now,
@@ -230,6 +238,61 @@ class PasswordResetService {
 
     const { email: to, id: userId } = user.toObject();
 
+    await this.storeToken({ tokenHash, userId });
+
+    const link = `${this.frontendOrigin}${RESET_PASSWORD_PATH}#token=${token}`;
+
+    // An account with no password gets the wording that fits (ADR-0026,
+    // decision 4); the answer and the buckets are the same.
+    notifyDetached("password reset mail failed", () =>
+      this.mailer.send(
+        user.hasPassword()
+          ? getPasswordResetMail({ link, to })
+          : getPasswordSetupMail({ link, to }),
+      ),
+    );
+  }
+
+  // The "Set a password" mail of an account that has none, asked by its own
+  // signed-in user (ADR-0026, decision 5): the same token table, lifetime and
+  // link as the reset; the caller has checked that the account has no
+  // password. Unlike `request` it does not hide an empty bucket behind a
+  // silent success: the bucket of the address (shared with anonymous
+  // requests) and then the process's reject with RateLimitedError, and the
+  // earlier link stays valid.
+  public async requestSetup({
+    email,
+    userId,
+  }: {
+    email: string;
+    userId: string;
+  }): Promise<void> {
+    if (!this.requestByEmail.take(normalizeEmail(email))) {
+      throw new RateLimitedError(this.requestByEmail.retryAfterSeconds);
+    }
+
+    if (!this.requestProcess.take()) {
+      throw new RateLimitedError(this.requestProcessRetryAfterSeconds);
+    }
+
+    const token = this.token.generate();
+
+    await this.storeToken({ tokenHash: this.token.hash(token), userId });
+
+    const link = `${this.frontendOrigin}${RESET_PASSWORD_PATH}#token=${token}`;
+
+    notifyDetached("password setup mail failed", () =>
+      this.mailer.send(getPasswordSetupMail({ link, to: email })),
+    );
+  }
+
+  private async storeToken({
+    tokenHash,
+    userId,
+  }: {
+    tokenHash: string;
+    userId: string;
+  }): Promise<void> {
     await this.database.transaction(async (executor) => {
       await this.passwordResetRepository.replaceForUser(
         {
@@ -240,12 +303,6 @@ class PasswordResetService {
         executor,
       );
     });
-
-    const link = `${this.frontendOrigin}${RESET_PASSWORD_PATH}#token=${token}`;
-
-    notifyDetached("password reset mail failed", () =>
-      this.mailer.send(getPasswordResetMail({ link, to })),
-    );
   }
 }
 

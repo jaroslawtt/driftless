@@ -4,6 +4,15 @@ import {
   type accountDelete,
   type accountDeletionSummary,
 } from "../validation-schemas/account-deletion.validation-schema";
+import {
+  type accountGoogleDisconnectRequest,
+  type accountGoogleLinkRequest,
+  type accountGoogleLinkResponse,
+  type accountGooglePendingRequest,
+  type accountGooglePendingResponse,
+  type accountGoogleResponse,
+  type accountPasswordSetupResponse,
+} from "../validation-schemas/account-google.validation-schema";
 import { type accountPasswordChange } from "../validation-schemas/account-password-change.validation-schema";
 import {
   type accountEmailChange,
@@ -16,6 +25,21 @@ import {
   type accountSessionsRevokeOthersResponse,
 } from "../validation-schemas/account-session.validation-schema";
 
+type AccountGoogleDisconnectRequestDto = z.infer<
+  typeof accountGoogleDisconnectRequest
+>;
+type AccountGoogleLinkRequestDto = z.infer<typeof accountGoogleLinkRequest>;
+type AccountGoogleLinkResponseDto = z.infer<typeof accountGoogleLinkResponse>;
+type AccountGooglePendingRequestDto = z.infer<
+  typeof accountGooglePendingRequest
+>;
+type AccountGooglePendingResponseDto = z.infer<
+  typeof accountGooglePendingResponse
+>;
+type AccountGoogleResponseDto = z.infer<typeof accountGoogleResponse>;
+type AccountPasswordSetupResponseDto = z.infer<
+  typeof accountPasswordSetupResponse
+>;
 type AccountAvatarResponseDto = z.infer<typeof accountAvatarResponse>;
 type AccountDeleteRequestDto = z.infer<typeof accountDelete>;
 type AccountDeletionSummaryResponseDto = z.infer<typeof accountDeletionSummary>;
@@ -31,6 +55,13 @@ type AccountSessionsRevokeOthersResponseDto = z.infer<
 
 export {
   type AccountAvatarResponseDto,
+  type AccountGoogleDisconnectRequestDto,
+  type AccountGoogleLinkRequestDto,
+  type AccountGoogleLinkResponseDto,
+  type AccountGooglePendingRequestDto,
+  type AccountGooglePendingResponseDto,
+  type AccountGoogleResponseDto,
+  type AccountPasswordSetupResponseDto,
   type AccountDeleteRequestDto,
   type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,

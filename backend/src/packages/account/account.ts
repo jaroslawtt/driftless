@@ -1,6 +1,7 @@
 import { AccountController } from "./account.controller";
 import { AccountRepository } from "./account.repository";
 import { AccountService } from "./account.service";
+import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { mailer } from "~/libs/packages/mailer/mailer";
@@ -9,6 +10,11 @@ import {
   DocumentRepository,
   documentService,
 } from "~/packages/documents/documents";
+import {
+  identityRepository,
+  oidcClient,
+  pendingLinkStore,
+} from "~/packages/google-sign-in/google-sign-in";
 import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userAvatarService } from "~/packages/user-avatars/user-avatars";
@@ -20,6 +26,10 @@ const accountService = new AccountService({
   documentRepository: new DocumentRepository(database.client),
   documentService,
   encrypt,
+  google:
+    config.google === null
+      ? undefined
+      : { identityRepository, oidcClient, pendingLinkStore },
   mailer,
   passwordResetService,
   sessionService,
@@ -28,6 +38,7 @@ const accountService = new AccountService({
 });
 const accountController = new AccountController({
   accountService,
+  isGoogleEnabled: config.google !== null,
   sessionPlugin,
 });
 

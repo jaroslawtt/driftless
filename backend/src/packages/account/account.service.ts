@@ -1,5 +1,11 @@
 import {
   type AccountDeleteRequestDto,
+  type AccountGoogleDisconnectRequestDto,
+  type AccountGoogleLinkRequestDto,
+  type AccountGoogleLinkResponseDto,
+  type AccountGooglePendingRequestDto,
+  type AccountGooglePendingResponseDto,
+  type AccountGoogleResponseDto,
   type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,
   type AccountPasswordChangeRequestDto,
@@ -11,6 +17,7 @@ import { AccountLimit, type AccountLimits } from "./libs/constants/constants";
 import {
   AccountGoneError,
   EmailMismatchError,
+  PasswordAlreadySetError,
   PasswordRequiredError,
   SameEmailError,
   WrongPasswordError,
@@ -24,6 +31,11 @@ import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
 import { type IMailer } from "~/libs/packages/mailer/mailer";
 import {
+  type OidcClient,
+  OidcRejectedError,
+  OidcUnavailableError,
+} from "~/libs/packages/oidc-client/oidc-client";
+import {
   RateLimitedError,
   RateLimiter,
 } from "~/libs/packages/rate-limiter/rate-limiter";
@@ -31,6 +43,16 @@ import {
   type DocumentRepository,
   type DocumentService,
 } from "~/packages/documents/documents";
+import {
+  AlreadyLinkedError,
+  getGoogleLinkedMail,
+  getGoogleUnlinkedMail,
+  IdentityTakenError,
+  LinkExpiredError,
+  NotLinkedError,
+  type PendingLinkStore,
+  type UserIdentityRepository,
+} from "~/packages/google-sign-in/google-sign-in";
 import {
   getPasswordChangedMail,
   type PasswordResetService,
@@ -58,10 +80,24 @@ type Constructor = {
   // commit (announceDeleted).
   documentService: Pick<DocumentService, "announceDeleted">;
   encrypt: Pick<Encrypt, "hash" | "verify">;
+  // Present only while Google is on (ADR-0026, decision 10).
+  google?:
+    | {
+        identityRepository: Pick<
+          UserIdentityRepository,
+          "create" | "deleteByUserId" | "findBySubject" | "findByUserId"
+        >;
+        oidcClient: Pick<OidcClient, "exchangeCode">;
+        pendingLinkStore: Pick<PendingLinkStore, "issue" | "peek" | "take">;
+      }
+    | undefined;
   limits?: AccountLimits;
   mailer: IMailer;
   now?: () => number;
-  passwordResetService: Pick<PasswordResetService, "revokeAllOfUser">;
+  passwordResetService: Pick<
+    PasswordResetService,
+    "requestSetup" | "revokeAllOfUser"
+  >;
   sessionService: Pick<
     SessionService,
     | "announceRevoked"
@@ -103,6 +139,17 @@ const requirePasswordHash = (user: UserEntity): string => {
   return hash;
 };
 
+const PROVIDER = "google";
+
+// Only kinds of events reach the log (ADR-0026, decision 13): never the
+// code, a token, `sub`, an address or a name.
+const logGoogleEvent = (event: string, reason?: string): void => {
+  console.warn(
+    "google-sign-in",
+    reason === undefined ? { event } : { event, reason },
+  );
+};
+
 class AccountService {
   private readonly accountRepository: Constructor["accountRepository"];
 
@@ -113,6 +160,8 @@ class AccountService {
   private readonly documentService: Constructor["documentService"];
 
   private readonly encrypt: Constructor["encrypt"];
+
+  private readonly google: Constructor["google"];
 
   private readonly mailer: IMailer;
 
@@ -134,6 +183,7 @@ class AccountService {
     documentRepository,
     documentService,
     encrypt,
+    google,
     limits = AccountLimit,
     mailer,
     now = Date.now,
@@ -147,6 +197,7 @@ class AccountService {
     this.documentRepository = documentRepository;
     this.documentService = documentService;
     this.encrypt = encrypt;
+    this.google = google;
     this.mailer = mailer;
     this.passwordResetService = passwordResetService;
     this.sessionService = sessionService;
@@ -498,6 +549,301 @@ class AccountService {
       sessionId: targetId,
       userId,
     });
+  }
+
+  // The caller's Google identity and whether the account has a password
+  // (ADR-0026, decision 5). A read: no bucket.
+  public async getGoogle({
+    userId,
+  }: Caller): Promise<AccountGoogleResponseDto> {
+    const google = this.requireGoogle();
+    const user = await this.userRepository.find(userId);
+
+    if (user === null) {
+      throw new AccountGoneError();
+    }
+
+    const identity = await google.identityRepository.findByUserId(
+      PROVIDER,
+      userId,
+    );
+
+    return {
+      identity:
+        identity === null
+          ? null
+          : {
+              email: identity.email,
+              linkedAt: identity.createdAt.toISOString(),
+            },
+      hasPassword: user.hasPassword(),
+    };
+  }
+
+  // Exchanges the code Google sent back and keeps the identity in a pending
+  // link of the caller's (ADR-0026, decisions 5, 8 and 9). In order: the
+  // profile bucket (RateLimitedError); AlreadyLinkedError before any call to
+  // Google; OidcUnavailableError, OidcRejectedError,
+  // OidcEmailUnverifiedError; IdentityTakenError. Nothing is written to the
+  // database.
+  public async createGooglePending(
+    { userId }: Caller,
+    { code, codeVerifier, nonce }: AccountGooglePendingRequestDto,
+  ): Promise<AccountGooglePendingResponseDto> {
+    const google = this.requireGoogle();
+
+    this.takeProfileToken(userId);
+
+    if (
+      (await google.identityRepository.findByUserId(PROVIDER, userId)) !== null
+    ) {
+      throw new AlreadyLinkedError();
+    }
+
+    const identity = await google.oidcClient
+      .exchangeCode({ code, codeVerifier, nonce })
+      .catch((error: unknown) => {
+        if (error instanceof OidcUnavailableError) {
+          logGoogleEvent("provider-unavailable", error.reason);
+        } else if (error instanceof OidcRejectedError) {
+          logGoogleEvent("id-token-rejected", error.reason);
+        }
+
+        throw error;
+      });
+
+    if (
+      (await google.identityRepository.findBySubject(
+        PROVIDER,
+        identity.subject,
+      )) !== null
+    ) {
+      throw new IdentityTakenError();
+    }
+
+    const email = normalizeEmail(identity.email);
+
+    return {
+      linkToken: google.pendingLinkStore.issue({
+        email,
+        kind: "settings",
+        subject: identity.subject,
+        userId,
+      }),
+      email,
+    };
+  }
+
+  // Links the identity of the caller's pending link, by the account's
+  // password (ADR-0026, decisions 5, 8 and 9). In order: the password bucket
+  // (RateLimitedError, wrong guesses count); AccountGoneError;
+  // PasswordRequiredError; LinkExpiredError (no such link of the settings
+  // kind and this caller: nothing spent); WrongPasswordError (the link
+  // stays); the link is spent; then in one transaction AlreadyLinkedError,
+  // IdentityTakenError or the identity. After the commit the `google-linked`
+  // mail goes to the account.
+  public async linkGoogle(
+    { userId }: Caller,
+    { linkToken, password }: AccountGoogleLinkRequestDto,
+  ): Promise<AccountGoogleLinkResponseDto> {
+    const google = this.requireGoogle();
+
+    this.takePasswordToken(userId);
+
+    const user = await this.userRepository.find(userId);
+
+    if (user === null) {
+      throw new AccountGoneError();
+    }
+
+    const passwordHash = requirePasswordHash(user);
+    const peeked = google.pendingLinkStore.peek(linkToken);
+
+    if (peeked?.kind !== "settings" || peeked.userId !== userId) {
+      throw new LinkExpiredError();
+    }
+
+    if (!(await this.encrypt.verify({ hash: passwordHash, password }))) {
+      throw new WrongPasswordError();
+    }
+
+    // A parallel request may have spent the link while the hash was checked.
+    const pending = google.pendingLinkStore.take(linkToken);
+
+    if (pending?.kind !== "settings" || pending.userId !== userId) {
+      throw new LinkExpiredError();
+    }
+
+    const { subject } = pending;
+    let linked: { createdAt: Date; email: string };
+
+    try {
+      linked = await this.database.transaction(async (executor) => {
+        await this.assertGoogleFree({ subject, userId });
+
+        return await google.identityRepository.create(
+          { email: pending.email, provider: PROVIDER, subject, userId },
+          executor,
+        );
+      });
+    } catch (error) {
+      // Two requests racing end on the unique indexes: say which one lost.
+      const refusal =
+        error instanceof IdentityTakenError
+          ? await this.assertGoogleFree({ subject, userId }).then(
+              () => error,
+              (found: unknown) => found,
+            )
+          : error;
+
+      if (refusal instanceof AlreadyLinkedError) {
+        logGoogleEvent("link-refused", "already-linked");
+      } else if (refusal instanceof IdentityTakenError) {
+        logGoogleEvent("link-refused", "identity-taken");
+      }
+
+      throw refusal;
+    }
+
+    const { email: to } = user.toObject();
+
+    notifyDetached("google linked mail failed", () =>
+      this.mailer.send(getGoogleLinkedMail({ googleEmail: linked.email, to })),
+    );
+
+    return {
+      identity: {
+        email: linked.email,
+        linkedAt: linked.createdAt.toISOString(),
+      },
+    };
+  }
+
+  // Removes the caller's Google identity and ends every other session, in one
+  // transaction (ADR-0026, decisions 5 and 6). In order: the password bucket;
+  // AccountGoneError; PasswordRequiredError; NotLinkedError;
+  // WrongPasswordError. After the commit the ended sessions' connections close
+  // (4401) and the `google-unlinked` mail goes to the account.
+  public async disconnectGoogle(
+    { sessionId, userId }: Caller,
+    { password }: AccountGoogleDisconnectRequestDto,
+  ): Promise<void> {
+    const google = this.requireGoogle();
+
+    this.takePasswordToken(userId);
+
+    const user = await this.userRepository.find(userId);
+
+    if (user === null) {
+      throw new AccountGoneError();
+    }
+
+    const passwordHash = requirePasswordHash(user);
+
+    if (
+      (await google.identityRepository.findByUserId(PROVIDER, userId)) === null
+    ) {
+      throw new NotLinkedError();
+    }
+
+    if (!(await this.encrypt.verify({ hash: passwordHash, password }))) {
+      throw new WrongPasswordError();
+    }
+
+    const { googleEmail, tokenHashes } = await this.database.transaction(
+      async (executor) => {
+        const removed = await google.identityRepository.deleteByUserId(
+          PROVIDER,
+          userId,
+          executor,
+        );
+
+        // Another disconnect of the same account committed first.
+        if (removed === null) {
+          throw new NotLinkedError();
+        }
+
+        const others = await this.sessionService.revokeOthersOfUser(
+          { currentSessionId: sessionId, userId },
+          executor,
+        );
+
+        return { googleEmail: removed.email, tokenHashes: others.tokenHashes };
+      },
+    );
+
+    this.sessionService.announceRevoked(tokenHashes);
+
+    const { email: to } = user.toObject();
+
+    notifyDetached("google unlinked mail failed", () =>
+      this.mailer.send(getGoogleUnlinkedMail({ googleEmail, to })),
+    );
+  }
+
+  // Mails the caller a link to set a password, for an account that has none
+  // (ADR-0026, decision 5). In order: the password bucket (RateLimitedError);
+  // AccountGoneError; PasswordAlreadySetError; the bucket of the address and
+  // the process's (RateLimitedError, the earlier link stays valid). The link
+  // is confirmed by POST /auth/password-reset/confirm.
+  public async requestPasswordSetup({ userId }: Caller): Promise<void> {
+    this.takePasswordToken(userId);
+
+    const user = await this.userRepository.find(userId);
+
+    if (user === null) {
+      throw new AccountGoneError();
+    }
+
+    if (user.hasPassword()) {
+      throw new PasswordAlreadySetError();
+    }
+
+    await this.passwordResetService.requestSetup({
+      email: user.toObject().email,
+      userId,
+    });
+  }
+
+  // AlreadyLinkedError when the account has a Google identity,
+  // IdentityTakenError when the subject belongs to an account.
+  private async assertGoogleFree({
+    subject,
+    userId,
+  }: {
+    subject: string;
+    userId: string;
+  }): Promise<void> {
+    const google = this.requireGoogle();
+
+    if (
+      (await google.identityRepository.findByUserId(PROVIDER, userId)) !== null
+    ) {
+      throw new AlreadyLinkedError();
+    }
+
+    if (
+      (await google.identityRepository.findBySubject(PROVIDER, subject)) !==
+      null
+    ) {
+      throw new IdentityTakenError();
+    }
+  }
+
+  private requireGoogle(): NonNullable<Constructor["google"]> {
+    // The controller answers 404 for these routes while Google is off, so
+    // this is a wiring mistake and never a request's answer.
+    if (this.google === undefined) {
+      throw new Error("Google is not configured.");
+    }
+
+    return this.google;
+  }
+
+  private takePasswordToken(userId: string): void {
+    if (!this.passwordLimiter.take(userId)) {
+      throw new RateLimitedError(this.passwordLimiter.retryAfterSeconds);
+    }
   }
 
   private takeProfileToken(userId: string): void {

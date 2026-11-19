@@ -1788,8 +1788,9 @@ Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
 text }`, `kind` one of `MAIL_KINDS`: `password-reset`, `password-changed`,
-`email-changed`, `account-deleted`, and since ADR-0026 `google-linked`: "Google
-sign-in on the backend" below). Callers send after their own commit through
+`email-changed`, `account-deleted`, and since ADR-0026 `google-linked`,
+`google-unlinked` and `password-setup`: "Google sign-in on the backend" and
+"Google in the account settings" below). Callers send after their own commit through
 `notifyDetached`, so an answer never waits for the mail and a failure is logged
 with `toSafeLogEntry`, which keeps no address or link; a mail is lost if the
 process dies (no outbox, no retry). `selectMailer` picks one implementation once
@@ -1802,7 +1803,7 @@ otherwise. Environment (Zod, a bad value stops the start): `SMTP_HOST`,
 `Driftless <no-reply@driftless.local>`), read as `config.mail`. `docker compose
 up -d` also starts Mailpit (`axllent/mailpit`, SMTP 1025, inbox
 http://localhost:8025, API `/api/v1/messages`); `backend/.env.example` points
-`SMTP_HOST` at it. The texts of the first four mails are tickets 03-06's; that of `google-linked` is ADR-0026's, decision 4.
+`SMTP_HOST` at it. The texts of the first four mails are tickets 03-06's; those of `google-linked`, `google-unlinked` and `password-setup` are ADR-0026's, decision 4.
 
 Password reset and the sign-in limits (ADR-0024, decisions 1, 3-8; ticket
 account/03; `backend/src/packages/password-reset/`, migration `0020`). Table
@@ -1955,6 +1956,7 @@ snapshots (ADR-0023) at once; its first request answered 401
 (`/session-expired`, then the marker check on the sign-in form) or the end of
 its `session-expires` cookie erases the snapshots; its local copies stay, as
 for any expired session (only Sign out deletes them).
+The Google identity, "Set a password" and the 409 `password-required` of an account with no password are "Google in the account settings" below.
 
 Account settings: name and email (ADR-0024, decisions 3-5, 7, 8, 14, 15;
 ticket account/05; no migration). Two more routes of the `account`
@@ -2266,6 +2268,49 @@ address through `notifyDetached` (`getGoogleLinkedMail`, `google-sign-in/libs/he
 masked by `maskEmail`, no name. Logs hold `link-refused` and a reason. Tests: `google-sign-in.test.ts`, `pending-link-store.test.ts`, `pending-link-store.test.ts`,
 `oidc-client.test.ts`, `fake-oidc-provider.test.ts`, the config and entity cases.
 A real sign-in with Google is not tested (the owner's step).
+
+Google in the account settings and "Set a password" (ADR-0026, decisions 3 and 5-9; ticket
+google-sign-in/04; no migration, no UI: the screen is ticket 06). Routes of the `account` controller,
+`AccountApiPath.GOOGLE` (`/google`), `GOOGLE_PENDING`, `GOOGLE_DISCONNECT` and `PASSWORD_SETUP`
+(`/password/setup`), all behind `sessionPlugin`, bodies `z.strictObject` up to 4 KiB (413 before the read, 422
+`{ message }` off the schema). The four `/account/google*` routes are 404 with Google off, **before** the
+session is read (the controller's `isGoogleEnabled`; `AccountService` takes its `google` collaborators,
+`identityRepository`, `oidcClient` and `pendingLinkStore`, only then); `password/setup` is not a Google route
+and always exists. `GET /account/google` → `{ identity: { email, linkedAt } | null, hasPassword }`, a read with
+no bucket. `POST /account/google/pending { code, codeVerifier, nonce }` (the fields and the exchange of `POST
+/auth/google`, the `OidcClient`) spends the `PROFILE` bucket, then 409 `already-linked` before any call to
+Google, 502 `google-unavailable` / 401 `google-rejected` / 422 `email-unverified`, 409 `identity-taken` (the
+subject is already known), and keeps a `settings` pending link of the caller in the shared
+`PendingLinkStore`; the answer is `{ linkToken, email }` (the Google address, normalized), nothing is written
+to the database. `POST /account/google { linkToken, password }` (`AccountService.linkGoogle`): the `PASSWORD`
+bucket (5 in 15 minutes per user, **shared** with the password change, the email change and the deletion,
+wrong guesses count), 401 for an account gone, **409 `password-required`** for an account with no password
+(before the link is read), 404 `link-expired` (unknown, expired, spent, another caller's or a sign-in link;
+nothing spent), 403 `wrong-password` (the link stays), then the link is spent and in one transaction 409
+`already-linked` or `identity-taken` (the unique indexes decide a race; the refusals spend the link) or the
+identity, answer 200 `{ identity: { email, linkedAt } }`; after the commit the `google-linked` mail goes to the
+account's address. `POST /account/google/disconnect { password }` (a `POST`, not a `DELETE` with a body:
+decision 6): the `PASSWORD` bucket, 401, 409 `password-required`, 409 `not-linked`
+(`GoogleSignInErrorCode.NOT_LINKED`), 403 `wrong-password`, then in one transaction the identity is deleted
+(`UserIdentityRepository.deleteByUserId`) and every other session (`SessionService.revokeOthersOfUser`);
+after the commit `announceRevoked` closes their connections (4401), the current session stays, and the
+`google-unlinked` mail goes to the account, the Google address masked, answer 204. `POST
+/account/password/setup` (no body, an empty one or `{}`; `AccountService.requestPasswordSetup`): the
+`PASSWORD` bucket, 401, then **409 `password-already-set`** (`AccountErrorCode`) for an account that has a
+password, then `PasswordResetService.requestSetup`: the reset's per-address bucket (3 an hour, **shared** with
+anonymous requests for the same address) and then the process bucket, **429 with `Retry-After`** when either is
+empty (unlike the anonymous request, whose 202 hides the state; the earlier token stays valid), else a token
+in `password_reset_tokens` (the same table, hash, one hour and one use as a reset), the `password-setup` mail
+with the link `FRONTEND_ORIGIN/reset-password#token=` and 202 `{ message }`. The link is confirmed by the
+existing `POST /auth/password-reset/confirm`, which sets the password and ends every session. **The anonymous
+`POST /auth/password-reset/request` picks the kind by the account's state** (no password: `password-setup`,
+else `password-reset`; the answer and the buckets are the same). The mails (`getGoogleUnlinkedMail`,
+`getPasswordSetupMail`, texts of ADR-0026, decision 4) go through `notifyDetached` to the account's address,
+the Google address only as `maskEmail`, no name. The 409 `password-required` of the email change, the deletion
+and the password change (`requirePasswordHash`, ticket 02) is now final: the one check, right after the 429
+and the read of the user, before the body's own refusals and before `encrypt.verify`. An email change keeps the
+Google identity (the subject signs in to the same account). Logs hold an event name and a reason only. Tests:
+`account-google.test.ts` (the fake provider and `InMemoryMailer`).
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

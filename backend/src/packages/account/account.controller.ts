@@ -3,13 +3,22 @@ import {
   type AccountAvatarResponseDto,
   type AccountDeletionSummaryResponseDto,
   AccountErrorCode,
+  type AccountGoogleLinkResponseDto,
+  type AccountGooglePendingResponseDto,
+  type AccountGoogleResponseDto,
   AccountMessage,
+  type AccountPasswordSetupResponseDto,
   AccountRule,
   type AccountSessionsResponseDto,
   type AccountSessionsRevokeOthersResponseDto,
   type AccountUserResponseDto,
   accountDeleteValidationSchema,
   accountEmailChangeValidationSchema,
+  accountGoogleDisconnectValidationSchema,
+  accountGoogleLinkRequestValidationSchema,
+  accountGooglePendingRequestValidationSchema,
+  accountPasswordSetupRequestValidationSchema,
+  GoogleSignInErrorCode,
   accountPasswordChangeValidationSchema,
   accountProfileUpdateValidationSchema,
   UserValidationMessage,
@@ -17,18 +26,32 @@ import {
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { type ContentfulStatusCode } from "hono/utils/http-status";
 import { type AccountService } from "./account.service";
 import {
   AccountGoneError,
   EmailMismatchError,
+  PasswordAlreadySetError,
   PasswordRequiredError,
   SameEmailError,
   WrongPasswordError,
 } from "./libs/exceptions/exceptions";
 import { HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
+import {
+  OidcEmailUnverifiedError,
+  OidcRejectedError,
+  OidcUnavailableError,
+} from "~/libs/packages/oidc-client/oidc-client";
 import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
 import { type SessionEnv, type SessionPlugin } from "~/libs/plugins/plugins";
+import {
+  AlreadyLinkedError,
+  GoogleSignInMessage,
+  IdentityTakenError,
+  LinkExpiredError,
+  NotLinkedError,
+} from "~/packages/google-sign-in/google-sign-in";
 import {
   CurrentSessionError,
   SessionNotFoundError,
@@ -44,7 +67,12 @@ type Constructor = {
     AccountService,
     | "changeEmail"
     | "changePassword"
+    | "createGooglePending"
     | "deleteAccount"
+    | "disconnectGoogle"
+    | "getGoogle"
+    | "linkGoogle"
+    | "requestPasswordSetup"
     | "listSessions"
     | "removeAvatar"
     | "revokeOtherSessions"
@@ -53,6 +81,9 @@ type Constructor = {
     | "updateAvatar"
     | "updateFullName"
   >;
+  // Google is on only with a client id and secret (ADR-0026, decision 10).
+  // Off: the /google routes answer 404, before the session is read.
+  isGoogleEnabled?: boolean;
   sessionPlugin: SessionPlugin;
 };
 
@@ -64,6 +95,19 @@ const readCaller = (
     sessionId: context.get("sessionId"),
     userId: context.get("user").id,
   };
+};
+
+// Null for text that is not JSON (a body of nothing but a word).
+const parseJson = (text: null | string): unknown => {
+  if (text === null) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
 };
 
 const PASSWORD_REQUIRED_MESSAGE = "Set a password for this account first";
@@ -132,6 +176,82 @@ const toHttpError = (error: unknown): never => {
   throw error;
 };
 
+// The coded refusals of the Google routes as HTTP, or null for anything else
+// (ADR-0026, decision 5).
+const toGoogleAnswer = (context: Context, error: unknown): Response | null => {
+  const coded = (
+    code: string,
+    message: string,
+    status: ContentfulStatusCode,
+  ): Response => context.json({ code, message }, status);
+
+  if (error instanceof OidcUnavailableError) {
+    return coded(
+      GoogleSignInErrorCode.GOOGLE_UNAVAILABLE,
+      GoogleSignInMessage.GOOGLE_UNAVAILABLE,
+      HttpCode.BAD_GATEWAY,
+    );
+  }
+
+  if (error instanceof OidcRejectedError) {
+    return coded(
+      GoogleSignInErrorCode.GOOGLE_REJECTED,
+      GoogleSignInMessage.GOOGLE_REJECTED,
+      HttpCode.UNAUTHORIZED,
+    );
+  }
+
+  if (error instanceof OidcEmailUnverifiedError) {
+    return coded(
+      GoogleSignInErrorCode.EMAIL_UNVERIFIED,
+      GoogleSignInMessage.EMAIL_UNVERIFIED,
+      HttpCode.UNPROCESSABLE_ENTITY,
+    );
+  }
+
+  if (error instanceof AlreadyLinkedError) {
+    return coded(
+      GoogleSignInErrorCode.ALREADY_LINKED,
+      GoogleSignInMessage.ALREADY_LINKED,
+      HttpCode.CONFLICT,
+    );
+  }
+
+  if (error instanceof IdentityTakenError) {
+    return coded(
+      GoogleSignInErrorCode.IDENTITY_TAKEN,
+      GoogleSignInMessage.IDENTITY_TAKEN,
+      HttpCode.CONFLICT,
+    );
+  }
+
+  if (error instanceof NotLinkedError) {
+    return coded(
+      GoogleSignInErrorCode.NOT_LINKED,
+      GoogleSignInMessage.NOT_LINKED,
+      HttpCode.CONFLICT,
+    );
+  }
+
+  if (error instanceof LinkExpiredError) {
+    return coded(
+      GoogleSignInErrorCode.LINK_EXPIRED,
+      GoogleSignInMessage.LINK_EXPIRED,
+      HttpCode.NOT_FOUND,
+    );
+  }
+
+  if (error instanceof WrongPasswordError) {
+    return coded(
+      AccountErrorCode.WRONG_PASSWORD,
+      AccountMessage.WRONG_PASSWORD,
+      HttpCode.FORBIDDEN,
+    );
+  }
+
+  return null;
+};
+
 // The caller's own account (ADR-0024, decisions 5-8, 11, 15): every route
 // behind the session plugin. Order of refusals: 401, then 413 and 422, then
 // 429, then 403, 404, 409, the email's 422 `same-email` and the deletion's
@@ -139,7 +259,11 @@ const toHttpError = (error: unknown): never => {
 class AccountController {
   public routes = new Hono();
 
-  public constructor({ accountService, sessionPlugin }: Constructor) {
+  public constructor({
+    accountService,
+    isGoogleEnabled = false,
+    sessionPlugin,
+  }: Constructor) {
     // Past 4 KiB, 413 before the body is read.
     const limitBody = (message: string) =>
       bodyLimit({
@@ -278,6 +402,75 @@ class AccountController {
         }
 
         return context.body(null, HttpCode.NO_CONTENT);
+      },
+    );
+
+    // The state of the account's Google identity, then the pending link, the
+    // link and the disconnect (ADR-0026, decisions 5-8). 404 while Google is
+    // off comes first, before the session.
+    if (isGoogleEnabled) {
+      this.addGoogleRoutes({ accountService, limitBody, sessionPlugin });
+    } else {
+      const notFound = (): never => {
+        throw new HttpError({
+          message: GoogleSignInMessage.NOT_FOUND,
+          status: HttpCode.NOT_FOUND,
+        });
+      };
+
+      this.routes.get(AccountApiPath.GOOGLE, notFound);
+      this.routes.post(AccountApiPath.GOOGLE, notFound);
+      this.routes.post(AccountApiPath.GOOGLE_PENDING, notFound);
+      this.routes.post(AccountApiPath.GOOGLE_DISCONNECT, notFound);
+    }
+
+    // Set a password for an account that has none (ADR-0026, decision 5):
+    // the body is empty or `{}`.
+    this.routes.post(
+      AccountApiPath.PASSWORD_SETUP,
+      sessionPlugin,
+      limitBody(AccountMessage.INVALID_PASSWORD_SETUP_PAYLOAD),
+      async (context) => {
+        const text = await context.req.text().catch(() => null);
+        const payload = text === "" ? {} : parseJson(text);
+
+        if (
+          !accountPasswordSetupRequestValidationSchema.safeParse(payload)
+            .success
+        ) {
+          return context.json(
+            { message: AccountMessage.INVALID_PASSWORD_SETUP_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const isAlreadySet = await accountService
+          .requestPasswordSetup(readCaller(context))
+          .then(() => false)
+          .catch((error: unknown) => {
+            if (error instanceof PasswordAlreadySetError) {
+              return true;
+            }
+
+            return toHttpError(error);
+          });
+
+        if (isAlreadySet) {
+          return context.json(
+            {
+              code: AccountErrorCode.PASSWORD_ALREADY_SET,
+              message: AccountMessage.PASSWORD_ALREADY_SET,
+            },
+            HttpCode.CONFLICT,
+          );
+        }
+
+        return context.json(
+          {
+            message: AccountMessage.PASSWORD_SETUP_REQUESTED,
+          } satisfies AccountPasswordSetupResponseDto,
+          HttpCode.ACCEPTED,
+        );
       },
     );
 
@@ -432,6 +625,123 @@ class AccountController {
         await accountService
           .removeAvatar(readCaller(context))
           .catch(toHttpError);
+
+        return context.body(null, HttpCode.NO_CONTENT);
+      },
+    );
+  }
+
+  private addGoogleRoutes({
+    accountService,
+    limitBody,
+    sessionPlugin,
+  }: {
+    accountService: Constructor["accountService"];
+    limitBody: (message: string) => ReturnType<typeof bodyLimit>;
+    sessionPlugin: SessionPlugin;
+  }): void {
+    const googleBodyLimit = limitBody(AccountMessage.INVALID_GOOGLE_PAYLOAD);
+    const invalid = (context: Context): Response =>
+      context.json(
+        { message: AccountMessage.INVALID_GOOGLE_PAYLOAD },
+        HttpCode.UNPROCESSABLE_ENTITY,
+      );
+    // A refusal the Google routes code, else the account's own mapping.
+    const answerRefusal = (context: Context, error: unknown): Response => {
+      const answer = toGoogleAnswer(context, error);
+
+      if (answer !== null) {
+        return answer;
+      }
+
+      return toHttpError(error);
+    };
+
+    this.routes.get(AccountApiPath.GOOGLE, sessionPlugin, async (context) => {
+      const state = await accountService
+        .getGoogle(readCaller(context))
+        .catch(toHttpError);
+
+      return context.json(state satisfies AccountGoogleResponseDto);
+    });
+
+    this.routes.post(
+      AccountApiPath.GOOGLE_PENDING,
+      sessionPlugin,
+      googleBodyLimit,
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result =
+          accountGooglePendingRequestValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return invalid(context);
+        }
+
+        const outcome = await accountService
+          .createGooglePending(readCaller(context), result.data)
+          .then((pending) => ({ pending }))
+          .catch((error: unknown) => ({ error }));
+
+        if ("error" in outcome) {
+          return answerRefusal(context, outcome.error);
+        }
+
+        return context.json(
+          outcome.pending satisfies AccountGooglePendingResponseDto,
+        );
+      },
+    );
+
+    this.routes.post(
+      AccountApiPath.GOOGLE,
+      sessionPlugin,
+      googleBodyLimit,
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result =
+          accountGoogleLinkRequestValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return invalid(context);
+        }
+
+        const outcome = await accountService
+          .linkGoogle(readCaller(context), result.data)
+          .then((linked) => ({ linked }))
+          .catch((error: unknown) => ({ error }));
+
+        if ("error" in outcome) {
+          return answerRefusal(context, outcome.error);
+        }
+
+        return context.json(
+          outcome.linked satisfies AccountGoogleLinkResponseDto,
+        );
+      },
+    );
+
+    this.routes.post(
+      AccountApiPath.GOOGLE_DISCONNECT,
+      sessionPlugin,
+      googleBodyLimit,
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result =
+          accountGoogleDisconnectValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return invalid(context);
+        }
+
+        const outcome = await accountService
+          .disconnectGoogle(readCaller(context), result.data)
+          .then(() => ({}))
+          .catch((error: unknown) => ({ error }));
+
+        if ("error" in outcome) {
+          return answerRefusal(context, outcome.error);
+        }
 
         return context.body(null, HttpCode.NO_CONTENT);
       },

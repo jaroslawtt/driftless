@@ -16,6 +16,9 @@ const AccountErrorCode = {
   // 409 of the routes that need the account's password, for an account with
   // none (ADR-0026, decision 5): nothing is written.
   PASSWORD_REQUIRED: "password-required",
+  // 409 of POST /account/password/setup for an account that has a password
+  // (ADR-0026, decision 5): it changes it with the current one.
+  PASSWORD_ALREADY_SET: "password-already-set",
   // 413 of PUT /account/avatar: a body past AccountRule.AVATAR_MAX_BYTES.
   AVATAR_TOO_LARGE: "avatar-too-large",
   // 422 of PUT /account/avatar: not a PNG, JPEG or WebP by its first bytes,
