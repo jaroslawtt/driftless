@@ -9,6 +9,7 @@ const GoogleSignInMessage = {
   INVALID_PAYLOAD: "Invalid Google sign-in payload",
   LINK_EXPIRED: "This link no longer works. Sign in with Google again",
   LINK_REQUIRED: "An account with this email already exists",
+  NOT_LINKED: "No Google account is connected to this account",
   NOT_FOUND: "Not found",
 } as const;
 

@@ -17,6 +17,13 @@ const AccountMessage = {
   AVATAR_LENGTH_REQUIRED: "The picture's length is required",
   AVATAR_BAD_LENGTH: "The picture's length does not match its body",
   AVATAR_NOT_FOUND: "Avatar not found",
+  INVALID_GOOGLE_PAYLOAD: "Invalid Google payload",
+  INVALID_PASSWORD_SETUP_PAYLOAD: "Invalid password setup payload",
+  PASSWORD_ALREADY_SET:
+    "This account already has a password. Change it with the current one",
+  // The 202 of POST /account/password/setup.
+  PASSWORD_SETUP_REQUESTED:
+    "We sent a link to the email address of your account",
   // A 429 of the account routes (ADR-0024, decision 7).
   RATE_LIMITED: "Too many attempts. Try again later.",
 } as const;

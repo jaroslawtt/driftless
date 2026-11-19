@@ -56,10 +56,18 @@ class AccountChangedError extends Error {
   }
 }
 
+class NotLinkedError extends Error {
+  public constructor() {
+    super("Not linked");
+    this.name = "NotLinkedError";
+  }
+}
+
 export {
   AccountChangedError,
   AlreadyLinkedError,
   IdentityTakenError,
   LinkExpiredError,
   LinkRequiredError,
+  NotLinkedError,
 };

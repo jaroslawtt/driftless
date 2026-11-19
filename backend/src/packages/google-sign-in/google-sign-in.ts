@@ -12,6 +12,14 @@ import { signInLimiters } from "~/packages/auth/auth";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userRepository } from "~/packages/users/users";
 
+const oidcClient = new OidcClient(
+  config.google ?? {
+    clientId: "",
+    clientSecret: "",
+    issuer: "https://accounts.google.com",
+    redirectUri: "http://localhost/",
+  },
+);
 const identityRepository = new UserIdentityRepository(database.client);
 // One store for this process: the pending links of the sign-in flow now and
 // of the settings flow later live here (ADR-0026, decision 9).
@@ -22,14 +30,7 @@ const googleSignInService = new GoogleSignInService({
   identityRepository,
   mailer,
   // Never asked while Google is off: the controller answers 404 first.
-  oidcClient: new OidcClient(
-    config.google ?? {
-      clientId: "",
-      clientSecret: "",
-      issuer: "https://accounts.google.com",
-      redirectUri: "http://localhost/",
-    },
-  ),
+  oidcClient,
   pendingLinkStore,
   sessionService,
   signInLimiters,
@@ -44,7 +45,19 @@ export {
   googleSignInController,
   googleSignInService,
   identityRepository,
+  oidcClient,
   pendingLinkStore,
 };
 export { PendingLinkStore } from "./libs/packages/pending-link-store/pending-link-store";
 export { UserIdentityRepository } from "./user-identity.repository";
+export {
+  AlreadyLinkedError,
+  IdentityTakenError,
+  LinkExpiredError,
+  NotLinkedError,
+} from "./libs/exceptions/exceptions";
+export { GoogleSignInMessage } from "./libs/constants/constants";
+export {
+  getGoogleLinkedMail,
+  getGoogleUnlinkedMail,
+} from "./libs/helpers/helpers";

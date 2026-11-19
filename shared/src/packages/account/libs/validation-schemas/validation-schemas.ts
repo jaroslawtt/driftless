@@ -17,3 +17,13 @@ export {
   accountSessionsResponse as accountSessionsResponseValidationSchema,
   accountSessionsRevokeOthersResponse as accountSessionsRevokeOthersResponseValidationSchema,
 } from "./account-session.validation-schema";
+export {
+  accountGoogleDisconnectRequest as accountGoogleDisconnectValidationSchema,
+  accountGoogleLinkRequest as accountGoogleLinkRequestValidationSchema,
+  accountGoogleLinkResponse as accountGoogleLinkResponseValidationSchema,
+  accountGooglePendingRequest as accountGooglePendingRequestValidationSchema,
+  accountGooglePendingResponse as accountGooglePendingResponseValidationSchema,
+  accountGoogleResponse as accountGoogleResponseValidationSchema,
+  accountPasswordSetupRequest as accountPasswordSetupRequestValidationSchema,
+  accountPasswordSetupResponse as accountPasswordSetupResponseValidationSchema,
+} from "./account-google.validation-schema";

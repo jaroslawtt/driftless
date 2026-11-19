@@ -72,6 +72,27 @@ class UserIdentityRepository {
   }
 
   // By the provider's subject only, never by address (ADR-0026, decision 2).
+  // Deletes the user's identity of the provider inside the caller's
+  // transaction and answers it, or null when there was none (a parallel
+  // disconnect won).
+  public async deleteByUserId(
+    provider: "google",
+    userId: string,
+    executor: DatabaseExecutor = this.client,
+  ): Promise<null | UserIdentityRow> {
+    const [row] = await executor
+      .delete(userIdentityModel)
+      .where(
+        and(
+          eq(userIdentityModel.provider, provider),
+          eq(userIdentityModel.userId, userId),
+        ),
+      )
+      .returning();
+
+    return row ?? null;
+  }
+
   public async findBySubject(
     provider: "google",
     subject: string,

@@ -1,5 +1,12 @@
 export {
   type AccountAvatarResponseDto,
+  type AccountGoogleDisconnectRequestDto,
+  type AccountGoogleLinkRequestDto,
+  type AccountGoogleLinkResponseDto,
+  type AccountGooglePendingRequestDto,
+  type AccountGooglePendingResponseDto,
+  type AccountGoogleResponseDto,
+  type AccountPasswordSetupResponseDto,
   type AccountDeleteRequestDto,
   type AccountDeletionSummaryResponseDto,
   type AccountEmailChangeRequestDto,
