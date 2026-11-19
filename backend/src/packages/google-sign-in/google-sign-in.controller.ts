@@ -6,7 +6,9 @@ import {
   type GoogleEnabledResponseDto,
   GoogleSignInErrorCode,
   GoogleSignInRule,
+  UserValidationMessage,
   googleAuthorizationRequestValidationSchema,
+  googleLinkRequestValidationSchema,
   googleSignInRequestValidationSchema,
 } from "@shared/index";
 import { type Context, Hono } from "hono";
@@ -14,7 +16,10 @@ import { bodyLimit } from "hono/body-limit";
 import { type GoogleSignInService } from "./google-sign-in.service";
 import { GoogleSignInMessage } from "./libs/constants/constants";
 import {
+  AccountChangedError,
   AlreadyLinkedError,
+  IdentityTakenError,
+  LinkExpiredError,
   LinkRequiredError,
 } from "./libs/exceptions/exceptions";
 import { HttpCode } from "~/libs/enums/enums";
@@ -25,13 +30,14 @@ import {
   OidcUnavailableError,
 } from "~/libs/packages/oidc-client/oidc-client";
 import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
+import { InvalidCredentialsError } from "~/packages/auth/libs/exceptions/exceptions";
 import { getClientAddress } from "~/packages/auth/libs/helpers/helpers";
 
 type Constructor = {
   // Google is on only with a client id and secret (ADR-0026, decision 10).
   // Off: every route but GET answers 404 and the others are not asked for.
   isEnabled: boolean;
-  service: Pick<GoogleSignInService, "signIn" | "startAuthorization">;
+  service: Pick<GoogleSignInService, "link" | "signIn" | "startAuthorization">;
 };
 
 const readClientAddress = (context: Context): string => {
@@ -96,6 +102,44 @@ const toCodedAnswer = (context: Context, error: unknown): Response | null => {
     );
   }
 
+  if (error instanceof AccountChangedError) {
+    return context.json(
+      {
+        code: GoogleSignInErrorCode.ACCOUNT_CHANGED,
+        message: GoogleSignInMessage.ACCOUNT_CHANGED,
+      },
+      HttpCode.CONFLICT,
+    );
+  }
+
+  if (error instanceof IdentityTakenError) {
+    return context.json(
+      {
+        code: GoogleSignInErrorCode.IDENTITY_TAKEN,
+        message: GoogleSignInMessage.IDENTITY_TAKEN,
+      },
+      HttpCode.CONFLICT,
+    );
+  }
+
+  if (error instanceof LinkExpiredError) {
+    return context.json(
+      {
+        code: GoogleSignInErrorCode.LINK_EXPIRED,
+        message: GoogleSignInMessage.LINK_EXPIRED,
+      },
+      HttpCode.NOT_FOUND,
+    );
+  }
+
+  if (error instanceof InvalidCredentialsError) {
+    // The body of a wrong password at POST /auth/sign-in.
+    return context.json(
+      { message: UserValidationMessage.INVALID_CREDENTIALS },
+      HttpCode.UNAUTHORIZED,
+    );
+  }
+
   if (error instanceof LinkRequiredError) {
     return context.json(
       {
@@ -136,6 +180,7 @@ class GoogleSignInController {
 
       this.routes.post(AuthApiPath.GOOGLE_AUTHORIZATION, notFound);
       this.routes.post(AuthApiPath.GOOGLE, notFound);
+      this.routes.post(AuthApiPath.GOOGLE_LINK, notFound);
 
       return;
     }
@@ -184,6 +229,43 @@ class GoogleSignInController {
         return context.json(
           outcome.start satisfies GoogleAuthorizationResponseDto,
         );
+      },
+    );
+
+    this.routes.post(
+      AuthApiPath.GOOGLE_LINK,
+      bodyLimitGuard,
+      async (context) => {
+        const payload = await context.req.json().catch(() => null);
+        const result = googleLinkRequestValidationSchema.safeParse(payload);
+
+        if (!result.success) {
+          return context.json(
+            { message: GoogleSignInMessage.INVALID_PAYLOAD },
+            HttpCode.UNPROCESSABLE_ENTITY,
+          );
+        }
+
+        const outcome = await service
+          .link(result.data, {
+            clientAddress: readClientAddress(context),
+            userAgent: context.req.header(AuthForwardedHeader.USER_AGENT),
+          })
+          .then((response) => ({ response }))
+          .catch(mapRateLimited)
+          .catch((error: unknown) => ({ error }));
+
+        if ("error" in outcome) {
+          const answer = toCodedAnswer(context, outcome.error);
+
+          if (answer === null) {
+            throw outcome.error;
+          }
+
+          return answer;
+        }
+
+        return context.json(outcome.response);
       },
     );
 

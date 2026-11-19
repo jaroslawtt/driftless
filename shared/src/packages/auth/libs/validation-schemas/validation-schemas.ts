@@ -12,5 +12,6 @@ export {
   googleEnabledResponse as googleEnabledResponseValidationSchema,
   googleLinkRequiredResponse as googleLinkRequiredResponseValidationSchema,
   googleSignInError as googleSignInErrorValidationSchema,
+  googleLinkRequest as googleLinkRequestValidationSchema,
   googleSignInRequest as googleSignInRequestValidationSchema,
 } from "./google-sign-in.validation-schema";

@@ -8,6 +8,7 @@ export {
 export {
   type GoogleAuthorizationResponseDto,
   type GoogleEnabledResponseDto,
+  type GoogleLinkRequestDto,
   type GoogleLinkRequiredResponseDto,
   type GoogleSignInRequestDto,
 } from "./google-sign-in-dto.type";

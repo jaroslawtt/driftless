@@ -38,4 +38,28 @@ class IdentityTakenError extends Error {
   }
 }
 
-export { AlreadyLinkedError, IdentityTakenError, LinkRequiredError };
+// The pending link of POST /auth/google/link is unknown, expired, used or of
+// another kind: 404 `link-expired`.
+class LinkExpiredError extends Error {
+  public constructor() {
+    super("Link expired");
+    this.name = "LinkExpiredError";
+  }
+}
+
+// The account of the pending link is gone, or its address is no longer the
+// one the link was made for: 409 `account-changed`.
+class AccountChangedError extends Error {
+  public constructor() {
+    super("Account changed");
+    this.name = "AccountChangedError";
+  }
+}
+
+export {
+  AccountChangedError,
+  AlreadyLinkedError,
+  IdentityTakenError,
+  LinkExpiredError,
+  LinkRequiredError,
+};

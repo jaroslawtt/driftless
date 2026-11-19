@@ -4,6 +4,8 @@ import { PendingLinkStore } from "./libs/packages/pending-link-store/pending-lin
 import { UserIdentityRepository } from "./user-identity.repository";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import { encrypt } from "~/libs/packages/encrypt/encrypt";
+import { mailer } from "~/libs/packages/mailer/mailer";
 import { OidcClient } from "~/libs/packages/oidc-client/oidc-client";
 import { token } from "~/libs/packages/token/token";
 import { signInLimiters } from "~/packages/auth/auth";
@@ -16,7 +18,9 @@ const identityRepository = new UserIdentityRepository(database.client);
 const pendingLinkStore = new PendingLinkStore({ token });
 const googleSignInService = new GoogleSignInService({
   database,
+  encrypt,
   identityRepository,
+  mailer,
   // Never asked while Google is off: the controller answers 404 first.
   oidcClient: new OidcClient(
     config.google ?? {
