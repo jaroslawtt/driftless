@@ -5,3 +5,9 @@ export {
   type PasswordResetRequestDto,
   type PasswordResetRequestResponseDto,
 } from "./password-reset-dto.type";
+export {
+  type GoogleAuthorizationResponseDto,
+  type GoogleEnabledResponseDto,
+  type GoogleLinkRequiredResponseDto,
+  type GoogleSignInRequestDto,
+} from "./google-sign-in-dto.type";

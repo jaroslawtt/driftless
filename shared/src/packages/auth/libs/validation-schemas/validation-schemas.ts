@@ -6,3 +6,11 @@ export {
   passwordResetError as passwordResetErrorValidationSchema,
   passwordResetRequestResponse as passwordResetRequestResponseValidationSchema,
 } from "./password-reset-response.validation-schema";
+export {
+  googleAuthorizationRequest as googleAuthorizationRequestValidationSchema,
+  googleAuthorizationResponse as googleAuthorizationResponseValidationSchema,
+  googleEnabledResponse as googleEnabledResponseValidationSchema,
+  googleLinkRequiredResponse as googleLinkRequiredResponseValidationSchema,
+  googleSignInError as googleSignInErrorValidationSchema,
+  googleSignInRequest as googleSignInRequestValidationSchema,
+} from "./google-sign-in.validation-schema";

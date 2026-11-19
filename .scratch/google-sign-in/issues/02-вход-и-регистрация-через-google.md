@@ -145,3 +145,22 @@ codeVerifier }`: адрес из discovery-документа `GOOGLE_ISSUER`, `
   (тикет 04).
 - Обработчики Next, кука потока, кнопки, `/auth/complete` (тикет 05).
 - Ограничитель регистрации паролем (спека, «Вне эпика»).
+
+## Результат
+
+Сделано на backend, без интерфейса: миграция `0023` (`user_identities`, nullable
+`users.password_hash`), конфиг `GOOGLE_*`, `GET /auth/google`, `POST /auth/google/authorization`,
+`POST /auth/google`, хранилище ожидающих привязок в памяти, клиент OIDC на `openid-client` 6.9.0
+и поддельный провайдер (`createFakeOidcProvider`, отдельный запуск `google:fake-provider`).
+
+Где ADR-0026 победил тикет:
+
+- `intent` убран из тела `POST /auth/google/authorization` (решение ADR: намерение живёт в cookie
+  `google-oauth`, его ведёт Next).
+- Проигравший гонку за новый адрес получает `already-linked`, потому что у победителя уже есть
+  личность Google (решение 1, пункт 3); `link-required` остаётся для аккаунта без личности.
+- 409 `password-required` сделан сразу во всех трёх маршрутах аккаунта (пароль, email, удаление), а не
+  оставлен тикету 04: иначе `null` дошёл бы до `encrypt.verify`.
+
+Что не проверено: вход через настоящий Google (шаг владельца); все тесты идут на поддельном
+провайдере.

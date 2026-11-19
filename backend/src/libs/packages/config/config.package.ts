@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { GoogleSignInRule } from "@shared/index";
 import { type ConfigParseResult, type Environment } from "./libs/types/types";
 import { environmentValidationSchema } from "./libs/validation-schemas/validation-schemas";
 
@@ -43,6 +44,16 @@ const parse = (environment: Environment): ConfigParseResult => {
             ? null
             : { host: result.data.SMTP_HOST, port: result.data.SMTP_PORT },
       },
+      google:
+        result.data.GOOGLE_CLIENT_ID === undefined ||
+        result.data.GOOGLE_CLIENT_SECRET === undefined
+          ? null
+          : {
+              clientId: result.data.GOOGLE_CLIENT_ID,
+              clientSecret: result.data.GOOGLE_CLIENT_SECRET,
+              issuer: result.data.GOOGLE_ISSUER,
+              redirectUri: `${result.data.FRONTEND_ORIGIN}${GoogleSignInRule.CALLBACK_PATH}`,
+            },
       history: { restoreEnabled: result.data.HISTORY_RESTORE_ENABLED },
     },
   };

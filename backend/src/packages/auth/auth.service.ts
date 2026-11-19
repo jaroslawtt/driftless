@@ -9,14 +9,14 @@ import {
   type SignInLimits,
 } from "./libs/constants/constants";
 import { InvalidCredentialsError } from "./libs/exceptions/exceptions";
-import { UNKNOWN_CLIENT_ADDRESS } from "./libs/helpers/helpers";
+import {
+  createSignInLimiters,
+  type SignInLimiters,
+  UNKNOWN_CLIENT_ADDRESS,
+} from "./libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
-import {
-  ProcessRateLimiter,
-  RateLimitedError,
-  RateLimiter,
-} from "~/libs/packages/rate-limiter/rate-limiter";
+import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
 import {
   type CreatedSession,
   type SessionService,
@@ -31,6 +31,8 @@ import {
 type Constructor = {
   database: Pick<Database, "transaction">;
   encrypt: Pick<Encrypt, "hash" | "verify">;
+  // Shared with the Google routes; built from `limits` when not given.
+  limiters?: SignInLimiters;
   limits?: SignInLimits;
   now?: () => number;
   sessionService: Pick<SessionService, "create" | "findValid" | "revoke">;
@@ -64,17 +66,14 @@ class AuthService {
 
   private readonly sessionService: Constructor["sessionService"];
 
-  private readonly signInByAddress: RateLimiter;
-
-  private readonly signInByEmail: RateLimiter;
-
-  private readonly signInProcess: ProcessRateLimiter;
+  private readonly signInLimiters: SignInLimiters;
 
   private readonly userRepository: Constructor["userRepository"];
 
   public constructor({
     database,
     encrypt,
+    limiters,
     limits = SignInLimit,
     now = Date.now,
     sessionService,
@@ -84,16 +83,7 @@ class AuthService {
     this.encrypt = encrypt;
     this.sessionService = sessionService;
     this.userRepository = userRepository;
-    this.signInByAddress = new RateLimiter({
-      ...limits.PER_CLIENT_ADDRESS,
-      now,
-    });
-    this.signInByEmail = new RateLimiter({ ...limits.PER_EMAIL, now });
-    this.signInProcess = new ProcessRateLimiter({
-      ...limits.PER_PROCESS,
-      label: "sign-in: the process limit is reached",
-      now,
-    });
+    this.signInLimiters = limiters ?? createSignInLimiters({ limits, now });
   }
 
   // The user and the session of a valid session with this token; null for a
@@ -112,6 +102,14 @@ class AuthService {
     const user = await this.userRepository.find(userId);
 
     return user === null ? null : { sessionId, user: user.toObject() };
+  }
+
+  // Whether the account has a password: GET /auth/me says it (ADR-0026,
+  // decision 2). A missing user reads as true, the old behaviour.
+  public async hasPassword(userId: string): Promise<boolean> {
+    const user = await this.userRepository.find(userId);
+
+    return user?.hasPassword() ?? true;
   }
 
   // The expiry of a valid session with this token, ISO 8601; null for one
@@ -136,23 +134,30 @@ class AuthService {
     { email, password }: UserSignInRequestDto,
     { clientAddress = UNKNOWN_CLIENT_ADDRESS, userAgent }: ForwardedClient = {},
   ): Promise<AuthSessionResponseDto> {
-    if (!this.signInByAddress.take(clientAddress)) {
-      throw new RateLimitedError(this.signInByAddress.retryAfterSeconds);
+    if (!this.signInLimiters.byAddress.take(clientAddress)) {
+      throw new RateLimitedError(
+        this.signInLimiters.byAddress.retryAfterSeconds,
+      );
     }
 
-    if (!this.signInByEmail.take(normalizeEmail(email))) {
-      throw new RateLimitedError(this.signInByEmail.retryAfterSeconds);
+    if (!this.signInLimiters.byEmail.take(normalizeEmail(email))) {
+      throw new RateLimitedError(this.signInLimiters.byEmail.retryAfterSeconds);
     }
 
-    this.signInProcess.take();
+    this.signInLimiters.process.take();
 
     const user = await this.userRepository.findByEmail(email);
-    const isPasswordValid = await this.encrypt.verify({
-      hash: user?.getPasswordHash() ?? DUMMY_PASSWORD_HASH,
+    // An account with no password (Google only) verifies against the dummy
+    // hash like an unknown email, and the result never counts: the password
+    // DUMMY_PASSWORD_HASH was made from would otherwise open it
+    // (ADR-0026, decision 2).
+    const hash = user?.getPasswordHash() ?? null;
+    const isHashMatched = await this.encrypt.verify({
+      hash: hash ?? DUMMY_PASSWORD_HASH,
       password,
     });
 
-    if (user === null || !isPasswordValid) {
+    if (user === null || hash === null || !isHashMatched) {
       throw new InvalidCredentialsError();
     }
 

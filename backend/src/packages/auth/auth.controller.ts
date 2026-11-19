@@ -34,7 +34,7 @@ import {
 type Constructor = {
   authService: Pick<
     AuthService,
-    "getSessionExpiry" | "signIn" | "signOut" | "signUp"
+    "getSessionExpiry" | "hasPassword" | "signIn" | "signOut" | "signUp"
   >;
   passwordResetService: Pick<PasswordResetService, "confirm" | "request">;
   sessionPlugin: SessionPlugin;
@@ -243,13 +243,14 @@ class AuthController {
       // The session was valid a moment ago; null only if it ended in
       // between, and then the field is simply absent.
       const user = context.get("user");
-      const [expiresAt, avatarVersion] = await Promise.all([
+      const [expiresAt, avatarVersion, hasPassword] = await Promise.all([
         authService.getSessionExpiry(context.get("sessionToken")),
         userAvatarRepository.findVersion(user.id),
+        authService.hasPassword(user.id),
       ]);
 
       return context.json({
-        user: { ...user, avatarVersion },
+        user: { ...user, avatarVersion, hasPassword },
         ...(expiresAt === null ? {} : { session: { expiresAt } }),
       } satisfies AuthMeResponseDto);
     });

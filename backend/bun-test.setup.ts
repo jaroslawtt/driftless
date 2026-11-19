@@ -43,6 +43,13 @@ process.env["HISTORY_RESTORE_ENABLED"] = "false";
 delete process.env["SMTP_HOST"];
 delete process.env["SMTP_PORT"];
 
+// Google sign-in (ADR-0026, decision 10) is off in the suites whatever
+// backend/.env says; a test that needs it builds its own service on the fake
+// provider.
+delete process.env["GOOGLE_CLIENT_ID"];
+delete process.env["GOOGLE_CLIENT_SECRET"];
+delete process.env["GOOGLE_ISSUER"];
+
 // The files of attachments (ADR-0022) go to a directory of this run, never to
 // backend/.data or whatever backend/.env names.
 const attachmentsDirectory = mkdtempSync(join(tmpdir(), "driftless-test-"));

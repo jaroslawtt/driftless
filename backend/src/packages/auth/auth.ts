@@ -1,5 +1,6 @@
 import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
+import { createSignInLimiters } from "./libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { createSessionPlugin } from "~/libs/plugins/plugins";
@@ -7,9 +8,13 @@ import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionService } from "~/packages/sessions/sessions";
 import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
+// One set of sign-in buckets for the password route and the Google ones
+// (ADR-0026, decision 7).
+const signInLimiters = createSignInLimiters();
 const authService = new AuthService({
   database,
   encrypt,
+  limiters: signInLimiters,
   sessionService,
   userRepository,
 });
@@ -25,4 +30,5 @@ const authController = new AuthController({
   userAvatarRepository,
 });
 
-export { authController, sessionPlugin };
+export { authController, sessionPlugin, signInLimiters };
+export { type SignInLimiters } from "./libs/helpers/helpers";

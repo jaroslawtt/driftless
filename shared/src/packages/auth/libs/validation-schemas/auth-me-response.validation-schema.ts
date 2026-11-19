@@ -11,6 +11,10 @@ const authMeResponse = z.object({
     // decision 9). Optional, as `session`: either side may be deployed
     // first; a missing one reads as no avatar.
     avatarVersion: avatarVersion.optional(),
+    // False for an account with no password (ADR-0026, decision 2).
+    // Optional: a missing one reads as true, so either side may be deployed
+    // first.
+    hasPassword: z.boolean().optional(),
   }),
   // The session's expiry, never its token (ADR-0023, decision 5). Optional:
   // a frontend deployed before the backend must still read the answer, and

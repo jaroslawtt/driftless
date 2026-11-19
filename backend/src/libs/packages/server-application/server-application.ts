@@ -16,6 +16,7 @@ import {
 } from "~/packages/document-sharing/document-sharing";
 import { documentVersionController } from "~/packages/document-versions/document-versions";
 import { documentController } from "~/packages/documents/documents";
+import { googleSignInController } from "~/packages/google-sign-in/google-sign-in";
 import { notificationController } from "~/packages/notifications/notifications";
 import { spaceController, spaceLinkController } from "~/packages/spaces/spaces";
 import { userAvatarController } from "~/packages/user-avatars/user-avatars";
@@ -24,7 +25,7 @@ const serverApp = new ServerApplication({
   controllers: {
     // The caller's own password and sessions (ADR-0024, decision 5).
     [ApiPath.ACCOUNT]: accountController,
-    [ApiPath.AUTH]: authController,
+    [ApiPath.AUTH]: [authController, googleSignInController],
     // The websocket endpoint of real-time editing (ADR-0010).
     [ApiPath.COLLABORATION]: collaborationController,
     // The owner's sharing routes live under /documents/:id/… (ADR-0008),

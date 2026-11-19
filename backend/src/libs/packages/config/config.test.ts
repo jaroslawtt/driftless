@@ -27,6 +27,7 @@ const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
       attachments: { dir: DEFAULT_ATTACHMENTS_DIR },
       collaboration: { frontendOrigin: FRONTEND_ORIGIN },
       database: { url: DATABASE_URL },
+      google: null,
       history: { restoreEnabled: false },
       mail: DEFAULT_MAIL,
     },
@@ -60,6 +61,7 @@ describe("config parse", () => {
         attachments: { dir: DEFAULT_ATTACHMENTS_DIR },
         collaboration: { frontendOrigin: FRONTEND_ORIGIN },
         database: { url },
+        google: null,
         history: { restoreEnabled: false },
         mail: DEFAULT_MAIL,
       },
@@ -191,5 +193,74 @@ describe("config parse", () => {
     for (const from of ["nobody", "Ada <nobody>", "a@b.c, d@e.f", "<>"]) {
       expectRejected(parse({ DATABASE_URL, MAIL_FROM: from }), "MAIL_FROM");
     }
+  });
+
+  test("leaves Google sign-in off without a client id and a secret", () => {
+    for (const value of [undefined, ""]) {
+      const result = parse({
+        DATABASE_URL,
+        GOOGLE_CLIENT_ID: value,
+        GOOGLE_CLIENT_SECRET: value,
+        GOOGLE_ISSUER: value,
+      });
+
+      expect(result.success && result.config.google).toBe(null);
+    }
+  });
+
+  test("turns Google sign-in on with both values and builds the redirect URI", () => {
+    const result = parse({
+      DATABASE_URL,
+      FRONTEND_ORIGIN,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+    });
+
+    expect(result.success && result.config.google).toEqual({
+      clientId: "client-id",
+      clientSecret: "client-secret",
+      issuer: "https://accounts.google.com",
+      redirectUri: `${FRONTEND_ORIGIN}/api/auth/google/callback`,
+    });
+  });
+
+  test("refuses to start with only one of the Google values", () => {
+    expectRejected(
+      parse({ DATABASE_URL, GOOGLE_CLIENT_ID: "client-id" }),
+      "GOOGLE_CLIENT_SECRET",
+    );
+    expectRejected(
+      parse({ DATABASE_URL, GOOGLE_CLIENT_SECRET: "client-secret" }),
+      "GOOGLE_CLIENT_ID",
+    );
+  });
+
+  test("checks GOOGLE_ISSUER: https, no trailing slash, query or fragment; http only outside production", () => {
+    const base = {
+      DATABASE_URL,
+      GOOGLE_CLIENT_ID: "a",
+      GOOGLE_CLIENT_SECRET: "b",
+    };
+
+    for (const issuer of [
+      "https://accounts.google.com/",
+      "https://accounts.google.com?x=1",
+      "https://accounts.google.com#x",
+      "ftp://accounts.google.com",
+      "not a url",
+    ]) {
+      expectRejected(
+        parse({ ...base, GOOGLE_ISSUER: issuer }),
+        "GOOGLE_ISSUER",
+      );
+    }
+
+    const local = { ...base, GOOGLE_ISSUER: "http://127.0.0.1:3102" };
+
+    expect(parse(local).success).toBe(true);
+    expectRejected(
+      parse({ ...local, NODE_ENV: "production" }),
+      "GOOGLE_ISSUER",
+    );
   });
 });

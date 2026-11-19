@@ -51,6 +51,22 @@ describe("userRepository", () => {
     });
   });
 
+  test("stores and reads back a user with no password", async () => {
+    const created = await userRepository.create(
+      UserEntity.initializeNew({
+        email: uniqueEmail(),
+        fullName: "Ada Lovelace",
+        passwordHash: null,
+      }),
+    );
+    createdIds.push(created.toObject().id);
+
+    const found = await userRepository.find(created.toObject().id);
+
+    expect(found?.hasPassword()).toBe(false);
+    expect(found?.getPasswordHash()).toBeNull();
+  });
+
   test("finds a user by the email written in another case", async () => {
     const email = uniqueEmail();
     const created = await createUser(email);

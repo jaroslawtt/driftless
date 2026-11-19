@@ -17,6 +17,8 @@ const HttpCode = {
   // A plain GET to the websocket endpoint, without the upgrade headers.
   UPGRADE_REQUIRED: 426,
   INTERNAL_SERVER_ERROR: 500,
+  // An identity provider that cannot be reached (ADR-0026, decision 5).
+  BAD_GATEWAY: 502,
   // The process is stopping and takes no new websocket connection.
   SERVICE_UNAVAILABLE: 503,
 } as const;

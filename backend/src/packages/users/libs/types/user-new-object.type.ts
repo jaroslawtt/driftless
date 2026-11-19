@@ -3,7 +3,8 @@
 type UserNewObject = {
   email: string;
   fullName: string;
-  passwordHash: string;
+  // null: an account with no password (ADR-0026, decision 2).
+  passwordHash: null | string;
 };
 
 export { type UserNewObject };

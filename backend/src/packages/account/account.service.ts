@@ -11,6 +11,7 @@ import { AccountLimit, type AccountLimits } from "./libs/constants/constants";
 import {
   AccountGoneError,
   EmailMismatchError,
+  PasswordRequiredError,
   SameEmailError,
   WrongPasswordError,
 } from "./libs/exceptions/exceptions";
@@ -41,6 +42,7 @@ import {
 } from "~/packages/user-avatars/user-avatars";
 import {
   normalizeEmail,
+  type UserEntity,
   type UserObject,
   type UserRepository,
 } from "~/packages/users/users";
@@ -86,6 +88,21 @@ type Caller = {
 
 // The caller's own account (ADR-0024, decisions 5-8): the name, the email,
 // the password and the sessions. Every method acts only on the caller's rows.
+// The password hash of an account that has one. An account with none
+// (Google only) rejects with PasswordRequiredError: null never reaches
+// `encrypt.verify` and never counts as a correct password (ADR-0026,
+// decision 2). Called right after the 429 and the read of the user, before
+// any check of the body.
+const requirePasswordHash = (user: UserEntity): string => {
+  const hash = user.getPasswordHash();
+
+  if (hash === null) {
+    throw new PasswordRequiredError();
+  }
+
+  return hash;
+};
+
 class AccountService {
   private readonly accountRepository: Constructor["accountRepository"];
 
@@ -162,7 +179,7 @@ class AccountService {
     }
 
     const isCurrentValid = await this.encrypt.verify({
-      hash: user.getPasswordHash(),
+      hash: requirePasswordHash(user),
       password: currentPassword,
     });
 
@@ -279,6 +296,8 @@ class AccountService {
       throw new AccountGoneError();
     }
 
+    // Before anything about the body: this is the account's state.
+    const passwordHash = requirePasswordHash(user);
     const newEmail = normalizeEmail(email);
 
     if (user.toObject().email === newEmail) {
@@ -286,7 +305,7 @@ class AccountService {
     }
 
     const isPasswordValid = await this.encrypt.verify({
-      hash: user.getPasswordHash(),
+      hash: passwordHash,
       password,
     });
 
@@ -365,12 +384,15 @@ class AccountService {
       throw new AccountGoneError();
     }
 
+    // Before the typed email: the account's state, not the body's.
+    const passwordHash = requirePasswordHash(user);
+
     if (normalizeEmail(email) !== user.toObject().email) {
       throw new EmailMismatchError();
     }
 
     const isPasswordValid = await this.encrypt.verify({
-      hash: user.getPasswordHash(),
+      hash: passwordHash,
       password,
     });
 

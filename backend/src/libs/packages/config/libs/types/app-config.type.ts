@@ -9,6 +9,14 @@ type AppConfig = {
   collaboration: {
     frontendOrigin: string;
   };
+  // null: Google sign-in is off (ADR-0026, decision 10).
+  google: {
+    clientId: string;
+    clientSecret: string;
+    issuer: string;
+    // FRONTEND_ORIGIN + the callback path.
+    redirectUri: string;
+  } | null;
   history: {
     // Strict mode (ADR-0017, decision 6): restore on, old protocol refused.
     restoreEnabled: boolean;
