@@ -120,6 +120,56 @@ Critic: docs/product/critic/google-sign-in-2026-11-19.md (Split; все три �
 
 Параллельно можно только 03 и 04: оба backend и оба зависят лишь от 02 (хранилище ожидающих привязок уже там), 03 трогает `auth`, 04 — `account` и `password-reset`. Общее у них — регистрация новых видов писем в `MAIL_KINDS` и `CLAUDE.md`: конфликт при слиянии ожидаем, его разрешает второй. Остальное последовательно: 02 меняет `users`, на который опираются все; 05 ждёт 03, потому что экран привязки без `POST /auth/google/link` проверить против настоящего backend нельзя (замечание критика 2); 06 нужны маршруты 04 и обработчики 05.
 
+## Решения до реализации
+
+Решения 1–9 выше приняты владельцем 2026-11-19. Остальное, что спека оставляла ADR, помечено
+«решено без владельца» и подлежит подтверждению. Принято и заменено — в `docs/adr/0026-google-sign-in.md`
+(тикет 01); при расхождении с текстом выше и в тикетах 02–07 верен ADR.
+
+1. **Протокол** (решение 1): принят. Заменено: `POST /auth/google/authorization` не принимает
+   `intent` (тело `{}`): намерение живёт в куке `google-oauth` и решает, какой маршрут backend зовёт
+   `callback`; сбой провайдера — 502 `google-unavailable`, а не 401. Кука `session` ставится существующей
+   `startSession`, нового входа в пакет сеанса не нужно. ADR-0026, решения 1 и 11.
+2. **Библиотека:** `jose` 6.2.17 + `fetch`, свой пакет `backend/src/libs/packages/oidc-client/` (по запуску
+   под Bun 1.4.4: `openid-client` 6 не проверяет подпись ID-токена, `arctic` deprecated и без issuer).
+   Решено по спайку. ADR-0026, решение 2.
+3. **Хранение** (решение 2): принято; столбцы, `provider` как check, `UserEntity.getPasswordHash(): string | null`,
+   `hasPassword` в `GET /auth/me`. ADR-0026, решение 1.
+4. **Совпадение адреса** (решение 3): принято; найденный аккаунт с уже привязанным Google — 409
+   `already-linked` без `linkToken`. ADR-0026, решение 1.
+5. **Аккаунт без пароля** (решение 4): принято; ответ на решение 16 ADR-0024 и уточнение решения 11:
+   подтверждение остаётся паролем, у аккаунта без пароля сначала «Set a password». Заменено: 409
+   `password-required` отвечает и `POST /account/password` у аккаунта без пароля; `password/setup` у
+   аккаунта с паролем — 409 `password-already-set`; пустая корзина по email у `password/setup` — 429, а не
+   тихий 202. ADR-0026, решения 3 и 5.
+6. **Письма** (решение 8): принято; тексты `password-setup`, `google-linked`, `google-unlinked`; анонимный
+   «Forgot password?» шлёт `password-setup` аккаунту без пароля (ответ 202 тот же). Уточнение решения 3
+   ADR-0024. ADR-0026, решение 4.
+7. **Маршруты и коды:** `GET /auth/google`, `POST /auth/google/{authorization,link}`, `POST /auth/google`;
+   `GET /account/google`, `POST /account/google/pending`, `POST /account/google`, `POST
+/account/google/disconnect`, `POST /account/password/setup`. Заменено: отвязка — `POST …/disconnect`, а не
+   `DELETE /account/google` с телом (правило ADR-0024 «POST, а не DELETE с телом»). Коды `GoogleSignInErrorCode`
+   (`link-required`, `email-unverified`, `google-rejected`, `google-unavailable`, `already-linked`,
+   `identity-taken`, `account-changed`, `link-expired`, `not-linked`) и два в `AccountErrorCode`
+   (`password-required`, `password-already-set`). Решено без владельца. ADR-0026, решения 5 и 6.
+8. **Ограничители** (решение 7): принято; `POST /account/google/pending` в `PROFILE`, а не `PASSWORD`,
+   `GET /account/google` без корзины, `link` делит корзины входа; порядок отказов каждого маршрута —
+   ADR-0026, решения 7 и 8. Решено без владельца.
+9. **Ожидающие привязки:** память процесса, ключ — SHA-256 токена, 10 минут, одноразовы, вид `sign-in` или
+   `settings`; неверный пароль запись не тратит, любой 409 тратит. Решено без владельца. ADR-0026,
+   решение 9.
+10. **Конфиг** (решение 6): принят; задано только одно из `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET` —
+    backend не стартует; пустая строка — «не задано»; `GET /auth/google` отвечает `{ enabled }` всегда.
+    Решено без владельца. ADR-0026, решение 10.
+11. **Frontend:** `/auth/complete` (`SIGNED_IN`) берёт `userId` и `email` на сервере через `getCurrentUser()`;
+    `/sign-in/link-google` (`SIGNED_OUT`); `intent` — строка запроса `start?intent=link`; статусы `google-*` на
+    `/sign-in` и `?google=` на `/settings`; адрес в `/forgot-password` из куки `google-link` по флагу
+    `?source=google-link`. Решено без владельца. ADR-0026, решение 11.
+12. **Поддельный провайдер** (решение 6): `backend/src/libs/packages/fake-oidc-provider/` и скрипт
+    `google:fake-provider` на `127.0.0.1`, отклонения и управление — ADR-0026, решение 12.
+13. **Журналы** (решение 7): только вид события и наши коды; ADR-0026, решение 13.
+14. **Номер ADR:** 0026 (последний занятый был 0025); подтверждено тикетом 01.
+
 ## Готово, когда
 
 - [ ] Принят ADR-0026.
