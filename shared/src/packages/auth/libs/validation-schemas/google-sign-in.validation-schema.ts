@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UserValidationMessage } from "../../../users/libs/enums/enums";
 import { GoogleSignInErrorCode, GoogleSignInRule } from "../enums/enums";
 
 // POST /auth/google/authorization (ADR-0026, decision 1): no body fields;
@@ -23,6 +24,13 @@ const googleSignInRequest = z.strictObject({
   nonce: z.string().min(1).max(GoogleSignInRule.NONCE_MAX_LENGTH),
 });
 
+// POST /auth/google/link (ADR-0026, decision 5): the pending link's token and
+// the password of the account it names, read by length only as sign-in does.
+const googleLinkRequest = z.strictObject({
+  linkToken: z.string().regex(GoogleSignInRule.LINK_TOKEN_PATTERN),
+  password: z.string().min(1, UserValidationMessage.PASSWORD_REQUIRED),
+});
+
 const googleEnabledResponse = z.object({ enabled: z.boolean() });
 
 const googleLinkRequiredResponse = z.object({
@@ -41,6 +49,7 @@ export {
   googleAuthorizationRequest,
   googleAuthorizationResponse,
   googleEnabledResponse,
+  googleLinkRequest,
   googleLinkRequiredResponse,
   googleSignInError,
   googleSignInRequest,

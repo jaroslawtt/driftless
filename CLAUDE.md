@@ -1788,7 +1788,8 @@ Mail (ADR-0024, decisions 1-3; ticket account/02;
 `backend/src/libs/packages/mailer/`). The backend can send plain-text mail
 through `IMailer` (`send(message)`; `MailMessage` is `{ kind, to, subject,
 text }`, `kind` one of `MAIL_KINDS`: `password-reset`, `password-changed`,
-`email-changed`, `account-deleted`). Callers send after their own commit through
+`email-changed`, `account-deleted`, and since ADR-0026 `google-linked`: "Google
+sign-in on the backend" below). Callers send after their own commit through
 `notifyDetached`, so an answer never waits for the mail and a failure is logged
 with `toSafeLogEntry`, which keeps no address or link; a mail is lost if the
 process dies (no outbox, no retry). `selectMailer` picks one implementation once
@@ -1801,7 +1802,7 @@ otherwise. Environment (Zod, a bad value stops the start): `SMTP_HOST`,
 `Driftless <no-reply@driftless.local>`), read as `config.mail`. `docker compose
 up -d` also starts Mailpit (`axllent/mailpit`, SMTP 1025, inbox
 http://localhost:8025, API `/api/v1/messages`); `backend/.env.example` points
-`SMTP_HOST` at it. The texts of the four mails are tickets 03-06's.
+`SMTP_HOST` at it. The texts of the first four mails are tickets 03-06's; that of `google-linked` is ADR-0026's, decision 4.
 
 Password reset and the sign-in limits (ADR-0024, decisions 1, 3-8; ticket
 account/03; `backend/src/packages/password-reset/`, migration `0020`). Table
@@ -2247,7 +2248,22 @@ start and can be told to misbehave (`bad-signature`, `unknown-kid`, `wrong-aud`,
 `wrong-iss`, `wrong-nonce`, `expired`, `email-unverified`, `alg-none`, `alg-hs256`
 and others); every test of the epic runs on it, never on the real Google, and
 `pnpm --filter @driftless/backend google:fake-provider` starts it alone for the
-e2e of ticket 07. Tests: `google-sign-in.test.ts`, `pending-link-store.test.ts`,
+e2e of ticket 07. **Link at sign-in** (ticket google-sign-in/03; the screen is
+ticket 05's): `POST /auth/google/link { linkToken, password }` (`AuthApiPath.GOOGLE_LINK`,
+`googleLinkRequestValidationSchema`: `linkToken` 43 base64url characters, `password` read by length;
+`z.strictObject`, 4 KiB, 404 with Google off) links the Google identity of a pending link made by the 409
+`link-required` to that account, by its password. Order of refusals: 413, 422, 429 (the sign-in bucket of the
+client address), 404 `link-expired` (`PendingLinkStore.peek`; unknown, expired, spent or a link of the settings
+kind), 429 (the sign-in bucket of the link's address, the map password sign-in uses; the process bucket only
+warns), 409 `account-changed` (the account is gone or its address is no longer the link's), 401 (the body of a
+wrong password at `POST /auth/sign-in`; an account with no password is verified against
+`DUMMY_PASSWORD_HASH`, the same 401), then the link is spent (`take`; a parallel request that spent it first is
+404) and one transaction answers 409 `already-linked`, 409 `identity-taken` (the unique indexes decide a
+race) or inserts the `user_identities` row (the Google address at that moment) and the session (the
+forwarded user agent) and answers 200 with the body of a sign-in. A spent link is: success and the three 409s;
+a typo (401), 422, 429 and 404 leave it. After the commit the `google-linked` mail goes to the account's
+address through `notifyDetached` (`getGoogleLinkedMail`, `google-sign-in/libs/helpers/`), the Google address
+masked by `maskEmail`, no name. Logs hold `link-refused` and a reason. Tests: `google-sign-in.test.ts`, `pending-link-store.test.ts`, `pending-link-store.test.ts`,
 `oidc-client.test.ts`, `fake-oidc-provider.test.ts`, the config and entity cases.
 A real sign-in with Google is not tested (the owner's step).
 

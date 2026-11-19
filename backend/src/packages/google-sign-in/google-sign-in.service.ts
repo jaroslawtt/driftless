@@ -1,18 +1,24 @@
 import {
   type AuthSessionResponseDto,
   type GoogleAuthorizationResponseDto,
+  type GoogleLinkRequestDto,
   type GoogleSignInRequestDto,
 } from "@shared/index";
 import { GoogleSignInLimit } from "./libs/constants/constants";
 import {
+  AccountChangedError,
   AlreadyLinkedError,
   IdentityTakenError,
+  LinkExpiredError,
   LinkRequiredError,
 } from "./libs/exceptions/exceptions";
-import { getNewAccountName } from "./libs/helpers/helpers";
+import { getGoogleLinkedMail, getNewAccountName } from "./libs/helpers/helpers";
 import { type PendingLinkStore } from "./libs/packages/pending-link-store/pending-link-store";
 import { type UserIdentityRepository } from "./user-identity.repository";
+import { notifyDetached } from "~/libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
+import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
+import { type IMailer } from "~/libs/packages/mailer/mailer";
 import {
   type OidcClient,
   OidcRejectedError,
@@ -23,6 +29,8 @@ import {
   RateLimiter,
 } from "~/libs/packages/rate-limiter/rate-limiter";
 import { type SignInLimiters } from "~/packages/auth/auth";
+import { DUMMY_PASSWORD_HASH } from "~/packages/auth/libs/constants/constants";
+import { InvalidCredentialsError } from "~/packages/auth/libs/exceptions/exceptions";
 import { UNKNOWN_CLIENT_ADDRESS } from "~/packages/auth/libs/helpers/helpers";
 import {
   type CreatedSession,
@@ -40,13 +48,15 @@ const PROVIDER = "google";
 type Constructor = {
   authorizationLimit?: { limit: number; windowMs: number };
   database: Pick<Database, "transaction">;
+  encrypt: Pick<Encrypt, "verify">;
   identityRepository: Pick<
     UserIdentityRepository,
     "create" | "findBySubject" | "findByUserId"
   >;
+  mailer: IMailer;
   now?: () => number;
   oidcClient: Pick<OidcClient, "buildAuthorizationUrl" | "exchangeCode">;
-  pendingLinkStore: Pick<PendingLinkStore, "issue">;
+  pendingLinkStore: Pick<PendingLinkStore, "issue" | "peek" | "take">;
   sessionService: Pick<SessionService, "create">;
   signInLimiters: SignInLimiters;
   userRepository: Pick<UserRepository, "create" | "find" | "findByEmail">;
@@ -92,7 +102,11 @@ class GoogleSignInService {
 
   private readonly database: Constructor["database"];
 
+  private readonly encrypt: Constructor["encrypt"];
+
   private readonly identityRepository: Constructor["identityRepository"];
+
+  private readonly mailer: IMailer;
 
   private readonly oidcClient: Constructor["oidcClient"];
 
@@ -107,7 +121,9 @@ class GoogleSignInService {
   public constructor({
     authorizationLimit = GoogleSignInLimit.AUTHORIZATION_PER_CLIENT_ADDRESS,
     database,
+    encrypt,
     identityRepository,
+    mailer,
     now = Date.now,
     oidcClient,
     pendingLinkStore,
@@ -117,7 +133,9 @@ class GoogleSignInService {
   }: Constructor) {
     this.authorizationLimiter = new RateLimiter({ ...authorizationLimit, now });
     this.database = database;
+    this.encrypt = encrypt;
     this.identityRepository = identityRepository;
+    this.mailer = mailer;
     this.oidcClient = oidcClient;
     this.pendingLinkStore = pendingLinkStore;
     this.sessionService = sessionService;
@@ -231,6 +249,151 @@ class GoogleSignInService {
       }
 
       throw error;
+    }
+  }
+
+  // Links the Google identity of a pending link to the account it names, by
+  // that account's password (ADR-0026, decisions 5, 8 and 9). In order: the
+  // bucket of the client address (RateLimitedError); the pending link, of the
+  // sign-in kind (LinkExpiredError, nothing spent); the bucket of the
+  // account's address from the link (RateLimitedError); a gone account or a
+  // changed address (the link is spent, AccountChangedError); the password
+  // (InvalidCredentialsError, the link stays: a typo is common and the
+  // buckets bound guessing; an account with no password is verified against
+  // the dummy hash, the same answer); the link is spent; then in one
+  // transaction AlreadyLinkedError, IdentityTakenError or the identity and a
+  // session. After the commit the `google-linked` mail goes to the account.
+  public async link(
+    { linkToken, password }: GoogleLinkRequestDto,
+    { clientAddress = UNKNOWN_CLIENT_ADDRESS, userAgent }: ForwardedClient = {},
+  ): Promise<AuthSessionResponseDto> {
+    const { byAddress, byEmail, process } = this.signInLimiters;
+
+    if (!byAddress.take(clientAddress)) {
+      throw new RateLimitedError(byAddress.retryAfterSeconds);
+    }
+
+    const pending = this.pendingLinkStore.peek(linkToken);
+
+    if (pending?.kind !== "sign-in") {
+      throw new LinkExpiredError();
+    }
+
+    // The address for this bucket is in the link, so it follows the read.
+    if (!byEmail.take(normalizeEmail(pending.email))) {
+      throw new RateLimitedError(byEmail.retryAfterSeconds);
+    }
+
+    process.take();
+
+    const user = await this.userRepository.find(pending.accountId);
+
+    if (
+      user === null ||
+      normalizeEmail(user.toObject().email) !== normalizeEmail(pending.email)
+    ) {
+      this.pendingLinkStore.take(linkToken);
+      logEvent("link-refused", { reason: "account-changed" });
+
+      throw new AccountChangedError();
+    }
+
+    const hash = user.getPasswordHash();
+    const isHashMatched = await this.encrypt.verify({
+      hash: hash ?? DUMMY_PASSWORD_HASH,
+      password,
+    });
+
+    if (hash === null || !isHashMatched) {
+      throw new InvalidCredentialsError();
+    }
+
+    // A parallel request may have spent the link while the hash was checked.
+    if (this.pendingLinkStore.take(linkToken)?.kind !== "sign-in") {
+      throw new LinkExpiredError();
+    }
+
+    const { id: userId, email } = user.toObject();
+    let response: AuthSessionResponseDto;
+
+    try {
+      response = await this.database.transaction(async (executor) => {
+        await this.assertIdentityFree({ subject: pending.subject, userId });
+        await this.identityRepository.create(
+          {
+            email: pending.email,
+            provider: PROVIDER,
+            subject: pending.subject,
+            userId,
+          },
+          executor,
+        );
+
+        const created = await this.sessionService.create(userId, {
+          executor,
+          userAgent,
+        });
+
+        return toAuthSessionResponse(user, created);
+      });
+    } catch (error) {
+      // Two requests racing end on the unique indexes: say which one lost.
+      const refusal = await this.classifyLinkRefusal(error, {
+        subject: pending.subject,
+        userId,
+      });
+
+      if (refusal instanceof AlreadyLinkedError) {
+        logEvent("link-refused", { reason: "already-linked" });
+      } else if (refusal instanceof IdentityTakenError) {
+        logEvent("link-refused", { reason: "identity-taken" });
+      }
+
+      throw refusal;
+    }
+
+    notifyDetached("google linked mail failed", () =>
+      this.mailer.send(
+        getGoogleLinkedMail({ googleEmail: pending.email, to: email }),
+      ),
+    );
+
+    return response;
+  }
+
+  private async classifyLinkRefusal(
+    error: unknown,
+    target: { subject: string; userId: string },
+  ): Promise<unknown> {
+    if (error instanceof IdentityTakenError) {
+      return await this.assertIdentityFree(target).then(
+        () => error,
+        (refusal: unknown) => refusal,
+      );
+    }
+
+    return error;
+  }
+
+  // AlreadyLinkedError when the account has an identity, IdentityTakenError
+  // when the subject belongs to an account.
+  private async assertIdentityFree({
+    subject,
+    userId,
+  }: {
+    subject: string;
+    userId: string;
+  }): Promise<void> {
+    if (
+      (await this.identityRepository.findByUserId(PROVIDER, userId)) !== null
+    ) {
+      throw new AlreadyLinkedError();
+    }
+
+    if (
+      (await this.identityRepository.findBySubject(PROVIDER, subject)) !== null
+    ) {
+      throw new IdentityTakenError();
     }
   }
 

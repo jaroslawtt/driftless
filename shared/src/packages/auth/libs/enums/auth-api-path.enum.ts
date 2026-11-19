@@ -11,6 +11,8 @@ const AuthApiPath = {
   // flow. No session.
   GOOGLE: "/google",
   GOOGLE_AUTHORIZATION: "/google/authorization",
+  // Links Google to the account a pending link names, by its password.
+  GOOGLE_LINK: "/google/link",
 } as const;
 
 export { AuthApiPath };

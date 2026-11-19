@@ -63,7 +63,9 @@ const buildApp = (
       windowMs: 60_000,
     },
     database,
+    encrypt,
     identityRepository,
+    mailer,
     oidcClient:
       overrides.oidcClient ??
       new OidcClient({
@@ -508,7 +510,9 @@ describe("POST /auth/google, a taken address", () => {
           isEnabled: true,
           service: new GoogleSignInService({
             database,
+            encrypt,
             identityRepository,
+            mailer,
             oidcClient: new OidcClient({
               clientId: provider.clientId,
               clientSecret: provider.clientSecret,
@@ -850,6 +854,411 @@ describe("deleting an account", () => {
       .where(eq(sessionModel.userId, accountId));
 
     expect(remaining?.n).toBe(0);
+  });
+});
+
+describe("POST /auth/google/link", () => {
+  const WRONG_PASSWORD = "not-the-password";
+  const BODY_LIMITS = {
+    PER_CLIENT_ADDRESS: { limit: 20, windowMs: 15 * 60 * 1000 },
+    PER_EMAIL: { limit: 10, windowMs: 15 * 60 * 1000 },
+    PER_PROCESS: { limit: 3000, windowMs: 60 * 60 * 1000 },
+  };
+
+  // A password account whose address Google reports: the 409 gives the token.
+  const startLink = async (
+    overrides: { email?: string } = {},
+  ): Promise<{
+    accountId: string;
+    email: string;
+    linkToken: string;
+    user: FakeOidcUser;
+  }> => {
+    const email = overrides.email ?? uniqueEmail();
+    const accountId = await createPasswordUser(email);
+    const user = uniqueUser({ email });
+    const { body } = await signInWith(user);
+
+    return { accountId, email, linkToken: String(body["linkToken"]), user };
+  };
+
+  const link = async (
+    linkToken: string,
+    password: string,
+    target: ServerApplication = app,
+    headers: Record<string, string> = {},
+  ): Promise<Response> => {
+    return await post(target, "/google/link", { linkToken, password }, headers);
+  };
+
+  const mailsTo = (email: string) => {
+    return sentMails().filter((mail) => mail.to === email);
+  };
+
+  test("links with the right password: identity and session, the body of a sign-in, one mail", async () => {
+    const { accountId, email, linkToken, user } = await startLink();
+    const before = await countRows();
+    const response = await link(linkToken, PASSWORD, app, {
+      "X-Driftless-User-Agent": "Test Agent",
+    });
+    const body = (await response.json()) as Json;
+
+    expect(response.status).toBe(200);
+    expect((body["user"] as Json)["id"]).toBe(accountId);
+    expect(Object.keys(body).sort()).toEqual(["session", "user"]);
+    expect(String((body["session"] as Json)["token"])).not.toBe("");
+    expect(await countRows()).toEqual({
+      identities: before.identities + 1,
+      users: before.users,
+    });
+    expect(
+      await identityRepository.findBySubject("google", user.sub),
+    ).toMatchObject({
+      email,
+      userId: accountId,
+    });
+
+    const [session] = await database.client
+      .select()
+      .from(sessionModel)
+      .where(eq(sessionModel.userId, accountId));
+
+    expect(session?.userAgent).toBe("Test Agent");
+
+    const mails = mailsTo(email);
+
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.kind).toBe("google-linked");
+    expect(mails[0]?.text).toContain(`${email.slice(0, 1)}***@example.com`);
+    expect(mails[0]?.text).not.toContain(email);
+    expect(mails[0]?.text).not.toContain("Existing Person");
+    expect(mails[0]?.subject).not.toContain("Existing Person");
+
+    // The token is spent.
+    const again = await link(linkToken, PASSWORD);
+
+    expect(again.status).toBe(404);
+    expect(await again.json()).toMatchObject({ code: "link-expired" });
+    expect(mailsTo(email)).toHaveLength(1);
+  });
+
+  test("after the link, POST /auth/google with the same subject signs in (200)", async () => {
+    const { accountId, linkToken, user } = await startLink();
+
+    expect((await link(linkToken, PASSWORD)).status).toBe(200);
+
+    const { body, response } = await signInWith(user);
+
+    expect(response.status).toBe(200);
+    expect((body["user"] as Json)["id"]).toBe(accountId);
+  });
+
+  test("a wrong password answers the 401 of password sign-in, writes nothing, keeps the link", async () => {
+    const { email, linkToken } = await startLink();
+    const before = await countRows();
+    const response = await link(linkToken, WRONG_PASSWORD);
+    const signIn = await serverApp.app.request("/auth/sign-in", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Driftless-Client-Address": crypto.randomUUID(),
+      },
+      body: JSON.stringify({ email, password: WRONG_PASSWORD }),
+    });
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual(await signIn.json());
+    expect(await countRows()).toEqual(before);
+    expect(mailsTo(email)).toHaveLength(0);
+
+    // A typo does not spend the link (ADR-0026, decision 9).
+    expect((await link(linkToken, PASSWORD)).status).toBe(200);
+  });
+
+  test("an account with no password answers the same 401", async () => {
+    const { accountId, linkToken } = await startLink();
+
+    await database.client
+      .update(userModel)
+      .set({ passwordHash: null })
+      .where(eq(userModel.id, accountId));
+
+    const before = await countRows();
+    const response = await link(linkToken, PASSWORD);
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      message: "Invalid email or password",
+    });
+    expect(await countRows()).toEqual(before);
+  });
+
+  test("answers 409 account-changed, writing nothing and spending the link, when the address changed", async () => {
+    const { accountId, email, linkToken } = await startLink();
+    const before = await countRows();
+
+    await database.client
+      .update(userModel)
+      .set({ email: uniqueEmail() })
+      .where(eq(userModel.id, accountId));
+
+    const response = await link(linkToken, PASSWORD);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "account-changed" });
+    expect(await countRows()).toEqual(before);
+    expect(mailsTo(email)).toHaveLength(0);
+    expect((await link(linkToken, PASSWORD)).status).toBe(404);
+  });
+
+  test("answers 409 account-changed when the account is gone", async () => {
+    const { accountId, linkToken } = await startLink();
+
+    await database.client.delete(userModel).where(eq(userModel.id, accountId));
+
+    const response = await link(linkToken, PASSWORD);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "account-changed" });
+  });
+
+  test("answers 409 already-linked, writing nothing and spending the link, when the account got Google meanwhile", async () => {
+    const { accountId, email, linkToken } = await startLink();
+
+    await identityRepository.create({
+      email,
+      provider: "google",
+      subject: `other-${crypto.randomUUID()}`,
+      userId: accountId,
+    });
+
+    const before = await countRows();
+    const response = await link(linkToken, PASSWORD);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "already-linked" });
+    expect(await countRows()).toEqual(before);
+    expect(mailsTo(email)).toHaveLength(0);
+    expect((await link(linkToken, PASSWORD)).status).toBe(404);
+  });
+
+  test("answers 409 identity-taken, writing nothing and spending the link, when the subject belongs to another account", async () => {
+    const { email, linkToken, user } = await startLink();
+    const otherId = await createPasswordUser();
+
+    await identityRepository.create({
+      email: uniqueEmail(),
+      provider: "google",
+      subject: user.sub,
+      userId: otherId,
+    });
+
+    const before = await countRows();
+    const response = await link(linkToken, PASSWORD);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "identity-taken" });
+    expect(await countRows()).toEqual(before);
+    expect(mailsTo(email)).toHaveLength(0);
+    expect((await link(linkToken, PASSWORD)).status).toBe(404);
+  });
+
+  test("two requests racing with one token make one identity", async () => {
+    const { linkToken } = await startLink();
+    const before = await countRows();
+    const statuses = (
+      await Promise.all([link(linkToken, PASSWORD), link(linkToken, PASSWORD)])
+    )
+      .map((response) => response.status)
+      .sort();
+
+    expect(statuses).toEqual([200, 404]);
+    expect((await countRows()).identities).toBe(before.identities + 1);
+  });
+
+  test("answers 404 link-expired for an unknown token, a token of the settings kind and an expired one", async () => {
+    const unknown = await link("a".repeat(43), PASSWORD);
+
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toMatchObject({ code: "link-expired" });
+
+    const settingsToken = pendingLinkStore.issue({
+      email: uniqueEmail(),
+      kind: "settings",
+      subject: `sub-${crypto.randomUUID()}`,
+      userId: crypto.randomUUID(),
+    });
+
+    expect((await link(settingsToken, PASSWORD)).status).toBe(404);
+
+    let clock = 1_000_000;
+
+    pendingLinkStore = new PendingLinkStore({ now: () => clock, token });
+
+    const clocked = buildApp();
+    const email = uniqueEmail();
+
+    await createPasswordUser(email);
+
+    const { body } = await signInWith(uniqueUser({ email }), {
+      target: clocked,
+    });
+    const linkToken = String(body["linkToken"]);
+
+    clock += 10 * 60 * 1000 + 1;
+
+    const expired = await link(linkToken, PASSWORD, clocked);
+
+    expect(expired.status).toBe(404);
+    expect(await expired.json()).toMatchObject({ code: "link-expired" });
+  });
+
+  test("the bucket of the account's address answers 429 with Retry-After and verifies no password", async () => {
+    const limited = buildApp({
+      limits: {
+        limits: {
+          ...BODY_LIMITS,
+          PER_EMAIL: { limit: 2, windowMs: 15 * 60 * 1000 },
+        },
+      },
+    });
+    const email = uniqueEmail();
+
+    await createPasswordUser(email);
+
+    const { body } = await signInWith(uniqueUser({ email }), {
+      target: limited,
+    });
+    const linkToken = String(body["linkToken"]);
+    const verify = spyOn(encrypt, "verify");
+
+    try {
+      expect((await link(linkToken, WRONG_PASSWORD, limited)).status).toBe(401);
+      expect((await link(linkToken, WRONG_PASSWORD, limited)).status).toBe(401);
+
+      const calls = verify.mock.calls.length;
+      const refused = await link(linkToken, PASSWORD, limited);
+
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("Retry-After")).toBe("450");
+      expect(verify.mock.calls.length).toBe(calls);
+    } finally {
+      verify.mockRestore();
+    }
+
+    // The 429 spent nothing of the link.
+    expect(pendingLinkStore.peek(linkToken)).not.toBeNull();
+  });
+
+  test("the bucket of the client address answers 429 before the link is read", async () => {
+    const limited = buildApp({
+      limits: {
+        limits: {
+          ...BODY_LIMITS,
+          PER_CLIENT_ADDRESS: { limit: 1, windowMs: 15 * 60 * 1000 },
+        },
+      },
+    });
+    const headers = { "X-Driftless-Client-Address": "203.0.113.9" };
+
+    expect(
+      (await link("a".repeat(43), PASSWORD, limited, headers)).status,
+    ).toBe(404);
+
+    const refused = await link("a".repeat(43), PASSWORD, limited, headers);
+
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("900");
+  });
+
+  test("answers 413 before the body is read, then 422, spending no bucket", async () => {
+    const limited = buildApp({
+      limits: {
+        limits: {
+          ...BODY_LIMITS,
+          PER_CLIENT_ADDRESS: { limit: 1, windowMs: 15 * 60 * 1000 },
+        },
+      },
+    });
+    const headers = { "X-Driftless-Client-Address": "203.0.113.10" };
+
+    expect(
+      (await post(limited, "/google/link", "x".repeat(5000), headers)).status,
+    ).toBe(413);
+
+    for (const body of [
+      {},
+      { linkToken: "a".repeat(43) },
+      { linkToken: "a".repeat(43), password: "" },
+      { linkToken: "short", password: PASSWORD },
+      { linkToken: "a".repeat(43), password: PASSWORD, extra: 1 },
+    ]) {
+      expect((await post(limited, "/google/link", body, headers)).status).toBe(
+        422,
+      );
+    }
+
+    // The one token of the bucket is still there.
+    expect(
+      (await link("a".repeat(43), PASSWORD, limited, headers)).status,
+    ).toBe(404);
+  });
+
+  test("the log holds no link token, password, subject, address or name", async () => {
+    const spies = [
+      spyOn(console, "warn"),
+      spyOn(console, "error"),
+      spyOn(console, "log"),
+      spyOn(console, "info"),
+    ];
+
+    try {
+      const secrets: string[] = [WRONG_PASSWORD, PASSWORD];
+      const first = await startLink();
+      const second = await startLink();
+      const third = await startLink();
+
+      secrets.push(
+        first.email,
+        first.linkToken,
+        first.user.sub,
+        second.linkToken,
+        second.user.sub,
+        third.linkToken,
+        third.user.sub,
+        "Existing Person",
+      );
+
+      await link(first.linkToken, WRONG_PASSWORD);
+      await link(first.linkToken, PASSWORD);
+      await link(first.linkToken, PASSWORD);
+
+      await identityRepository.create({
+        email: second.email,
+        provider: "google",
+        subject: `other-${crypto.randomUUID()}`,
+        userId: second.accountId,
+      });
+      await link(second.linkToken, PASSWORD);
+
+      await database.client
+        .update(userModel)
+        .set({ email: uniqueEmail() })
+        .where(eq(userModel.id, third.accountId));
+      await link(third.linkToken, PASSWORD);
+
+      const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+
+      expect(logged).toContain("link-refused");
+
+      for (const secret of secrets) {
+        expect(logged).not.toContain(secret);
+      }
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
   });
 });
 
