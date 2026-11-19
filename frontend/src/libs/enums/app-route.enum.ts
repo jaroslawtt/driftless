@@ -17,6 +17,12 @@ const AppRoute = {
   SPACE_INVITE: "/space-invite/:token",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
+  // Where a Google sign-in whose address belongs to an account with a
+  // password asks for that password (ADR-0026, decision 11).
+  SIGN_IN_LINK_GOOGLE: "/sign-in/link-google",
+  // The page a finished Google sign-in lands on: it writes what the sign-in
+  // form writes (`lastUser`, the session marker) and goes on to `next`.
+  AUTH_COMPLETE: "/auth/complete",
   // A route handler, not a page: deletes a session cookie the backend has
   // rejected and redirects to sign-in (see the session package).
   SESSION_EXPIRED: "/session-expired",
@@ -54,6 +60,11 @@ const APP_ROUTE_ACCESS = {
   [AppRoute.SETTINGS]: RouteAccess.SIGNED_IN,
   [AppRoute.SIGN_IN]: RouteAccess.SIGNED_OUT,
   [AppRoute.SIGN_UP]: RouteAccess.SIGNED_OUT,
+  // `/sign-in` does not cover it: the keys match whole paths.
+  [AppRoute.SIGN_IN_LINK_GOOGLE]: RouteAccess.SIGNED_OUT,
+  // The session cookie is already set by the callback handler; without it
+  // the proxy sends the visitor to sign-in.
+  [AppRoute.AUTH_COMPLETE]: RouteAccess.SIGNED_IN,
   [AppRoute.FORGOT_PASSWORD]: RouteAccess.SIGNED_OUT,
 } as const;
 

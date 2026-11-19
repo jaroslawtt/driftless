@@ -10,6 +10,14 @@ describe("getAccessRedirect", () => {
     ["/sign-in", false, null],
     ["/sign-up", true, "/"],
     ["/sign-up", false, null],
+    // Google sign-in (ADR-0026, decision 11): the link screen is for the
+    // signed-out, `/auth/complete` for the signed-in; the handlers are open.
+    ["/sign-in/link-google", true, "/"],
+    ["/sign-in/link-google", false, null],
+    ["/auth/complete", false, "/sign-in?next=%2Fauth%2Fcomplete"],
+    ["/auth/complete", true, null],
+    ["/api/auth/google/start", false, null],
+    ["/api/auth/google/callback", false, null],
     ["/session-expired", true, null],
     ["/session-expired", false, null],
     ["/terms", false, null],

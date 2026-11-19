@@ -1,5 +1,7 @@
 export { AuthLayout } from "./auth-layout/auth-layout";
 export { ForgotPasswordForm } from "./forgot-password-form/forgot-password-form";
+export { GoogleButton } from "./google-button/google-button";
+export { LinkGoogleForm } from "./link-google-form/link-google-form";
 export { PasswordStrength } from "./password-strength/password-strength";
 export { ResetPasswordForm } from "./reset-password-form/reset-password-form";
 export { SignInAside } from "./sign-in-aside/sign-in-aside";

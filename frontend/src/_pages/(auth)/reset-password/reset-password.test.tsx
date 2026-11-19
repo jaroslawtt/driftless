@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -9,6 +10,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ForgotPasswordPage } from "../forgot-password/forgot-password";
 import { ResetPasswordPage } from "./reset-password";
+import { getGoogleLink } from "~/packages/google-sign-in/api/api";
 import {
   userPasswordResetConfirmAction,
   userPasswordResetRequestAction,
@@ -24,6 +26,18 @@ vi.mock("~/packages/users/users", () => ({
   userPasswordResetConfirmAction: vi.fn(),
   userPasswordResetRequestAction: vi.fn(),
 }));
+
+vi.mock("~/packages/google-sign-in/api/api", () => ({
+  getGoogleLink: vi.fn(),
+}));
+
+const renderForgotPassword = async (
+  searchParams: Record<string, string | string[]> = {},
+): Promise<void> => {
+  render(
+    await ForgotPasswordPage({ searchParams: Promise.resolve(searchParams) }),
+  );
+};
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE";
 const SAME_ANSWER = "If an account exists for this address, we sent a link";
@@ -151,12 +165,36 @@ describe("ResetPasswordPage", () => {
 });
 
 describe("ForgotPasswordPage", () => {
+  it("starts with the pending Google link's address only when asked by the flag", async () => {
+    vi.mocked(getGoogleLink).mockResolvedValue({
+      linkToken: TOKEN,
+      email: "ada@example.com",
+    });
+
+    await renderForgotPassword({ source: "google-link" });
+
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(
+      "ada@example.com",
+    );
+
+    cleanup();
+    await renderForgotPassword();
+
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
+
+    cleanup();
+    vi.mocked(getGoogleLink).mockResolvedValue(null);
+    await renderForgotPassword({ source: "google-link" });
+
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("");
+  });
+
   it("answers every address with the same sentence", async () => {
     vi.mocked(userPasswordResetRequestAction).mockResolvedValue({
       status: "success",
       data: { message: SAME_ANSWER },
     });
-    render(<ForgotPasswordPage />);
+    await renderForgotPassword();
 
     fireEvent.input(screen.getByLabelText("Email"), {
       target: { value: "ada@example.com" },
@@ -178,7 +216,7 @@ describe("ForgotPasswordPage", () => {
       status: "error",
       message: "Too many attempts. Try again later.",
     });
-    render(<ForgotPasswordPage />);
+    await renderForgotPassword();
 
     fireEvent.input(screen.getByLabelText("Email"), {
       target: { value: "ada@example.com" },

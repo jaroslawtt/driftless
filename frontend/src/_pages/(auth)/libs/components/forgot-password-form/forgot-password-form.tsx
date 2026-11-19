@@ -20,13 +20,16 @@ import { AppRoute } from "~/libs/enums/enums";
 import { isActionError } from "~/libs/helpers/helpers";
 import { userPasswordResetRequestAction } from "~/packages/users/users";
 
-const DEFAULT_VALUES: PasswordResetRequestDto = { email: "" };
-
 // The request of a reset link (ADR-0024, decision 5). Whatever the address,
 // the answer is one sentence, so the page never tells whether an account
 // exists; a refusal (too many requests from here, the backend down) stays
 // in the form with the address kept.
-const ForgotPasswordForm: FC = () => {
+type Properties = {
+  // The field's starting text (the Google link's address); editable.
+  defaultEmail?: string;
+};
+
+const ForgotPasswordForm: FC<Properties> = ({ defaultEmail = "" }) => {
   const [sentMessage, setSentMessage] = useState<null | string>(null);
   const [error, setError] = useState<null | string>(null);
   const {
@@ -34,7 +37,7 @@ const ForgotPasswordForm: FC = () => {
     handleSubmit,
     register,
   } = useForm<PasswordResetRequestDto>({
-    defaultValues: DEFAULT_VALUES,
+    defaultValues: { email: defaultEmail },
     mode: "onTouched",
     resolver: zodResolver(passwordResetRequestValidationSchema),
   });
