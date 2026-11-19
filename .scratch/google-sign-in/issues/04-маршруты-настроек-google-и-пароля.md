@@ -99,13 +99,19 @@ Source: ../spec.md (решения 4, 5, 7, 8; разделы «Аккаунт �
 ## Критерии приёмки
 
 - [ ] Привязка и отвязка Google в настройках — только с паролем; письма на адрес аккаунта.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 - [ ] Отвязка завершает остальные сеансы (4401), текущий остаётся.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 - [ ] Аккаунт без пароля задаёт пароль письмом `password-setup` через существующее
       подтверждение сброса.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 - [ ] Смена email, удаление и отвязка у аккаунта без пароля — 409 `password-required`,
       ничего не записано.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 - [ ] Смена email сохраняет личность Google.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 - [ ] `CLAUDE.md` описывает новые маршруты, письма и `password-required`.
+  - evidence: commit pass · docs(google-sign-in): CLAUDE.md for the Google settings routes, Code story of ticket 04 · - - · 4c655860d5cae394bd3a2e99dd129b7d77da21c7
 
 ## Проверка
 
