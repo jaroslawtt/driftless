@@ -621,6 +621,51 @@ scenarios; figures in the ticket's result): on a 955 KB document a one-word edit
 and 10 % of the blocks take about 15-45 ms (median), a rewrite of nearly everything or the work
 limit reached about 55-135 ms, the worst p95 160 ms (Bun and Node, a laptop).
 
+Changes view of two versions (ADR-0027, decisions 3, 5 and 6; ticket version-diff/03;
+`document-version-preview/document-version-changes.tsx`, `hooks/use-document-version-diff.hook.ts`,
+`helpers/build-diff-document.helper.ts`, `extensions/document-diff.extension.ts`). "Compare with" in the
+version history panel now opens "Changes": one document with the later version's text, what was inserted,
+what was deleted where it was, and blocks whose formatting changed; the old two columns are "Side by
+side" behind a "Changes" / "Side by side" switch (`aria-pressed`, "Comparison view" group, "Changes" is the
+default). The pair is ordered earlier to later by `historySequence` whichever was opened first ("Earlier:",
+"Later:"). Both sides must be ready and compatible: a version with `compatible: false` is never compared, the
+panes explain it as before. `useDocumentVersionDiff` calls `diffDocumentContent` on the **main thread**
+(no Web Worker, decision 5) one frame and one task after "Comparing…" (`role="status"`) is drawn; the result
+is kept with the two contents it was made for and shown only while they are the ones asked for, and the
+timers are cancelled on a change or unmount, so a late result never applies. `buildDiffDocument` turns the
+`DocumentDiff` into Tiptap JSON: parts carry the marks of the side they came from (text characters are
+re-read from the `before` and `after` nodes), a wholly inserted or deleted block gets `diff` /
+`diffChange` attributes and every text piece in it the `diffInsert` / `diffDelete` mark, a block whose
+formatting changed gets `diff: "modify"` and `diffFormatting`, a `replaced` body is a deleted and an inserted
+block, a code block's changed lines are marked whole. A deleted node is drawn as it is, though the later
+schema would not allow it there (a table row, a checklist item, a picture: the static render does not check
+content). A **change** (what "Change 3 of 12" counts) is a run of changed parts and blocks with nothing equal
+between them, a replaced word one change; a block changed only in formatting is its own change. **The marks
+are the preview's alone**: `DIFF_EXTENSIONS` (marks `diffInsert` / `diffDelete`, global block attributes
+`diff`, `diffFormatting`, `diffChange`) are added to the preview's extension list next to
+`getDocumentExtensions("", { isEditable: false })` and are not in `getDocumentExtensions`, so the editor, the
+content schema, `document-schema-sync.test.ts`, the backend, history, search and export never see them
+(`get-document-extensions.test.ts` holds it). `StaticDocumentContent` draws the marks with a `markMapping`
+(`DiffPiece`: the static renderer takes no sibling next to a mark's content in `renderHTML`) as `<ins
+data-diff="insert">` / `<del data-diff="delete">`, and on the first piece of a run a visible "+" / "−"
+(`aria-hidden`) and the hidden text "Inserted: " / "Deleted: " (`sr-only`; this is the spec's variant, not the
+ADR's CSS alternative-text `content`, which no screen reader was available here to check); its hand-drawn
+blocks (paragraph, heading, task item, code block) pass the block attributes on, `DocumentImage` and
+`DocumentFile` merge them into their root (`mergeDiffAttributes`). Look (`globals.css`, tokens
+`--diff-insert`, `--diff-delete`, `--diff-insert-mark`, `--diff-delete-mark` with the contrast figures,
+recomputed and equal to the ADR's): a double underline for an insertion and a double line through for a
+deletion (the author's own underline, strike and `mark` highlight stay single and keep their colours), a bar
+in the margin of a wholly inserted or deleted block, a dotted underline and "Formatting changed" on a block
+whose formatting changed, and in forced colours a 1px solid `CanvasText` frame for an insertion and a dashed
+one for a deletion (the author's `mark` stays `Mark` / `MarkText` inside it). Above the document, a summary
+"N insertions, M deletions, K formatting changes" (`role="status"`; "No changes between these versions" when
+all three are 0), "Previous change" / "Next change" (round, so the last goes to the first) with "Change 3 of
+12"; a step marks the pieces of the change `data-current-change`, scrolls to it and focuses its first piece
+(`tabindex="-1"`); "Too many changes to show word by word" when the work limit was reached. The Compare
+selector, "Compare with current document" and "Show changes in this version" of ticket 04 and the measurement
+in the browser of ticket 05 are not here. Tests: `build-diff-document.helper.test.tsx`,
+`use-document-version-diff.hook.test.tsx`, the "comparison view" cases of `document-version-history.test.tsx`.
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs

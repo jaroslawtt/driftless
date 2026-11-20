@@ -227,3 +227,15 @@ describe("getDocumentExtensions: comment anchors (ADR-0019)", () => {
     expect(html).not.toContain("comment-anchor");
   });
 });
+
+describe("the editor's extension list and the comparison marks (ADR-0027)", () => {
+  it("does not hold the preview's change marks or attributes", () => {
+    const names = getDocumentExtensions("", { isEditable: true }).map(
+      (extension) => extension.name,
+    );
+
+    expect(names).not.toContain("diffInsert");
+    expect(names).not.toContain("diffDelete");
+    expect(names).not.toContain("diffBlockAttributes");
+  });
+});

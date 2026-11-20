@@ -3,6 +3,7 @@ import { type DOMOutputSpec, DOMSerializer } from "@tiptap/pm/model";
 import { Node } from "@tiptap/react";
 import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
 import { isAttachmentId } from "../helpers/is-attachment-id.helper";
+import { mergeDiffAttributes } from "../helpers/merge-diff-attributes.helper";
 
 const UNAVAILABLE_TEXT = "File unavailable";
 
@@ -129,14 +130,17 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
     ];
   },
 
-  renderHTML({ node }) {
+  renderHTML({ node, HTMLAttributes }) {
     const [attachmentId, alt] = getAttribute(node.attrs);
 
-    return getImageSpec(
-      this.storage.documentId ?? this.options.documentId,
-      attachmentId,
-      alt,
-      this.options.isEager,
+    return mergeDiffAttributes(
+      getImageSpec(
+        this.storage.documentId ?? this.options.documentId,
+        attachmentId,
+        alt,
+        this.options.isEager,
+      ),
+      HTMLAttributes,
     );
   },
 

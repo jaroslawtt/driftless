@@ -8,6 +8,7 @@ import { Node } from "@tiptap/react";
 import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
 import { formatDocumentVersionBytes } from "../helpers/get-document-version-labels.helper";
 import { isAttachmentId } from "../helpers/is-attachment-id.helper";
+import { mergeDiffAttributes } from "../helpers/merge-diff-attributes.helper";
 
 // See DocumentImage.
 type DocumentIdStorage = { documentId: null | string };
@@ -78,7 +79,7 @@ const DocumentFile = Node.create<Options, DocumentIdStorage>({
     ];
   },
 
-  renderHTML({ node }) {
+  renderHTML({ node, HTMLAttributes }) {
     const { attachmentId, name, size } = getAttributes(node.attrs);
     const documentId = this.storage.documentId ?? this.options.documentId;
     const action: DOMOutputSpec =
@@ -95,23 +96,26 @@ const DocumentFile = Node.create<Options, DocumentIdStorage>({
             "Download",
           ];
 
-    return [
-      "div",
-      {
-        class: "document-file",
-        "data-type": DocumentNodeType.FILE,
-        "data-attachment-id": attachmentId,
-        "data-name": name,
-        "data-size": String(size),
-      },
-      ["span", { class: "document-file-name" }, name],
+    return mergeDiffAttributes(
       [
-        "span",
-        { class: "document-file-size" },
-        formatDocumentVersionBytes(size),
+        "div",
+        {
+          class: "document-file",
+          "data-type": DocumentNodeType.FILE,
+          "data-attachment-id": attachmentId,
+          "data-name": name,
+          "data-size": String(size),
+        },
+        ["span", { class: "document-file-name" }, name],
+        [
+          "span",
+          { class: "document-file-size" },
+          formatDocumentVersionBytes(size),
+        ],
+        action,
       ],
-      action,
-    ];
+      HTMLAttributes,
+    );
   },
 });
 

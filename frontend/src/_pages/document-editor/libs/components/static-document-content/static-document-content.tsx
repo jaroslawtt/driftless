@@ -18,6 +18,65 @@ type Properties = {
   hasPlaceholders: boolean;
 };
 
+type DiffAttributes = {
+  "data-change"?: number;
+  "data-diff"?: string;
+  "data-diff-formatting"?: "";
+};
+
+// The attributes the version preview's comparison puts on a block
+// (extensions/document-diff.extension.ts) for the blocks drawn here by
+// hand; the other nodes get them from their own renderHTML. A node of the
+// editor's schema has none, so nothing changes there.
+const getDiffAttributes = (node: {
+  attrs: Record<string, unknown>;
+}): DiffAttributes => {
+  const { diff, diffChange, diffFormatting } = node.attrs;
+
+  return {
+    ...(typeof diff === "string" ? { "data-diff": diff } : {}),
+    ...(typeof diffChange === "number" ? { "data-change": diffChange } : {}),
+    ...(diffFormatting === true ? { "data-diff-formatting": "" as const } : {}),
+  };
+};
+
+type DiffPieceProperties = {
+  kind: "delete" | "insert";
+  mark: { attrs: Record<string, unknown> };
+  children?: ReactNode;
+};
+
+const DIFF_PIECES = {
+  insert: { label: "Inserted: ", sign: "+", Tag: "ins" },
+  delete: { label: "Deleted: ", sign: "−", Tag: "del" },
+} as const;
+
+// A piece of the version preview's comparison (the `diffInsert` and
+// `diffDelete` marks): <ins> or <del>, and on the first piece of a run a
+// visible sign (hidden from assistive technology) and the word a screen
+// reader says in its place ("Inserted: ", "Deleted: ").
+const DiffPiece: FC<DiffPieceProperties> = ({ kind, mark, children }) => {
+  const { label, sign, Tag } = DIFF_PIECES[kind];
+  const change: unknown = mark.attrs["change"];
+
+  return (
+    <Tag
+      data-diff={kind}
+      {...(typeof change === "number" ? { "data-change": change } : {})}
+    >
+      {mark.attrs["first"] === true && (
+        <>
+          <span className="diff-sign" aria-hidden="true">
+            {sign}
+          </span>
+          <span className="sr-only">{label}</span>
+        </>
+      )}
+      {children}
+    </Tag>
+  );
+};
+
 type TaskItemProperties = {
   node: { attrs: Record<string, unknown>; textContent: string };
   children?: ReactNode;
@@ -31,7 +90,7 @@ const StaticTaskItem: FC<TaskItemProperties> = ({ node, children }) => {
   const isChecked = node.attrs["checked"] === true;
 
   return (
-    <li data-checked={isChecked}>
+    <li data-checked={isChecked} {...getDiffAttributes(node)}>
       <label>
         <input
           type="checkbox"
@@ -66,7 +125,7 @@ const StaticCodeBlock: FC<CodeBlockProperties> = ({ node, children }) => {
     node.textContent === "" || node.textContent.endsWith("\n");
 
   return (
-    <div className="document-code-block">
+    <div className="document-code-block" {...getDiffAttributes(node)}>
       <div>
         <div
           className="document-code-block-toolbar"
@@ -167,6 +226,18 @@ const render = (
     content,
     extensions,
     options: {
+      markMapping: {
+        diffInsert: ({ mark, children }) => (
+          <DiffPiece kind="insert" mark={mark}>
+            {children}
+          </DiffPiece>
+        ),
+        diffDelete: ({ mark, children }) => (
+          <DiffPiece kind="delete" mark={mark}>
+            {children}
+          </DiffPiece>
+        ),
+      },
       nodeMapping: {
         taskItem: ({ node, children }) => (
           <StaticTaskItem node={node}>{children}</StaticTaskItem>
@@ -181,6 +252,7 @@ const render = (
             <Tag
               {...getAttributes(node, parent)}
               {...getTextAlignAttributes(node)}
+              {...getDiffAttributes(node)}
             >
               {children}
               {getTrailingBreak(node)}
@@ -188,7 +260,11 @@ const render = (
           );
         },
         paragraph: ({ node, parent, children }) => (
-          <p {...getAttributes(node, parent)} {...getTextAlignAttributes(node)}>
+          <p
+            {...getAttributes(node, parent)}
+            {...getTextAlignAttributes(node)}
+            {...getDiffAttributes(node)}
+          >
             {children}
             {getTrailingBreak(node)}
           </p>

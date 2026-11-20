@@ -3,3 +3,4 @@ export { useDocumentVersionHistory } from "./use-document-version-history.hook";
 export { useDocumentComments } from "./use-document-comments.hook";
 export { useMentionCandidates } from "./use-mention-candidates.hook";
 export { useOfflineSnapshot } from "./use-offline-snapshot.hook";
+export { useDocumentVersionDiff } from "./use-document-version-diff.hook";
