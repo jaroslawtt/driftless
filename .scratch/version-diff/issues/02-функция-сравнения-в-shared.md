@@ -1,7 +1,7 @@
 # 02 — `diffDocumentContent` и модель результата (shared)
 
 Type: task
-Status: open
+Status: done 2026-11-20T18:34Z
 PR: #255
 Blocked by: 01
 Source: ../spec.md (решения 1, 2, 6, 7, 8; «Риски»); принятый ADR-0027 тикета 01
@@ -52,14 +52,19 @@ Source: ../spec.md (решения 1, 2, 6, 7, 8; «Риски»); принят�
 
 - [x] `diffDocumentContent` отдаёт модель ADR-0027 для всех 20 типов узлов; исчерпывающий `switch` держит `tsc`.
   - evidence: test-run pass · `pnpm exec vitest run shared/src/packages/documents/libs/helpers/diff-document-content` exit 0 · mac - · 9c67de0be508720ba6626246e2e0197b9a6f96e8
+  - evidence: review pass · PR #255 · - - · 7617c040f541bdac5e00bc5cb4afc7c34f5af137
 - [x] Правка одного слова в длинном абзаце показана одним куском, не заменой абзаца.
   - evidence: test-run pass · `pnpm exec vitest run shared/src/packages/documents/libs/helpers/diff-document-content` exit 0 · mac - · 9c67de0be508720ba6626246e2e0197b9a6f96e8
+  - evidence: review pass · PR #255 · - - · 7617c040f541bdac5e00bc5cb4afc7c34f5af137
 - [x] Изменение только формата отмечено как формат, без разметки текста.
   - evidence: test-run pass · `pnpm exec vitest run shared/src/packages/documents/libs/helpers/diff-document-content` exit 0 · mac - · 9c67de0be508720ba6626246e2e0197b9a6f96e8
+  - evidence: review pass · PR #255 · - - · 7617c040f541bdac5e00bc5cb4afc7c34f5af137
 - [x] Предел работы соблюдается; сверх него — только блоки и флаг.
   - evidence: test-run pass · `pnpm exec vitest run shared/src/packages/documents/libs/helpers/diff-document-content` exit 0 · mac - · 9c67de0be508720ba6626246e2e0197b9a6f96e8
+  - evidence: review pass · PR #255 · - - · 7617c040f541bdac5e00bc5cb4afc7c34f5af137
 - [x] Бенчмарк на 955 KB укладывается в бюджет ADR-0027; цифры в «Результате».
   - evidence: test-run pass · `pnpm --filter @driftless/backend bench:document-diff` exit 0 · mac - · 9c67de0be508720ba6626246e2e0197b9a6f96e8
+  - evidence: review pass · PR #255 · - - · 7617c040f541bdac5e00bc5cb4afc7c34f5af137
 
 ## Проверка
 

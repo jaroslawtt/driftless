@@ -163,6 +163,43 @@ No renderer, no marks `diffInsert` / `diffDelete`, no navigation list of changes
 - One backend test (`migration 0005: cascades`) hit a database deadlock in a first full run on the shared
   `driftless_test` and passed alone and in a second full run.
 
+## 8. What review found and what remains
+
+> VERIFIED
+> Noted: getAttributesSignature reads null and missing attributes as equal (diff-document-content.helper.ts:65-79): alt "" against no alt shows as a formatting change, noise only; a pair with another canonical string but equal text, marks and attributes is returned as equal (diff-document-content.helper.ts:274-278), no visible change can be hidden.
+
+Code: `shared/src/packages/documents/libs/helpers/diff-document-content/diff-document-content.helper.ts:65-79` · key lines: 65
+
+```ts
+// The attributes of a node as a string, null and undefined as missing: the
+// default alignment is stored as no attribute and the editor writes null.
+const getAttributesSignature = (node: DiffNode): string => {
+  if (!("attrs" in node) || node.attrs === undefined) {
+    return "";
+  }
+
+  const entries = Object.entries(node.attrs).filter(([, value]) => {
+    return value !== null && value !== undefined;
+  });
+
+  return entries.length === 0
+    ? ""
+    : canonicalize(Object.fromEntries(entries), new WeakMap());
+};
+```
+
+Code: `shared/src/packages/documents/libs/helpers/diff-document-content/diff-document-content.helper.ts:274-278` · key lines: 274
+
+```ts
+  // Equal text, marks and attributes under another canonical string (a key
+  // the schema treats as a default): nothing a reader could see.
+  if (!formatting && isUnchanged(result.body)) {
+    return { kind: "equal", node: after };
+  }
+```
+
+What remains: review ran the benchmark in Bun only (Node 24 numbers are the implementer's), did not time the 6000-block input separately and ran no mutant; the in-browser measurement on 955 KB is ticket 05's.
+
 ## Check yourself
 
 1. Why does a run that gave up still use up the document's budget?
