@@ -119,6 +119,48 @@ describe("accountDeleteAction", () => {
     },
   );
 
+  // ADR-0026, decision 5: an account with no password. Nothing was written,
+  // so no GET /auth/me re-check and no cookie is touched.
+  it("a 409 password-required is refused with its reason, no re-check, cookies kept", async () => {
+    const fetchMock = stubFetch(
+      { status: 200, body: ME },
+      {
+        status: 409,
+        body: { code: "password-required", message: "Set a password first" },
+      },
+    );
+
+    await expect(accountDeleteAction(PAYLOAD, USER_ID)).resolves.toEqual(
+      expect.objectContaining({
+        status: "refused",
+        reason: "password-required",
+      }),
+    );
+    expect(calledPaths(fetchMock)).toEqual([
+      "GET /auth/me",
+      "POST /account/delete",
+    ]);
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
+  it("an uncoded 409 is an unknown outcome: GET /auth/me decides", async () => {
+    const fetchMock = stubFetch(
+      { status: 200, body: ME },
+      { status: 409, body: { message: "Conflict" } },
+      { status: 200, body: ME },
+    );
+
+    await expect(accountDeleteAction(PAYLOAD, USER_ID)).resolves.toEqual(
+      expect.objectContaining({ status: "refused", reason: "not-deleted" }),
+    );
+    expect(calledPaths(fetchMock)).toEqual([
+      "GET /auth/me",
+      "POST /account/delete",
+      "GET /auth/me",
+    ]);
+    expect(cookieStore.delete).not.toHaveBeenCalled();
+  });
+
   it("a session of another user than the page's deletes nothing: session-changed, no delete request", async () => {
     const fetchMock = stubFetch({
       status: 200,
