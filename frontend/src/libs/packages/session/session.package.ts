@@ -251,11 +251,15 @@ const requestApiWithSessionOrUnauthorized = async (
  * with no redirect and no cookie deleted, since the browser's `fetch` or
  * `XMLHttpRequest` would follow a redirect silently. The response is the
  * backend's, body unread; a backend that cannot be reached, or an abort of
- * `init.signal`, rejects.
+ * `init.signal`, rejects. With `isUnauthorizedPassedOn` a 401 is returned
+ * as it is, body intact, for a route whose 401 can mean something else than a
+ * dead session (`POST /account/google/pending`: `google-rejected`); the
+ * caller then tells them apart by the body's `code`.
  */
 const requestApiStreamWithSession = async (
   path: string,
   init: RequestInit & { duplex?: "half" },
+  options: { isUnauthorizedPassedOn?: boolean } = {},
 ): Promise<Response | { status: "unauthorized" }> => {
   const token = await getSessionToken();
 
@@ -269,7 +273,10 @@ const requestApiStreamWithSession = async (
 
   const response = await requestApiStream(path, { ...init, headers });
 
-  if (response.status === HTTP_UNAUTHORIZED) {
+  if (
+    response.status === HTTP_UNAUTHORIZED &&
+    !options.isUnauthorizedPassedOn
+  ) {
     await response.body?.cancel().catch(() => undefined);
 
     return { status: "unauthorized" };

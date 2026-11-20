@@ -108,14 +108,68 @@ describe("GET /api/auth/google/start", () => {
     expect((JSON.parse(value) as { next: null | string }).next).toBe(expected);
   });
 
-  it("treats any intent as a plain sign-in", async () => {
-    stubFetch(200, AUTHORIZATION);
+  it.each(["", "?intent=sign-in", "?intent=other", "?intent=LINK"])(
+    "treats %j as a plain sign-in",
+    async (query) => {
+      stubFetch(200, AUTHORIZATION);
 
-    await start("?intent=link");
+      await start(query);
 
-    const [{ value }] = cookieStore.set.mock.calls[0] as [{ value: string }];
+      const [{ value }] = cookieStore.set.mock.calls[0] as [{ value: string }];
 
-    expect((JSON.parse(value) as { intent: string }).intent).toBe("sign-in");
+      expect((JSON.parse(value) as { intent: string }).intent).toBe("sign-in");
+    },
+  );
+
+  describe("intent=link", () => {
+    it("keeps the link intent in the cookie and returns to /settings, whatever next says", async () => {
+      cookieStore.get.mockImplementation((name: string) =>
+        name === "session" ? { name, value: "token" } : undefined,
+      );
+      stubFetch(200, AUTHORIZATION);
+
+      const response = await start("?intent=link&next=/documents/1");
+
+      expect(response.headers.get("location")).toBe(GOOGLE_URL);
+
+      const [{ value }] = cookieStore.set.mock.calls[0] as [{ value: string }];
+
+      expect(JSON.parse(value)).toMatchObject({ intent: "link", next: null });
+    });
+
+    it("without a session goes to sign-in with /settings as next and asks nothing", async () => {
+      cookieStore.get.mockReturnValue(undefined);
+      const fetchMock = stubFetch(200, AUTHORIZATION);
+
+      const response = await start("?intent=link&next=/settings");
+
+      expect(response.headers.get("location")).toBe(
+        "/sign-in?next=%2Fsettings",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(cookieStore.set).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [404, "unavailable"],
+      [502, "unavailable"],
+      [500, "failed"],
+    ])(
+      "answers a backend %i with /settings?google=%s",
+      async (status, expected) => {
+        cookieStore.get.mockImplementation((name: string) =>
+          name === "session" ? { name, value: "token" } : undefined,
+        );
+        stubFetch(status, { message: "x" });
+
+        const response = await start("?intent=link");
+
+        expect(response.headers.get("location")).toBe(
+          `/settings?google=${expected}`,
+        );
+        expect(cookieStore.set).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("with Google off (404) goes to sign-in with google-unavailable and sets no cookie", async () => {

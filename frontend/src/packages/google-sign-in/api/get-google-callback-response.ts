@@ -2,14 +2,21 @@ import {
   ApiPath,
   AuthApiPath,
   authSessionResponseValidationSchema,
+  accountGooglePendingResponseValidationSchema,
+  AccountApiPath,
   GoogleSignInErrorCode,
   googleLinkRequiredResponseValidationSchema,
   googleSignInRequestValidationSchema,
 } from "@shared/index";
 import { cookies } from "next/headers";
-import { GoogleSignInStatus } from "../libs/constants/constants";
+import {
+  GoogleFlowIntent,
+  GoogleSettingsStatus,
+  GoogleSignInStatus,
+} from "../libs/constants/constants";
 import {
   deleteGoogleFlowCookie,
+  getSettingsStatusPath,
   getSignInStatusPath,
   type GoogleFlow,
   isSameState,
@@ -20,11 +27,15 @@ import {
 import { AppRoute } from "~/libs/enums/enums";
 import { getPathWithNext } from "~/libs/helpers/helpers";
 import { requestApiStream } from "~/libs/packages/api/api";
-import { startSession } from "~/libs/packages/session/session";
+import {
+  requestApiStreamWithSession,
+  startSession,
+} from "~/libs/packages/session/session";
 import { getForwardedClientHeaders } from "~/packages/users/api/api";
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
+const HTTP_UNAUTHORIZED = 401;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_BAD_GATEWAY = 502;
@@ -72,10 +83,114 @@ const postGoogleSignIn = async (
   }
 };
 
+// The settings' link flow (ADR-0026, decision 11): the code goes to
+// `POST /account/google/pending` with the session; the backend's `linkToken`
+// waits in `google-link` for the password step on /settings. A session that
+// ended is the page's 401 route; a backend that cannot be reached is null.
+const postGooglePending = async (
+  body: unknown,
+): Promise<BackendAnswer | { status: "unauthorized" } | null> => {
+  try {
+    const response = await requestApiStreamWithSession(
+      `${ApiPath.ACCOUNT}${AccountApiPath.GOOGLE_PENDING}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      { isUnauthorizedPassedOn: true },
+    );
+
+    if (!(response instanceof Response)) {
+      return { status: "unauthorized" };
+    }
+
+    const parsed = (await response.json().catch(() => null)) as unknown;
+
+    // The provider's refusal (`google-rejected`) is a 401 too, and is no dead
+    // session; any other 401 is.
+    if (
+      response.status === HTTP_UNAUTHORIZED &&
+      getCode(parsed) !== GoogleSignInErrorCode.GOOGLE_REJECTED
+    ) {
+      return { status: "unauthorized" };
+    }
+
+    return { status: response.status, body: parsed };
+  } catch {
+    return null;
+  }
+};
+
 const getCode = (body: unknown): unknown => {
   return typeof body === "object" && body !== null && "code" in body
     ? body.code
     : null;
+};
+
+const finishLink = async (
+  answer: BackendAnswer | { status: "unauthorized" } | null,
+): Promise<Response> => {
+  if (answer === null) {
+    return redirectTo(getSettingsStatusPath(GoogleSettingsStatus.FAILED));
+  }
+
+  if (answer.status === "unauthorized") {
+    return redirectTo(
+      getPathWithNext(AppRoute.SESSION_EXPIRED, AppRoute.SETTINGS),
+    );
+  }
+
+  const code = getCode(answer.body);
+
+  if (answer.status === HTTP_OK) {
+    const pending = accountGooglePendingResponseValidationSchema.safeParse(
+      answer.body,
+    );
+
+    if (!pending.success) {
+      return redirectTo(getSettingsStatusPath(GoogleSettingsStatus.FAILED));
+    }
+
+    setGoogleLinkCookie(await cookies(), {
+      linkToken: pending.data.linkToken,
+      email: pending.data.email,
+    });
+
+    return redirectTo(getSettingsStatusPath(GoogleSettingsStatus.CONFIRM));
+  }
+
+  if (answer.status === HTTP_CONFLICT) {
+    if (code === GoogleSignInErrorCode.ALREADY_LINKED) {
+      return redirectTo(
+        getSettingsStatusPath(GoogleSettingsStatus.ALREADY_LINKED),
+      );
+    }
+
+    if (code === GoogleSignInErrorCode.IDENTITY_TAKEN) {
+      return redirectTo(
+        getSettingsStatusPath(GoogleSettingsStatus.IDENTITY_TAKEN),
+      );
+    }
+  }
+
+  if (
+    answer.status === HTTP_UNPROCESSABLE &&
+    code === GoogleSignInErrorCode.EMAIL_UNVERIFIED
+  ) {
+    return redirectTo(
+      getSettingsStatusPath(GoogleSettingsStatus.EMAIL_UNVERIFIED),
+    );
+  }
+
+  if (
+    answer.status === HTTP_BAD_GATEWAY &&
+    code === GoogleSignInErrorCode.GOOGLE_UNAVAILABLE
+  ) {
+    return redirectTo(getSettingsStatusPath(GoogleSettingsStatus.UNAVAILABLE));
+  }
+
+  return redirectTo(getSettingsStatusPath(GoogleSettingsStatus.FAILED));
 };
 
 const finishSignIn = async (
@@ -172,23 +287,32 @@ const getGoogleCallbackResponse = async (
     return redirectTo(getSignInStatusPath(GoogleSignInStatus.FAILED, null));
   }
 
+  // The intent comes from the cookie only, never from this request.
+  const isLink = flow.intent === GoogleFlowIntent.LINK;
+  const getFailurePath = (isCancelled: boolean): string => {
+    if (isLink) {
+      return getSettingsStatusPath(
+        isCancelled
+          ? GoogleSettingsStatus.CANCELLED
+          : GoogleSettingsStatus.FAILED,
+      );
+    }
+
+    return getSignInStatusPath(
+      isCancelled ? GoogleSignInStatus.CANCELLED : GoogleSignInStatus.FAILED,
+      flow.next,
+    );
+  };
   const parameters = new URL(request.url).searchParams;
   const state = getSingleParameter(parameters, "state");
 
   if (state === null || !isSameState(state, flow.state)) {
-    return redirectTo(
-      getSignInStatusPath(GoogleSignInStatus.FAILED, flow.next),
-    );
+    return redirectTo(getFailurePath(false));
   }
 
   if (parameters.has("error")) {
     return redirectTo(
-      getSignInStatusPath(
-        getSingleParameter(parameters, "error") === ACCESS_DENIED
-          ? GoogleSignInStatus.CANCELLED
-          : GoogleSignInStatus.FAILED,
-        flow.next,
-      ),
+      getFailurePath(getSingleParameter(parameters, "error") === ACCESS_DENIED),
     );
   }
 
@@ -199,9 +323,11 @@ const getGoogleCallbackResponse = async (
   });
 
   if (!body.success) {
-    return redirectTo(
-      getSignInStatusPath(GoogleSignInStatus.FAILED, flow.next),
-    );
+    return redirectTo(getFailurePath(false));
+  }
+
+  if (isLink) {
+    return await finishLink(await postGooglePending(body.data));
   }
 
   const answer = await postGoogleSignIn(body.data);

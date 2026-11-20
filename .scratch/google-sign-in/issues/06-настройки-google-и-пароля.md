@@ -84,10 +84,14 @@ nonce }` с сеансом, кладёт `linkToken` в куку `google-link` �
 
 - [ ] Привязка Google на `/settings` — поток Google, затем пароль; отвязка — паролем; итог из
       ответа сервера.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
 - [ ] Аккаунт без пароля задаёт пароль письмом; Email, Delete account и Disconnect ведут к
       «Set a password».
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
 - [ ] Ошибки — `role="alert"`, итоги — `role="status"`, как в остальных разделах.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
 - [ ] `CLAUDE.md` описывает раздел Connected accounts и Set a password.
+  - evidence: commit pass · feat(google-sign-in): Connected accounts, Set a password and Set a password first in /settings (google-sign-in/06) · - - · c8236364e82984edb580266453eefa3b8acca536
 
 ## Проверка
 

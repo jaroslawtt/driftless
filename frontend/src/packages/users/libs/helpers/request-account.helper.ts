@@ -1,4 +1,8 @@
-import { AccountErrorCode, ApiPath } from "@shared/index";
+import {
+  AccountErrorCode,
+  ApiPath,
+  GoogleSignInErrorCode,
+} from "@shared/index";
 import { type z } from "zod";
 import { type AccountActionResult, type AccountFailure } from "../types/types";
 import { AppRoute } from "~/libs/enums/enums";
@@ -21,6 +25,12 @@ const FAILURE_BY_CODE: Partial<Record<string, AccountFailure>> = {
   [AccountErrorCode.CURRENT_SESSION]: "current-session",
   [AccountErrorCode.SAME_EMAIL]: "same-email",
   [AccountErrorCode.WRONG_PASSWORD]: "wrong-password",
+  [AccountErrorCode.PASSWORD_REQUIRED]: "password-required",
+  [AccountErrorCode.PASSWORD_ALREADY_SET]: "password-already-set",
+  [GoogleSignInErrorCode.ALREADY_LINKED]: "already-linked",
+  [GoogleSignInErrorCode.IDENTITY_TAKEN]: "identity-taken",
+  [GoogleSignInErrorCode.NOT_LINKED]: "not-linked",
+  [GoogleSignInErrorCode.LINK_EXPIRED]: "link-expired",
 };
 
 type Request<T> = {
@@ -54,12 +64,19 @@ const requestAccount = async <T>({
     const byCode =
       result.code === undefined ? undefined : FAILURE_BY_CODE[result.code];
 
+    // A coded 409 that is not listed is not the email change's uncoded one.
+    const byStatus =
+      result.statusCode === null ||
+      (result.statusCode === 409 && result.code !== undefined)
+        ? undefined
+        : FAILURE_BY_STATUS_CODE[result.statusCode];
+
     return {
       status: "error",
       reason:
         result.statusCode === null
           ? "unreachable"
-          : (byCode ?? FAILURE_BY_STATUS_CODE[result.statusCode] ?? "error"),
+          : (byCode ?? byStatus ?? "error"),
       message: result.message,
     };
   }

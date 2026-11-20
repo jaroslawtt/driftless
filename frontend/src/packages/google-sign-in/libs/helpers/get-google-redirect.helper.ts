@@ -19,4 +19,9 @@ const getSignInStatusPath = (status: string, next: unknown): string => {
   return `${path}${separator}status=${status}`;
 };
 
-export { getSignInStatusPath, redirectTo };
+// `/settings?google=…`: where the link flow of the settings page returns.
+const getSettingsStatusPath = (status: string): string => {
+  return `${AppRoute.SETTINGS}?google=${status}`;
+};
+
+export { getSettingsStatusPath, getSignInStatusPath, redirectTo };

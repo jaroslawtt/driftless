@@ -2324,8 +2324,8 @@ were. On: `GoogleButton` draws "Continue with Google" as a plain `<a>` (not a
 `Link`, which would prefetch a route handler) to `/api/auth/google/start?next=`
 (`next` only when `getSafeNextPath` accepts it) and an "or" separator before the
 form. **`GET /api/auth/google/start`** (`getGoogleStartResponse`) reads only
-`next`, through `getSafeNextPath` (any `intent` is a plain sign-in until the
-settings' "Connect Google", ticket 06), asks `POST /auth/google/authorization {}`
+`next`, through `getSafeNextPath`, and `intent`, which counts only as `link`
+("Google in the settings' interface" below; anything else is a plain sign-in), asks `POST /auth/google/authorization {}`
 with the forwarded client headers, keeps `{ state, nonce, codeVerifier, next,
 intent }` in the cookie `google-oauth` (httpOnly, SameSite=Lax because the
 callback is a top-level navigation from another site, `Path=/api/auth/google`,
@@ -2391,6 +2391,59 @@ names its cause in more detail than the person needs. Tests:
 `sign-in.test.tsx`, `sign-up.test.tsx` and `reset-password.test.tsx`
 (forgot-password), `get-access-redirect.helper.test.ts`,
 `sw/get-request-route.test.ts`. A real sign-in with Google is the owner's step.
+
+Google in the settings' interface (ADR-0026, decisions 5-9 and 11; ticket
+google-sign-in/06; `frontend/src/_pages/settings/`, `frontend/src/packages/google-sign-in/`,
+`frontend/src/packages/users/`; no migration, no backend change). **The link
+flow.** `GET /api/auth/google/start?intent=link&next=/settings`: only the value
+`link` makes a settings link (any other `intent` is a plain sign-in); with no
+`session` cookie it goes to `/sign-in?next=/settings` and asks nothing, else it
+makes the same `POST /auth/google/authorization {}` request, keeps `intent:
+"link"` and `next: null` in `google-oauth` and returns to `/settings` whatever
+`next` says (a failure of the start is `/settings?google=unavailable|failed`).
+`GET /api/auth/google/callback` reads the intent from the cookie only; for a
+link it calls `POST /account/google/pending { code, codeVerifier, nonce }` with
+the session (`requestApiStreamWithSession`, called with `isUnauthorizedPassedOn`
+since a 401 of this route is either a dead session, which goes to
+`/session-expired?next=/settings`, or the provider's `google-rejected`, which is
+`failed`), keeps `{ linkToken, email }` in the same `google-link` cookie and goes
+to `/settings?google=confirm`; the other outcomes are `?google=` `cancelled`
+(`access_denied`), `failed`, `unavailable`, `email-unverified`, `already-linked`
+and `identity-taken` (`GoogleSettingsStatus`). **The page.** `SettingsPage`
+reads `GET /account/google` (`accountGoogleGetAction`: `identity`, `hasPassword`;
+404 or a failed read is "Google off": the section is not drawn and the account
+is taken to have a password), `?google=` (only the listed values) and, for
+`confirm`, the address of the `google-link` cookie (`getGoogleLink`). The
+"Connected accounts" section (`ConnectedAccountsSection`, after Email) says
+"Google: <address>" or "Not connected". Connect Google (an account with a
+password) is a plain link into the flow; at `?google=confirm` the section asks
+for the current password and `accountGoogleLinkAction` reads the token from the
+cookie on the server and sends `POST /account/google { linkToken, password }`;
+the address shown comes only from the answer, in a polite `role="status"`
+line, then `router.refresh()`. A wrong password or 429 is a `role="alert"` with
+the password kept and the link unspent; `identity-taken`, `already-linked` and
+`link-expired` (and a missing cookie) spent it: the cookie is deleted, the
+section says so and offers Connect Google again; Cancel deletes the cookie
+(`googleLinkCancelAction`). Disconnect asks the password
+(`accountGoogleDisconnectAction`, `POST /account/google/disconnect`), shows "Not
+connected" only after the answer, says "Your other sessions were signed out." and
+reads the sessions again. `?google=failed|cancelled|unavailable|email-unverified|already-linked|identity-taken`
+is a status line. **No password.** The Password section is "Set a password"
+with one button, "Email me a link" (`accountPasswordSetupAction`, `POST
+/account/password/setup`; the server's message in a status line, 429 and the
+rest in an alert; a 409 `password-already-set` brings the ordinary change
+form). Email, Delete account and Disconnect show "Set a password first to
+change your email" / "… to delete your account" / "… to disconnect Google" with a
+link to `#password-section` (`PASSWORD_SECTION_ID`) and no fields, and so does
+a 409 `password-required` the server answers (the password was removed in another tab:
+`AccountDeletionRefusal` gained `password-required`). `requestAccount` maps the new
+codes (`password-required`, `password-already-set`, `already-linked`,
+`identity-taken`, `not-linked`, `link-expired`) before the status, and a 409 with
+a code it does not know is `error`: only an uncoded 409 is the email change's
+`email-taken`. Every form is one request at a time (`aria-disabled`, a second
+submit is ignored) and focus goes to the section's heading after a change. Tests:
+`account-settings-google.test.tsx`, `account-actions.test.ts`, the link cases of
+`get-google-start-response.test.ts` and `get-google-callback-response.test.ts`.
 
 Migration `0011_cool_warstar` adds history and reservation tables, a durable UUID
 `documents.generation`, a separate monotonic history counter, and membership

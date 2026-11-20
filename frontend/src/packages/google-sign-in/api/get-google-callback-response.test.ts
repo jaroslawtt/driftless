@@ -272,4 +272,139 @@ describe("GET /api/auth/google/callback", () => {
     expect(response.headers.get("location")).toContain("google-failed");
     expect(cookieStore.set).not.toHaveBeenCalled();
   });
+  describe("intent=link (the settings' Connect Google)", () => {
+    const LINK_FLOW = { ...FLOW, next: null, intent: "link" };
+    const withLinkFlow = (extra: Record<string, string> = {}): void => {
+      setCookies({
+        "google-oauth": JSON.stringify(LINK_FLOW),
+        session: "session-token",
+        ...extra,
+      });
+    };
+
+    it("calls pending with the session, keeps the link in google-link and goes to ?google=confirm", async () => {
+      withLinkFlow();
+      const fetchMock = stubFetch(200, {
+        linkToken: LINK_TOKEN,
+        email: "ada@gmail.example",
+      });
+
+      const response = await callback("?code=the-code&state=state-value");
+
+      expect(response.headers.get("location")).toBe("/settings?google=confirm");
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("/account/google/pending"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            code: "the-code",
+            codeVerifier: VERIFIER,
+            nonce: "nonce-value",
+          }),
+        }),
+      );
+      expect(
+        new Headers(
+          (fetchMock.mock.calls[0] as [string, RequestInit])[1].headers,
+        ).get("authorization"),
+      ).toBe("Bearer session-token");
+      expect(cookieStore.set).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          name: "google-link",
+          value: JSON.stringify({
+            linkToken: LINK_TOKEN,
+            email: "ada@gmail.example",
+          }),
+          httpOnly: true,
+          path: "/",
+        }),
+      );
+      expectFlowCookieDeleted();
+    });
+
+    it("uses the intent of the cookie only: a link flow never makes a session", async () => {
+      withLinkFlow();
+      stubFetch(200, SESSION_BODY);
+
+      const response = await callback(
+        "?code=c&state=state-value&intent=sign-in",
+      );
+
+      expect(response.headers.get("location")).toBe("/settings?google=failed");
+      expect(cookieStore.set).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: "session" }),
+      );
+    });
+
+    it("access_denied is ?google=cancelled and calls nothing", async () => {
+      withLinkFlow();
+      const fetchMock = stubFetch(200, {});
+
+      const response = await callback("?error=access_denied&state=state-value");
+
+      expect(response.headers.get("location")).toBe(
+        "/settings?google=cancelled",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("another error or a wrong state is ?google=failed", async () => {
+      withLinkFlow();
+      stubFetch(200, {});
+
+      expect(
+        (await callback("?error=server_error&state=state-value")).headers.get(
+          "location",
+        ),
+      ).toBe("/settings?google=failed");
+
+      withLinkFlow();
+
+      expect(
+        (await callback("?code=c&state=other")).headers.get("location"),
+      ).toBe("/settings?google=failed");
+    });
+
+    it.each([
+      [409, { code: "already-linked" }, "already-linked"],
+      [409, { code: "identity-taken" }, "identity-taken"],
+      [422, { code: "email-unverified" }, "email-unverified"],
+      [502, { code: "google-unavailable" }, "unavailable"],
+      [401, { code: "google-rejected" }, "failed"],
+      [429, { message: "slow" }, "failed"],
+    ])("a %i %j is ?google=%s", async (status, body, expected) => {
+      withLinkFlow();
+      stubFetch(status, body);
+
+      const response = await callback("?code=c&state=state-value");
+
+      expect(response.headers.get("location")).toBe(
+        `/settings?google=${expected}`,
+      );
+      expect(cookieStore.set).not.toHaveBeenCalled();
+    });
+
+    it("a 401 (the session ended) goes to /session-expired with /settings as next", async () => {
+      withLinkFlow();
+      stubFetch(401, { message: "Authentication required" });
+
+      const response = await callback("?code=c&state=state-value");
+
+      expect(response.headers.get("location")).toBe(
+        "/session-expired?next=%2Fsettings",
+      );
+    });
+
+    it("no session cookie is the same", async () => {
+      setCookies({ "google-oauth": JSON.stringify(LINK_FLOW) });
+      const fetchMock = stubFetch(200, {});
+
+      const response = await callback("?code=c&state=state-value");
+
+      expect(response.headers.get("location")).toBe(
+        "/session-expired?next=%2Fsettings",
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
 });

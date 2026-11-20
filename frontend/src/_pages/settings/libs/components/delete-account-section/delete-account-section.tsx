@@ -7,6 +7,7 @@ import {
 import { useRouter } from "next/navigation";
 import { type FC, type FormEvent, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PASSWORD_SECTION_ID } from "../../constants/constants";
 import { eraseDeletedAccountData } from "../../helpers/helpers";
 import {
   ExportDocumentsDialog,
@@ -48,6 +49,9 @@ import {
 
 // The local copies' count waits at most this long (as Sign out's).
 const LOCAL_COPIES_COUNT_TIMEOUT = 1500;
+
+const SET_PASSWORD_FIRST_MESSAGE =
+  "Set a password first to delete your account";
 
 const SIGNED_OUT_PATH = `${AppRoute.SIGN_IN}?status=account-deleted`;
 
@@ -95,6 +99,9 @@ const getRefusalMessage = (reason: AccountDeletionRefusal): string => {
     case "invalid": {
       return GENERIC_ERROR_MESSAGE;
     }
+    case "password-required": {
+      return SET_PASSWORD_FIRST_MESSAGE;
+    }
     default: {
       const exhaustive: never = reason;
 
@@ -117,6 +124,10 @@ type Properties = {
   // The account the page was drawn for: its email is the confirmation, and
   // its data is what this browser erases after the deletion.
   email: string;
+  // False for an account made through Google that has no password yet: the
+  // deletion needs one (ADR-0026, decision 5), so the section points to
+  // "Set a password" instead of offering the dialog.
+  hasPassword?: boolean;
   userId: string;
 };
 
@@ -131,12 +142,19 @@ type Properties = {
 // then the page leaves for /sign-in with a message. One request at a time;
 // while one is out, or the browser is being erased, the dialog does not
 // close. Answers that come back after the dialog closed change nothing.
-const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
+const DeleteAccountSection: FC<Properties> = ({
+  email,
+  hasPassword = true,
+  userId,
+}) => {
   const router = useRouter();
   const headingId = useId();
   const passwordId = useId();
   const emailId = useId();
   const [isOpen, setIsOpen] = useState(false);
+  // Also set when the server answers 409 `password-required` (the password
+  // was removed in another tab).
+  const [isPasswordMissing, setIsPasswordMissing] = useState(!hasPassword);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [summary, setSummary] = useState<Summary>({ status: "loading" });
   const [localCount, setLocalCount] = useState<LocalCount>("loading");
@@ -267,6 +285,14 @@ const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
       }
       case "refused": {
         setPhase("idle");
+
+        if (result.reason === "password-required") {
+          setIsPasswordMissing(true);
+          setIsOpen(false);
+
+          return;
+        }
+
         setRefusal(getRefusalMessage(result.reason));
 
         if (result.reason === "wrong-password") {
@@ -374,158 +400,172 @@ const DeleteAccountSection: FC<Properties> = ({ email, userId }) => {
           can&apos;t be undone.
         </p>
       </div>
-      <AlertDialog open={isOpen} onOpenChange={onOpenChange}>
-        <AlertDialogTrigger asChild>
-          <Button type="button" variant="destructive" className="w-fit">
-            Delete account…
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent
-          onEscapeKeyDown={(event) => {
-            if (isBusyRef.current) {
-              event.preventDefault();
-            }
-          }}
-        >
-          <form noValidate aria-busy={isPending} onSubmit={onSubmit}>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete your account?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Everything below is deleted for good, for you and for everyone
-                you share with.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <div className="mt-4 flex flex-col gap-4 text-sm">
-              {summary.status === "loading" && (
-                <p role="status">Checking what will be deleted…</p>
-              )}
-              {summary.status === "error" && (
-                <div className="flex items-center gap-3">
-                  <p>Couldn&apos;t load what will be deleted.</p>
+      {isPasswordMissing ? (
+        <p role="status" className="text-sm">
+          {SET_PASSWORD_FIRST_MESSAGE}.{" "}
+          <a
+            href={`#${PASSWORD_SECTION_ID}`}
+            className="underline underline-offset-4"
+          >
+            Go to Password
+          </a>
+        </p>
+      ) : (
+        <AlertDialog open={isOpen} onOpenChange={onOpenChange}>
+          <AlertDialogTrigger asChild>
+            <Button type="button" variant="destructive" className="w-fit">
+              Delete account…
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent
+            onEscapeKeyDown={(event) => {
+              if (isBusyRef.current) {
+                event.preventDefault();
+              }
+            }}
+          >
+            <form noValidate aria-busy={isPending} onSubmit={onSubmit}>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Everything below is deleted for good, for you and for everyone
+                  you share with.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <div className="mt-4 flex flex-col gap-4 text-sm">
+                {summary.status === "loading" && (
+                  <p role="status">Checking what will be deleted…</p>
+                )}
+                {summary.status === "error" && (
+                  <div className="flex items-center gap-3">
+                    <p>Couldn&apos;t load what will be deleted.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        void loadSummary(epochRef.current);
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                )}
+                {summary.status === "loaded" && (
+                  <ul className="flex list-disc flex-col gap-1 pl-5">
+                    <li>
+                      {`Documents: ${String(summary.data.documents)}, ${String(summary.data.sharedDocuments)} of them shared`}
+                    </li>
+                    <li>
+                      {`People who lose access: ${String(summary.data.people)}`}
+                    </li>
+                    <li>{`Spaces: ${String(summary.data.spaces)}`}</li>
+                    <li>{getLocalCountLine(localCount)}</li>
+                  </ul>
+                )}
+                <p>
                   <Button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    variant="link"
+                    className="h-auto p-0 text-sm underline underline-offset-4"
                     onClick={() => {
-                      void loadSummary(epochRef.current);
+                      setIsExportOpen(true);
                     }}
                   >
-                    Try again
+                    Download your documents first
                   </Button>
-                </div>
-              )}
-              {summary.status === "loaded" && (
-                <ul className="flex list-disc flex-col gap-1 pl-5">
-                  <li>
-                    {`Documents: ${String(summary.data.documents)}, ${String(summary.data.sharedDocuments)} of them shared`}
-                  </li>
-                  <li>
-                    {`People who lose access: ${String(summary.data.people)}`}
-                  </li>
-                  <li>{`Spaces: ${String(summary.data.spaces)}`}</li>
-                  <li>{getLocalCountLine(localCount)}</li>
-                </ul>
-              )}
-              <p>
-                <Button
+                </p>
+                <FieldGroup className="gap-4">
+                  <Field data-invalid={fieldErrors.password !== undefined}>
+                    <FieldLabel htmlFor={passwordId}>Password</FieldLabel>
+                    <PasswordInput
+                      ref={passwordRef}
+                      id={passwordId}
+                      autoComplete="current-password"
+                      value={password}
+                      readOnly={isPending}
+                      aria-invalid={fieldErrors.password !== undefined}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                      }}
+                    />
+                    {fieldErrors.password !== undefined && (
+                      <FieldError>{fieldErrors.password}</FieldError>
+                    )}
+                  </Field>
+                  <Field data-invalid={fieldErrors.email !== undefined}>
+                    <FieldLabel htmlFor={emailId}>Your email</FieldLabel>
+                    <Input
+                      ref={emailRef}
+                      id={emailId}
+                      type="email"
+                      autoComplete="off"
+                      value={typedEmail}
+                      readOnly={isPending}
+                      aria-invalid={fieldErrors.email !== undefined}
+                      onChange={(event) => {
+                        setTypedEmail(event.target.value);
+                      }}
+                    />
+                    <FieldDescription>
+                      Type {email} to confirm.
+                    </FieldDescription>
+                    {fieldErrors.email !== undefined && (
+                      <FieldError>{fieldErrors.email}</FieldError>
+                    )}
+                  </Field>
+                </FieldGroup>
+                <p role="alert" className="text-destructive empty:hidden">
+                  {refusal}
+                </p>
+                <p role="status" className="empty:hidden">
+                  {notice}
+                </p>
+              </div>
+              <AlertDialogFooter className="mt-6">
+                <AlertDialogCancel
                   type="button"
-                  variant="link"
-                  className="h-auto p-0 text-sm underline underline-offset-4"
-                  onClick={() => {
-                    setIsExportOpen(true);
+                  aria-disabled={isPending}
+                  onClick={(event) => {
+                    if (isBusyRef.current) {
+                      event.preventDefault();
+                    }
                   }}
                 >
-                  Download your documents first
-                </Button>
-              </p>
-              <FieldGroup className="gap-4">
-                <Field data-invalid={fieldErrors.password !== undefined}>
-                  <FieldLabel htmlFor={passwordId}>Password</FieldLabel>
-                  <PasswordInput
-                    ref={passwordRef}
-                    id={passwordId}
-                    autoComplete="current-password"
-                    value={password}
-                    readOnly={isPending}
-                    aria-invalid={fieldErrors.password !== undefined}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                    }}
-                  />
-                  {fieldErrors.password !== undefined && (
-                    <FieldError>{fieldErrors.password}</FieldError>
-                  )}
-                </Field>
-                <Field data-invalid={fieldErrors.email !== undefined}>
-                  <FieldLabel htmlFor={emailId}>Your email</FieldLabel>
-                  <Input
-                    ref={emailRef}
-                    id={emailId}
-                    type="email"
-                    autoComplete="off"
-                    value={typedEmail}
-                    readOnly={isPending}
-                    aria-invalid={fieldErrors.email !== undefined}
-                    onChange={(event) => {
-                      setTypedEmail(event.target.value);
-                    }}
-                  />
-                  <FieldDescription>Type {email} to confirm.</FieldDescription>
-                  {fieldErrors.email !== undefined && (
-                    <FieldError>{fieldErrors.email}</FieldError>
-                  )}
-                </Field>
-              </FieldGroup>
-              <p role="alert" className="text-destructive empty:hidden">
-                {refusal}
-              </p>
-              <p role="status" className="empty:hidden">
-                {notice}
-              </p>
-            </div>
-            <AlertDialogFooter className="mt-6">
-              <AlertDialogCancel
-                type="button"
-                aria-disabled={isPending}
-                onClick={(event) => {
-                  if (isBusyRef.current) {
-                    event.preventDefault();
-                  }
-                }}
-              >
-                Cancel
-              </AlertDialogCancel>
-              {phase === "unknown" ? (
-                <Button type="button" onClick={onCheckAgain}>
-                  Check again
-                </Button>
-              ) : (
-                <Button
-                  type="submit"
-                  variant="destructive"
-                  aria-disabled={!canDelete}
-                  aria-busy={isPending}
-                >
-                  {isPending ? (
-                    <>
-                      <Spinner />
-                      Deleting…
-                    </>
-                  ) : (
-                    "Delete account"
-                  )}
-                </Button>
-              )}
-            </AlertDialogFooter>
-          </form>
-          <ExportDocumentsDialog
-            isOpen={isExportOpen}
-            onOpenChange={setIsExportOpen}
-            description="All the documents you own, in any state, as one .zip. Deleting the account doesn't wait for it."
-            request={{ scope: "account" }}
-          />
-        </AlertDialogContent>
-      </AlertDialog>
+                  Cancel
+                </AlertDialogCancel>
+                {phase === "unknown" ? (
+                  <Button type="button" onClick={onCheckAgain}>
+                    Check again
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    variant="destructive"
+                    aria-disabled={!canDelete}
+                    aria-busy={isPending}
+                  >
+                    {isPending ? (
+                      <>
+                        <Spinner />
+                        Deleting…
+                      </>
+                    ) : (
+                      "Delete account"
+                    )}
+                  </Button>
+                )}
+              </AlertDialogFooter>
+            </form>
+            <ExportDocumentsDialog
+              isOpen={isExportOpen}
+              onOpenChange={setIsExportOpen}
+              description="All the documents you own, in any state, as one .zip. Deleting the account doesn't wait for it."
+              request={{ scope: "account" }}
+            />
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </section>
   );
 };

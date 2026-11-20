@@ -22,6 +22,11 @@ import {
 
 const refresh = vi.fn();
 
+vi.mock("~/packages/google-sign-in/google-sign-in", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  googleLinkCancelAction: vi.fn(),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
@@ -33,7 +38,11 @@ vi.mock("~/packages/users/users", () => ({
   accountDeletionStatusAction: vi.fn(),
   accountDeletionSummaryAction: vi.fn(),
   accountEmailChangeAction: vi.fn(),
+  accountGoogleDisconnectAction: vi.fn(),
+  accountGoogleGetAction: vi.fn(),
+  accountGoogleLinkAction: vi.fn(),
   accountPasswordChangeAction: vi.fn(),
+  accountPasswordSetupAction: vi.fn(),
   accountProfileUpdateAction: vi.fn(),
   accountSessionRevokeAction: vi.fn(),
   accountSessionsListAction: vi.fn(),
@@ -120,6 +129,8 @@ const renderSettings = (sessions: SessionsList = loaded([CURRENT])) => {
       avatarVersion={null}
       email={ACCOUNT.email}
       fullName={ACCOUNT.fullName}
+      google={{ status: "off" }}
+      googleReturn={{ pendingEmail: null, status: null }}
       initialSessions={sessions}
       userId={ACCOUNT.id}
     />,
@@ -455,6 +466,8 @@ describe("Profile", () => {
         avatarVersion={4}
         email={ACCOUNT.email}
         fullName={ACCOUNT.fullName}
+        google={{ status: "off" }}
+        googleReturn={{ pendingEmail: null, status: null }}
         initialSessions={loaded([CURRENT])}
         userId={ACCOUNT.id}
       />,

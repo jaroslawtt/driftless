@@ -43,6 +43,12 @@ const getRefusalMessage = (reason: AccountFailure): string => {
     case "unreachable": {
       return "Couldn't reach the server. Check your connection and try again.";
     }
+    case "already-linked":
+    case "identity-taken":
+    case "link-expired":
+    case "not-linked":
+    case "password-already-set":
+    case "password-required":
     case "current-session":
     case "email-taken":
     case "error":

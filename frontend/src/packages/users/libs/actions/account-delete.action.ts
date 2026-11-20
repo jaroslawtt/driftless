@@ -21,6 +21,7 @@ import {
   requestApiWithSessionOrUnauthorized,
 } from "~/libs/packages/session/session";
 
+const HTTP_CONFLICT = 409;
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONTENT_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE_ENTITY = 422;
@@ -44,6 +45,13 @@ const getRefusal = ({
 }): AccountDeletionRefusal | null => {
   if (statusCode === HTTP_FORBIDDEN) {
     return code === AccountErrorCode.WRONG_PASSWORD ? "wrong-password" : null;
+  }
+
+  // An account with no password (ADR-0026, decision 5): nothing was written.
+  if (statusCode === HTTP_CONFLICT) {
+    return code === AccountErrorCode.PASSWORD_REQUIRED
+      ? "password-required"
+      : null;
   }
 
   if (statusCode === HTTP_UNPROCESSABLE_ENTITY) {
