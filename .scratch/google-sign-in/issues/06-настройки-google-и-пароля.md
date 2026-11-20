@@ -1,7 +1,8 @@
 # 06 — /settings: Connected accounts, Set a password, «Set a password first» (frontend)
 
 Type: task
-Status: open
+Status: done 2026-11-20T12:35Z
+PR: #248
 Blocked by: 04, 05
 Source: ../spec.md (решение 4; разделы «Аккаунт без пароля», «/settings: Connected accounts», «Поток входа» (шаг 2, `intent: "link"`)); принятый ADR тикета 01
 
@@ -85,13 +86,17 @@ nonce }` с сеансом, кладёт `linkToken` в куку `google-link` �
 - [ ] Привязка Google на `/settings` — поток Google, затем пароль; отвязка — паролем; итог из
       ответа сервера.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
+  - evidence: review pass · PR #248 · - - · 6336f0c473a5fc8c6f4c3577feacf6ab3d8f4fcf
 - [ ] Аккаунт без пароля задаёт пароль письмом; Email, Delete account и Disconnect ведут к
       «Set a password».
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
+  - evidence: review pass · PR #248 · - - · 6336f0c473a5fc8c6f4c3577feacf6ab3d8f4fcf
 - [ ] Ошибки — `role="alert"`, итоги — `role="status"`, как в остальных разделах.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c8236364e82984edb580266453eefa3b8acca536
+  - evidence: review pass · PR #248 · - - · 6336f0c473a5fc8c6f4c3577feacf6ab3d8f4fcf
 - [ ] `CLAUDE.md` описывает раздел Connected accounts и Set a password.
   - evidence: commit pass · feat(google-sign-in): Connected accounts, Set a password and Set a password first in /settings (google-sign-in/06) · - - · c8236364e82984edb580266453eefa3b8acca536
+  - evidence: review pass · PR #248 · - - · 6336f0c473a5fc8c6f4c3577feacf6ab3d8f4fcf
 
 ## Проверка
 
@@ -104,3 +109,45 @@ nonce }` с сеансом, кладёт `linkToken` в куку `google-link` �
 - Аватар из Google (`picture`; спека, «Вне эпика»).
 - Повторная аутентификация через Google перед опасными действиями (спека, «Вне эпика»).
 - Сквозная проверка в браузере (тикет 07).
+
+## Результат
+
+Сделано во frontend, без изменений backend и без миграции (PR #248). На `/settings` после Email — раздел
+Connected accounts: «Google» и адрес привязки или «Not connected». «Connect Google» ведёт в
+`/api/auth/google/start?intent=link&next=/settings`; `start` с `intent=link` без сеанса ведёт на
+`/sign-in?next=/settings`, намерение хранится только в куке `google-oauth`, и `callback` при `intent: "link"`
+зовёт `POST /account/google/pending` с сеансом, кладёт `{ linkToken, email }` в куку `google-link` и ведёт на
+`/settings?google=confirm`, где раздел просит пароль (`POST /account/google`). Отвязка — паролем, после неё
+сообщение о завершённых сеансах и новое чтение списка сеансов. Аккаунт без пароля получает «Set a password» с
+«Email me a link» (`POST /account/password/setup`), а Email, Delete account и Disconnect — строку «Set a
+password first…» со ссылкой на раздел Password; тот же текст при 409 `password-required` от сервера. Статусы
+возврата `?google=` — все семь по ADR-0026.
+
+Отступления от текста тикета (решено без владельца, подтвердить): `requestApiStreamWithSession` получил
+необязательный аргумент, оставляющий тело 401: на `POST /account/google/pending` backend отвечает 401 и на
+мёртвый сеанс, и на `google-rejected`, и только первый ведёт на `/session-expired`. `requestAccount` теперь
+считает `email-taken` только 409 без кода; 409 с неизвестным кодом — общая ошибка.
+
+Ревью: раунд 1 — REJECTED за отсутствие теста ветки 409 `password-required` в действии удаления аккаунта
+(PR #248, комментарий 7039321154); доработка добавила два теста, каждый краснеет на своём мутанте; раунд 2 —
+VERIFIED (комментарий 7039675279). Проверяющий прошёл раздел вживую на своих портах с поддельным провайдером
+и снял экраны: пароль без Google, `?google=failed`, подтверждение паролем, неверный пароль, привязанный
+аккаунт, отвязка, аккаунт без пароля.
+
+На рассмотрение (не исправлялось):
+
+- [low] `frontend/src/_pages/settings/settings.tsx:42-49`: любой сбой `GET /account/google` (5xx, таймаут,
+  ответ не по схеме) читается как «Google выключен» и «пароль есть»; правильнее считать выключенным только 404.
+  Аккаунт без пароля до перезагрузки увидит формы Email и Delete account.
+
+Замечено:
+
+- [low] `connected-accounts-section.tsx`, `onLink`: при 409 `password-required` кука `google-link` не
+  удаляется (привязка не потрачена, вреда нет); `?google=confirm` остаётся в адресе после привязки и
+  отвязки (ни на что не влияет).
+- Первый прогон gate fast доработки упал на гоночном backend-тесте пространств («a move and a member's join
+  in parallel…», общая `driftless_test`), второй прошёл без изменений кода: нестабильный тест, к этому
+  тикету не относится.
+
+Что не проверено: вход и привязка настоящим Google; отправка письма «Email me a link» из интерфейса;
+снимки статусов `already-linked`, `identity-taken`, `unavailable`. Сквозной прогон в браузере — тикет 07.
