@@ -153,3 +153,22 @@ No backend route, schema or migration: the routes are ticket 04's. No Google ava
 3. Why is a 401 of the pending call not always a dead session?
    - Answer: `google-rejected` is also a 401 on that route and must show a Google failure, not bounce through `/session-expired`.
    - Lines: `frontend/src/packages/google-sign-in/api/get-google-callback-response.ts:114`
+
+## 9. What review found and what remains
+
+> REJECTED: [med] the deletion action's new 409 `password-required` branch has no test (`frontend/src/packages/users/libs/actions/account-delete.action.ts:50-55`, nothing in `account-delete.action.test.ts`): a test where `POST /account/delete` answers 409 `{ code: "password-required" }` must expect `refused` / `password-required` with no `/auth/me` re-check, and an uncoded 409 must stay `unknown`. A gap in a test guarding a destructive action blocks the merge.
+> Consider: [low] `frontend/src/_pages/settings/settings.tsx:42-49` — any failed `GET /account/google` (a 5xx, a timeout, a malformed answer) reads as "Google off" and "has a password"; only a 404 means off. A no-password account then sees the Email and Delete forms until a reload.
+> Noted: [low] `connected-accounts-section.tsx` `onLink` — on 409 `password-required` the `google-link` cookie is not deleted (nothing was spent, harmless); `?google=confirm` stays in the URL after connecting or disconnecting (inert).
+> VERIFIED (round 2): the two new tests in `account-delete.action.test.ts:122-162` cover the 409 `password-required` branch (no `/auth/me` re-check) and an uncoded 409 (still unknown); each turns red on its mutant; gate fast EXIT=0.
+> Could not verify: "Email me a link" sending the mail from the UI; the Go to Password anchor scrolling; a real Google flow; screenshots of the `already-linked`, `identity-taken` and `unavailable` statuses.
+
+Code: `frontend/src/packages/users/libs/actions/account-delete.action.ts:50-55` · key lines: 51
+
+```ts
+  // An account with no password (ADR-0026, decision 5): nothing was written.
+  if (statusCode === HTTP_CONFLICT) {
+    return code === AccountErrorCode.PASSWORD_REQUIRED
+      ? "password-required"
+      : null;
+  }
+```
