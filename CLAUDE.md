@@ -511,6 +511,76 @@ your documents first", nothing deleted), and the route `GET
 /api/documents/<id>/export` answering 403 to `Sec-Fetch-Site: cross-site` and
 `same-site`, 204 to `same-origin` and 401 without a session.
 
+Verification of google-sign-in (ticket google-sign-in/07; ADR-0026).
+`google-sign-in-process.test.ts` (in `backend/src/packages/google-sign-in/`)
+starts two separate backend processes on `driftless_test` (an
+`ATTACHMENTS_DIR` of their own, `NODE_ENV=development` so the mailer is the
+SMTP one, output captured) under advisory locks 5005004, 5005003 and 5005002,
+in that order, let go when each first answers: one with `GOOGLE_*` pointing at
+the fake OpenID provider (`createFakeOidcProvider()`, started in the test's own
+process on 127.0.0.1), one with none. **It needs Mailpit** (`docker compose up
+-d`; `MAILPIT_URL` overrides `http://127.0.0.1:8025`), read through its HTTP
+API for the run's own recipients (`google-sign-in-process-<run>-`) only. The
+calls are those of the frontend's route handlers: `POST /auth/google/authorization`,
+the provider's `authorize(url)`, then `POST /auth/google` (and, for the
+settings, `POST /account/google/pending`), driven with HTTP and y-websocket
+clients (closes 4401). It covers: with no `GOOGLE_*` `GET /auth/google` is
+`{ enabled: false }` and every other Google route 404; a new address 201 with
+no password (`hasPassword` false, the identity row, password sign-in the 401
+of an unknown address), and the same `sub` 200 into the same account after the
+account's address was changed; a bad nonce, `aud`, issuer, signature, key,
+`alg` (none and HS256), expiry, a missing nonce, a client nonce or PKCE
+verifier that is not the token's, `email_verified: false` (422) and a failing
+provider (502), each with no session, no user and no identity; a taken
+address as 409 `link-required` with nothing written, the link's wrong password
+the 401 body of sign-in, the right one a session and the `google-linked` mail
+with the masked address, the link spent (404 `link-expired`), "Forgot
+password?" the ordinary reset mail, and the three 409s of the link
+(`already-linked`, `account-changed`, `identity-taken`) with nothing written;
+an account with no password refusing the email change, the deletion, the
+password change and the disconnect with 409 `password-required`, writing
+nothing, and "Set a password" by mail (the link from Mailpit sets it, ends the
+session and closes its connection with 4401, works once, a second request is
+409 `password-already-set`); the link in the settings (pending, wrong
+password 403, then the password) and the disconnect (wrong password 403, then
+204: the other session's connection closed with 4401, the current one alive,
+`google-linked` and `google-unlinked` mails, a second disconnect 409
+`not-linked`); the deletion of the account removing its identity; and the
+limiters: 429 with `Retry-After` on `authorization` (60 a minute per address),
+`POST /auth/google` and `link` (the shared sign-in address bucket of 20) and on
+`/account/google/pending` (the profile bucket) and `link` / `disconnect` (the
+shared password bucket). At the end every mail of the run is checked (one
+recipient, the account's own address, no Cc or Bcc, no Google name, subject,
+address or code) and so is everything the two processes printed (no code,
+token, `sub`, address or name; the captured output holds the
+`id-token-rejected` event, so the capture works). `pnpm e2e:google-sign-in`
+(Playwright, `e2e/google-sign-in/`, not part of `pnpm test`, the gate or CI;
+ports 3100/3101 as `e2e:history` (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`),
+the fake provider as its own process on 3102 (`E2E_GOOGLE_PORT`, the script of
+`pnpm --filter @driftless/backend google:fake-provider`), the backend's mail
+to Mailpit, users `e2e-google-sign-in-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-google-sign-in-database.ts`; screenshots in
+`e2e/google-sign-in/results/`) runs six tests in order: "Continue with Google"
+on `/sign-up` after another user signed in with the form (documents open,
+`meta.lastUser` of `driftless-local-copies` and the session marker of
+`driftless-offline` name the new user, the account has no password) and the same
+Google signing in again to the same account; an address that has a password
+(the link screen names it, Cancel deletes the `google-link` cookie, a wrong
+password is an alert, the right one signs in, the `google-linked` mail); the
+provider's `access_denied` (`google-cancelled`) and a tampered `state` on the
+callback (`google-failed`, no session); `/settings` of an account with no
+password ("Set a password first" in Email and Delete account, "Email me a
+link", the mail's link opened in a browser with nobody signed in, the new
+password signing in, the first session ended); `/settings` of an account with a
+password (Connect Google through the flow and the password, "Google: <address>",
+Disconnect by the password, "Not connected", the other session's token 401);
+and the mails of the run (one recipient each, no Google name, address or
+`sub`). Google off in the browser (no buttons) is not run: it needs a second
+frontend and backend, and the process test holds the backend's side. Known
+limit found there: a signed-in browser that opens a "Set a password" link and
+confirms it goes to `/sign-in` with no `status` line, since its own session was
+ended by the confirmation and the proxy redirects it on first.
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -3591,6 +3661,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:notifications`                                       | Owner and viewer bell run (Playwright)       |
 | `pnpm e2e:attachments`                                         | Owner and viewer files run (Playwright)      |
 | `pnpm e2e:account`                                             | Reset, rename, photo, deletion (Playwright)  |
+| `pnpm e2e:google-sign-in`                                      | Google sign-in, link, settings (Playwright)  |
 | `pnpm e2e:export-import`                                       | Export, print, import, limits (Playwright)   |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
