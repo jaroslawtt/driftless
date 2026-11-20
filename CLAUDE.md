@@ -581,6 +581,46 @@ limit found there: a signed-in browser that opens a "Set a password" link and
 confirms it goes to `/sign-in` with no `status` line, since its own session was
 ended by the confirmation and the proxy redirects it on first.
 
+Comparing two versions of a document (ADR-0027; ticket version-diff/02;
+`shared/src/packages/documents/libs/helpers/diff-document-content/`; no UI yet,
+the markup, the panel and the two new entries are tickets 03 and 04).
+`diffDocumentContent(before, after, { limits? })` is pure TypeScript with no DOM
+and no dependency (an own Myers O(ND), not jsdiff), exported from `@shared/index`
+beside `contentToMarkdown`. It takes two validated `DocumentContent`s and answers
+`DocumentDiff`: `blocks` (`equal`, `insert`, `delete`, or `modify` with `before`,
+`after`, `formatting` and a `body` of `text`, `children`, `lines`, `atom` or
+`replaced`), `summary` (`insertions`, `deletions`, `formatting`) and `limited`.
+Text of the later side is the `equal` and `insert` parts, text of the earlier one
+the `equal` and `delete` parts. **Levels**: top-level blocks by Myers over the
+canonical JSON of each node (interned to integers, so equality is exact, not a
+hash); the blocks between two equal anchors are a window, paired by a second Myers
+over the node's type (an image or a file also by `attachmentId`; the heading
+level, alignment, code language and every other attribute never stop a pair, their
+change is `formatting: true`); containers (quote, callout, lists, items, table,
+rows, cells) recurse over their children, a `tableHeader` is never paired with a
+`tableCell`; a paragraph or heading is tokens (word, digits, whitespace, one other
+code point, `hardBreak` as `"\n"`) joined across grapheme boundaries
+(`Intl.Segmenter`, run only on text that has a joining character), marks compared
+as a signature, so bold or a new link `href` is `formatting`, never marked text;
+a code block is lines (a changed line is a deletion and an insertion). A moved
+block is a deletion and an insertion; repeated equal blocks take whatever shortest
+alignment Myers finds (`["", "x", ""]` to `["x", ""]` deletes the first
+empty block, held by a test). An exhaustive `switch` with a `never` default over
+all 20 node types (`getNodeShape`) and all 7 marks (`getMarksSignature`) makes a
+new node or mark without a branch a `tsc` error. **Limits**
+(`DOCUMENT_DIFF_LIMITS`, overridable through `limits`, deterministic by content):
+`blockMaxD` 5000 (edit distance of one block sequence or window), `wordMaxD` 3000
+(one block's tokens or code lines), `wordBudget` 20 000 000 (sum of D² of all token
+and line runs; a run that gave up counts its D²), and a lower bound (`n + m - 2 ×
+shared`) that skips Myers when it is already over the limit. Past a word limit the
+block is `{ type: "replaced" }`; past `blockMaxD` the common start and end stay
+`equal` and the rest is paired by position within a type; both set `limited`. Cost,
+`pnpm --filter @driftless/backend bench:document-diff` (no database; the generator
+of `bench:document-history` and a mixed document of the same size, ADR-0027's
+scenarios; figures in the ticket's result): on a 955 KB document a one-word edit
+and 10 % of the blocks take about 15-45 ms (median), a rewrite of nearly everything or the work
+limit reached about 55-135 ms, the worst p95 160 ms (Bun and Node, a laptop).
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -3654,6 +3694,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:spaces`                | Space join, move and room-write cost         |
 | `pnpm --filter @driftless/backend bench:notifications`         | Unread-count and list cost at 500 rows       |
 | `pnpm --filter @driftless/backend bench:document-export`       | Account export of 2000 documents, room write |
+`pnpm --filter @driftless/backend bench:document-diff` (no database; the generator
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |

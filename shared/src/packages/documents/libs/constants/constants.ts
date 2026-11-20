@@ -15,3 +15,7 @@ export {
   TEXT_ALIGNMENTS,
   type TextAlignment,
 } from "./text-alignments.constant";
+export {
+  DOCUMENT_DIFF_LIMITS,
+  type DocumentDiffLimits,
+} from "./document-diff-limits.constant";
