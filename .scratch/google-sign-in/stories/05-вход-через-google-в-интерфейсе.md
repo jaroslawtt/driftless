@@ -192,3 +192,15 @@ Code: `frontend/src/packages/google-sign-in/libs/actions/google-link.action.ts:1
 3. Which answers of the link endpoint leave the screen as it is, and which send the person away?
    - Answer: wrong password, 422, 429 and an unreachable backend stay; a 404 and any 409 spent the link and clear the cookie.
    - Lines: `frontend/src/packages/google-sign-in/libs/actions/google-link.action.ts:114`
+
+## 9. What review found and what remains
+
+> VERIFIED
+> Noted: GitGuardian flags the test literal "wrong-one" (frontend/src/_pages/(auth)/link-google/link-google.test.tsx:115), a wrong password typed in a UI test against a mocked action; a false positive, not a secret.
+> Could not verify: a real Google sign-in (fake provider only); IndexedDB writes of lastUser and the session marker in a browser (unit tests cover them); Secure outside development; the Google-off sign-in page in a browser (unit tests cover it).
+
+Code: `frontend/src/_pages/(auth)/link-google/link-google.test.tsx:115-115` · key lines: 115
+
+```tsx
+    typePassword("wrong-one");
+```
