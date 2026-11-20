@@ -1,15 +1,8 @@
 "use client";
-import {
-  type DocumentVersionDetailResponseDto,
-  type DocumentVersionMetadataDto,
-} from "@shared/index";
+import { type DocumentVersionDetailResponseDto } from "@shared/index";
 import { type FC, useMemo, useRef, useState } from "react";
 import { DIFF_EXTENSIONS } from "../../extensions/extensions";
 import { getDocumentExtensions } from "../../extensions/get-document-extensions";
-import {
-  formatDocumentVersionDate,
-  getDocumentVersionTitle,
-} from "../../helpers/helpers";
 import { useDocumentVersionDiff } from "../../hooks/hooks";
 import { StaticDocumentContent } from "../static-document-content/static-document-content";
 import { Button, Spinner } from "~/libs/components/ui/ui";
@@ -19,7 +12,11 @@ type ComparedVersion = {
     DocumentVersionDetailResponseDto,
     { compatible: true }
   >["content"];
-  version: DocumentVersionMetadataDto;
+  // The line that names it above the document: "Before review · 3 Nov", or
+  // "Current document, as of …".
+  label: string;
+  // Tells one pair from another; the view starts over when it changes.
+  id: string;
 };
 
 type Properties = {
@@ -44,10 +41,6 @@ const getSummaryText = (summary: {
     pluralize(summary.deletions, "deletion", "deletions"),
     pluralize(summary.formatting, "formatting change", "formatting changes"),
   ].join(", ");
-};
-
-const describe = (item: ComparedVersion): string => {
-  return `${getDocumentVersionTitle(item.version)} · ${formatDocumentVersionDate(item.version.createdAt)}`;
 };
 
 // One document with what changed between two versions marked: inserted
@@ -153,11 +146,11 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
       <header className="flex min-w-0 flex-col gap-0.5 border-b pb-3">
         <p className="text-[12.5px] text-foreground-600">
           <span className="font-medium text-foreground">Earlier:</span>{" "}
-          {describe(earlier)}
+          {earlier.label}
         </p>
         <p className="text-[12.5px] text-foreground-600">
           <span className="font-medium text-foreground">Later:</span>{" "}
-          {describe(later)}
+          {later.label}
         </p>
       </header>
       <div className="flex flex-wrap items-center gap-2">
@@ -212,4 +205,4 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
   );
 };
 
-export { DocumentVersionChanges };
+export { type ComparedVersion, DocumentVersionChanges };

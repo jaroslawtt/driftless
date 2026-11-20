@@ -1,4 +1,8 @@
 import {
+  COLLABORATION_FRAGMENT_NAME,
+  documentContentToYXmlFragment,
+} from "@shared/index";
+import {
   act,
   cleanup,
   fireEvent,
@@ -1627,6 +1631,244 @@ describe("DocumentVersionHistory", () => {
       expect(
         within(panel).getByRole("region", { name: "Version B" }),
       ).toBeTruthy();
+    });
+
+    describe("current document and the version before", () => {
+      const setPage = (content: ReturnType<typeof paragraphs>): void => {
+        const fragment = yDocument.getXmlFragment(COLLABORATION_FRAGMENT_NAME);
+
+        yDocument.transact(() => {
+          fragment.delete(0, fragment.length);
+          documentContentToYXmlFragment(content, fragment);
+        });
+      };
+      const openNamed = async (
+        access: Access = "owner",
+      ): Promise<HTMLElement> => {
+        mockSave(access);
+        render(<DocumentVersionHistory />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(within(panel).getByText("Before review"));
+        await within(panel).findByRole("button", {
+          name: "Show changes in this version",
+        });
+
+        return panel;
+      };
+      const chooseCurrent = async (panel: HTMLElement): Promise<void> => {
+        fireEvent.keyDown(
+          await within(panel).findByRole("combobox", { name: "Compare with" }),
+          { key: "Enter" },
+        );
+        fireEvent.keyDown(
+          await screen.findByRole("option", { name: "Current document" }),
+          { key: "Enter" },
+        );
+      };
+
+      it("compares a version with the page's Y.Doc, shows the time and takes a new edit on Refresh", async () => {
+        serve({ [NAMED.id]: EARLIER });
+        setPage(LATER);
+
+        const panel = await openNamed();
+
+        await chooseCurrent(panel);
+
+        const changes = await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+
+        expect(
+          await within(changes).findByText(
+            "2 insertions, 1 deletion, 0 formatting changes",
+          ),
+        ).toBeTruthy();
+        expect(changes.textContent).toMatch(
+          /Later: Current document, as of .+ UTC/u,
+        );
+        expect(changes.textContent).toContain("Earlier: Before review");
+        // The calls: the list and the version, nothing for the document.
+        expect(documentVersionGetAction).toHaveBeenCalledTimes(1);
+
+        setPage(paragraphs("one 2 three", "keep", "added", "and more"));
+        fireEvent.click(within(panel).getByRole("button", { name: "Refresh" }));
+
+        expect(
+          await within(panel).findByText(
+            "3 insertions, 1 deletion, 0 formatting changes",
+          ),
+        ).toBeTruthy();
+        expect(documentVersionGetAction).toHaveBeenCalledTimes(1);
+      });
+
+      it("asks for the version before the last one of the page and compares with it", async () => {
+        serve({ [AUTO.id]: LATER, [NAMED.id]: EARLIER });
+        mockSave("owner");
+        render(<DocumentVersionHistory />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(within(panel).getByText("Automatic version"));
+        vi.mocked(documentVersionsListAction).mockClear();
+        vi.mocked(documentVersionsListAction).mockResolvedValue(
+          listOf([makeVersion(2, { kind: "named", name: "Not in the page" })]),
+        );
+        vi.mocked(documentVersionGetAction).mockImplementation(
+          (_id, versionId) => {
+            return Promise.resolve({
+              status: "success" as const,
+              data: {
+                version:
+                  versionId === AUTO.id
+                    ? AUTO
+                    : makeVersion(2, {
+                        kind: "named",
+                        name: "Not in the page",
+                      }),
+                compatible: true as const,
+                content: versionId === AUTO.id ? LATER : EARLIER,
+              },
+            });
+          },
+        );
+
+        const toggle = await within(panel).findByRole("button", {
+          name: "Show changes in this version",
+        });
+
+        expect(toggle.getAttribute("aria-pressed")).toBe("false");
+        fireEvent.click(toggle);
+
+        const changes = await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+
+        expect(documentVersionsListAction).toHaveBeenCalledWith(
+          DOCUMENT_ID,
+          "3",
+          1,
+        );
+        await within(changes).findByText(/insertion/u);
+        expect(changes.textContent).toContain("Earlier: Not in the page");
+        expect(changes.textContent).toContain("Later: Automatic version");
+        expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+        fireEvent.click(toggle);
+
+        expect(toggle.getAttribute("aria-pressed")).toBe("false");
+        expect(
+          within(panel).queryByRole("region", {
+            name: "Changes between versions",
+          }),
+        ).toBeNull();
+      });
+
+      it("says it is the earliest version the viewer can see, with no diff", async () => {
+        const panel = await openNamed("viewer");
+
+        vi.mocked(documentVersionsListAction).mockClear();
+        vi.mocked(documentVersionsListAction).mockResolvedValue(listOf([]));
+        vi.mocked(documentVersionGetAction).mockClear();
+        fireEvent.click(
+          within(panel).getByRole("button", {
+            name: "Show changes in this version",
+          }),
+        );
+
+        expect(
+          await within(panel).findByText(
+            "This is the earliest version you can see",
+          ),
+        ).toBeTruthy();
+        expect(documentVersionsListAction).toHaveBeenCalledWith(
+          DOCUMENT_ID,
+          "2",
+          1,
+        );
+        expect(documentVersionGetAction).not.toHaveBeenCalled();
+        expect(
+          within(panel).queryByRole("region", {
+            name: "Changes between versions",
+          }),
+        ).toBeNull();
+        expect(
+          within(panel)
+            .getByRole("button", { name: "Show changes in this version" })
+            .getAttribute("aria-pressed"),
+        ).toBe("true");
+      });
+
+      it("drops a late answer once the selection changed", async () => {
+        const panel = await openNamed();
+        const late = createDeferred<ReturnType<typeof listOf>>();
+
+        vi.mocked(documentVersionsListAction).mockClear();
+        vi.mocked(documentVersionsListAction).mockReturnValue(late.promise);
+        vi.mocked(documentVersionGetAction).mockClear();
+        fireEvent.click(
+          within(panel).getByRole("button", {
+            name: "Show changes in this version",
+          }),
+        );
+        expect(
+          await within(panel).findByText("Looking for the earlier version…"),
+        ).toBeTruthy();
+
+        // The user takes the page's document instead.
+        setPage(LATER);
+        await chooseCurrent(panel);
+        await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+
+        await act(async () => {
+          late.resolve(listOf([BASELINE]));
+          await Promise.resolve();
+        });
+        await flush();
+
+        expect(documentVersionGetAction).not.toHaveBeenCalled();
+        expect(
+          within(panel).queryByText("Looking for the earlier version…"),
+        ).toBeNull();
+        expect(
+          (
+            await within(panel).findByRole("region", {
+              name: "Changes between versions",
+            })
+          ).textContent,
+        ).toContain("Current document");
+      });
+
+      it("drops everything when the lookup answers 404", async () => {
+        const panel = await openNamed();
+
+        vi.mocked(documentVersionsListAction).mockResolvedValue({
+          status: "error",
+          reason: "not-found",
+          message: "gone",
+        } as unknown as Awaited<ReturnType<typeof documentVersionsListAction>>);
+        fireEvent.click(
+          within(panel).getByRole("button", {
+            name: "Show changes in this version",
+          }),
+        );
+
+        expect(
+          await within(panel).findByText(
+            "You no longer have access to this document's history.",
+          ),
+        ).toBeTruthy();
+        expect(
+          within(panel).queryByRole("button", {
+            name: "Show changes in this version",
+          }),
+        ).toBeNull();
+      });
     });
   });
 });

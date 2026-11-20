@@ -6,6 +6,8 @@ import {
   type DocumentVersionMetadataDto,
 } from "@shared/index";
 import { type FC, useState } from "react";
+import { type Doc } from "yjs";
+import { getCurrentDocumentContent } from "../../helpers/get-current-document-content.helper";
 import {
   formatDocumentVersionBytes,
   formatDocumentVersionDate,
@@ -51,6 +53,12 @@ type Properties = {
   userId: string;
   access: DocumentAccessValue;
   isArchived: boolean;
+  // The page's Y.Doc: "Current document" reads it when it is chosen, and
+  // only reads it.
+  yDocument: Doc;
+  // The Y.Doc holds the room's content (the first sync is done), so what it
+  // says is the document and not a blank.
+  isDocumentReady: boolean;
   // The page is stopped for good (a final status): restore needs a live
   // page, since it ends by loading the page again on the new generation.
   isStopped: boolean;
@@ -69,6 +77,8 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   userId,
   access,
   isArchived,
+  yDocument,
+  isDocumentReady,
   isStopped,
   waitForSavedChanges,
   reloadWithoutPrompt,
@@ -84,7 +94,16 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     null,
   );
   const [notice, setNotice] = useState("");
-  const { timeline, preview, compare, memberEmails, isGone } = history;
+  const {
+    timeline,
+    preview,
+    compare,
+    compareSource,
+    currentDocument,
+    previous,
+    memberEmails,
+    isGone,
+  } = history;
   const canCheckpoint = access !== DocumentAccess.VIEWER && !isArchived;
   const canDelete = isOwner && !isArchived;
   const canRestore =
@@ -184,6 +203,9 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
             <DocumentVersionPreview
               view={preview}
               compare={compare}
+              compareSource={compareSource}
+              currentDocument={currentDocument}
+              previous={previous}
               items={items}
               userId={userId}
               memberEmails={memberEmails}
@@ -216,11 +238,24 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
               }
               onBack={history.closeVersion}
               onCompareWith={history.compareWith}
+              onCompareWithCurrent={
+                isDocumentReady
+                  ? () => {
+                      history.compareWithCurrent(
+                        getCurrentDocumentContent(yDocument),
+                      );
+                    }
+                  : null
+              }
+              onShowPrevious={(historySequence) => {
+                void history.showPrevious(historySequence);
+              }}
+              onHidePrevious={history.hidePrevious}
               onRetry={(versionId) => {
                 if (versionId === preview.versionId) {
                   history.showVersion(versionId);
                 } else {
-                  history.compareWith(versionId);
+                  history.retryCompare(versionId);
                 }
               }}
             />
@@ -412,6 +447,7 @@ const DocumentVersionHistory: FC = () => {
     document,
     user,
     isArchived,
+    yDocument,
     collaboration,
     waitForSavedChanges,
     reloadWithoutPrompt,
@@ -431,6 +467,8 @@ const DocumentVersionHistory: FC = () => {
       userId={user.id}
       access={access}
       isArchived={isArchived}
+      yDocument={yDocument}
+      isDocumentReady={collaboration === null || collaboration.isSynced}
       isStopped={
         collaboration !== null && isCollaborationFinal(collaboration.status)
       }

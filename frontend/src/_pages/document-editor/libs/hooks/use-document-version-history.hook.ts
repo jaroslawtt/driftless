@@ -4,6 +4,7 @@ import {
   getDocumentTitle,
 } from "@shared/index";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { type CurrentDocumentContent } from "../helpers/get-current-document-content.helper";
 import {
   documentVersionCreateAction,
   documentVersionDeleteAction,
@@ -39,6 +40,24 @@ type VersionView =
       versionId: string;
       detail: DocumentVersionDetailResponseDto;
     };
+
+// What the second side of a comparison is: a version chosen in "Compare
+// with", the nearest earlier version ("Show changes in this version"), or
+// the page's own document (ADR-0027, decision 7).
+type CompareSource = "current" | "none" | "picked" | "previous";
+
+// The page's document as it was read when it was chosen, or the reason it
+// could not be.
+type CurrentDocumentView =
+  | { status: "ready"; content: CurrentDocumentContent; readAt: string }
+  | { status: "unreadable" };
+
+// "Show changes in this version": asking the server for the version before
+// the one on screen. `none`: there is none the caller may read.
+type PreviousLookup =
+  | { status: "asking" }
+  | { status: "error"; message: string }
+  | { status: "found" | "idle" | "none" };
 
 type MutationResult =
   | { status: "error"; reason: DocumentVersionsFailure; message: string }
@@ -107,11 +126,20 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
   const [timeline, setTimeline] = useState<Timeline>({ status: "idle" });
   const [preview, setPreview] = useState<null | VersionView>(null);
   const [compare, setCompare] = useState<null | VersionView>(null);
+  const [compareSource, setCompareSource] = useState<CompareSource>("none");
+  const [currentDocument, setCurrentDocument] =
+    useState<null | CurrentDocumentView>(null);
+  const [previous, setPrevious] = useState<PreviousLookup>({ status: "idle" });
   const [isGone, setIsGone] = useState(false);
   const [memberEmails, setMemberEmails] = useState<ReadonlyMap<string, string>>(
     new Map(),
   );
   const itemsRef = useRef<DocumentVersionMetadataDto[]>([]);
+  const compareIdRef = useRef<null | string>(null);
+
+  useEffect(() => {
+    compareIdRef.current = compare?.versionId ?? null;
+  }, [compare]);
 
   useEffect(() => {
     itemsRef.current = timeline.status === "ready" ? timeline.items : [];
@@ -123,6 +151,15 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     };
   }, []);
 
+  // No second side: the chosen version, the nearest earlier one and the
+  // page's document are all forgotten. Does not touch the token.
+  const resetCompare = useCallback((): void => {
+    setCompare(null);
+    setCompareSource("none");
+    setCurrentDocument(null);
+    setPrevious({ status: "idle" });
+  }, []);
+
   // Forgets everything loaded and ignores every call still out.
   const clear = useCallback((): void => {
     epoch.current += 1;
@@ -130,9 +167,9 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     compareToken.current += 1;
     setTimeline({ status: "idle" });
     setPreview(null);
-    setCompare(null);
+    resetCompare();
     setMemberEmails(new Map());
-  }, []);
+  }, [resetCompare]);
 
   const drop = useCallback((): void => {
     clear();
@@ -289,32 +326,118 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
   const showVersion = useCallback(
     (versionId: string): void => {
       compareToken.current += 1;
-      setCompare(null);
+      resetCompare();
       void readVersion(versionId, previewToken, setPreview);
     },
-    [readVersion],
+    [readVersion, resetCompare],
   );
 
   const closeVersion = useCallback((): void => {
     previewToken.current += 1;
     compareToken.current += 1;
     setPreview(null);
-    setCompare(null);
-  }, []);
+    resetCompare();
+  }, [resetCompare]);
 
   const compareWith = useCallback(
     (versionId: null | string): void => {
+      resetCompare();
+
       if (versionId === null) {
         compareToken.current += 1;
-        setCompare(null);
 
         return;
       }
 
+      setCompareSource("picked");
+      void readVersion(versionId, compareToken, setCompare);
+    },
+    [readVersion, resetCompare],
+  );
+
+  // Reads a second side again after it failed, without changing where it
+  // came from.
+  const retryCompare = useCallback(
+    (versionId: string): void => {
       void readVersion(versionId, compareToken, setCompare);
     },
     [readVersion],
   );
+
+  // "Current document" (ADR-0027, decision 7 (b)): the content the page's
+  // Y.Doc held when the user chose it, or null when it did not pass the
+  // content check. No request is made, and the answer of one still out is
+  // dropped.
+  const compareWithCurrent = useCallback(
+    (content: CurrentDocumentContent | null): void => {
+      compareToken.current += 1;
+      resetCompare();
+      setCompareSource("current");
+      setCurrentDocument(
+        content === null
+          ? { status: "unreadable" }
+          : { status: "ready", content, readAt: new Date().toISOString() },
+      );
+    },
+    [resetCompare],
+  );
+
+  // "Show changes in this version" (ADR-0027, decision 7 (c)): asks the
+  // server for the one version before this sequence that the caller may
+  // read (the list is paged, so the pair is not looked for in what is
+  // loaded), then reads its content as any version's.
+  const showPrevious = useCallback(
+    async (historySequence: number): Promise<void> => {
+      const current = epoch.current;
+
+      compareToken.current += 1;
+
+      const mine = compareToken.current;
+
+      resetCompare();
+      setCompareSource("previous");
+      setPrevious({ status: "asking" });
+
+      const result = await documentVersionsListAction(
+        documentId,
+        String(historySequence),
+        1,
+      );
+
+      if (current !== epoch.current || mine !== compareToken.current) {
+        return;
+      }
+
+      if (result.status === "error") {
+        if (isAccessLost(result.reason)) {
+          drop();
+
+          return;
+        }
+
+        setPrevious({ status: "error", message: result.message });
+
+        return;
+      }
+
+      const found = result.data.items[0];
+
+      if (found === undefined) {
+        setPrevious({ status: "none" });
+
+        return;
+      }
+
+      setPrevious({ status: "found" });
+      await readVersion(found.id, compareToken, setCompare);
+    },
+    [documentId, drop, readVersion, resetCompare],
+  );
+
+  const hidePrevious = useCallback((): void => {
+    compareToken.current += 1;
+    resetCompare();
+  }, [resetCompare]);
 
   const createCheckpoint = useCallback(
     async (name: string): Promise<MutationResult> => {
@@ -376,11 +499,15 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
           : latest;
       });
       setPreview((view) => (view?.versionId === versionId ? null : view));
-      setCompare((view) => (view?.versionId === versionId ? null : view));
+
+      if (compareIdRef.current === versionId) {
+        compareToken.current += 1;
+        resetCompare();
+      }
 
       return { status: "success", freedBytes: bytes };
     },
-    [documentId, drop],
+    [documentId, drop, resetCompare],
   );
 
   // The server says restore is off (strict mode is not on): the panel stops
@@ -411,11 +538,11 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
         previewToken.current += 1;
         compareToken.current += 1;
         setPreview(null);
-        setCompare(null);
+        resetCompare();
         void load();
       }
     },
-    [drop, load, markRestoreDisabled],
+    [drop, load, markRestoreDisabled, resetCompare],
   );
 
   const prepareRestore = useCallback(async (): Promise<RestorePreparation> => {
@@ -477,6 +604,9 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     timeline,
     preview,
     compare,
+    compareSource,
+    currentDocument,
+    previous,
     isGone,
     memberEmails,
     open,
@@ -486,6 +616,10 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     showVersion,
     closeVersion,
     compareWith,
+    retryCompare,
+    compareWithCurrent,
+    showPrevious,
+    hidePrevious,
     createCheckpoint,
     deleteVersion,
     prepareRestore,
@@ -494,7 +628,10 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
 };
 
 export {
+  type CompareSource,
+  type CurrentDocumentView,
   type MutationResult,
+  type PreviousLookup,
   type RestoreOutcome,
   type RestorePreparation,
   type Timeline,
