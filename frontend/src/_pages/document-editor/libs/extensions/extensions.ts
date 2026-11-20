@@ -30,3 +30,4 @@ export {
   DocumentTableHeader,
   DocumentTableRow,
 } from "./document-table.extension";
+export { DIFF_EXTENSIONS } from "./document-diff.extension";

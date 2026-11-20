@@ -1,7 +1,7 @@
 "use client";
 import { type DocumentVersionMetadataDto } from "@shared/index";
 import { type JSONContent } from "@tiptap/react";
-import { type FC, useMemo } from "react";
+import { type FC, useMemo, useState } from "react";
 import { getDocumentExtensions } from "../../extensions/get-document-extensions";
 import {
   formatDocumentVersionDate,
@@ -10,6 +10,7 @@ import {
 } from "../../helpers/helpers";
 import { type VersionView } from "../../hooks/use-document-version-history.hook";
 import { StaticDocumentContent } from "../static-document-content/static-document-content";
+import { DocumentVersionChanges } from "./document-version-changes";
 import {
   Button,
   Select,
@@ -131,9 +132,18 @@ type Properties = {
 
 const NO_COMPARISON = "none";
 
-// The preview of one version, or two side by side when a second one is
-// chosen (no character diff in the first stage). Back returns to the
-// timeline and drops what was loaded.
+type CompareMode = "changes" | "side-by-side";
+
+const COMPARE_MODES = [
+  { id: "changes", label: "Changes" },
+  { id: "side-by-side", label: "Side by side" },
+] as const satisfies { id: CompareMode; label: string }[];
+
+// The preview of one version, or, when a second one is chosen, the changes
+// between the two in one document ("Changes", ADR-0027) or the two side by
+// side. A version written by another editor schema is not compared: both
+// are shown side by side, the way it was explained before. Back returns to
+// the timeline and drops what was loaded.
 const DocumentVersionPreview: FC<Properties> = ({
   view,
   compare,
@@ -147,6 +157,33 @@ const DocumentVersionPreview: FC<Properties> = ({
   onRetry,
 }) => {
   const candidates = items.filter((item) => item.id !== view.versionId);
+  const [mode, setMode] = useState<CompareMode>("changes");
+  // Earlier to later by history sequence, whichever was opened first.
+  const comparison = (() => {
+    if (
+      compare === null ||
+      view.status !== "ready" ||
+      !view.detail.compatible ||
+      compare.status !== "ready" ||
+      !compare.detail.compatible
+    ) {
+      return null;
+    }
+
+    const first = {
+      version: view.detail.version,
+      content: view.detail.content,
+    };
+    const second = {
+      version: compare.detail.version,
+      content: compare.detail.content,
+    };
+
+    return first.version.historySequence <= second.version.historySequence
+      ? { earlier: first, later: second }
+      : { earlier: second, later: first };
+  })();
+  const isChangesView = comparison !== null && mode === "changes";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -186,6 +223,24 @@ const DocumentVersionPreview: FC<Properties> = ({
             </Select>
           </div>
         )}
+        {compare !== null && (
+          <div role="group" aria-label="Comparison view" className="flex">
+            {COMPARE_MODES.map((item) => (
+              <Button
+                key={item.id}
+                type="button"
+                size="sm"
+                variant={mode === item.id ? "default" : "outline"}
+                aria-pressed={mode === item.id}
+                onClick={() => {
+                  setMode(item.id);
+                }}
+              >
+                {item.label}
+              </Button>
+            ))}
+          </div>
+        )}
         {onRestore !== null &&
           view.status === "ready" &&
           view.detail.compatible && (
@@ -218,32 +273,42 @@ const DocumentVersionPreview: FC<Properties> = ({
           </Button>
         )}
       </div>
-      <div
-        className={
-          compare === null
-            ? "min-h-0 flex-1 overflow-y-auto"
-            : "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2"
-        }
-      >
-        <VersionPane
-          heading={compare === null ? "Selected version" : "Version A"}
-          version={items.find((item) => item.id === view.versionId)}
-          view={view}
-          userId={userId}
-          memberEmails={memberEmails}
-          onRetry={onRetry}
-        />
-        {compare !== null && (
+      {isChangesView ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <DocumentVersionChanges
+            key={`${comparison.earlier.version.id}:${comparison.later.version.id}`}
+            earlier={comparison.earlier}
+            later={comparison.later}
+          />
+        </div>
+      ) : (
+        <div
+          className={
+            compare === null
+              ? "min-h-0 flex-1 overflow-y-auto"
+              : "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2"
+          }
+        >
           <VersionPane
-            heading="Version B"
-            version={items.find((item) => item.id === compare.versionId)}
-            view={compare}
+            heading={compare === null ? "Selected version" : "Version A"}
+            version={items.find((item) => item.id === view.versionId)}
+            view={view}
             userId={userId}
             memberEmails={memberEmails}
             onRetry={onRetry}
           />
-        )}
-      </div>
+          {compare !== null && (
+            <VersionPane
+              heading="Version B"
+              version={items.find((item) => item.id === compare.versionId)}
+              view={compare}
+              userId={userId}
+              memberEmails={memberEmails}
+              onRetry={onRetry}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };

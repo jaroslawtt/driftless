@@ -600,6 +600,10 @@ describe("DocumentVersionHistory", () => {
         { key: "Enter" },
       );
 
+      fireEvent.click(
+        await within(panel).findByRole("button", { name: "Side by side" }),
+      );
+
       const a = await within(panel).findByRole("region", {
         name: "Version A",
       });
@@ -1428,6 +1432,201 @@ describe("DocumentVersionHistory", () => {
 
       expect(reloadWithoutPrompt).not.toHaveBeenCalled();
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+  });
+  describe("comparison view (ADR-0027)", () => {
+    const paragraphs = (...texts: string[]) => ({
+      type: "doc" as const,
+      content: [
+        {
+          type: "heading" as const,
+          attrs: { level: 1 as const },
+          content: [{ type: "text" as const, text: "Title" }],
+        },
+        ...texts.map((value) => ({
+          type: "paragraph" as const,
+          content: [{ type: "text" as const, text: value }],
+        })),
+      ],
+    });
+    const EARLIER = paragraphs("one two three", "keep");
+    const LATER = paragraphs("one 2 three", "keep", "added");
+
+    const serve = (
+      byId: Record<string, ReturnType<typeof paragraphs>>,
+    ): void => {
+      vi.mocked(documentVersionGetAction).mockImplementation(
+        (_id, versionId) => {
+          const all = [AUTO, NAMED, BASELINE];
+          const version = all.find((v) => v.id === versionId) ?? AUTO;
+          const content = byId[versionId];
+
+          return Promise.resolve({
+            status: "success" as const,
+            data: {
+              version,
+              compatible: true as const,
+              content: content ?? CONTENT,
+            },
+          });
+        },
+      );
+    };
+
+    const compareNamedWithBaseline = async (): Promise<HTMLElement> => {
+      mockSave("owner");
+      render(<DocumentVersionHistory />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(within(panel).getByText("Before review"));
+      fireEvent.keyDown(
+        await within(panel).findByRole("combobox", { name: "Compare with" }),
+        { key: "Enter" },
+      );
+      fireEvent.keyDown(
+        await screen.findByRole("option", { name: /Starting version/ }),
+        { key: "Enter" },
+      );
+
+      return panel;
+    };
+
+    it("draws one document with the changes marked, a summary and the earlier version first", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+      const changes = await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+
+      expect(
+        await within(changes).findByText(
+          "2 insertions, 1 deletion, 0 formatting changes",
+        ),
+      ).toBeTruthy();
+      expect(changes.textContent).toContain("Earlier: Starting version");
+      expect(changes.textContent).toContain("Later: Before review");
+
+      const ins = changes.querySelectorAll("ins[data-diff='insert']");
+      const del = changes.querySelector("del[data-diff='delete']");
+
+      expect(ins.length).toBeGreaterThan(0);
+      expect(del?.textContent).toContain("two");
+      expect(del?.querySelector(".sr-only")?.textContent).toBe("Deleted: ");
+      expect(
+        del?.querySelector(".diff-sign")?.getAttribute("aria-hidden"),
+      ).toBe("true");
+      expect(changes.querySelector("p[data-diff='insert']")).not.toBeNull();
+      expect(
+        within(panel).queryByRole("region", { name: "Version A" }),
+      ).toBeNull();
+    });
+
+    it("steps through the changes with Previous and Next and focuses each one", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+      const changes = await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+
+      await within(changes).findByText(/2 insertions/);
+
+      const next = within(changes).getByRole("button", { name: "Next change" });
+      const previous = within(changes).getByRole("button", {
+        name: "Previous change",
+      });
+
+      fireEvent.click(next);
+      expect(within(changes).getByText("Change 1 of 2")).toBeTruthy();
+      expect(document.activeElement?.getAttribute("data-change")).toBe("0");
+      expect(
+        changes.querySelectorAll("[data-current-change]").length,
+      ).toBeGreaterThan(0);
+
+      fireEvent.click(next);
+      expect(within(changes).getByText("Change 2 of 2")).toBeTruthy();
+      expect(document.activeElement?.getAttribute("data-change")).toBe("1");
+
+      fireEvent.click(next);
+      expect(within(changes).getByText("Change 1 of 2")).toBeTruthy();
+
+      fireEvent.click(previous);
+      expect(within(changes).getByText("Change 2 of 2")).toBeTruthy();
+    });
+
+    it("keeps Side by side as the two columns and switches back", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+
+      await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Side by side" }),
+      );
+
+      expect(
+        await within(panel).findByRole("region", { name: "Version A" }),
+      ).toBeTruthy();
+      expect(
+        within(panel).getByRole("region", { name: "Version B" }),
+      ).toBeTruthy();
+      expect(panel.querySelector("ins[data-diff], del[data-diff]")).toBeNull();
+
+      fireEvent.click(within(panel).getByRole("button", { name: "Changes" }));
+      expect(
+        await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        }),
+      ).toBeTruthy();
+    });
+
+    it("says so when the two versions are the same", async () => {
+      serve({ [NAMED.id]: EARLIER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+
+      expect(
+        await within(panel).findByText("No changes between these versions"),
+      ).toBeTruthy();
+      expect(
+        within(panel).queryByRole("button", { name: "Next change" }),
+      ).toBeNull();
+    });
+
+    it("does not compare a version written by another editor schema", async () => {
+      vi.mocked(documentVersionGetAction).mockImplementation(
+        (_id, versionId) => {
+          return Promise.resolve(
+            versionId === BASELINE.id
+              ? {
+                  status: "success" as const,
+                  data: {
+                    version: BASELINE,
+                    compatible: false as const,
+                    reason: "unsupported-schema" as const,
+                  },
+                }
+              : detail(NAMED),
+          );
+        },
+      );
+
+      const panel = await compareNamedWithBaseline();
+
+      expect(await within(panel).findByRole("note")).toBeTruthy();
+      expect(
+        within(panel).queryByRole("region", {
+          name: "Changes between versions",
+        }),
+      ).toBeNull();
+      expect(
+        within(panel).getByRole("region", { name: "Version B" }),
+      ).toBeTruthy();
     });
   });
 });
