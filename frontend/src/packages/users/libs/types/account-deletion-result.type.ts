@@ -6,12 +6,14 @@
 // another user than the page's (someone signed in as another user in this
 // browser since), `not-sent` a session check that failed before the request
 // went, `not-deleted` an unknown outcome after which GET /auth/me answered
-// that the account is still there.
+// that the account is still there, `password-required` the 409 of an account
+// with no password.
 type AccountDeletionRefusal =
   | "email-mismatch"
   | "invalid"
   | "not-deleted"
   | "not-sent"
+  | "password-required"
   | "rate-limited"
   | "session-changed"
   | "wrong-password";

@@ -22,6 +22,24 @@ const FORGOT_PASSWORD_SOURCE_PARAMETER = "source";
 
 const GoogleFlowIntent = {
   SIGN_IN: "sign-in",
+  LINK: "link",
+} as const;
+
+// The query key and the only value of `start` that makes a settings link
+// (ADR-0026, decision 11); anything else is a plain sign-in.
+const GOOGLE_INTENT_PARAMETER = "intent";
+
+// `/settings?google=` values the link flow returns with (ADR-0026,
+// decision 11). The settings page owns their texts.
+const GOOGLE_SETTINGS_PARAMETER = "google";
+const GoogleSettingsStatus = {
+  CONFIRM: "confirm",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  UNAVAILABLE: "unavailable",
+  EMAIL_UNVERIFIED: "email-unverified",
+  ALREADY_LINKED: "already-linked",
+  IDENTITY_TAKEN: "identity-taken",
 } as const;
 
 // The `/sign-in?status=` values a Google sign-in that did not end in a
@@ -39,12 +57,15 @@ const GoogleSignInStatus = {
 export {
   FORGOT_PASSWORD_SOURCE_PARAMETER,
   GOOGLE_COOKIE_MAX_AGE_SECONDS,
+  GOOGLE_INTENT_PARAMETER,
   GOOGLE_LINK_COOKIE_NAME,
   GOOGLE_LINK_COOKIE_PATH,
   GOOGLE_LINK_SOURCE,
   GOOGLE_OAUTH_COOKIE_NAME,
   GOOGLE_OAUTH_COOKIE_PATH,
+  GOOGLE_SETTINGS_PARAMETER,
   GOOGLE_START_PATH,
   GoogleFlowIntent,
+  GoogleSettingsStatus,
   GoogleSignInStatus,
 };

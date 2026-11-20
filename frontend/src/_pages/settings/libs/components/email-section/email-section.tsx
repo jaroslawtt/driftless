@@ -9,6 +9,7 @@ import {
 import { type FC, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { PASSWORD_SECTION_ID } from "../../constants/constants";
 import { PasswordInput } from "~/libs/components/components";
 import {
   Button,
@@ -52,6 +53,12 @@ const getRefusalMessage = (reason: AccountFailure): string => {
     case "unreachable": {
       return "Couldn't reach the server, so your email may not have changed. Check your connection and try again.";
     }
+    case "already-linked":
+    case "identity-taken":
+    case "link-expired":
+    case "not-linked":
+    case "password-already-set":
+    case "password-required":
     case "current-session":
     case "error":
     case "invalid":
@@ -69,6 +76,9 @@ const getRefusalMessage = (reason: AccountFailure): string => {
 type Properties = {
   // The address as the server holds it now.
   email: string;
+  // False for an account with no password: the change needs one (ADR-0026,
+  // decision 5), so the section points to "Set a password" instead.
+  hasPassword?: boolean;
   // Called with the server's answer after the email changed.
   onChanged: (user: AccountUserResponseDto["user"]) => void;
 };
@@ -79,12 +89,19 @@ type Properties = {
 // One request at a time; what shows comes only from the server's answer: the
 // new address in a polite status line (the fields cleared), a refusal in an
 // alert with the typed text kept and focus on the field it is about.
-const EmailSection: FC<Properties> = ({ email, onChanged }) => {
+const EmailSection: FC<Properties> = ({
+  email,
+  hasPassword = true,
+  onChanged,
+}) => {
   const headingId = useId();
   const isPendingRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
+  // Also set when the server answers 409 `password-required` (the password
+  // was removed in another tab).
+  const [isPasswordMissing, setIsPasswordMissing] = useState(!hasPassword);
   const {
     formState: { errors },
     handleSubmit,
@@ -133,6 +150,12 @@ const EmailSection: FC<Properties> = ({ email, onChanged }) => {
         return;
       }
 
+      if (result.reason === "password-required") {
+        setIsPasswordMissing(true);
+
+        return;
+      }
+
       setRefusal(getRefusalMessage(result.reason));
 
       if (result.reason === "wrong-password") {
@@ -162,64 +185,76 @@ const EmailSection: FC<Properties> = ({ email, onChanged }) => {
           signed in everywhere.
         </p>
       </div>
-      <form
-        noValidate
-        aria-busy={isPending}
-        onSubmit={(event) => {
-          // Built on submit, not in render: `change` reads a ref.
-          void handleSubmit(change)(event);
-        }}
-        className="max-w-[360px]"
-      >
-        <FieldGroup className="gap-4">
-          <Field data-invalid={Boolean(errors.email)}>
-            <FieldLabel htmlFor="email-new">New email</FieldLabel>
-            <Input
-              {...register("email")}
-              id="email-new"
-              type="email"
-              autoComplete="email"
-              readOnly={isPending}
-              aria-invalid={Boolean(errors.email)}
-            />
-            {errors.email && <FieldError errors={[errors.email]} />}
-          </Field>
-          <Field data-invalid={Boolean(errors.password)}>
-            <FieldLabel htmlFor="email-current-password">
-              Current password
-            </FieldLabel>
-            <PasswordInput
-              {...register("password")}
-              id="email-current-password"
-              autoComplete="current-password"
-              readOnly={isPending}
-              aria-invalid={Boolean(errors.password)}
-            />
-            {errors.password && <FieldError errors={[errors.password]} />}
-          </Field>
-          <p role="alert" className="text-sm text-destructive empty:hidden">
-            {refusal}
-          </p>
-          <p role="status" className="text-sm empty:hidden">
-            {notice}
-          </p>
-          <Button
-            type="submit"
-            aria-disabled={isPending}
-            aria-busy={isPending}
-            className="w-fit"
+      {isPasswordMissing ? (
+        <p role="status" className="text-sm">
+          Set a password first to change your email.{" "}
+          <a
+            href={`#${PASSWORD_SECTION_ID}`}
+            className="underline underline-offset-4"
           >
-            {isPending ? (
-              <>
-                <Spinner />
-                Changing…
-              </>
-            ) : (
-              "Change email"
-            )}
-          </Button>
-        </FieldGroup>
-      </form>
+            Go to Password
+          </a>
+        </p>
+      ) : (
+        <form
+          noValidate
+          aria-busy={isPending}
+          onSubmit={(event) => {
+            // Built on submit, not in render: `change` reads a ref.
+            void handleSubmit(change)(event);
+          }}
+          className="max-w-[360px]"
+        >
+          <FieldGroup className="gap-4">
+            <Field data-invalid={Boolean(errors.email)}>
+              <FieldLabel htmlFor="email-new">New email</FieldLabel>
+              <Input
+                {...register("email")}
+                id="email-new"
+                type="email"
+                autoComplete="email"
+                readOnly={isPending}
+                aria-invalid={Boolean(errors.email)}
+              />
+              {errors.email && <FieldError errors={[errors.email]} />}
+            </Field>
+            <Field data-invalid={Boolean(errors.password)}>
+              <FieldLabel htmlFor="email-current-password">
+                Current password
+              </FieldLabel>
+              <PasswordInput
+                {...register("password")}
+                id="email-current-password"
+                autoComplete="current-password"
+                readOnly={isPending}
+                aria-invalid={Boolean(errors.password)}
+              />
+              {errors.password && <FieldError errors={[errors.password]} />}
+            </Field>
+            <p role="alert" className="text-sm text-destructive empty:hidden">
+              {refusal}
+            </p>
+            <p role="status" className="text-sm empty:hidden">
+              {notice}
+            </p>
+            <Button
+              type="submit"
+              aria-disabled={isPending}
+              aria-busy={isPending}
+              className="w-fit"
+            >
+              {isPending ? (
+                <>
+                  <Spinner />
+                  Changing…
+                </>
+              ) : (
+                "Change email"
+              )}
+            </Button>
+          </FieldGroup>
+        </form>
+      )}
     </section>
   );
 };

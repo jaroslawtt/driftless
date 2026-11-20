@@ -1,11 +1,13 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useRef, useState } from "react";
-import { type SessionsList } from "../../types/types";
+import { type GoogleSettings, type SessionsList } from "../../types/types";
+import { ConnectedAccountsSection } from "../connected-accounts-section/connected-accounts-section";
 import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
 import { EmailSection } from "../email-section/email-section";
 import { ExportSection } from "../export-section/export-section";
 import { PasswordSection } from "../password-section/password-section";
+import { PasswordSetupSection } from "../password-setup-section/password-setup-section";
 import { ProfileSection } from "../profile-section/profile-section";
 import { SessionsSection } from "../sessions-section/sessions-section";
 import { accountSessionsListAction } from "~/packages/users/users";
@@ -16,13 +18,19 @@ type Properties = {
   // The account as the server read it for this page.
   email: string;
   fullName: string;
+  // Google as the server read it for this page (ADR-0026).
+  google: GoogleSettings;
+  // The page's `?google=` value (the return of the link flow) and the address
+  // of its pending link, null when there is none.
+  googleReturn: { pendingEmail: null | string; status: null | string };
   // The sessions as the server read them for this page.
   initialSessions: SessionsList;
   // The account's id: what this browser erases after a deletion.
   userId: string;
 };
 
-// The sections of /settings (ADR-0024): Profile, Email, Password, Sessions
+// The sections of /settings (ADR-0024): Profile, Email, Connected accounts (ADR-0026, only with Google on), Password
+// ("Set a password" for an account with none), Sessions
 // Export all documents and Delete account; the Profile section holds the avatar (ticket 07). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
@@ -33,6 +41,8 @@ const AccountSettings: FC<Properties> = ({
   avatarVersion: initialAvatarVersion,
   email,
   fullName,
+  google,
+  googleReturn,
   initialSessions,
   userId,
 }) => {
@@ -40,6 +50,9 @@ const AccountSettings: FC<Properties> = ({
   const [account, setAccount] = useState({ email, fullName });
   const [avatarVersion, setAvatarVersion] = useState(initialAvatarVersion);
   const [sessions, setSessions] = useState(initialSessions);
+  const [hasPassword, setHasPassword] = useState(
+    google.status === "off" || google.hasPassword,
+  );
   const readRef = useRef(0);
 
   const reloadSessions = useCallback(async (): Promise<void> => {
@@ -80,19 +93,47 @@ const AccountSettings: FC<Properties> = ({
       />
       <EmailSection
         email={account.email}
+        hasPassword={hasPassword}
         onChanged={(user) => {
           setAccount({ email: user.email, fullName: user.fullName });
           router.refresh();
         }}
       />
-      <PasswordSection
-        onPasswordChanged={() => {
-          void reloadSessions();
-        }}
-      />
+      {google.status === "on" && (
+        <ConnectedAccountsSection
+          hasPassword={google.hasPassword}
+          identity={google.identity}
+          pendingEmail={googleReturn.pendingEmail}
+          returnStatus={googleReturn.status}
+          onChanged={(change) => {
+            if (change === "disconnected") {
+              void reloadSessions();
+            }
+
+            router.refresh();
+          }}
+        />
+      )}
+      {hasPassword ? (
+        <PasswordSection
+          onPasswordChanged={() => {
+            void reloadSessions();
+          }}
+        />
+      ) : (
+        <PasswordSetupSection
+          onAlreadySet={() => {
+            setHasPassword(true);
+          }}
+        />
+      )}
       <SessionsSection list={sessions} onReload={reloadSessions} />
       <ExportSection />
-      <DeleteAccountSection email={account.email} userId={userId} />
+      <DeleteAccountSection
+        email={account.email}
+        hasPassword={hasPassword}
+        userId={userId}
+      />
     </div>
   );
 };

@@ -40,6 +40,12 @@ const getRefusalMessage = (reason: AccountFailure): string => {
     case "unreachable": {
       return "Couldn't reach the server, so your name may not have changed. Check your connection and try again.";
     }
+    case "already-linked":
+    case "identity-taken":
+    case "link-expired":
+    case "not-linked":
+    case "password-already-set":
+    case "password-required":
     case "current-session":
     case "email-taken":
     case "error":

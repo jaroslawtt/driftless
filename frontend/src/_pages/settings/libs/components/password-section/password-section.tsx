@@ -8,6 +8,7 @@ import {
 import { type FC, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { PASSWORD_SECTION_ID } from "../../constants/constants";
 import { PasswordInput } from "~/libs/components/components";
 import {
   Button,
@@ -47,6 +48,12 @@ const getRefusalMessage = (reason: AccountFailure): string => {
     case "unreachable": {
       return "Couldn't reach the server, so your password may not have changed. Check your connection and try again.";
     }
+    case "already-linked":
+    case "identity-taken":
+    case "link-expired":
+    case "not-linked":
+    case "password-already-set":
+    case "password-required":
     case "current-session":
     case "email-taken":
     case "error":
@@ -128,7 +135,11 @@ const PasswordSection: FC<Properties> = ({ onPasswordChanged }) => {
   };
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
+    <section
+      id={PASSWORD_SECTION_ID}
+      aria-labelledby={headingId}
+      className="flex flex-col gap-4"
+    >
       <div className="flex flex-col gap-1">
         <h2 id={headingId} className="text-[15px] font-semibold">
           Password

@@ -1,7 +1,11 @@
 import { cookies } from "next/headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountEmailChangeAction } from "./account-email-change.action";
+import { accountGoogleDisconnectAction } from "./account-google-disconnect.action";
+import { accountGoogleGetAction } from "./account-google-get.action";
+import { accountGoogleLinkAction } from "./account-google-link.action";
 import { accountPasswordChangeAction } from "./account-password-change.action";
+import { accountPasswordSetupAction } from "./account-password-setup.action";
 import { accountProfileUpdateAction } from "./account-profile-update.action";
 import { accountSessionRevokeAction } from "./account-session-revoke.action";
 import { accountSessionsListAction } from "./account-sessions-list.action";
@@ -298,5 +302,181 @@ describe("account actions: name and email", () => {
       }),
     ).toMatchObject({ reason: "invalid" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("account actions: Google and Set a password", () => {
+  const LINK_TOKEN = "L".repeat(43);
+  const IDENTITY = {
+    email: "ada@gmail.example",
+    linkedAt: "2026-11-17T12:00:00.000Z",
+  };
+
+  it("reads GET /account/google and checks the answer", async () => {
+    stubFetch(200, { identity: null, hasPassword: false });
+
+    expect(await accountGoogleGetAction()).toEqual({
+      status: "success",
+      data: { identity: null, hasPassword: false },
+    });
+  });
+
+  it("Google off (404 on GET) is an error the page reads as off", async () => {
+    stubFetch(404, { message: "Not found" });
+
+    expect(await accountGoogleGetAction()).toMatchObject({
+      status: "error",
+      reason: "not-found",
+    });
+  });
+
+  it("links with the token of the google-link cookie, never the browser's, and deletes it on success", async () => {
+    cookieStore.get.mockImplementation((name: string) => {
+      if (name === "session") {
+        return { name, value: "raw-token" };
+      }
+
+      return name === "google-link"
+        ? {
+            name,
+            value: JSON.stringify({
+              linkToken: LINK_TOKEN,
+              email: IDENTITY.email,
+            }),
+          }
+        : undefined;
+    });
+
+    const fetchMock = stubFetch(200, { identity: IDENTITY });
+
+    expect(await accountGoogleLinkAction("lovelace1")).toEqual({
+      status: "success",
+      data: { identity: IDENTITY },
+    });
+    expect(getRequest(fetchMock)).toEqual({
+      url: "http://localhost:3001/account/google",
+      method: "POST",
+      body: { linkToken: LINK_TOKEN, password: "lovelace1" },
+      authorization: "Bearer raw-token",
+    });
+    expect(cookieStore.delete).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "google-link" }),
+    );
+  });
+
+  it.each([
+    [403, "wrong-password", "wrong-password", false],
+    [409, "already-linked", "already-linked", true],
+    [409, "identity-taken", "identity-taken", true],
+    [404, "link-expired", "link-expired", true],
+    [409, "password-required", "password-required", false],
+  ])(
+    "link answer %i %s is %s and the cookie %s",
+    async (status, code, reason, isDeleted) => {
+      cookieStore.get.mockImplementation((name: string) => {
+        if (name === "session") {
+          return { name, value: "raw-token" };
+        }
+
+        return name === "google-link"
+          ? {
+              name,
+              value: JSON.stringify({
+                linkToken: LINK_TOKEN,
+                email: IDENTITY.email,
+              }),
+            }
+          : undefined;
+      });
+      stubFetch(status, { code, message: "x" });
+
+      expect(await accountGoogleLinkAction("lovelace1")).toMatchObject({
+        status: "error",
+        reason,
+      });
+      expect(cookieStore.delete).toHaveBeenCalledTimes(isDeleted ? 1 : 0);
+    },
+  );
+
+  it("without a google-link cookie nothing is sent: link-expired", async () => {
+    const fetchMock = stubFetch(200, { identity: IDENTITY });
+
+    expect(await accountGoogleLinkAction("lovelace1")).toMatchObject({
+      reason: "link-expired",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("disconnects with the password; 204 is success; 409 codes are reasons of their own", async () => {
+    const fetchMock = stubFetch(204);
+
+    expect(await accountGoogleDisconnectAction("lovelace1")).toEqual({
+      status: "success",
+      data: null,
+    });
+    expect(getRequest(fetchMock)).toMatchObject({
+      url: "http://localhost:3001/account/google/disconnect",
+      body: { password: "lovelace1" },
+    });
+
+    stubFetch(409, { code: "not-linked", message: "x" });
+
+    expect(await accountGoogleDisconnectAction("lovelace1")).toMatchObject({
+      reason: "not-linked",
+    });
+
+    stubFetch(409, { code: "password-required", message: "x" });
+
+    expect(await accountGoogleDisconnectAction("lovelace1")).toMatchObject({
+      reason: "password-required",
+    });
+    expect(await accountGoogleDisconnectAction("")).toMatchObject({
+      reason: "invalid",
+    });
+  });
+
+  it("asks for the setup mail; 202 carries the message, 409 and 429 are reasons", async () => {
+    const fetchMock = stubFetch(202, { message: "We sent a link" });
+
+    expect(await accountPasswordSetupAction()).toEqual({
+      status: "success",
+      data: { message: "We sent a link" },
+    });
+    expect(getRequest(fetchMock)).toMatchObject({
+      url: "http://localhost:3001/account/password/setup",
+      method: "POST",
+    });
+
+    stubFetch(409, { code: "password-already-set", message: "x" });
+
+    expect(await accountPasswordSetupAction()).toMatchObject({
+      reason: "password-already-set",
+    });
+
+    stubFetch(429, { message: "slow" });
+
+    expect(await accountPasswordSetupAction()).toMatchObject({
+      reason: "rate-limited",
+    });
+  });
+
+  it("an uncoded 409 is still the email change's email-taken; a coded unknown one is not", async () => {
+    stubFetch(409, { message: "An account with this email already exists" });
+
+    expect(
+      await accountEmailChangeAction({
+        email: "grace@example.com",
+        password: "lovelace1",
+      }),
+    ).toMatchObject({ reason: "email-taken" });
+
+    stubFetch(409, { code: "something-else", message: "x" });
+
+    expect(
+      await accountEmailChangeAction({
+        email: "grace@example.com",
+        password: "lovelace1",
+      }),
+    ).toMatchObject({ reason: "error" });
   });
 });
