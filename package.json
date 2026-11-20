@@ -8,6 +8,7 @@
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc --noEmit -p e2e/tsconfig.json",
     "e2e:history": "playwright test -c e2e/history/playwright.config.ts",
+    "e2e:version-diff": "playwright test -c e2e/version-diff/playwright.config.ts",
     "e2e:comments": "playwright test -c e2e/comments/playwright.config.ts",
     "e2e:attachments": "playwright test -c e2e/attachments/playwright.config.ts",
     "e2e:full-text-search": "playwright test -c e2e/full-text-search/playwright.config.ts",
@@ -47,6 +48,7 @@
     "typescript": "^5.9.3",
     "vite": "^7.3.6",
     "vitest": "^4.1.11",
+    "y-websocket": "3.1.0",
     "yjs": "13.6.33"
   }
 }
