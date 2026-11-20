@@ -661,9 +661,25 @@ one for a deletion (the author's `mark` stays `Mark` / `MarkText` inside it). Ab
 "N insertions, M deletions, K formatting changes" (`role="status"`; "No changes between these versions" when
 all three are 0), "Previous change" / "Next change" (round, so the last goes to the first) with "Change 3 of
 12"; a step marks the pieces of the change `data-current-change`, scrolls to it and focuses its first piece
-(`tabindex="-1"`); "Too many changes to show word by word" when the work limit was reached. The Compare
-selector, "Compare with current document" and "Show changes in this version" of ticket 04 and the measurement
-in the browser of ticket 05 are not here. Tests: `build-diff-document.helper.test.tsx`,
+(`tabindex="-1"`); "Too many changes to show word by word" when the work limit was reached. The
+measurement in the browser of ticket 05 is not here. **Two more entries** (ADR-0027, decision 7 (b) and (c);
+ticket version-diff/04; `helpers/get-current-document-content.helper.ts`, `useDocumentVersionHistory`'s
+`compareWithCurrent` / `showPrevious` / `hidePrevious`, `compareSource`): "Compare with" lists "Current
+document" first, while the page's first sync is done (`collaboration.isSynced`). Choosing it reads the page's
+Y.Doc **at that moment** (`getCurrentDocumentContent`: `yXmlFragmentToDocumentContent`, `repairDocumentContent`,
+`documentContentValidationSchema`, `sanitizeDocumentContent`, as `buildDocumentCopy`; this tab's unsent changes
+are in on purpose, no request is made, the Y.Doc is only read) and draws the Changes view version → current,
+with "Current document, as of <time> UTC" and "Refresh", which reads it again; a Y.Doc the schema refuses is
+"Couldn't read the current document" and no diff. That comparison has no "Side by side" (the current side is no
+version). "Show changes in this version" in the preview of a compatible version is a toggle (`aria-pressed`): it
+**asks the server** for the nearest earlier version the caller may read (`documentVersionsListAction(documentId,
+before=<historySequence>, pageSize=1)`, now with an optional `pageSize`), never looks in the loaded page, since
+the newest version of a page has no neighbour in memory, then reads that version as any compared one; an empty
+answer is "This is the earliest version you can see" with no diff (a viewer's `historyFloor` is applied by the
+server), 403 and 404 drop the panel as every history call does, another error shows "Try again". Choosing
+another "Compare with" entry, Back, a delete of the compared version or a restore refusal resets the second side;
+the lookup and the version's read share the second side's token, and every answer is also checked against the
+hook's `epoch`, so one that returns after the selection, the panel or the document changed is dropped. Tests: `build-diff-document.helper.test.tsx`,
 `use-document-version-diff.hook.test.tsx`, the "comparison view" cases of `document-version-history.test.tsx`.
 
 Comments storage and API (ADR-0019; ticket comments/02;

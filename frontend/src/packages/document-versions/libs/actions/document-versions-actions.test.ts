@@ -105,6 +105,20 @@ describe("document version actions", () => {
     });
   });
 
+  it("asks for one version before a history sequence", async () => {
+    const fetchMock = stubFetch(200, {
+      items: [METADATA],
+      nextCursor: null,
+      restoreEnabled: false,
+    });
+
+    await documentVersionsListAction(DOCUMENT_ID, "3", 1);
+
+    expect(getRequest(fetchMock)).toMatchObject({
+      url: `http://localhost:3001/documents/${DOCUMENT_ID}/versions?before=3&pageSize=1`,
+    });
+  });
+
   it("refuses a bad cursor and a bad id without a request", async () => {
     const fetchMock = stubFetch(200, {});
 
