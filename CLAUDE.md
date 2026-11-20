@@ -615,7 +615,7 @@ and line runs; a run that gave up counts its D²), and a lower bound (`n + m - 2
 shared`) that skips Myers when it is already over the limit. Past a word limit the
 block is `{ type: "replaced" }`; past `blockMaxD` the common start and end stay
 `equal` and the rest is paired by position within a type; both set `limited`. Cost,
-| `pnpm --filter @driftless/backend bench:document-diff` | Diff of two 955 KB documents (no database) |
+`pnpm --filter @driftless/backend bench:document-diff` (no database; the generator
 of `bench:document-history` and a mixed document of the same size, ADR-0027's
 scenarios; figures in the ticket's result): on a 955 KB document a one-word edit
 and 10 % of the blocks take about 15-45 ms (median), a rewrite of nearly everything or the work
@@ -2463,7 +2463,8 @@ client address), 404 `link-expired` (`PendingLinkStore.peek`; unknown, expired, 
 kind), 429 (the sign-in bucket of the link's address, the map password sign-in uses; the process bucket only
 warns), 409 `account-changed` (the account is gone or its address is no longer the link's), 401 (the body of a
 wrong password at `POST /auth/sign-in`; an account with no password is verified against
-`DUMMY_PASSWORD_HASH`, the same 401), then the link is spent (`take`; a parallel request that spent it first is 404) and one transaction answers 409 `already-linked`, 409 `identity-taken` (the unique indexes decide a
+`DUMMY_PASSWORD_HASH`, the same 401), then the link is spent (`take`; a parallel request that spent it first is
+404) and one transaction answers 409 `already-linked`, 409 `identity-taken` (the unique indexes decide a
 race) or inserts the `user_identities` row (the Google address at that moment) and the session (the
 forwarded user agent) and answers 200 with the body of a sign-in. A spent link is: success and the three 409s;
 a typo (401), 422, 429 and 404 leave it. After the commit the `google-linked` mail goes to the account's
@@ -4749,12 +4750,12 @@ never a second one. The offline list enables "New document" (a plain `<a>` to
 `/documents/new?draft=<fresh uuid>`, made after mount) and shows the user's pending
 drafts (`readPendingDrafts`) as tiles "Not created yet" under "Waiting to be created".
 A draft has no offline snapshot, so snapshot eviction cannot touch it. Sign out and
-`session-changed` behave as for a draft online. An open offline _document_ page that
+`session-changed` behave as for a draft online. An open offline *document* page that
 gets the network back is ticket 07's.
 
 Return of the network (ADR-0023, decision 10; ticket offline-first/07, the
 last of the epic). No new mechanism: every path ends in the ordinary online page
-and ADR-0014's choices. An open offline _document_ page (the shell on
+and ADR-0014's choices. An open offline *document* page (the shell on
 `/documents/<id>`, `DocumentSaveProvider` with `offlineOnly`) listens for
 `online`; once its local copy is written (`createNow`, then `isWritten()` polled
 for at most `OFFLINE_RETURN_WRITE_TIMEOUT` = 5 s; a page whose changes cannot be
@@ -4779,7 +4780,7 @@ the offline list also draws nothing of the user once `signed-out` arrives.
 Sign out erases, in the user's one transaction, the snapshots, the marker and the
 user's `offlineAvailable` / `persistAsked` flags (`eraseSession` with
 `isSignOut`; an expired session keeps the user's switch), and recording a session
-marker of _another_ user (one marker per browser) erases the earlier user's
+marker of *another* user (one marker per browser) erases the earlier user's
 snapshots. Cache Storage is not touched: the service worker caches only code
 (the shell, `/_next/static`, fonts, icons; `sw-template.test.ts` holds that the
 only writer is the install precache), so no page, RSC answer or user datum is in
