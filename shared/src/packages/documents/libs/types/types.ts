@@ -41,3 +41,11 @@ export {
 } from "./document-export.type";
 export { type DocumentExportScopeValue } from "./document-export-scope-value.type";
 export { type DocumentExportFormatValue } from "./document-export-format-value.type";
+export {
+  type DiffBlock,
+  type DiffBody,
+  type DiffNode,
+  type DiffPartKind,
+  type DocumentDiff,
+  type DocumentDiffOptions,
+} from "./document-diff.type";

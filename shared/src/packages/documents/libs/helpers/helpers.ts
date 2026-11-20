@@ -19,3 +19,4 @@ export {
   EXPORT_NAME_MAX_BYTES,
   getExportFileName,
 } from "./get-export-file-name/get-export-file-name.helper";
+export { diffDocumentContent } from "./diff-document-content/diff-document-content.helper";
