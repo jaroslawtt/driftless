@@ -59,9 +59,13 @@ Source: ../spec.md (решения 1–8; разделы «Вне эпика», 
 ## Критерии приёмки
 
 - [x] ADR-0027 записан и ссылается на спеку, отзыв критика и решение 7 ADR-0017.
+  - evidence: commit pass · docs(version-diff): ADR-0027 version diff algorithm, result model, work limit, markup (version-diff/01) · - - · 24d06e41b29626379a4772df1cedb064416fc9e7
 - [x] В ADR цифры замера на 955 KB (медиана и p95, Node и Chromium) и выбранный бюджет.
+  - evidence: commit pass · docs(version-diff): ADR-0027 version diff algorithm, result model, work limit, markup (version-diff/01) · - - · 24d06e41b29626379a4772df1cedb064416fc9e7
 - [x] ADR решает библиотеку, Worker или главный поток и предел работы, с причинами.
+  - evidence: commit pass · docs(version-diff): ADR-0027 version diff algorithm, result model, work limit, markup (version-diff/01) · - - · 24d06e41b29626379a4772df1cedb064416fc9e7
 - [x] ADR описывает модель результата для всех 20 типов узлов и вид разметки, отличимый от меток документа.
+  - evidence: commit pass · docs(version-diff): ADR-0027 version diff algorithm, result model, work limit, markup (version-diff/01) · - - · 24d06e41b29626379a4772df1cedb064416fc9e7
 
 ## Проверка
 
