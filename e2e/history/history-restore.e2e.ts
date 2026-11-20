@@ -225,6 +225,12 @@ test("two clients: versions, preview, restore, and an unsent edit kept only as a
   await expect(article.first()).not.toContainText("late-owner-edit");
   await ownerPage.getByRole("combobox", { name: "Compare with" }).click();
   await ownerPage.getByRole("option", { name: /Starting version/ }).click();
+  // "Compare with" opens the Changes view (ADR-0027); the two columns are
+  // behind "Side by side".
+  await expect(
+    ownerPage.getByRole("region", { name: "Changes between versions" }),
+  ).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Side by side" }).click();
   await expect(article).toHaveCount(2);
   await shot(ownerPage, "01-preview-and-compare");
   await ownerPage.getByRole("combobox", { name: "Compare with" }).click();

@@ -682,6 +682,39 @@ the lookup and the version's read share the second side's token, and every answe
 hook's `epoch`, so one that returns after the selection, the panel or the document changed is dropped. Tests: `build-diff-document.helper.test.tsx`,
 `use-document-version-diff.hook.test.tsx`, the "comparison view" cases of `document-version-history.test.tsx`.
 
+Verification of version comparison (ticket version-diff/05; ADR-0027). `pnpm
+e2e:version-diff` (Playwright, `e2e/version-diff/`, not part of `pnpm test`, the
+gate or CI; ports 3100/3101 as `e2e:history` (`E2E_FRONTEND_PORT` /
+`E2E_BACKEND_PORT`), backend in strict mode, `driftless_test` migrated first,
+users `e2e-version-diff-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-version-diff-database.ts`; screenshots and
+`timing.json` in `e2e/version-diff/results/`, git-ignored) runs two tests. The
+first has an owner and a viewer: the owner names "Draft one", replaces a word,
+makes another bold, deletes a paragraph and a table row (Tiptap commands run in
+the page, real Yjs changes) and names "Draft two"; "Compare with" opens the
+Changes view with its summary numbers, `ins` / `del` with the "+" / "−" signs
+and the "Inserted: " / "Deleted: " texts, "Formatting changed", "Next change"
+through every change and round to the first, "Side by side" and back with the
+same summary; the "Current document" entry after one more edit and its "Refresh"
+after another; "Show changes in this version" as a toggle and "This is the
+earliest version you can see" on the starting version; a viewer who joined by a
+link after the named versions sees only the versions from the join on (no "Draft
+one", "Draft two" or "Starting version" in the list or in "Compare with") and
+gets the earliest-version message on their first; and with `forcedColors:
+"active"` an insertion has a solid and a deletion a dashed 1px frame. The second
+times the view on a 955 KB document (7300 paragraphs, 969 816 bytes of JSON, the
+generator of `bench:document-history`): a Node client (`room-client.ts`, a real
+ticket and `y-websocket`) writes into the room, versions are named through the
+API, and the page measures from the pointer release on "Changes" to the second
+animation frame after the summary and the markup are in the DOM (both versions
+already in memory), and `diffDocumentContent` alone is run in Chromium from a
+bundle of the shared source on the same two contents. The browser figures,
+median / p95 in ms, are in the ticket's result: the function stays inside the
+ADR's budget (an ordinary edit median 18.1 against 50; the work limit reached,
+median 87.5 / p95 101.6 against 200 / 300), while the whole choice-to-markup
+time is dominated by drawing the static document (about 260 ms for a one-word
+edit, about 3.5 s when every block is rewritten and 14 600 blocks are drawn).
+
 Comments storage and API (ADR-0019; ticket comments/02;
 `backend/src/packages/document-comments/`, `shared/src/packages/document-comments/`;
 migration `0014`). Tables `document_comment_threads` (anchor as two Yjs
@@ -3755,8 +3788,9 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm --filter @driftless/backend bench:spaces`                | Space join, move and room-write cost         |
 | `pnpm --filter @driftless/backend bench:notifications`         | Unread-count and list cost at 500 rows       |
 | `pnpm --filter @driftless/backend bench:document-export`       | Account export of 2000 documents, room write |
-`pnpm --filter @driftless/backend bench:document-diff` (no database; the generator
+| `pnpm --filter @driftless/backend bench:document-diff`         | Diff of two 955 KB documents (no database)   |
 | `pnpm e2e:history`                                             | Two-browser history/restore run (Playwright) |
+| `pnpm e2e:version-diff`                                        | Owner and viewer version comparison + timing |
 | `pnpm e2e:comments`                                            | Owner and viewer comments run (Playwright)   |
 | `pnpm e2e:full-text-search`                                    | Owner and viewer search run (Playwright)     |
 | `pnpm e2e:spaces`                                              | Owner and member spaces run (Playwright)     |

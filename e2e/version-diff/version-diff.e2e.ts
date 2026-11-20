@@ -1,0 +1,443 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+  type DocumentContent,
+  documentContentValidationSchema,
+  sanitizeDocumentContent,
+} from "@shared/index";
+import {
+  api,
+  closeHistory,
+  createDocument,
+  editorOf,
+  FRONTEND,
+  nameVersion,
+  openContext,
+  openHistory,
+  shot,
+  signUp,
+  versionsOf,
+  waitForSaved,
+} from "./support";
+
+// Ticket version-diff/05, item 1: the "Changes" view of two versions with two
+// real browser contexts (the owner, and a viewer who joined after the named
+// versions) against a real backend in the strict history mode. Servers and
+// database come from playwright.config.ts.
+//
+// Edits are Tiptap commands run in the owner's page, so they are real Yjs
+// changes that reach the room and the history, with the exact words below.
+
+const text = (value: string) => ({ type: "text", text: value });
+const paragraph = (value: string) => ({
+  type: "paragraph",
+  content: [text(value)],
+});
+const cell = (type: "tableCell" | "tableHeader", value: string) => ({
+  type,
+  attrs: { colspan: 1, rowspan: 1, colwidth: null },
+  content: [paragraph(value)],
+});
+const row = (type: "tableCell" | "tableHeader", ...values: string[]) => ({
+  type: "tableRow",
+  content: values.map((value) => cell(type, value)),
+});
+
+const plan = (): DocumentContent =>
+  sanitizeDocumentContent(
+    documentContentValidationSchema.parse({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 1 }, content: [text("Plan")] },
+        paragraph("The quick brown fox jumps over the lazy dog"),
+        paragraph("Remove this paragraph entirely"),
+        {
+          type: "table",
+          content: [
+            row("tableHeader", "Item", "Qty"),
+            row("tableCell", "apples", "3"),
+            row("tableCell", "pears", "5"),
+          ],
+        },
+        paragraph("alpha"),
+      ],
+    }),
+  );
+
+// The part of Tiptap's editor the commands below use (the page's own copy).
+type TiptapEditor = {
+  state: {
+    doc: {
+      content: { size: number };
+      descendants: (
+        visit: (node: { isText: boolean; text?: string }, pos: number) => void,
+      ) => void;
+      resolve: (pos: number) => { after: () => number; before: () => number };
+    };
+  };
+  chain: () => Chain;
+};
+
+type Chain = {
+  deleteRange: (range: { from: number; to: number }) => Chain;
+  deleteRow: () => Chain;
+  deleteSelection: () => Chain;
+  insertContent: (content: string) => Chain;
+  insertContentAt: (position: number, content: string) => Chain;
+  run: () => boolean;
+  setTextSelection: (selection: number | { from: number; to: number }) => Chain;
+  toggleBold: () => Chain;
+};
+
+type EditAction =
+  | { kind: "replace"; word: string; with: string }
+  | { kind: "bold"; word: string }
+  | { kind: "delete-paragraph"; startingWith: string }
+  | { kind: "delete-row"; cellText: string }
+  | { kind: "append"; word: string }
+  | { kind: "remove-word"; word: string };
+
+// Runs one Tiptap command in the page's editor (`element.editor`).
+const edit = async (page: Page, action: EditAction): Promise<void> => {
+  await page.evaluate((a) => {
+    const root = document.querySelector(".ProseMirror") as
+      | (HTMLElement & { editor: TiptapEditor })
+      | null;
+    const editor = root?.editor;
+
+    if (editor === undefined) throw new Error("No editor on the page");
+    const find = (needle: string): number => {
+      let found = -1;
+
+      editor.state.doc.descendants(
+        (node: { isText: boolean; text?: string }, pos: number) => {
+          if (found < 0 && node.isText) {
+            const index = (node.text ?? "").indexOf(needle);
+
+            if (index >= 0) found = pos + index;
+          }
+        },
+      );
+      if (found < 0) throw new Error(`"${needle}" not found`);
+
+      return found;
+    };
+
+    if (a.kind === "replace") {
+      const from = find(a.word);
+
+      editor
+        .chain()
+        .setTextSelection({ from, to: from + a.word.length })
+        .insertContent(a.with)
+        .run();
+    } else if (a.kind === "bold") {
+      const from = find(a.word);
+
+      editor
+        .chain()
+        .setTextSelection({ from, to: from + a.word.length })
+        .toggleBold()
+        .run();
+    } else if (a.kind === "delete-paragraph") {
+      const $pos = editor.state.doc.resolve(find(a.startingWith));
+
+      editor
+        .chain()
+        .deleteRange({ from: $pos.before(), to: $pos.after() })
+        .run();
+    } else if (a.kind === "delete-row") {
+      editor.chain().setTextSelection(find(a.cellText)).deleteRow().run();
+    } else if (a.kind === "append") {
+      const end = editor.state.doc.content.size - 1;
+
+      editor.chain().insertContentAt(end, ` ${a.word}`).run();
+    } else {
+      const from = find(a.word);
+
+      editor
+        .chain()
+        .setTextSelection({ from, to: from + a.word.length + 1 })
+        .deleteSelection()
+        .run();
+    }
+  }, action);
+};
+
+const compareWith = async (page: Page, option: RegExp): Promise<void> => {
+  await page.getByRole("combobox", { name: "Compare with" }).click();
+  await page.getByRole("option", { name: option }).click();
+};
+
+const changesOf = (page: Page): Locator =>
+  page.getByRole("region", { name: "Changes between versions" });
+
+const SUMMARY =
+  /^(\d+) insertions?, (\d+) deletions?, (\d+) formatting changes?$/;
+
+// Waits out "Comparing…", then reads the summary line's three numbers.
+const summaryOf = async (changes: Locator) => {
+  const summary = changes.getByRole("status").first();
+
+  await expect(summary).toHaveText(SUMMARY);
+  const match = SUMMARY.exec((await summary.textContent()) ?? "");
+
+  return {
+    insertions: Number(match?.[1]),
+    deletions: Number(match?.[2]),
+    formatting: Number(match?.[3]),
+  };
+};
+
+const openVersion = async (page: Page, name: RegExp): Promise<void> => {
+  await versionsOf(page).getByRole("button", { name }).first().click();
+};
+
+test("owner and a later viewer compare versions in the Changes view", async ({
+  browser,
+}) => {
+  const owner = await signUp("Ada Owner");
+  const viewer = await signUp("Vera Viewer");
+  const documentId = await createDocument(owner, plan());
+  const documentUrl = `${FRONTEND}/documents/${documentId}`;
+  const ownerSide = await openContext(browser, owner);
+  const page = ownerSide.page;
+
+  await page.goto(documentUrl);
+  await waitForSaved(page);
+  await expect(editorOf(page)).toContainText("quick brown fox");
+
+  // 1. The owner names the first version, then changes the text.
+  await nameVersion(page, "Draft one");
+  await edit(page, { kind: "replace", word: "quick", with: "slow" });
+  await edit(page, { kind: "bold", word: "brown" });
+  await edit(page, {
+    kind: "delete-paragraph",
+    startingWith: "Remove this paragraph",
+  });
+  await edit(page, { kind: "delete-row", cellText: "pears" });
+  await expect(editorOf(page)).toContainText("slow brown fox");
+  await expect(editorOf(page)).not.toContainText("Remove this paragraph");
+  await expect(editorOf(page)).not.toContainText("pears");
+  await waitForSaved(page);
+  await nameVersion(page, "Draft two");
+
+  // 2. Compare: the Changes view is the default, with a summary and numbers.
+  await openHistory(page);
+  await openVersion(page, /^Draft two/);
+  await compareWith(page, /^Draft one/);
+  const changes = changesOf(page);
+
+  await expect(changes).toBeVisible();
+  await expect(changes.getByText("Comparing…")).toHaveCount(0);
+  await expect(changes.locator("p", { hasText: /^Earlier:/ })).toContainText(
+    "Draft one",
+  );
+  await expect(changes.locator("p", { hasText: /^Later:/ })).toContainText(
+    "Draft two",
+  );
+  const summary = await summaryOf(changes);
+
+  expect(summary.insertions).toBeGreaterThanOrEqual(1);
+  expect(summary.deletions).toBeGreaterThanOrEqual(3);
+  expect(summary.formatting).toBeGreaterThanOrEqual(1);
+
+  // Inserted and deleted text, drawn as ins / del with their markers.
+  await expect(
+    changes.locator("ins[data-diff=insert]", { hasText: "slow" }),
+  ).toHaveCount(1);
+  await expect(
+    changes.locator("del[data-diff=delete]", { hasText: "quick" }),
+  ).toHaveCount(1);
+  await expect(
+    changes.locator("del[data-diff=delete]", {
+      hasText: "Remove this paragraph",
+    }),
+  ).not.toHaveCount(0);
+  await expect(
+    changes.locator("del[data-diff=delete]", { hasText: "pears" }),
+  ).not.toHaveCount(0);
+  await expect(changes.locator("ins[data-diff=insert]").first()).toContainText(
+    "Inserted:",
+  );
+  await expect(changes.locator("del[data-diff=delete]").first()).toContainText(
+    "Deleted:",
+  );
+  await expect(changes.locator(".diff-sign").first()).toBeAttached();
+  await expect(changes.locator("[data-diff-formatting]")).not.toHaveCount(0);
+
+  // "Next change" walks every change and then wraps.
+  const countLabel = changes.locator("[aria-live=polite]");
+  const total = Number(
+    /^(\d+) changes?$/.exec(await countLabel.innerText())?.[1],
+  );
+
+  expect(total).toBeGreaterThanOrEqual(3);
+  for (let index = 1; index <= total; index += 1) {
+    await changes.getByRole("button", { name: "Next change" }).click();
+    await expect(countLabel).toHaveText(
+      `Change ${String(index)} of ${String(total)}`,
+    );
+    await expect(
+      changes.locator("[data-current-change]").first(),
+    ).toBeVisible();
+  }
+  await changes.getByRole("button", { name: "Next change" }).click();
+  await expect(countLabel).toHaveText(`Change 1 of ${String(total)}`);
+  await changes.getByRole("button", { name: "Previous change" }).click();
+  await expect(countLabel).toHaveText(
+    `Change ${String(total)} of ${String(total)}`,
+  );
+  await shot(page, "01-changes-view");
+
+  // "Side by side" and back.
+  await page.getByRole("button", { name: "Side by side" }).click();
+  await expect(page.getByRole("article")).toHaveCount(2);
+  await expect(changesOf(page)).toHaveCount(0);
+  await shot(page, "02-side-by-side");
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await expect(changesOf(page)).toBeVisible();
+  expect(await summaryOf(changesOf(page))).toEqual(summary);
+  await closeHistory(page);
+
+  // 3. "Current document" after one more edit, then "Refresh".
+  await edit(page, { kind: "append", word: "tail-one" });
+  await openHistory(page);
+  await openVersion(page, /^Draft two/);
+  await compareWith(page, /^Current document$/);
+  const current = changesOf(page);
+
+  await expect(page.getByText(/^Current document, as of/)).toBeVisible();
+  await expect(current.getByText("Comparing…")).toHaveCount(0);
+  expect(await summaryOf(current)).toEqual({
+    insertions: 1,
+    deletions: 0,
+    formatting: 0,
+  });
+  await expect(
+    current.locator("ins[data-diff=insert]", { hasText: "tail-one" }),
+  ).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Side by side" })).toHaveCount(
+    0,
+  );
+  await edit(page, { kind: "remove-word", word: "lazy" });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect
+    .poll(async () => (await summaryOf(changesOf(page))).deletions)
+    .toBe(1);
+  await shot(page, "03-current-document");
+  await closeHistory(page);
+  await waitForSaved(page);
+
+  // 4. "Show changes in this version" is a toggle.
+  await openHistory(page);
+  await openVersion(page, /^Draft two/);
+  const toggle = page.getByRole("button", {
+    name: "Show changes in this version",
+  });
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(changesOf(page)).toBeVisible();
+  await expect(
+    changesOf(page).locator("p", { hasText: /^Later:/ }),
+  ).toContainText("Draft two");
+  await shot(page, "04-show-changes-in-this-version");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(changesOf(page)).toHaveCount(0);
+
+  // The earliest version has nothing before it.
+  await page.getByRole("button", { name: "Back to history" }).click();
+  await openVersion(page, /^Starting version/);
+  await page
+    .getByRole("button", { name: "Show changes in this version" })
+    .click();
+  await expect(
+    page.getByText("This is the earliest version you can see"),
+  ).toBeVisible();
+  await shot(page, "05-earliest-version");
+  await closeHistory(page);
+
+  // 5. A viewer who joins later sees only the history from the join on.
+  const link = (await (
+    await api("PUT", `/documents/${documentId}/share-link`, owner.token, {
+      role: "viewer",
+    })
+  ).json()) as { token: string };
+  const viewerSide = await openContext(browser, viewer);
+  const viewerPage = viewerSide.page;
+
+  await viewerPage.goto(`${FRONTEND}/share/${link.token}`);
+  await viewerPage.waitForURL(documentUrl);
+  await expect(editorOf(viewerPage)).toContainText("tail-one");
+  await edit(page, { kind: "append", word: "after-join" });
+  await expect(editorOf(viewerPage)).toContainText("after-join");
+  await waitForSaved(page);
+  await nameVersion(page, "After join");
+
+  await openHistory(viewerPage);
+  const viewerVersions = versionsOf(viewerPage);
+
+  await expect(viewerVersions).toContainText("After join");
+  await expect(viewerVersions).not.toContainText("Draft one");
+  await expect(viewerVersions).not.toContainText("Draft two");
+  await expect(viewerVersions).not.toContainText("Starting version");
+  await openVersion(viewerPage, /^After join/);
+  await viewerPage.getByRole("combobox", { name: "Compare with" }).click();
+  await expect(
+    viewerPage.getByRole("option", { name: /^Current document$/ }),
+  ).toBeVisible();
+  await expect(
+    viewerPage.getByRole("option", { name: /^Draft (one|two)/ }),
+  ).toHaveCount(0);
+  await expect(
+    viewerPage.getByRole("option", { name: /^Starting version/ }),
+  ).toHaveCount(0);
+  await viewerPage.keyboard.press("Escape");
+  await viewerPage
+    .getByRole("button", { name: "Show changes in this version" })
+    .click();
+  await expect(
+    viewerPage.getByText("This is the earliest version you can see"),
+  ).toBeVisible();
+  await shot(viewerPage, "06-viewer-earliest-version");
+  await closeHistory(viewerPage);
+  await viewerSide.context.close();
+
+  // 6. Forced colours: the frame of an insertion and a deletion is drawn.
+  const forced = await openContext(browser, owner, { forcedColors: "active" });
+  const forcedPage = forced.page;
+
+  await forcedPage.goto(documentUrl);
+  await waitForSaved(forcedPage);
+  await openHistory(forcedPage);
+  await openVersion(forcedPage, /^Draft two/);
+  await compareWith(forcedPage, /^Draft one/);
+  const forcedChanges = changesOf(forcedPage);
+
+  await expect(
+    forcedChanges.locator("ins[data-diff=insert]").first(),
+  ).toBeVisible();
+  const inserted = await forcedChanges
+    .locator("ins[data-diff=insert]")
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+
+      return { style: style.borderTopStyle, width: style.borderTopWidth };
+    });
+  const deleted = await forcedChanges
+    .locator("del[data-diff=delete]")
+    .first()
+    .evaluate((element) => {
+      const style = getComputedStyle(element);
+
+      return { style: style.borderTopStyle, width: style.borderTopWidth };
+    });
+
+  expect(inserted).toEqual({ style: "solid", width: "1px" });
+  expect(deleted).toEqual({ style: "dashed", width: "1px" });
+  await shot(forcedPage, "07-forced-colors");
+  await forced.context.close();
+  await ownerSide.context.close();
+});
