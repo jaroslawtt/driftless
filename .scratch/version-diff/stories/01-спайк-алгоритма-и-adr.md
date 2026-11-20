@@ -13,8 +13,7 @@ answers in ADR-0027 so tickets 02-05 do not decide them again. No product code c
 
 ## 2. The work limit is an edit distance, not a product of lengths
 
-Code: `docs/adr/0027-version-diff.md:221-226` · key lines: 222, 224
-
+Code: `docs/adr/0027-version-diff.md:224-229` · key lines: 225, 227
 ```md
 | Параметр      | Значение          | Смысл                                                               |
 | ------------- | ----------------- | ------------------------------------------------------------------- |
@@ -60,7 +59,7 @@ type DocumentDiff = {
 
 ## 4. A change is told apart by a marker, a double line and a frame
 
-Code: `docs/adr/0027-version-diff.md:279-285` · key lines: 279, 282
+Code: `docs/adr/0027-version-diff.md:282-288` · key lines: 282, 288
 ```md
 - **Знак изменения.** У документа уже есть собственные метки `underline` и `strike` (одинарные,
   сплошные), а `mark` в forced colours уже `Mark` / `MarkText`. Поэтому разметка не опирается ни на
@@ -68,7 +67,7 @@ Code: `docs/adr/0027-version-diff.md:279-285` · key lines: 279, 282
   - перед куском видимый маркер «+» (вставка) или «−» (удаление) — `::before` с
     `content: "+" / "Inserted: "` и `content: "−" / "Deleted: "`: символ виден, диктор слышит
     альтернативный текст; перед ними обычная форма `content: "+"` как запас для браузера, не знающего
-    синтаксис альтернативного текста;
+    синтаксис альтернативного текста. **Это отклонение от решения 3 спеки** (там маркер `aria-hidden`
 ```
 
 - What it does: the ADR text above rules out reliance on colour or a single line; it then picks a visible "+" or "-" with spoken alternative text, a double line, and keeps a
@@ -95,8 +94,8 @@ The prototype was run in Node 24.15.0 and headless Chromium 159; a temporary pag
 1. Why does the ADR bound the edit distance instead of the product of the two lengths?
    Answer: the product is the same for one fully rewritten paragraph and for a thousand edits, so it cannot
    decide when to stop; the edit distance is what Myers' time and memory grow with.
-   Lines: docs/adr/0027-version-diff.md:221-226
+   Lines: docs/adr/0027-version-diff.md:224-229
 2. Why must the markup not rely on a background colour or a single line?
    Answer: the document already has single underline and strikethrough marks and a highlight, so a reader who
    cannot see colour could not tell a change from author formatting.
-   Lines: docs/adr/0027-version-diff.md:279-285
+   Lines: docs/adr/0027-version-diff.md:282-288
