@@ -89,7 +89,7 @@ Code: `frontend/src/packages/users/libs/actions/account-google-link.action.ts:50
 
 ## 5. `requestAccount` maps the new codes before the status
 
-Code: `frontend/src/packages/users/libs/helpers/request-account.helper.ts:64-72` · key lines: 67-72
+Code: `frontend/src/packages/users/libs/helpers/request-account.helper.ts:64-72` · key lines: 68, 70
 
 ```ts
     const byCode =
@@ -132,13 +132,15 @@ Code: `frontend/src/_pages/settings/libs/components/email-section/email-section.
 - Requirement: [Срез работ, п. 5](../issues/06-настройки-google-и-пароля.md#срез-работ)
 - Risks and test gaps: the line is local state: a password set in another tab is seen after a reload.
 
-## What was deliberately not changed
+## 7. What was deliberately not changed
 
 No backend route, schema or migration: the routes are ticket 04's. No Google avatar and no re-authentication through Google before dangerous actions (out of the epic). The sign-in flow of ticket 05 is as it was for any `intent` other than `link`.
 
-## How it was checked
+## 8. How it was checked
 
-See the PR description for the commands and their exit codes.
+- `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0 (vitest 3241 passed, backend 0 failed).
+- `gate fast` exit 0 (`[gate] green (fast)`).
+- Not run: a browser pass against the backend and the fake provider (ticket 07 holds the end-to-end run).
 
 ## Check yourself
 
