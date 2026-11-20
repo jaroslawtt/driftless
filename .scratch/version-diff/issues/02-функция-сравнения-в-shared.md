@@ -2,6 +2,7 @@
 
 Type: task
 Status: open
+PR: #255
 Blocked by: 01
 Source: ../spec.md (решения 1, 2, 6, 7, 8; «Риски»); принятый ADR-0027 тикета 01
 
