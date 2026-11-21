@@ -248,8 +248,8 @@ the email prefix `e2e-full-text-search-<tag>-` and are deleted at the end
 `collaboration-search-process.test.ts` does the same on a separate backend
 process over HTTP and websocket: two clients, the room's write and closing
 write, restore, Trash, purge and revocation, with nothing of an inaccessible
-document in the list or the snippet. The app has only a
-light theme. `pnpm --filter @driftless/backend bench:document-restore` measures
+document in the list or the snippet. The app is light unless the
+device chose dark (see "Frontend styling"). `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
 
@@ -3884,8 +3884,8 @@ Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
 block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
 `next/font` (`--font-serif` is Source Serif 4, `--font-mono` Geist Mono, for
-code in documents). Beyond the shadcn set it adds,
-light theme only, `foreground-700`, `foreground-600` (text) and
+code in documents). Beyond the shadcn set it adds
+`foreground-700`, `foreground-600` (text) and
 `foreground-400` (icons only: 2.6:1 on white is too faint for text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
@@ -3905,6 +3905,34 @@ Documents screen's Recent strip, `document-<key>` (the letter) and
 `DOCUMENT_COLORS` key, own tokens with the presence palette's values
 (letter on its tint 4.52:1 or more, the figures in `globals.css`).
 Use a token before a hex.
+
+**Dark theme** (ADR-0028; ticket dark-theme/02, the mechanism only). The theme is
+the device's choice, never the account's: `localStorage` key `driftless-theme`.
+`getThemeScript` (`libs/helpers/get-theme-script.helper.ts`) builds an inline
+script that `layout.tsx` puts first in `<head>` (so it is also in the
+prerendered `/offline-shell`, which stays `○`): only the value `dark` adds the
+class `dark` and `color-scheme: dark` to `<html>`; no key, `light`, anything
+else and a throwing storage leave the light theme. The `system` branch is built
+and off (`isSystemEnabled`) until ticket 05. Because the `meta
+name="theme-color"` tags are not parsed yet when the script runs, it rewrites
+their `content` (`#161616`) after `DOMContentLoaded`; `viewport.themeColor` has
+two entries by `prefers-color-scheme` and `manifest.ts` stays white. `<html>`
+has `suppressHydrationWarning`. `useThemeChoice` (`libs/packages/theme/`,
+`useSyncExternalStore`, server snapshot `null`, the `storage` event between
+tabs) reads the same key for the switch of ticket 05; **there is no switch
+yet**: try it by hand with `localStorage.setItem("driftless-theme", "dark")`
+and a reload, `removeItem` returns to light. `.dark` in `globals.css` holds the
+dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and
+`row-selected` on a ground of oklch(0.2) (the document palettes keep their
+light values until ticket 03); `:root` has `color-scheme: light`, and
+`@media print` puts the light values of every token `.dark` sets back, under
+`.dark` too, so paper is light in any theme. The `dark:` variants of `ui/` that
+the ADR found below the WCAG thresholds use `/70` rings and borders and `/15`
+destructive fills. The light `--muted-foreground` is oklch(0.545) (4.54:1 on
+`muted`). `frontend/src/app/theme-contrast.test.ts` is the one contrast test
+of both themes (one parser of `:root` and `.dark`, one WCAG 2 luminance, one
+list of pairs with thresholds; it replaced `access-contrast.test.ts` and
+`document-colors.test.ts`).
 
 UI is built from **shadcn/ui** components wherever one exists — add the
 primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
