@@ -1,7 +1,7 @@
-import { documentContentValidationSchema } from "@shared/index";
-import { type Extensions, Editor, type JSONContent } from "@tiptap/react";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { documentContentValidationSchema } from "@shared/index";
+import { type Extensions, Editor, type JSONContent } from "@tiptap/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { StaticDocumentContent } from "../components/static-document-content/static-document-content";

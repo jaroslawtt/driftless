@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
 import { PRESENCE_COLORS } from "@shared/index";
+import { describe, expect, it } from "vitest";
 import { DOCUMENT_COLORS } from "~/_pages/documents/libs/constants/constants";
 
 // One test for the contrast of both themes (ADR-0028, decisions 10 and 13).
