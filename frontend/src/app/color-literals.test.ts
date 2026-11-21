@@ -30,12 +30,17 @@ const UTILITIES =
   "bg|text|border|ring|ring-offset|fill|stroke|from|via|to|outline|decoration|shadow|divide|accent|caret|placeholder|border-[xytblrse]";
 
 const PATTERNS = [
-  ["hex", /#[0-9a-fA-F]{3,8}\b/],
-  ["colour function", /\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/],
+  // `\b` would treat `_` as a word character and miss `0_4px_rgb(`, and
+  // `_#fff` inside an arbitrary value: refuse only a letter or digit around.
+  ["hex", /#[0-9a-fA-F]{3,8}(?![0-9A-Za-z])/],
+  [
+    "colour function",
+    /(?<![A-Za-z])(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb|color)\(/,
+  ],
   [
     "palette class",
     new RegExp(
-      `(?<![\\w-])(?:${UTILITIES})-(?:white|black|(?:${PALETTES})-\\d{2,3})(?![\\w-])`,
+      `(?<![A-Za-z0-9-])(?:${UTILITIES})-(?:white|black|(?:${PALETTES})-\\d{2,3})(?![A-Za-z0-9-])`,
     ),
   ],
   [
@@ -93,6 +98,11 @@ describe("colour literals", () => {
         "/* rgb(0 0 0) */",
         "const g = https://example.com/#top;",
         "const h = bg-background text-foreground bg-black/10;",
+        "const i = hover:shadow-[0_4px_14px_rgb(0_0_0/0.07)];",
+        "const j = shadow-[0_4px_14px_oklch(0_0_0/0.07)];",
+        "const k = shadow-[0_4px_#18181b_x];",
+        "const l = shadow-[0_4px_bg-white];",
+        "const m = ring-offset-background shadow-md;",
       ].join("\n"),
     );
 
@@ -104,6 +114,10 @@ describe("colour literals", () => {
       "5",
       "6",
       "10",
+      "11",
+      "12",
+      "13",
+      "14",
     ]);
   });
 
