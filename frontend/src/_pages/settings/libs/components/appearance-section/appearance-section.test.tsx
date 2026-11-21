@@ -44,7 +44,7 @@ describe("AppearanceSection", () => {
 
     const html = renderToString(<AppearanceSection />);
 
-    expect(html).not.toContain('aria-checked="true"');
+    expect(html).not.toContain(`aria-checked=${JSON.stringify("true")}`);
 
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -60,7 +60,7 @@ describe("AppearanceSection", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(
       container
-        .querySelector('button[value="dark"]')
+        .querySelector(`button[value=${JSON.stringify("dark")}]`)
         ?.getAttribute("aria-checked"),
     ).toBe("true");
     container.remove();

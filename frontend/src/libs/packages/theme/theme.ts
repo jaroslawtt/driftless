@@ -17,6 +17,8 @@ type Listener = () => void;
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+const META_SELECTOR = `meta[name=${JSON.stringify("theme-color")}]`;
+
 const listeners = new Set<Listener>();
 
 // "light" and "dark" are explicit; a missing key, "system", anything else and
@@ -79,7 +81,7 @@ const applyTheme = (): void => {
 
   root.style.colorScheme = isDark ? "dark" : "light";
 
-  for (const tag of document.querySelectorAll('meta[name="theme-color"]')) {
+  for (const tag of document.querySelectorAll(META_SELECTOR)) {
     tag.setAttribute("content", isDark ? DARK_THEME_COLOR : LIGHT_THEME_COLOR);
   }
 };

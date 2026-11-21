@@ -53,8 +53,7 @@ beforeEach(() => {
   localStorage.clear();
   root.classList.remove("dark");
   root.style.colorScheme = "";
-  document.head.innerHTML =
-    '<meta name="theme-color" content="#fff"><meta name="theme-color" content="#000">';
+  document.head.innerHTML = `<meta name=${JSON.stringify("theme-color")} content="#fff"><meta name=${JSON.stringify("theme-color")} content="#000">`;
 });
 
 afterEach(() => {
