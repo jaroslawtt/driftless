@@ -17,14 +17,22 @@ const POINTS = [
   },
 ] as const;
 
-// Точных токенов темы под фоны аватаров нет — это три оттенка из макета.
-// Цвет инициалов у светлого кружка не белый, как в макете: белое на #A1A1AA даёт
-// контраст 2.56:1 при пороге 4.5:1 для мелкого текста. Тёмные инициалы на том же
-// фоне дают 6.91:1, и кружок остаётся светлым, как задумано.
+// The strip's ground is --muted. Each circle is 3:1 or more against it and its
+// initials 4.5:1 or more against the circle, in both themes (the figures are
+// pairs of theme-contrast.test.ts). --avatar-light is too faint for a circle
+// on that ground, so the third one has a token of its own.
 const AVATARS = [
-  { background: "bg-[#18181B]", initials: "MK", text: "text-white" },
-  { background: "bg-[#52525B]", initials: "AL", text: "text-white" },
-  { background: "bg-[#A1A1AA]", initials: "IV", text: "text-[#18181B]" },
+  { background: "bg-primary", initials: "MK", text: "text-primary-foreground" },
+  {
+    background: "bg-avatar-medium",
+    initials: "AL",
+    text: "text-primary-foreground",
+  },
+  {
+    background: "bg-avatar-mid",
+    initials: "IV",
+    text: "text-avatar-mid-foreground",
+  },
 ] as const;
 
 const SignUpAside: FC = () => {

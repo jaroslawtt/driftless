@@ -125,7 +125,7 @@ const RecentStrip: FC<Properties> = ({ tab, documents, owner }) => {
             <li
               key={document.id}
               data-slot="recent-tile"
-              className="group/tile relative flex flex-col rounded-[10px] border bg-background before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_2px_8px_rgb(0_0_0/0.07)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
+              className="group/tile relative flex flex-col rounded-[10px] border bg-background before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_2px_8px_var(--shadow-color)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
             >
               <div
                 className={`relative h-[52px] rounded-t-[9px] bg-linear-135 to-background ${color.band}`}

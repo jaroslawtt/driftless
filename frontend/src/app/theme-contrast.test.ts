@@ -264,6 +264,13 @@ const PAIRS: Pair[] = [
   ["destructive", "muted", TEXT],
   ["ring", "background", GRAPHIC],
   ["avatar-medium", "background", GRAPHIC],
+  // The sign-up strip's avatars sit on --muted: circle against the strip,
+  // initials against the circle (the first two reuse --primary-foreground
+  // pairs above).
+  ["primary", "muted", GRAPHIC],
+  ["avatar-medium", "muted", GRAPHIC],
+  ["avatar-mid", "muted", GRAPHIC],
+  ["avatar-mid-foreground", "avatar-mid", TEXT],
   ["sidebar-primary", "sidebar", GRAPHIC],
   ...DOCUMENT_PAIRS,
 ];
@@ -318,6 +325,36 @@ describe.each([
 
     for (const token of names) {
       expect(palette.has(`--${token}`)).toBe(true);
+    }
+  });
+});
+
+describe("sign-up strip avatars: figures", () => {
+  // [circle, initials, circle on --muted, initials on circle], per theme.
+  const FIGURES = {
+    light: [
+      ["primary", "primary-foreground", 16.42, 17.16],
+      ["avatar-medium", "primary-foreground", 7.15, 7.47],
+      ["avatar-mid", "avatar-mid-foreground", 3.34, 4.92],
+    ],
+    dark: [
+      ["primary", "primary-foreground", 11.21, 14.38],
+      ["avatar-medium", "primary-foreground", 5.28, 6.78],
+      ["avatar-mid", "avatar-mid-foreground", 3.58, 4.98],
+    ],
+  } as const;
+
+  it.each([
+    ["light", light],
+    ["dark", new Map([...light, ...dark])],
+  ] as const)("%s: circles are 3:1 on the strip, initials 4.5:1", (theme, palette) => {
+    for (const [circle, initials, onStrip, onCircle] of FIGURES[theme]) {
+      expect(getContrast(palette, circle, "muted")).toBeGreaterThanOrEqual(3);
+      expect(getContrast(palette, circle, "muted")).toBeCloseTo(onStrip, 0);
+      expect(getContrast(palette, initials, circle)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(getContrast(palette, initials, circle)).toBeCloseTo(onCircle, 0);
     }
   });
 });
