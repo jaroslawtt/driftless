@@ -97,6 +97,7 @@
 }
 
 :root {
+  color-scheme: light;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -108,13 +109,15 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  /* oklch(0.545): 4.54:1 on --muted (the old 0.556 gave 4.34:1, below the
+     4.5:1 text needs), 4.75:1 on --sidebar and --row-selected, 4.96:1 on
+     white (ADR-0028, decision 11; ticket dark-theme/02). */
+  --muted-foreground: oklch(0.545 0 0);
   /* Greys from the Documents design with no shadcn token, named by their
      neutral-scale step. 700 and 600 are text (nav links, outline buttons,
      badges); 400 is 2.6:1 on white, so it is for icons only, never text;
      300 is fainter still, a fill for the table's space markers. Avatar
-     fills get their own tokens. Light theme only: the app has no dark
-     theme yet, so there are no .dark values to get wrong. */
+     fills get their own tokens. Their dark values are in `.dark` below. */
   --foreground-700: oklch(0.371 0 0);
   --foreground-600: oklch(0.439 0 0);
   --foreground-400: oklch(0.708 0 0);
@@ -276,38 +279,63 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/* The dark theme (ADR-0028; ticket dark-theme/02). The class `dark` on <html>
+   is set by the script first in <head> (libs/helpers/get-theme-script) only
+   when localStorage "driftless-theme" is "dark"; there is no switch yet
+   (ticket 05). The ground is oklch(0.2) = #161616, surfaces step up:
+   card, popover and sidebar 0.24, muted, secondary and accent 0.29,
+   --row-selected 0.25; borders are white at 12% / 15%. Figures are WCAG 2
+   in sRGB, from frontend/src/app/theme-contrast.test.ts (the same pairs run
+   on both themes): --foreground on the ground 17.34:1; --muted-foreground
+   5.44:1 or more on every surface (on muted 5.44, the lowest);
+   --foreground-700 7.99:1 or more; --foreground-600 4.88:1 or more;
+   --foreground-400 (icons only) 4.59:1 on the ground, 3.58:1 on muted, the
+   lowest; --avatar-medium 6.78:1 on the ground, --primary-foreground on it
+   6.78:1; --ring 3.83:1 on the ground; --destructive 4.88:1 or more on the
+   four surfaces. --foreground-300, --avatar-light, --border, --input and
+   --chart-* are fills and frames with no threshold. The document palettes
+   (highlight, diff, comment, presence, document, callout, code, table
+   border) have no dark values yet: ticket 03. */
 .dark {
-  --background: oklch(0.145 0 0);
+  --background: oklch(0.2 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.24 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.24 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
+  --primary-foreground: oklch(0.2 0 0);
+  --secondary: oklch(0.29 0 0);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
+  --muted: oklch(0.29 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --foreground-700: oklch(0.87 0 0);
+  --foreground-600: oklch(0.8 0 0);
+  --foreground-400: oklch(0.6 0 0);
+  --foreground-300: oklch(0.42 0 0);
+  --avatar-medium: oklch(0.7 0 0);
+  --avatar-light: oklch(0.35 0 0);
+  --row-selected: oklch(0.25 0 0);
+  --accent: oklch(0.29 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
+  --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
   --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
+  --chart-2: oklch(0.78 0 0);
+  --chart-3: oklch(0.69 0 0);
+  --chart-4: oklch(0.6 0 0);
+  --chart-5: oklch(0.52 0 0);
+  --sidebar: oklch(0.24 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.2 0 0);
+  --sidebar-accent: oklch(0.29 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: dark;
 }
 
 @layer base {
@@ -1335,6 +1363,54 @@
 @media print {
   @page {
     margin: 18mm 16mm;
+  }
+
+  /* Paper is light in any theme (ADR-0028, decision 8): the dark values of
+     `.dark` are put back to the light ones, so the print page is dark on
+     the screen and light on paper. Every token `.dark` sets is repeated
+     here with its `:root` value; a token added to `.dark` is added here
+     (theme-contrast.test.ts checks the two lists are equal). */
+  :root,
+  .dark {
+    color-scheme: light !important;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.545 0 0);
+    --foreground-700: oklch(0.371 0 0);
+    --foreground-600: oklch(0.439 0 0);
+    --foreground-400: oklch(0.708 0 0);
+    --foreground-300: oklch(0.87 0 0);
+    --avatar-medium: oklch(0.439 0 0);
+    --avatar-light: oklch(0.922 0 0);
+    --row-selected: oklch(0.985 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
   }
 
   body {

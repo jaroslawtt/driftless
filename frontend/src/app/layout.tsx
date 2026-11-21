@@ -3,6 +3,7 @@ import { Geist_Mono, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { type FC, type PropsWithChildren } from "react";
 import { ServiceWorkerRegistration } from "~/libs/components/service-worker-registration/service-worker-registration";
 import { Toaster } from "~/libs/components/ui/ui";
+import { getThemeScript } from "~/libs/helpers/get-theme-script.helper";
 
 import "./globals.css";
 
@@ -45,10 +46,21 @@ const metadata = {
   },
 } satisfies Metadata;
 
-// The light theme's page colour: the installed window's title bar.
+// The window colour (the installed app's title bar, the mobile address bar)
+// by the system's scheme: white, and the dark `--background` #161616. An
+// explicit dark choice rewrites both tags in the script of <head>
+// (ADR-0028, decision 9). The manifest stays white: it has one value.
 const viewport = {
-  themeColor: "#ffffff",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#161616" },
+  ],
 } satisfies Viewport;
+
+// Runs first in <head>, before any style sheet and before React: sets the
+// class `dark` only for an explicit choice (ADR-0028, decision 1). It is in
+// the HTML, so the prerendered /offline-shell has it too.
+const themeScript = getThemeScript();
 
 type Properties = PropsWithChildren;
 
@@ -57,7 +69,11 @@ const RootLayout: FC<Properties> = ({ children }) => {
     <html
       lang="en"
       className={`${instrumentSans.variable} ${sourceSerif.variable} ${geistMono.variable} antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body>
         {children}
         <Toaster position="bottom-right" />

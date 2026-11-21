@@ -1,7 +1,8 @@
 import { type MetadataRoute } from "next";
 
-// The installable app (ADR-0023, decision 4). Light theme only, so one pair of
-// colours. The file is served as /manifest.webmanifest, which the proxy's
+// The installable app (ADR-0023, decision 4). One pair of colours, white,
+// whatever the device's theme (ADR-0028, decision 9: the splash of an
+// installed app stays white). The file is served as /manifest.webmanifest, which the proxy's
 // matcher leaves out, so a browser reads it with no session.
 const manifest = (): MetadataRoute.Manifest => ({
   id: "/",
