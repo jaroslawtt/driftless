@@ -42,7 +42,6 @@
     "mdast-util-to-hast": "13.2.2",
     "micromark-extension-gfm": "3.0.0",
     "next": "16.2.9",
-    "next-themes": "^0.4.6",
     "radix-ui": "^1.6.7",
     "react": "19.2.4",
     "react-dom": "19.2.4",

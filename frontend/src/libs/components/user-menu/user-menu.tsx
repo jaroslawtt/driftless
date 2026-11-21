@@ -10,7 +10,12 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "~/libs/components/ui/ui";
 import { UserAvatar } from "~/libs/components/user-avatar/user-avatar";
@@ -22,6 +27,11 @@ import {
   readOfflineAvailable,
   writeOfflineAvailable,
 } from "~/libs/packages/offline-snapshots/offline-snapshots";
+import {
+  isThemeChoice,
+  setThemeChoice,
+  useThemeChoice,
+} from "~/libs/packages/theme/theme";
 
 type Properties = {
   // Whose local copies Sign out deletes (ADR-0014, decision 7).
@@ -61,6 +71,8 @@ const UserMenu: FC<Properties> = ({
   sessionUserAction,
 }) => {
   const { initials, shortName } = getNameParts(fullName);
+  // The device's theme (ADR-0028); `null` until hydration: nothing checked.
+  const themeChoice = useThemeChoice();
 
   // "Make available offline" (ADR-0023, decision 3): on unless the user
   // turned it off in this browser; the stored answer replaces the default
@@ -123,6 +135,25 @@ const UserMenu: FC<Properties> = ({
             Settings
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Theme</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup
+              value={themeChoice ?? ""}
+              onValueChange={(value) => {
+                if (isThemeChoice(value)) {
+                  setThemeChoice(value);
+                }
+              }}
+            >
+              <DropdownMenuRadioItem value="system">
+                System
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuCheckboxItem
           checked={isOfflineAvailable}
           onCheckedChange={changeOfflineAvailable}

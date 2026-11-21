@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DARK_THEME_COLOR,
   getThemeScript,
+  LIGHT_THEME_COLOR,
   THEME_STORAGE_KEY,
 } from "./get-theme-script.helper";
 
@@ -14,7 +15,7 @@ type Run = {
 // Runs the script against fakes of the three browser objects it touches.
 const run = (
   read: () => string | null,
-  options: Parameters<typeof getThemeScript>[0] = {},
+  _options: object = {},
   { isSystemDark = false, readyState = "complete" } = {},
 ): Run => {
   const result: Run = { classes: [], colorScheme: "", contents: [] };
@@ -27,7 +28,10 @@ const run = (
   }));
   const fakeDocument = {
     documentElement: {
-      classList: { add: (name: string): number => result.classes.push(name) },
+      classList: {
+        add: (name: string): number => result.classes.push(name),
+        contains: (name: string): boolean => result.classes.includes(name),
+      },
       style: {
         set colorScheme(value: string) {
           result.colorScheme = value;
@@ -41,12 +45,7 @@ const run = (
     },
   };
 
-  new Function(
-    "localStorage",
-    "document",
-    "matchMedia",
-    getThemeScript(options),
-  )(
+  new Function("localStorage", "document", "matchMedia", getThemeScript())(
     {
       getItem: (key: string) => {
         expect(key).toBe(THEME_STORAGE_KEY);
@@ -80,35 +79,54 @@ describe("getThemeScript", () => {
     expect(result.contents).toEqual([DARK_THEME_COLOR, DARK_THEME_COLOR]);
   });
 
+  it("follows a dark OS with no key", () => {
+    const result = run(() => null, {}, { isSystemDark: true });
+
+    expect(result.classes).toEqual(["dark"]);
+    expect(result.colorScheme).toBe("dark");
+    expect(result.contents).toEqual([DARK_THEME_COLOR, DARK_THEME_COLOR]);
+  });
+
+  it("stays light with no key on a light OS and leaves the tags alone", () => {
+    expect(run(() => null, {}, { isSystemDark: false })).toEqual({
+      classes: [],
+      colorScheme: "",
+      contents: [],
+    });
+  });
+
   it.each([
-    ["no key", null],
-    ["light", "light"],
-    ["system (off until the switch)", "system"],
-    ["Dark in another case", "Dark"],
+    ["system", "system"],
     ["junk", "{}"],
     ["empty", ""],
-  ])("leaves the light theme for %s", (_name, value) => {
-    const result = run(() => value, {}, { isSystemDark: true });
-
-    expect(result).toEqual({ classes: [], colorScheme: "", contents: [] });
+    ["Dark in another case", "Dark"],
+  ])("follows the OS for %s", (_name, value) => {
+    expect(run(() => value, {}, { isSystemDark: true }).classes).toEqual([
+      "dark",
+    ]);
+    expect(run(() => value, {}, { isSystemDark: false }).classes).toEqual([]);
   });
 
-  it("leaves the light theme when the storage throws", () => {
-    const result = run(() => {
+  it("keeps an explicit light on a dark OS and paints the light colour", () => {
+    const result = run(() => "light", {}, { isSystemDark: true });
+
+    expect(result.classes).toEqual([]);
+    expect(result.colorScheme).toBe("");
+    expect(result.contents).toEqual([LIGHT_THEME_COLOR, LIGHT_THEME_COLOR]);
+  });
+
+  it("keeps an explicit dark on a light OS", () => {
+    expect(run(() => "dark", {}, { isSystemDark: false }).classes).toEqual([
+      "dark",
+    ]);
+  });
+
+  it("follows the OS when the storage throws", () => {
+    const read = (): never => {
       throw new Error("denied");
-    });
+    };
 
-    expect(result).toEqual({ classes: [], colorScheme: "", contents: [] });
-  });
-
-  it("follows the system for the system value once enabled", () => {
-    expect(
-      run(() => "system", { isSystemEnabled: true }, { isSystemDark: true })
-        .classes,
-    ).toEqual(["dark"]);
-    expect(
-      run(() => "system", { isSystemEnabled: true }, { isSystemDark: false })
-        .classes,
-    ).toEqual([]);
+    expect(run(read, {}, { isSystemDark: true }).classes).toEqual(["dark"]);
+    expect(run(read, {}, { isSystemDark: false }).classes).toEqual([]);
   });
 });

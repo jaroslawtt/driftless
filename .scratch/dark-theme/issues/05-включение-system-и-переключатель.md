@@ -1,7 +1,7 @@
 # 05 — Включение для всех: System по умолчанию, «Appearance» и «Theme»
 
 Type: task
-Status: open
+Status: done
 Blocked by: 03, 04
 Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-11-21.md (замечание 1); ADR-0028
 
@@ -36,10 +36,15 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 ## Критерии приёмки
 
 - [ ] Без ключа тема следует ОС: тест функции скрипта на обоих значениях `matchMedia`.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/helpers/get-theme-script` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] «Appearance» и «Theme» меняют тему сразу; другая вкладка следует (тест на `storage`).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/packages/theme frontend/src/_pages/settings frontend/src/libs/components/user-menu` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] `grep -rn "next-themes" frontend/src frontend/package.json` — пусто.
+  - evidence: commit pass · feat(dark-theme): System by default, Appearance section and Theme submenu (dark-theme/05) · - - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] Гидратация `/settings` без ошибок в консоли (тест страницы).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/settings` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 
 ## Проверка
 
@@ -52,3 +57,31 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 - Выбор в аккаунте (спека, «Вне эпика»).
 
 ## Результат
+
+Сделано: скрипт `<head>` без ключа (и при `system`, мусоре, падающем хранилище) спрашивает `matchMedia`;
+`isSystemEnabled` убран. Хранилище `libs/packages/theme/theme.ts`: `system | light | dark`,
+`setThemeChoice` (ключ, класс `dark`, `color-scheme`, теги `theme-color`, переходы выключены на два
+кадра), `useResolvedTheme` для sonner, следование `matchMedia change` и `storage`. Раздел «Appearance»
+(`AppearanceSection`) перед «Export all documents», подменю «Theme» в `UserMenu`. `next-themes`
+удалён (`grep` пуст). Allow-list `color-literals.test.ts` — пять файлов, как было.
+
+Решено без владельца:
+- Значение ключа, не равное `light`/`dark` (мусор, `system`), читается как System, не как светлая тема.
+- Выбор System удаляет ключ, а не пишет `system`: «нет ключа» и есть System по ADR.
+- Скрипт красит `theme-color` явным `#ffffff` только при явном `light` (иначе при тёмной ОС
+  остался бы тёмный цвет окна); при System и светлой ОС теги остаются на своих media-запросах.
+- Хранилище применяет тему из своих подписчиков (`UserMenu` есть на всех страницах с сайдбаром),
+  отдельного глобального слушателя нет.
+- Тест гидратации — на `AppearanceSection` (единственный новый компонент `/settings`, чьё
+  состояние зависит от браузера), не на всей странице.
+
+
+Раунд 2 (REJECTED, находка med): наблюдатель скрипта `<head>` в течение 10 с после загрузки
+перекрашивал `theme-color` захваченным при загрузке цветом, а `pauseTransitions()` добавляет и убирает
+`<style>` в `<head>`, будя наблюдателя и откатывая `applyTheme`. Теперь `paint` читает состояние в момент
+вызова: класс `dark` на `<html>` — тёмный цвет, явный `light` в хранилище — светлый, System и светлая ОС —
+теги не трогает (их красит `applyTheme`). Тесты `theme.test.tsx` («head script's observer still alive»)
+запускают настоящий скрипт и меняют тему и `<head>`; мутант `if (true)` в `paint` их краснит.
+
+Решено без владельца:
+- Править скрипт, а не отключать его наблюдателя из хранилища: хранилище не должно знать о скрипте.
