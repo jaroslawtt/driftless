@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { documentContentValidationSchema } from "@shared/index";
 import { type Extensions, Editor, type JSONContent } from "@tiptap/react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -260,5 +262,49 @@ describe("DocumentImage и DocumentFile", () => {
       expect(fromStatic).toBeDefined();
       expect(fromStatic).toBe(fromEditor);
     }
+  });
+});
+
+// Подложка картинки (ADR-0028, решение 7): одно правило CSS рисует и узел
+// редактора, и статический рендер; разметка у них одна и та же.
+describe("подложка картинки в тёмной теме", () => {
+  const globals = readFileSync(
+    path.resolve(__dirname, "../../../../app/globals.css"),
+    "utf8",
+  );
+
+  it("редактор и статический рендер дают картинке одни и те же классы", () => {
+    const extensions: Extensions = getDocumentExtensions("", {
+      documentId: DOCUMENT_ID,
+    });
+    const editor = createEditor(CONTENT);
+    const container = document.createElement("div");
+
+    container.innerHTML = renderToStaticMarkup(
+      <StaticDocumentContent
+        content={CONTENT}
+        extensions={extensions}
+        editedLabel=""
+        hasPlaceholders={false}
+      />,
+    );
+
+    const fromEditor = editor.view.dom.querySelector(".document-image");
+    const fromStatic = container.querySelector(".document-image");
+
+    expect(fromStatic?.className).toBe("document-image");
+    expect(fromEditor?.className).toBe(fromStatic?.className);
+    expect(fromEditor?.querySelector("img")?.className).toBe(
+      fromStatic?.querySelector("img")?.className,
+    );
+  });
+
+  it("правило .document-image img кладёт под картинку --image-backing", () => {
+    expect(globals).toMatch(
+      /& \.document-image img \{[^}]*background-color: var\(--image-backing\);/,
+    );
+    expect(globals).toMatch(
+      /\.dark \{[\s\S]*?--image-backing: oklch\(1 0 0\);/,
+    );
   });
 });
