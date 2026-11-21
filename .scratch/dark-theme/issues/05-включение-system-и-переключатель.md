@@ -1,7 +1,8 @@
 # 05 — Включение для всех: System по умолчанию, «Appearance» и «Theme»
 
 Type: task
-Status: done
+Status: done 2026-11-21T17:32Z
+PR: #273
 Blocked by: 03, 04
 Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-11-21.md (замечание 1); ADR-0028
 
@@ -37,14 +38,19 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 
 - [ ] Без ключа тема следует ОС: тест функции скрипта на обоих значениях `matchMedia`.
   - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/helpers/get-theme-script` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
+  - evidence: review pass · PR #273 · - - · d61ce574e7c2a6487a5d7117fa77a90a41410048
 - [ ] «Appearance» и «Theme» меняют тему сразу; другая вкладка следует (тест на `storage`).
   - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/packages/theme frontend/src/_pages/settings frontend/src/libs/components/user-menu` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
+  - evidence: review pass · PR #273 · - - · d61ce574e7c2a6487a5d7117fa77a90a41410048
 - [ ] `grep -rn "next-themes" frontend/src frontend/package.json` — пусто.
   - evidence: commit pass · feat(dark-theme): System by default, Appearance section and Theme submenu (dark-theme/05) · - - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
+  - evidence: review pass · PR #273 · - - · d61ce574e7c2a6487a5d7117fa77a90a41410048
 - [ ] Гидратация `/settings` без ошибок в консоли (тест страницы).
   - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/settings` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
+  - evidence: review pass · PR #273 · - - · d61ce574e7c2a6487a5d7117fa77a90a41410048
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
+  - evidence: review pass · PR #273 · - - · d61ce574e7c2a6487a5d7117fa77a90a41410048
 
 ## Проверка
 
@@ -76,7 +82,7 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
   состояние зависит от браузера), не на всей странице.
 
 
-Раунд 2 (REJECTED, находка med): наблюдатель скрипта `<head>` в течение 10 с после загрузки
+Ревью, раунд 1 — REJECTED (находка med), доработка в раунде 2 (d61ce57, VERIFIED): наблюдатель скрипта `<head>` в течение 10 с после загрузки
 перекрашивал `theme-color` захваченным при загрузке цветом, а `pauseTransitions()` добавляет и убирает
 `<style>` в `<head>`, будя наблюдателя и откатывая `applyTheme`. Теперь `paint` читает состояние в момент
 вызова: класс `dark` на `<html>` — тёмный цвет, явный `light` в хранилище — светлый, System и светлая ОС —
@@ -85,3 +91,5 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 
 Решено без владельца:
 - Править скрипт, а не отключать его наблюдателя из хранилища: хранилище не должно знать о скрипте.
+
+Замечено ревью (low): после перезагрузки на странице три тега `theme-color` (React добавляет один при гидратации); скрипт переписывает все. Не проверено в браузере: исправление раунда 2 воспроизведено в jsdom, не на production-сборке.
