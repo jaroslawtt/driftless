@@ -248,8 +248,10 @@ the email prefix `e2e-full-text-search-<tag>-` and are deleted at the end
 `collaboration-search-process.test.ts` does the same on a separate backend
 process over HTTP and websocket: two clients, the room's write and closing
 write, restore, Trash, purge and revocation, with nothing of an inaccessible
-document in the list or the snippet. The app is light unless the
-device chose dark (see "Frontend styling"). `pnpm --filter @driftless/backend bench:document-restore` measures
+document in the list or the snippet. The app follows the device's theme,
+System by default, and the e2e runs open light (Playwright's
+`colorScheme: "light"`) unless they ask for dark (see "Frontend styling",
+"Dark theme"). `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
 
@@ -3799,6 +3801,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:account`                                             | Reset, rename, photo, deletion (Playwright)  |
 | `pnpm e2e:google-sign-in`                                      | Google sign-in, link, settings (Playwright)  |
 | `pnpm e2e:export-import`                                       | Export, print, import, limits (Playwright)   |
+| `pnpm e2e:dark-theme`                                          | Both themes, contrast walk, first frame      |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
@@ -3906,7 +3909,7 @@ Documents screen's Recent strip, `document-<key>` (the letter) and
 (letter on its tint 4.52:1 or more, the figures in `globals.css`).
 Use a token before a hex.
 
-**Dark theme** (ADR-0028; tickets dark-theme/02 and 05). The theme is
+**Dark theme** (ADR-0028; tickets dark-theme/02-06). The theme is
 the device's choice, never the account's: `localStorage` key `driftless-theme`,
 `light`, `dark` or no key, which is **System** and the default: the theme
 follows `prefers-color-scheme`. `getThemeScript` (`libs/helpers/get-theme-script.helper.ts`)
@@ -3971,7 +3974,46 @@ exactly five files are allowed: `google-button.tsx` (the Google logo),
 `document-collaboration-caret.extension.ts`, `app/manifest.ts`, `app/layout.tsx`
 (`viewport.themeColor`) and `get-theme-script.helper.ts` (the `theme-color`
 value). Offline screens, the error and 404 pages used tokens only and needed no
-change; forced colours use system colours in either theme.
+change; forced colours use system colours in either theme. Exports carry no
+theme: the HTML export has its own light inline `<style>`, and the print page
+is light on paper through `@media print`.
+
+Verification of the dark theme (ticket dark-theme/06). `pnpm e2e:dark-theme`
+(Playwright, `e2e/dark-theme/`, not part of `pnpm test`, the gate or CI;
+ports 3100/3101 as `e2e:history` (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`),
+plus `E2E_TLS_PORT`, 3103; backend in strict mode, `driftless_test` migrated
+first, users `e2e-dark-theme-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-dark-theme-database.ts`; screenshots and
+`contrast.log` in `e2e/dark-theme/results/`, git-ignored) runs against a
+**production build** (`next build`, then `next start`): `next dev` loads chunks
+the offline shell does not name and reloads in a loop with no network, and a
+production build takes only a `wss:` `COLLABORATION_URL`, so `tls-relay.ts`
+puts a certificate made for the run in front of the backend's websocket (the
+contexts ignore certificate errors). It opens every screen three ways: System
+with a light OS, System with a dark OS, and "Dark" chosen in "Appearance" on a
+light OS: `/sign-in`, `/sign-up`, Documents (cards with Recent, table), the
+editor (five highlights, both callouts, code, a table, a second participant's
+caret and selection, a comment anchor and a mention in the panel), the Share
+dialog, the history panel and the Changes view, `/settings`, the bell, the
+print page in `print` media (its paper must be light), the offline list and
+the offline document through the service worker (`context.setOffline`), and
+the editor in forced colours on a dark OS. On each it runs the contrast walk
+(`contrast.ts`, in the page): every visible text node (`checkVisibility`, in
+the viewport, not clipped by a scroll area and not under a painted box at its
+centre: `elementsFromPoint`, where a layer with no background, such as a tile
+link's transparent `::after`, does not count; the cards' excerpt and edit time
+and a Recent tile's edit time must be among the measured nodes), its computed
+colour against the first opaque background up its ancestors with the
+translucent ones over it composited (oklch / oklab / `color()` converted
+exactly), the WCAG 2 ratio against 4.5:1, or 3:1 for 24px or 18.66px bold;
+text in a disabled control and a separator glyph inside `aria-hidden` (the
+breadcrumb's "/") are exempt, text over a background image is counted apart.
+Any node below its threshold fails the run with its list, and so does a
+console error that names hydration. The first frame is checked on `/` and
+`/offline-shell` with the page's JavaScript held back (`/_next/static/**.js`
+never answered): `<html>` already has (or lacks) `dark` and `color-scheme`.
+The light `--destructive` is oklch(0.52 0.21 27.325) since this run, darker
+than shadcn's: the destructive button's text on its own 10% fill was 3.99:1.
 
 UI is built from **shadcn/ui** components wherever one exists — add the
 primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
