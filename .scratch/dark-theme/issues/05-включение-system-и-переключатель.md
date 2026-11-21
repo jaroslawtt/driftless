@@ -1,0 +1,54 @@
+# 05 — Включение для всех: System по умолчанию, «Appearance» и «Theme»
+
+Type: task
+Status: open
+Blocked by: 03, 04
+Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-11-21.md (замечание 1); ADR-0028
+
+## Суть
+
+Палитры полны (тикеты 02–04), теперь тему видят все: без ключа `driftless-theme` скрипт следует
+теме ОС (System), и появляется выбор «System / Light / Dark». До этого тикета main ни разу не
+показывал наполовину тёмную тему тому, кто о ней не просил.
+
+## Срез работ
+
+1. Скрипт: нет ключа или ошибка хранилища — System (`matchMedia("(prefers-color-scheme: dark)")`);
+   `light` и `dark` — явный выбор. Хранилище следит за сменой темы ОС в режиме System.
+2. Раздел «Appearance» в `/settings` (`RadioGroup` System, Light, Dark, перед «Export») и подменю
+   «Theme» в `UserMenu` (над «Make available offline»), оба на хранилище тикета 02; до гидратации
+   ни один пункт не отмечен; выбор действует сразу и синхронизируется между вкладками.
+3. На время смены класса переходы выключаются на один кадр (решение 5).
+4. `ui/sonner.tsx` читает нашу тему (локальная правка, как `sonner.tsx:12–13`); `next-themes`
+   удалён из `frontend/package.json` и `pnpm-lock.yaml`.
+
+## Где в коде
+
+- Модуль скрипта и хранилище тикета 02, `frontend/src/app/layout.tsx`.
+- `frontend/src/_pages/settings/libs/components/account-settings/account-settings.tsx`.
+- `frontend/src/libs/components/user-menu/user-menu.tsx`, `ui/sonner.tsx`.
+
+## Тесты
+
+Сначала падающие: функция скрипта (нет ключа + ОС тёмная — `dark`, + ОС светлая — без класса),
+хранилище (`matchMedia` change, `storage`), раздел и меню (выбор пишет ключ и меняет класс).
+
+## Критерии приёмки
+
+- [ ] Без ключа тема следует ОС: тест функции скрипта на обоих значениях `matchMedia`.
+- [ ] «Appearance» и «Theme» меняют тему сразу; другая вкладка следует (тест на `storage`).
+- [ ] `grep -rn "next-themes" frontend/src frontend/package.json` — пусто.
+- [ ] Гидратация `/settings` без ошибок в консоли (тест страницы).
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+
+## Проверка
+
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+- Глазами: ОС в тёмной теме — приложение тёмное без ключа; выбор Light в меню — светлое во всех
+  вкладках.
+
+## Вне тикета
+
+- Выбор в аккаунте (спека, «Вне эпика»).
+
+## Результат
