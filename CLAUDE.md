@@ -3923,8 +3923,17 @@ tabs) reads the same key for the switch of ticket 05; **there is no switch
 yet**: try it by hand with `localStorage.setItem("driftless-theme", "dark")`
 and a reload, `removeItem` returns to light. `.dark` in `globals.css` holds the
 dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and
-`row-selected` on a ground of oklch(0.2) (the document palettes keep their
-light values until ticket 03); `:root` has `color-scheme: light`, and
+`row-selected` on a ground of oklch(0.2) (the document palettes have dark values
+under `.dark` with the same keys, ticket dark-theme/03: muted fills under
+light text for highlights, diff, comment anchor and callouts, Tailwind 400/300
+steps with a dark `--presence-foreground` for carets and document letters,
+900 steps for presence selections and tints, GitHub dark for code,
+`--table-border` oklch(0.58); `--image-backing`, white in both themes, sits
+under a document's `img` in the editor and the static render alike, since a
+transparent PNG would vanish on the dark page; the pairs, the 60% comment
+anchor over each ground and the pairwise distance of the eight presence
+colours are in `theme-contrast.test.ts`; print puts the light values back);
+`:root` has `color-scheme: light`, and
 `@media print` puts the light values of every token `.dark` sets back, under
 `.dark` too, so paper is light in any theme. The `dark:` variants of `ui/` that
 the ADR found below the WCAG thresholds use `/70` rings and borders and `/15`

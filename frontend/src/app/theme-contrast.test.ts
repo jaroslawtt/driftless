@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { PRESENCE_COLORS } from "@shared/index";
 import { DOCUMENT_COLORS } from "~/_pages/documents/libs/constants/constants";
 
 // One test for the contrast of both themes (ADR-0028, decisions 10 and 13).
@@ -8,9 +9,10 @@ import { DOCUMENT_COLORS } from "~/_pages/documents/libs/constants/constants";
 // OKLCH with alpha) into sRGB, takes WCAG 2 relative luminance and the ratio
 // (L1 + 0.05) / (L2 + 0.05), and checks the same list of pairs against the
 // thresholds on both themes. It replaces access-contrast.test.ts and
-// document-colors.test.ts. A palette that has no dark value yet (the document
-// palettes, ticket dark-theme/03) has its pairs in `LIGHT_ONLY_PAIRS`; ticket
-// 03 moves them into `PAIRS`.
+// document-colors.test.ts. The document palettes (highlight, callout, code,
+// presence, document colour, comment anchor, diff, table border; ticket
+// dark-theme/03) are in the same list; a mix over a ground (the comment
+// anchor's 60%) is checked over each ground it can lie on.
 const globals = readFileSync(path.resolve(__dirname, "globals.css"), "utf8");
 
 type Color = { rgb: number[]; alpha: number };
@@ -183,6 +185,58 @@ const SURFACES = [
   "row-selected",
 ] as const;
 
+const HIGHLIGHTS = ["yellow", "green", "blue", "red", "purple"] as const;
+const FILLS = [
+  ...HIGHLIGHTS.map((key) => `highlight-${key}`),
+  "diff-insert",
+  "diff-delete",
+  "callout-info",
+  "callout-warning",
+  ...PRESENCE_COLORS.map((key) => `presence-${key}-selection`),
+] as const;
+
+const DOCUMENT_PAIRS: Pair[] = [
+  // Text drawn on a fill: the document's body (primary), the page's
+  // foreground, a quote's text and a done checklist item's text.
+  ...FILLS.flatMap((fill): Pair[] => [
+    ["primary", fill, TEXT],
+    ["foreground", fill, TEXT],
+    ["foreground-600", fill, TEXT],
+  ]),
+  ["muted-foreground", "callout-info", TEXT],
+  ["muted-foreground", "callout-warning", TEXT],
+  ["diff-insert-mark", "diff-insert", TEXT],
+  ["diff-insert-mark", "background", TEXT],
+  ["diff-delete-mark", "diff-delete", TEXT],
+  ["diff-delete-mark", "background", TEXT],
+  ["callout-info-border", "background", GRAPHIC],
+  ["callout-info-border", "callout-info", GRAPHIC],
+  ["callout-warning-border", "background", GRAPHIC],
+  ["callout-warning-border", "callout-warning", GRAPHIC],
+  ["table-border", "background", GRAPHIC],
+  ["table-border", "muted", GRAPHIC],
+  ...[
+    "code-keyword",
+    "code-string",
+    "code-comment",
+    "code-constant",
+    "code-title",
+    "code-built-in",
+    "code-tag",
+    "code-addition",
+    "code-deletion",
+    "primary",
+    "foreground-600",
+  ].map((token): Pair => [token, "muted", TEXT]),
+  ...PRESENCE_COLORS.flatMap((key): Pair[] => [
+    [`presence-${key}`, "background", GRAPHIC],
+    ["presence-foreground", `presence-${key}`, TEXT],
+  ]),
+  ...DOCUMENT_COLORS.map(
+    (key): Pair => [`document-${key}`, `document-${key}-tint`, TEXT],
+  ),
+];
+
 // Every pair is checked on both themes. "Owner" in the table's "Access"
 // column is `muted-foreground` on `background` and `row-selected`.
 const PAIRS: Pair[] = [
@@ -211,11 +265,13 @@ const PAIRS: Pair[] = [
   ["ring", "background", GRAPHIC],
   ["avatar-medium", "background", GRAPHIC],
   ["sidebar-primary", "sidebar", GRAPHIC],
+  ...DOCUMENT_PAIRS,
 ];
 
 // Known misses of the light palette that the epic does not change (spec,
 // "Вне эпика"; ADR-0028, decision 13): the dark theme has none of them.
 const KNOWN_LIGHT = new Set([
+  "table-border on muted",
   ...SURFACES.map((surface) => `foreground-400 on ${surface}`),
   "ring on background",
   "destructive on muted",
@@ -231,14 +287,6 @@ const DOCUMENT_LETTER_FIGURES = {
   purple: 5.92,
   indigo: 6.41,
 } satisfies Record<(typeof DOCUMENT_COLORS)[number], number>;
-
-// Palettes with no dark value yet (ticket dark-theme/03).
-const LIGHT_ONLY_PAIRS: Pair[] = [
-  ...DOCUMENT_COLORS.map(
-    (key): Pair => [`document-${key}`, `document-${key}-tint`, TEXT],
-  ),
-  ["table-border", "background", GRAPHIC],
-];
 
 const name = ([foreground, background]: Pair): string =>
   `${foreground} on ${background}`;
@@ -282,15 +330,6 @@ describe("light theme: figures", () => {
     );
   });
 
-  it.each(LIGHT_ONLY_PAIRS.map((pair) => [name(pair), pair] as const))(
-    "%s",
-    (_label, [foreground, background, threshold]) => {
-      expect(getContrast(light, foreground, background)).toBeGreaterThanOrEqual(
-        threshold,
-      );
-    },
-  );
-
   it.each(DOCUMENT_COLORS)(
     "%s: the letter's figure in the comment of globals.css is the real one",
     (key) => {
@@ -309,6 +348,127 @@ describe("light theme: figures", () => {
       expect(globals).toContain(`--color-document-${key}-tint: var(`);
     },
   );
+});
+
+const readToken = (palette: Map<string, string>, token: string): Color => {
+  const value = palette.get(`--${token}`);
+
+  if (value === undefined) {
+    throw new Error(`No token --${token}`);
+  }
+
+  return parseColor(value);
+};
+
+// OKLab distance between two colours, to tell the presence colours apart.
+const toOklab = ({ rgb }: Color): number[] => {
+  const [red = 0, green = 0, blue = 0] = rgb.map((channel) =>
+    decode(channel / 255),
+  );
+  const l = Math.cbrt(
+    0.412_221_470_8 * red + 0.536_332_536_3 * green + 0.051_445_992_9 * blue,
+  );
+  const m = Math.cbrt(
+    0.211_903_498_2 * red + 0.680_699_545_1 * green + 0.107_396_956_6 * blue,
+  );
+  const s = Math.cbrt(
+    0.088_302_461_9 * red + 0.281_718_837_6 * green + 0.629_978_700_5 * blue,
+  );
+
+  return [
+    0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s,
+    1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s,
+    0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s,
+  ];
+};
+
+const getDistance = (first: Color, second: Color): number => {
+  const [a = [], b = []] = [toOklab(first), toOklab(second)];
+
+  return Math.hypot(
+    (a[0] ?? 0) - (b[0] ?? 0),
+    (a[1] ?? 0) - (b[1] ?? 0),
+    (a[2] ?? 0) - (b[2] ?? 0),
+  );
+};
+
+describe.each([
+  ["light", light],
+  ["dark", dark],
+] as const)("%s theme: palettes of the document", (theme, palette) => {
+  const merged = new Map([...light, ...(theme === "dark" ? dark : [])]);
+  const grounds = [
+    "background",
+    ...HIGHLIGHTS.map((key) => `highlight-${key}`),
+    ...PRESENCE_COLORS.map((key) => `presence-${key}-selection`),
+  ];
+
+  // The anchor of a comment thread is its colour at 60% over whatever is
+  // under it (the rule at `.comment-anchor`), so the text is checked over
+  // the mix on every ground the anchor can lie on.
+  it.each(
+    ["comment-highlight", "comment-highlight-active"].flatMap((fill) =>
+      grounds.map((ground) => [fill, ground] as const),
+    ),
+  )("%s at 60%% over %s keeps the text readable", (fill, ground) => {
+    const base = over(readToken(merged, ground), {
+      rgb: [255, 255, 255],
+      alpha: 1,
+    });
+    const mix = over({ ...readToken(merged, fill), alpha: 0.6 }, base);
+
+    for (const token of ["foreground", "foreground-600", "primary"]) {
+      expect(
+        getRatio(readToken(merged, token), mix),
+        `${token} on ${fill} over ${ground}`,
+      ).toBeGreaterThanOrEqual(TEXT);
+    }
+  });
+
+  it("the eight presence colours are told apart pairwise", () => {
+    const colors = PRESENCE_COLORS.map((key) =>
+      readToken(merged, `presence-${key}`),
+    );
+
+    for (const [index, first] of colors.entries()) {
+      for (const second of colors.slice(index + 1)) {
+        expect(getDistance(first, second)).toBeGreaterThanOrEqual(0.05);
+      }
+    }
+  });
+
+  it("sets every document palette token", () => {
+    if (theme === "light") {
+      return;
+    }
+
+    for (const token of [
+      ...HIGHLIGHTS.map((key) => `highlight-${key}`),
+      ...DOCUMENT_COLORS.flatMap((key) => [
+        `document-${key}`,
+        `document-${key}-tint`,
+      ]),
+      ...PRESENCE_COLORS.flatMap((key) => [
+        `presence-${key}`,
+        `presence-${key}-selection`,
+      ]),
+      "presence-foreground",
+      "callout-info",
+      "callout-info-border",
+      "callout-warning",
+      "callout-warning-border",
+      "diff-insert",
+      "diff-delete",
+      "diff-insert-mark",
+      "diff-delete-mark",
+      "comment-highlight",
+      "comment-highlight-active",
+      "table-border",
+      "image-backing",
+    ]) {
+      expect(palette.has(`--${token}`), token).toBe(true);
+    }
+  });
 });
 
 describe("print", () => {

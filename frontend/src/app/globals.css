@@ -133,6 +133,10 @@
      lightness L has luminance L³), where --border (1.26:1) let the cells
      run together. */
   --table-border: oklch(0.66 0 0);
+  /* Behind a document's picture (ADR-0028, decision 7): white in both
+     themes, so a transparent PNG made for a light page does not vanish on
+     the dark one; an opaque photo hides it. */
+  --image-backing: oklch(1 0 0);
   /* The highlight palette (ADR-0009, decision 4): a highlight mark stores
      only the key, these are its colours. Contrast of the text drawn on
      them, WCAG 2 in sRGB: --foreground 14.4:1 or more (yellow 17.0, green
@@ -141,7 +145,8 @@
      blue 5.81, red 5.68, purple 5.71) — a quote's text, and a done
      checklist item's highlighted text, which would be 3.45–4.07:1 in its
      --muted-foreground (yellow 4.07, green 3.91, blue 3.52, red 3.45,
-     purple 3.46). Light theme only. */
+     purple 3.46). Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --highlight-yellow: oklch(0.945 0.129 101.54);
   --highlight-green: oklch(0.925 0.084 156);
   --highlight-blue: oklch(0.9 0.05 250);
@@ -156,7 +161,8 @@
      fill 6.76:1 and 7.40:1, on white 7.87:1 and 9.23:1. The fills alone
      are 1.16:1 and 1.25:1 against the page and close to --highlight-green
      and -red, so a change is told by the sign, the double line and the
-     frame, never by colour. Light theme only. */
+     frame, never by colour. Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --diff-insert: oklch(0.94 0.07 150);
   --diff-delete: oklch(0.94 0.05 20);
   --diff-insert-mark: oklch(0.42 0.13 150);
@@ -170,7 +176,8 @@
      --foreground-700 8.8:1 (7.5:1), --foreground-600 6.6:1 (5.6:1); on
      the 60% mix over white the text is lighter still, and over any
      highlight above (lightness 0.9 or more) it stays above 13:1 for
-     --foreground. Light theme only. */
+     --foreground. Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --comment-highlight: oklch(0.94 0.04 200);
   --comment-highlight-active: oklch(0.88 0.08 200);
   /* The presence palette (ADR-0010, decision 14): presence carries only
@@ -184,7 +191,8 @@
      tints their selection: --foreground on it 16.0:1 or more,
      --foreground-600 6.34:1 or more; --muted-foreground (a done checklist
      item) would be 3.85-4.32:1, so such text takes --foreground-600 inside
-     a selection. Light theme only. */
+     a selection. Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --presence-blue: #1d4ed8;
   --presence-green: #15803d;
   --presence-purple: #7e22ce;
@@ -212,7 +220,8 @@
      4.86, pink 5.14, red 5.30, blue 5.49, purple 5.92, indigo 6.41; the
      lowest is just above the 4.5:1 a letter's text needs. The tint against
      the white page is only 1.10-1.23:1: it paints a decoration, and the
-     title below says what the tile is. Light theme only. */
+     title below says what the tile is. Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --document-blue: #1d4ed8;
   --document-green: #15803d;
   --document-purple: #7e22ce;
@@ -250,7 +259,8 @@
      5.61:1, title 6.73:1, built-in 6.77:1, tag and addition 6.78:1,
      constant 6.96:1, deletion 9.63:1, string 11.74:1; the plain code text
      (--primary) 16.4:1 and the language name (--foreground-600) 7.15:1.
-     Light theme only. */
+     Light values; the dark ones are in `.dark` (ADR-0028, decision 14), with the
+     same pairs checked in theme-contrast.test.ts. */
   --code-keyword: oklch(0.552 0.205 24.53);
   --code-string: oklch(0.321 0.108 259.11);
   --code-comment: oklch(0.495 0.022 250.78);
@@ -294,8 +304,16 @@
    6.78:1; --ring 3.83:1 on the ground; --destructive 4.88:1 or more on the
    four surfaces. --foreground-300, --avatar-light, --border, --input and
    --chart-* are fills and frames with no threshold. The document palettes
-   (highlight, diff, comment, presence, document, callout, code, table
-   border) have no dark values yet: ticket 03. */
+   (ticket dark-theme/03) have dark values at the end of the block, same keys:
+   highlights, diff fills, comment anchor and callouts are muted fills
+   (lightness 0.27-0.42) under light text, 5.18:1 or more for
+   --foreground-600 on the lowest; the presence carets and document letters
+   are Tailwind 400/300 steps (caret on the ground 6.07:1 or more, indigo
+   the lowest) with a dark --presence-foreground, and their selections and
+   tints the 900 steps; code is GitHub dark (--code-comment 4.59:1 on --muted,
+   the lowest); --table-border 3.30:1 on --muted. The eight presence colours
+   are at least 0.069 apart in OKLab (0.057 in the light theme). Print puts
+   the light values back. */
 .dark {
   --background: oklch(0.2 0 0);
   --foreground: oklch(0.985 0 0);
@@ -335,6 +353,65 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.556 0 0);
+  --table-border: oklch(0.58 0 0);
+  --highlight-yellow: oklch(0.38 0.07 100);
+  --highlight-green: oklch(0.38 0.07 156);
+  --highlight-blue: oklch(0.38 0.08 250);
+  --highlight-red: oklch(0.38 0.09 18);
+  --highlight-purple: oklch(0.38 0.09 305);
+  --diff-insert: oklch(0.34 0.07 150);
+  --diff-delete: oklch(0.34 0.08 20);
+  --diff-insert-mark: oklch(0.8 0.15 150);
+  --diff-delete-mark: oklch(0.78 0.12 22);
+  --comment-highlight: oklch(0.38 0.06 200);
+  --comment-highlight-active: oklch(0.42 0.07 200);
+  --presence-blue: #60a5fa;
+  --presence-green: #4ade80;
+  --presence-purple: #c084fc;
+  --presence-red: #f87171;
+  --presence-orange: #fb923c;
+  --presence-teal: #2dd4bf;
+  --presence-pink: #f472b6;
+  --presence-indigo: #818cf8;
+  --presence-blue-selection: #1e3a8a;
+  --presence-green-selection: #14532d;
+  --presence-purple-selection: #581c87;
+  --presence-red-selection: #7f1d1d;
+  --presence-orange-selection: #7c2d12;
+  --presence-teal-selection: #134e4a;
+  --presence-pink-selection: #831843;
+  --presence-indigo-selection: #312e81;
+  --presence-foreground: oklch(0.145 0 0);
+  --document-blue: #93c5fd;
+  --document-green: #86efac;
+  --document-purple: #d8b4fe;
+  --document-red: #fca5a5;
+  --document-orange: #fdba74;
+  --document-teal: #5eead4;
+  --document-pink: #f9a8d4;
+  --document-indigo: #a5b4fc;
+  --document-blue-tint: #1e3a8a;
+  --document-green-tint: #14532d;
+  --document-purple-tint: #581c87;
+  --document-red-tint: #7f1d1d;
+  --document-orange-tint: #7c2d12;
+  --document-teal-tint: #134e4a;
+  --document-pink-tint: #831843;
+  --document-indigo-tint: #312e81;
+  --callout-info: oklch(0.27 0.04 255);
+  --callout-info-border: oklch(0.62 0.18 259);
+  --callout-warning: oklch(0.28 0.05 85);
+  --callout-warning-border: oklch(0.72 0.15 60);
+  --code-keyword: #ff7b72;
+  --code-string: #a5d6ff;
+  --code-comment: #8b949e;
+  --code-constant: #79c0ff;
+  --code-title: #d2a8ff;
+  --code-built-in: #ffa657;
+  --code-tag: #7ee787;
+  --code-addition: #7ee787;
+  --code-deletion: #ffa198;
+  --image-backing: oklch(1 0 0);
   color-scheme: dark;
 }
 
@@ -846,6 +923,7 @@
 
     & .document-image img {
       @apply block h-auto max-w-full rounded-md;
+      background-color: var(--image-backing);
     }
 
     & .document-image-unavailable,
@@ -1411,6 +1489,65 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
+    --table-border: oklch(0.66 0 0);
+    --highlight-yellow: oklch(0.945 0.129 101.54);
+    --highlight-green: oklch(0.925 0.084 156);
+    --highlight-blue: oklch(0.9 0.05 250);
+    --highlight-red: oklch(0.9 0.05 18);
+    --highlight-purple: oklch(0.9 0.05 305);
+    --diff-insert: oklch(0.94 0.07 150);
+    --diff-delete: oklch(0.94 0.05 20);
+    --diff-insert-mark: oklch(0.42 0.13 150);
+    --diff-delete-mark: oklch(0.42 0.17 22);
+    --comment-highlight: oklch(0.94 0.04 200);
+    --comment-highlight-active: oklch(0.88 0.08 200);
+    --presence-blue: #1d4ed8;
+    --presence-green: #15803d;
+    --presence-purple: #7e22ce;
+    --presence-red: #b91c1c;
+    --presence-orange: #c2410c;
+    --presence-teal: #0f766e;
+    --presence-pink: #be185d;
+    --presence-indigo: #4338ca;
+    --presence-blue-selection: #dbeafe;
+    --presence-green-selection: #dcfce7;
+    --presence-purple-selection: #f3e8ff;
+    --presence-red-selection: #fee2e2;
+    --presence-orange-selection: #ffedd5;
+    --presence-teal-selection: #ccfbf1;
+    --presence-pink-selection: #fce7f3;
+    --presence-indigo-selection: #e0e7ff;
+    --presence-foreground: oklch(1 0 0);
+    --document-blue: #1d4ed8;
+    --document-green: #15803d;
+    --document-purple: #7e22ce;
+    --document-red: #b91c1c;
+    --document-orange: #c2410c;
+    --document-teal: #0f766e;
+    --document-pink: #be185d;
+    --document-indigo: #4338ca;
+    --document-blue-tint: #dbeafe;
+    --document-green-tint: #dcfce7;
+    --document-purple-tint: #f3e8ff;
+    --document-red-tint: #fee2e2;
+    --document-orange-tint: #ffedd5;
+    --document-teal-tint: #ccfbf1;
+    --document-pink-tint: #fce7f3;
+    --document-indigo-tint: #e0e7ff;
+    --callout-info: oklch(0.985 0.01 254.604);
+    --callout-info-border: oklch(0.623 0.214 259.815);
+    --callout-warning: oklch(0.987 0.022 95.277);
+    --callout-warning-border: oklch(0.62 0.17 54);
+    --code-keyword: oklch(0.552 0.205 24.53);
+    --code-string: oklch(0.321 0.108 259.11);
+    --code-comment: oklch(0.495 0.022 250.78);
+    --code-constant: oklch(0.451 0.164 258.18);
+    --code-title: oklch(0.474 0.191 293.84);
+    --code-built-in: oklch(0.466 0.137 43.35);
+    --code-tag: oklch(0.439 0.118 148.07);
+    --code-addition: oklch(0.439 0.118 148.07);
+    --code-deletion: oklch(0.387 0.151 20.77);
+    --image-backing: oklch(1 0 0);
   }
 
   body {
