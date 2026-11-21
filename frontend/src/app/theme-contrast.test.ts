@@ -347,16 +347,19 @@ describe("sign-up strip avatars: figures", () => {
   it.each([
     ["light", light],
     ["dark", new Map([...light, ...dark])],
-  ] as const)("%s: circles are 3:1 on the strip, initials 4.5:1", (theme, palette) => {
-    for (const [circle, initials, onStrip, onCircle] of FIGURES[theme]) {
-      expect(getContrast(palette, circle, "muted")).toBeGreaterThanOrEqual(3);
-      expect(getContrast(palette, circle, "muted")).toBeCloseTo(onStrip, 0);
-      expect(getContrast(palette, initials, circle)).toBeGreaterThanOrEqual(
-        4.5,
-      );
-      expect(getContrast(palette, initials, circle)).toBeCloseTo(onCircle, 0);
-    }
-  });
+  ] as const)(
+    "%s: circles are 3:1 on the strip, initials 4.5:1",
+    (theme, palette) => {
+      for (const [circle, initials, onStrip, onCircle] of FIGURES[theme]) {
+        expect(getContrast(palette, circle, "muted")).toBeGreaterThanOrEqual(3);
+        expect(getContrast(palette, circle, "muted")).toBeCloseTo(onStrip, 0);
+        expect(getContrast(palette, initials, circle)).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        expect(getContrast(palette, initials, circle)).toBeCloseTo(onCircle, 0);
+      }
+    },
+  );
 });
 
 describe("light theme: figures", () => {

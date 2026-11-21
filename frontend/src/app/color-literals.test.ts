@@ -83,16 +83,16 @@ describe("colour literals", () => {
   it("finds a literal of every kind and skips comments", () => {
     const found = getLiterals(
       [
-        'const a = "#18181B";',
-        'const b = "rgb(0 0 0 / 0.07)";',
-        'const c = "oklch(0.2 0 0)";',
-        'const d = "hsl(0 0% 0%)";',
-        'const e = "bg-white text-zinc-500 border-red-300/40";',
-        'const f = "bg-[#18181B]";',
+        "const a = #18181B;",
+        "const b = rgb(0 0 0 / 0.07);",
+        "const c = oklch(0.2 0 0);",
+        "const d = hsl(0 0% 0%);",
+        "const e = bg-white text-zinc-500 border-red-300/40;",
+        "const f = bg-[#18181B];",
         "// #ff0 in a comment, bg-black",
         "/* rgb(0 0 0) */",
-        'const g = "https://example.com/#top";',
-        'const h = "bg-background text-foreground bg-black/10";',
+        "const g = https://example.com/#top;",
+        "const h = bg-background text-foreground bg-black/10;",
       ].join("\n"),
     );
 
