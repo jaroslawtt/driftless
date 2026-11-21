@@ -34,8 +34,20 @@ const getThemeScript = (): string => {
   if (!isDark && value !== "light") {
     return;
   }
-  var color = isDark ? ${JSON.stringify(DARK_THEME_COLOR)} : ${JSON.stringify(LIGHT_THEME_COLOR)};
+  // Reads the state when it runs, never what was true at load: the page may
+  // switch theme (the store's applyTheme) while this observer is still alive.
+  // Dark on <html> is the dark colour; an explicit light in the storage is the
+  // light colour; light by the OS is left to the tags (the store sets them).
   var paint = function () {
+    var color = null;
+    if (root.classList.contains("dark")) {
+      color = ${JSON.stringify(DARK_THEME_COLOR)};
+    } else {
+      try { if (localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}) === "light") { color = ${JSON.stringify(LIGHT_THEME_COLOR)}; } } catch (error) {}
+    }
+    if (color === null) {
+      return;
+    }
     var tags = document.querySelectorAll('meta[name="theme-color"]');
     for (var index = 0; index < tags.length; index += 1) {
       tags[index].setAttribute("content", color);

@@ -28,7 +28,10 @@ const run = (
   }));
   const fakeDocument = {
     documentElement: {
-      classList: { add: (name: string): number => result.classes.push(name) },
+      classList: {
+        add: (name: string): number => result.classes.push(name),
+        contains: (name: string): boolean => result.classes.includes(name),
+      },
       style: {
         set colorScheme(value: string) {
           result.colorScheme = value;

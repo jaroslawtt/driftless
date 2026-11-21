@@ -9,6 +9,7 @@ import {
 } from "./theme";
 import {
   DARK_THEME_COLOR,
+  getThemeScript,
   LIGHT_THEME_COLOR,
   THEME_STORAGE_KEY,
 } from "~/libs/helpers/get-theme-script.helper";
@@ -156,5 +157,54 @@ describe("theme store", () => {
       frames.shift()?.(0);
     });
     expect(document.head.querySelector("style")).toBeNull();
+  });
+  describe("with the head script's observer still alive", () => {
+    const colors = (): (string | null)[] =>
+      [...document.querySelectorAll("meta")].map((tag) =>
+        tag.getAttribute("content"),
+      );
+
+    // The real script, run against the page's own document.
+    const runScript = (): void => {
+      new Function("localStorage", "document", "matchMedia", getThemeScript())(
+        localStorage,
+        document,
+        window.matchMedia,
+      );
+    };
+
+    it("does not undo a later OS switch when the head changes", async () => {
+      media.matches = true;
+      runScript();
+      expect(colors()).toEqual([DARK_THEME_COLOR, DARK_THEME_COLOR]);
+
+      render(<Probe />);
+      setOsDark(false);
+      await Promise.resolve();
+      document.head.append(document.createElement("style"));
+      await Promise.resolve();
+
+      expect(root).not.toHaveClass("dark");
+      expect(colors()).toEqual([LIGHT_THEME_COLOR, LIGHT_THEME_COLOR]);
+    });
+
+    it("does not undo a choice made in the settings", async () => {
+      localStorage.setItem(THEME_STORAGE_KEY, "dark");
+      runScript();
+
+      act(() => {
+        setThemeChoice("light");
+      });
+      document.head.append(document.createElement("style"));
+      await Promise.resolve();
+      expect(colors()).toEqual([LIGHT_THEME_COLOR, LIGHT_THEME_COLOR]);
+
+      act(() => {
+        setThemeChoice("dark");
+      });
+      document.head.append(document.createElement("style"));
+      await Promise.resolve();
+      expect(colors()).toEqual([DARK_THEME_COLOR, DARK_THEME_COLOR]);
+    });
   });
 });
