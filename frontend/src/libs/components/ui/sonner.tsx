@@ -1,14 +1,14 @@
 "use client"
 
-import { useThemeChoice } from "~/libs/packages/theme/theme"
+import { useResolvedTheme } from "~/libs/packages/theme/theme"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  // local patch: the app has no next-themes provider (its `useTheme` always
-  // said "system"); the theme is the device's choice of ADR-0028. Re-apply
+  // local patch: the theme is the device's choice of ADR-0028 (System
+  // resolved to the OS's), not a provider's. Re-apply
   // after `shadcn add sonner`.
-  const theme = useThemeChoice() ?? "light"
+  const theme = useResolvedTheme() ?? "light"
 
   return (
     <Sonner

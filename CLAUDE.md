@@ -3906,22 +3906,31 @@ Documents screen's Recent strip, `document-<key>` (the letter) and
 (letter on its tint 4.52:1 or more, the figures in `globals.css`).
 Use a token before a hex.
 
-**Dark theme** (ADR-0028; ticket dark-theme/02, the mechanism only). The theme is
-the device's choice, never the account's: `localStorage` key `driftless-theme`.
-`getThemeScript` (`libs/helpers/get-theme-script.helper.ts`) builds an inline
-script that `layout.tsx` puts first in `<head>` (so it is also in the
-prerendered `/offline-shell`, which stays `○`): only the value `dark` adds the
-class `dark` and `color-scheme: dark` to `<html>`; no key, `light`, anything
-else and a throwing storage leave the light theme. The `system` branch is built
-and off (`isSystemEnabled`) until ticket 05. Because the `meta
+**Dark theme** (ADR-0028; tickets dark-theme/02 and 05). The theme is
+the device's choice, never the account's: `localStorage` key `driftless-theme`,
+`light`, `dark` or no key, which is **System** and the default: the theme
+follows `prefers-color-scheme`. `getThemeScript` (`libs/helpers/get-theme-script.helper.ts`)
+builds an inline script that `layout.tsx` puts first in `<head>` (so it is also
+in the prerendered `/offline-shell`, which stays `○`): `dark` and `light` are
+explicit, anything else (no key, `system`, junk, a throwing storage) asks
+`matchMedia("(prefers-color-scheme: dark)")`; a dark result adds the class
+`dark` and `color-scheme: dark` to `<html>`. Because the `meta
 name="theme-color"` tags are not parsed yet when the script runs, it rewrites
-their `content` (`#161616`) after `DOMContentLoaded`; `viewport.themeColor` has
-two entries by `prefers-color-scheme` and `manifest.ts` stays white. `<html>`
-has `suppressHydrationWarning`. `useThemeChoice` (`libs/packages/theme/`,
-`useSyncExternalStore`, server snapshot `null`, the `storage` event between
-tabs) reads the same key for the switch of ticket 05; **there is no switch
-yet**: try it by hand with `localStorage.setItem("driftless-theme", "dark")`
-and a reload, `removeItem` returns to light. `.dark` in `globals.css` holds the
+their `content` (`#161616` dark, `#ffffff` for an explicit light) after
+`DOMContentLoaded`; `viewport.themeColor` has two entries by
+`prefers-color-scheme` and `manifest.ts` stays white. `<html>` has
+`suppressHydrationWarning`. The store (`libs/packages/theme/`,
+`useSyncExternalStore`, server snapshot `null`) offers `useThemeChoice`
+(`system` / `light` / `dark`), `useResolvedTheme` (System resolved to the OS's;
+`ui/sonner.tsx` reads it) and `setThemeChoice`, which writes the key (System
+removes it), toggles `dark`, `color-scheme` and the `theme-color` tags, and
+switches every transition off for one frame (a `<style>` removed after two
+animation frames, ADR-0028, decision 5); while subscribed it also follows the
+OS's `change` in System and the `storage` event of other tabs. The switch is
+`/settings`' "Appearance" section (`AppearanceSection`, a `RadioGroup`
+System / Light / Dark before "Export all documents") and the user menu's "Theme"
+submenu (above "Make available offline"); before hydration no option is
+checked. `next-themes` is not a dependency. `.dark` in `globals.css` holds the
 dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and
 `row-selected` on a ground of oklch(0.2) (the document palettes have dark values
 under `.dark` with the same keys, ticket dark-theme/03: muted fills under

@@ -668,6 +668,37 @@ describe("UserMenu: Settings", () => {
   });
 });
 
+// Theme (ADR-0028; ticket dark-theme/05): the submenu writes the same key as
+// /settings and changes the class at once.
+describe("UserMenu: Theme", () => {
+  it("has a Theme submenu whose choice writes the key and the class", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    localStorage.clear();
+    await renderMenu();
+
+    const trigger = screen.getByRole("menuitem", { name: "Theme" });
+
+    act(() => {
+      trigger.focus();
+    });
+    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+
+    expect(
+      await screen.findByRole("menuitemradio", { name: "System" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
+
+    expect(localStorage.getItem("driftless-theme")).toBe("dark");
+    expect(document.documentElement).toHaveClass("dark");
+    localStorage.clear();
+    document.documentElement.classList.remove("dark");
+  });
+});
+
 // Ticket account/05: after a change of the email or the name in /settings
 // the page is drawn again with the new values; the menu shows the new name
 // and writes the new email over its own user's `meta.lastUser`.

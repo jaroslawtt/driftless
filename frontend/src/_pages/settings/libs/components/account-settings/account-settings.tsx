@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useRef, useState } from "react";
 import { type GoogleSettings, type SessionsList } from "../../types/types";
+import { AppearanceSection } from "../appearance-section/appearance-section";
 import { ConnectedAccountsSection } from "../connected-accounts-section/connected-accounts-section";
 import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
 import { EmailSection } from "../email-section/email-section";
@@ -128,6 +129,7 @@ const AccountSettings: FC<Properties> = ({
         />
       )}
       <SessionsSection list={sessions} onReload={reloadSessions} />
+      <AppearanceSection />
       <ExportSection />
       <DeleteAccountSection
         email={account.email}

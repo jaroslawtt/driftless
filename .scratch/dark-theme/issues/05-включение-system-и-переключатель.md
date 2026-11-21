@@ -1,7 +1,7 @@
 # 05 — Включение для всех: System по умолчанию, «Appearance» и «Theme»
 
 Type: task
-Status: open
+Status: done
 Blocked by: 03, 04
 Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-11-21.md (замечание 1); ADR-0028
 
@@ -52,3 +52,21 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 - Выбор в аккаунте (спека, «Вне эпика»).
 
 ## Результат
+
+Сделано: скрипт `<head>` без ключа (и при `system`, мусоре, падающем хранилище) спрашивает `matchMedia`;
+`isSystemEnabled` убран. Хранилище `libs/packages/theme/theme.ts`: `system | light | dark`,
+`setThemeChoice` (ключ, класс `dark`, `color-scheme`, теги `theme-color`, переходы выключены на два
+кадра), `useResolvedTheme` для sonner, следование `matchMedia change` и `storage`. Раздел «Appearance»
+(`AppearanceSection`) перед «Export all documents», подменю «Theme» в `UserMenu`. `next-themes`
+удалён (`grep` пуст). Allow-list `color-literals.test.ts` — пять файлов, как было.
+
+Решено без владельца:
+- Значение ключа, не равное `light`/`dark` (мусор, `system`), читается как System, не как светлая тема.
+- Выбор System удаляет ключ, а не пишет `system`: «нет ключа» и есть System по ADR.
+- Скрипт красит `theme-color` явным `#ffffff` только при явном `light` (иначе при тёмной ОС
+  остался бы тёмный цвет окна); при System и светлой ОС теги остаются на своих media-запросах.
+- Хранилище применяет тему из своих подписчиков (`UserMenu` есть на всех страницах с сайдбаром),
+  отдельного глобального слушателя нет.
+- Тест гидратации — на `AppearanceSection` (единственный новый компонент `/settings`, чьё
+  состояние зависит от браузера), не на всей странице.
+

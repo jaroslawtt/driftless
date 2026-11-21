@@ -47,8 +47,8 @@ const metadata = {
 } satisfies Metadata;
 
 // The window colour (the installed app's title bar, the mobile address bar)
-// by the system's scheme: white, and the dark `--background` #161616. An
-// explicit dark choice rewrites both tags in the script of <head>
+// by the system's scheme: white, and the dark `--background` #161616. The
+// script of <head> and the theme store rewrite both tags to the chosen theme
 // (ADR-0028, decision 9). The manifest stays white: it has one value.
 const viewport = {
   themeColor: [
@@ -58,7 +58,7 @@ const viewport = {
 } satisfies Viewport;
 
 // Runs first in <head>, before any style sheet and before React: sets the
-// class `dark` only for an explicit choice (ADR-0028, decision 1). It is in
+// class `dark` for an explicit choice or, with none, the OS's (ADR-0028). It is in
 // the HTML, so the prerendered /offline-shell has it too.
 const themeScript = getThemeScript();
 
