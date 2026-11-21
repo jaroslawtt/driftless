@@ -101,9 +101,9 @@ const tour = (): DocumentContent =>
           type: "codeBlock",
           attrs: { language: "javascript" },
           content: [
-            text(
-              '// A comment\nconst total = items.reduce((sum, item) => sum + item.price, 0);\nconsole.log("Total", total, true, null);',
-            ),
+            text(`// A comment
+const total = items.reduce((sum, item) => sum + item.price, 0);
+console.log("Total", total, true, null);`),
           ],
         },
         {
@@ -321,7 +321,9 @@ const editorScreens = async (
   // The second participant's caret and selection on the owner's page.
   await selectText(editorPage, "Second point", 12);
   await expect(ownerPage.locator(".collaboration-caret").first()).toBeVisible();
-  await expect(ownerPage.locator(".collaboration-selection").first()).toBeVisible();
+  await expect(
+    ownerPage.locator(".collaboration-selection").first(),
+  ).toBeVisible();
 
   // The comments panel beside the text: the anchor and the mention.
   await ownerPage.getByRole("button", { name: /^Comments/ }).click();
@@ -351,7 +353,9 @@ const editorScreens = async (
   await expect(
     share.getByRole("switch", { name: "Anyone with the link" }),
   ).toBeVisible();
-  await expect(share.getByText(/Eve Editor|e2e-dark-theme/u).first()).toBeVisible();
+  await expect(
+    share.getByText(/Eve Editor|e2e-dark-theme/u).first(),
+  ).toBeVisible();
   await measure(ownerPage, mode, "share dialog");
   await shot(ownerPage, `${mode}-share-dialog`);
   await ownerPage.keyboard.press("Escape");
@@ -366,7 +370,10 @@ const editorScreens = async (
 
   await expect(versions).toContainText("Draft two");
   await measure(ownerPage, mode, "history list");
-  await versions.getByRole("button", { name: /^Draft two/ }).first().click();
+  await versions
+    .getByRole("button", { name: /^Draft two/ })
+    .first()
+    .click();
   await ownerPage.getByRole("combobox", { name: "Compare with" }).click();
   await ownerPage.getByRole("option", { name: /^Draft one/ }).click();
   const changes = ownerPage.getByRole("region", {

@@ -56,7 +56,11 @@ const measureContrast = (): ContrastReport => {
     return parseFloat(token);
   };
 
-  const fromOklab = (l: number, a: number, b: number): [number, number, number] => {
+  const fromOklab = (
+    l: number,
+    a: number,
+    b: number,
+  ): [number, number, number] => {
     const lPrime = l + 0.3963377774 * a + 0.2158037573 * b;
     const mPrime = l - 0.1055613458 * a - 0.0638541728 * b;
     const sPrime = l - 0.0894841775 * a - 1.291485548 * b;
@@ -291,7 +295,7 @@ const measureContrast = (): ContrastReport => {
     seen.add(text);
     if (
       element.closest(
-        ':disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"])',
+        ":disabled, [aria-disabled=true], [data-disabled]:not([data-disabled=false])",
       ) !== null
     ) {
       report.exempt += 1;
@@ -301,7 +305,7 @@ const measureContrast = (): ContrastReport => {
     // "/") is pure decoration, which WCAG 1.4.3 exempts too.
     if (
       /^[/·•›|—–-]+$/u.test(content) &&
-      element.closest('[aria-hidden="true"]') !== null
+      element.closest("[aria-hidden=true]") !== null
     ) {
       report.exempt += 1;
       continue;

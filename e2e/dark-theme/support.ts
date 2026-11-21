@@ -243,7 +243,10 @@ const measure = async (
     report.lowest !== null &&
     (current.lowest === null || report.lowest.ratio < current.lowest.ratio)
   ) {
-    current.lowest = { ...report.lowest, text: `${screen}: ${report.lowest.text}` };
+    current.lowest = {
+      ...report.lowest,
+      text: `${screen}: ${report.lowest.text}`,
+    };
   }
   figures.set(bucket, current);
   for (const node of report.failures) {

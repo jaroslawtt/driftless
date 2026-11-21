@@ -40,13 +40,10 @@ execFileSync(
   { stdio: "ignore" },
 );
 
-createServer(
-  { key: readFileSync(key), cert: readFileSync(cert) },
-  (socket) => {
-    const upstream = connect(backendPort, "127.0.0.1");
+createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (socket) => {
+  const upstream = connect(backendPort, "127.0.0.1");
 
-    socket.pipe(upstream).pipe(socket);
-    socket.on("error", () => upstream.destroy());
-    upstream.on("error", () => socket.destroy());
-  },
-).listen(listenPort, "127.0.0.1");
+  socket.pipe(upstream).pipe(socket);
+  socket.on("error", () => upstream.destroy());
+  upstream.on("error", () => socket.destroy());
+}).listen(listenPort, "127.0.0.1");
