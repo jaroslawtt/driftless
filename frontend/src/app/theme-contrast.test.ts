@@ -281,7 +281,6 @@ const KNOWN_LIGHT = new Set([
   "table-border on muted",
   ...SURFACES.map((surface) => `foreground-400 on ${surface}`),
   "ring on background",
-  "destructive on muted",
 ]);
 
 const DOCUMENT_LETTER_FIGURES = {
@@ -431,6 +430,33 @@ const getDistance = (first: Color, second: Color): number => {
     (a[2] ?? 0) - (b[2] ?? 0),
   );
 };
+
+// The destructive button (`ui/button.tsx`, variant "destructive") draws
+// --destructive text on its own colour at 10% (15% in the dark theme) over
+// the surface it stands on (a page, a card, a dialog); `pnpm e2e:dark-theme`
+// found the light one at 3.99:1 on the settings' "Delete account…" (ticket
+// dark-theme/06).
+describe.each([
+  ["light", 0.1],
+  ["dark", 0.15],
+] as const)("%s theme: destructive button", (theme, alpha) => {
+  const merged = new Map([...light, ...(theme === "dark" ? dark : [])]);
+
+  it.each(["background", "card", "popover"])(
+    "--destructive on its fill over %s is at least 4.5:1",
+    (surface) => {
+      const base = over(readToken(merged, surface), {
+        rgb: [255, 255, 255],
+        alpha: 1,
+      });
+      const fill = over({ ...readToken(merged, "destructive"), alpha }, base);
+
+      expect(
+        getRatio(readToken(merged, "destructive"), fill),
+      ).toBeGreaterThanOrEqual(TEXT);
+    },
+  );
+});
 
 describe.each([
   ["light", light],

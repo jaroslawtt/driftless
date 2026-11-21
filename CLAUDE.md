@@ -248,8 +248,10 @@ the email prefix `e2e-full-text-search-<tag>-` and are deleted at the end
 `collaboration-search-process.test.ts` does the same on a separate backend
 process over HTTP and websocket: two clients, the room's write and closing
 write, restore, Trash, purge and revocation, with nothing of an inaccessible
-document in the list or the snippet. The app is light unless the
-device chose dark (see "Frontend styling"). `pnpm --filter @driftless/backend bench:document-restore` measures
+document in the list or the snippet. The app follows the device's theme,
+System by default, and the e2e runs open light (Playwright's
+`colorScheme: "light"`) unless they ask for dark (see "Frontend styling",
+"Dark theme"). `pnpm --filter @driftless/backend bench:document-restore` measures
 history volume and restore time at the ADR-0017 limits (the ticket's result
 records the numbers: none contradicts the limits).
 

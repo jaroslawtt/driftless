@@ -253,7 +253,10 @@
   --document-indigo-tint: #e0e7ff;
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  /* Darker than shadcn's 0.577 (ticket dark-theme/06): 6.15:1 on white,
+     5.63:1 on --muted and 5.13:1 on the destructive button's own 10% fill,
+     which was 3.99:1. */
+  --destructive: oklch(0.52 0.21 27.325);
   /* A document's callout (ADR-0009, decisions 1 and 3): a fill and a bar
      per variant, blue for info and amber for warning. On either fill the
      document's text, primary, is above 16:1 and muted-foreground (a done
@@ -1493,7 +1496,7 @@
     --row-selected: oklch(0.985 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
+    --destructive: oklch(0.52 0.21 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
     --ring: oklch(0.708 0 0);
