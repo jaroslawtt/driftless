@@ -12,16 +12,27 @@ type ContrastNode = {
   text: string;
 };
 
+// A measured text node, for the test's own checks of what the walk reached:
+// the text and the `data-slot` of its nearest marked ancestor.
+type MeasuredText = {
+  slot: string | null;
+  text: string;
+};
+
 type ContrastReport = {
   // The colour <body> is drawn on, as hex (the print run reads it).
   bodyBackground: string;
   // Text nodes measured on this call (each node once per page load).
   checked: number;
+  // Hidden under a painted box (a dialog, its overlay, a sticky header) or
+  // clipped away by a scroll area: not measured on this call.
+  covered: number;
   // Inside a disabled control, or a hidden separator glyph: WCAG 1.4.3
   // exempts inactive components and pure decoration.
   exempt: number;
   failures: ContrastNode[];
   lowest: ContrastNode | null;
+  measured: MeasuredText[];
   // Drawn over a background image or gradient: no single colour to measure.
   skipped: number;
 };
@@ -233,12 +244,66 @@ const measureContrast = (): ContrastReport => {
     return value;
   };
 
+  // Whether a box paints anything that would hide text under it: a
+  // background colour that is not fully transparent, or a background image,
+  // on the element or on its ::before / ::after. A transparent layer (a
+  // link's `::after` stretched over a whole tile, a wrapper that only takes
+  // the pointer) paints nothing, so text under it is still seen.
+  const isPainted = (element: Element): boolean =>
+    [null, "::before", "::after"].some((pseudo) => {
+      const style = getComputedStyle(element, pseudo);
+
+      if (pseudo !== null && style.content === "none") return false;
+
+      return (
+        style.backgroundImage !== "none" || parse(style.backgroundColor)[3] > 0
+      );
+    });
+
+  // Whether an ancestor that clips its overflow (a scroll area) leaves the
+  // point outside its box, so the text is not drawn there.
+  const isClipped = (element: Element, x: number, y: number): boolean => {
+    for (
+      let current = element.parentElement;
+      current !== null && current !== document.documentElement;
+      current = current.parentElement
+    ) {
+      const style = getComputedStyle(current);
+
+      if (style.overflowX === "visible" && style.overflowY === "visible") {
+        continue;
+      }
+      const box = current.getBoundingClientRect();
+
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
+  // Whether the text's element is hidden at a point: clipped by a scroll
+  // area, or, walking the hit-test stack from the top, a painted box comes
+  // before the element (or one of its ancestors or descendants).
+  const isCovered = (element: Element, x: number, y: number): boolean => {
+    if (isClipped(element, x, y)) return true;
+    for (const layer of document.elementsFromPoint(x, y)) {
+      if (layer.contains(element) || element.contains(layer)) return false;
+      if (isPainted(layer)) return true;
+    }
+
+    return true;
+  };
+
   const report: ContrastReport = {
     bodyBackground: hex(backgroundOf(document.body) ?? [0, 0, 0, 0]),
     checked: 0,
+    covered: 0,
     exempt: 0,
     failures: [],
     lowest: null,
+    measured: [],
     skipped: 0,
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -282,14 +347,11 @@ const measureContrast = (): ContrastReport => {
       window.innerHeight - 1,
       Math.max(0, rect.top + rect.height / 2),
     );
-    const top = document.elementFromPoint(x, y);
-
-    // Covered by something else (a modal's overlay, a clipping scroll area);
-    // text that takes no pointer (a caret's name) cannot be hit-tested.
-    if (
-      style.pointerEvents !== "none" &&
-      (top === null || !(element.contains(top) || top.contains(element)))
-    ) {
+    // Covered by something painted (a modal's overlay, a dialog, a sticky
+    // header) or clipped by a scroll area; text that takes no pointer (a
+    // caret's name) is not in the hit-test stack, so it is not tested.
+    if (style.pointerEvents !== "none" && isCovered(element, x, y)) {
+      report.covered += 1;
       continue;
     }
     seen.add(text);
@@ -338,6 +400,10 @@ const measureContrast = (): ContrastReport => {
     };
 
     report.checked += 1;
+    report.measured.push({
+      slot: element.closest("[data-slot]")?.getAttribute("data-slot") ?? null,
+      text: content,
+    });
     if (report.lowest === null || ratio < report.lowest.ratio) {
       report.lowest = measured;
     }
@@ -347,4 +413,9 @@ const measureContrast = (): ContrastReport => {
   return report;
 };
 
-export { type ContrastNode, type ContrastReport, measureContrast };
+export {
+  type ContrastNode,
+  type ContrastReport,
+  measureContrast,
+  type MeasuredText,
+};

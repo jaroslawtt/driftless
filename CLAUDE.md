@@ -3999,7 +3999,10 @@ print page in `print` media (its paper must be light), the offline list and
 the offline document through the service worker (`context.setOffline`), and
 the editor in forced colours on a dark OS. On each it runs the contrast walk
 (`contrast.ts`, in the page): every visible text node (`checkVisibility`, in
-the viewport, not covered at its centre by another element), its computed
+the viewport, not clipped by a scroll area and not under a painted box at its
+centre: `elementsFromPoint`, where a layer with no background, such as a tile
+link's transparent `::after`, does not count; the cards' excerpt and edit time
+and a Recent tile's edit time must be among the measured nodes), its computed
 colour against the first opaque background up its ancestors with the
 translucent ones over it composited (oklch / oklab / `color()` converted
 exactly), the WCAG 2 ratio against 4.5:1, or 3:1 for 24px or 18.66px bold;

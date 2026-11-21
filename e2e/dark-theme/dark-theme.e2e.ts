@@ -296,7 +296,31 @@ const documentsScreens = async (page: Page, mode: Mode): Promise<void> => {
   await page.goto(`${FRONTEND}/`);
   await expect(page.getByRole("heading", { name: "Recent" })).toBeVisible();
   await expectTheme(page, mode);
-  await measureScrolling(page, mode, "documents cards", "main h2");
+  const measured = await measureScrolling(
+    page,
+    mode,
+    "documents cards",
+    "main h2",
+  );
+  const isMeasured = (slot: string, pattern: RegExp): boolean =>
+    measured.some((node) => node.slot === slot && pattern.test(node.text));
+  const editTime = /^(just now|\d+ (minute|hour)s? ago|yesterday)$/iu;
+
+  // A tile's title link stretches a transparent ::after over the whole
+  // tile; the text under it is still drawn, so the walk must reach the
+  // excerpt and the edit time of a card and of a Recent tile.
+  expect(
+    isMeasured("document-tile-excerpt", /^Notes for the week number \d\.$/u),
+    "a card's excerpt was not measured",
+  ).toBe(true);
+  expect(
+    isMeasured("document-tile-footer", editTime),
+    "a card's edit time was not measured",
+  ).toBe(true);
+  expect(
+    isMeasured("recent-tile", editTime),
+    "a Recent tile's edit time was not measured",
+  ).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
   await shot(page, `${mode}-documents-cards`);
 

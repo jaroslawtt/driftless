@@ -14,7 +14,11 @@ import {
   encodeCollaborationState,
 } from "@shared/index";
 import * as Y from "yjs";
-import { type ContrastNode, measureContrast } from "./contrast";
+import {
+  type ContrastNode,
+  measureContrast,
+  type MeasuredText,
+} from "./contrast";
 
 // Shared by the scenarios of ticket dark-theme/06.
 const BACKEND = process.env["E2E_BACKEND_ORIGIN"] ?? "";
@@ -208,6 +212,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 type ThemeFigures = {
   checked: number;
+  covered: number;
   exempt: number;
   lowest: ContrastNode | null;
   skipped: number;
@@ -225,18 +230,20 @@ const measure = async (
   screen: string,
   // A later part of a screen already measured may hold no new text.
   isPart = false,
-): Promise<{ bodyBackground: string }> => {
+): Promise<{ bodyBackground: string; measured: MeasuredText[] }> => {
   // Animations (a sheet sliding in, a fade) end before the colours are read.
   await page.waitForTimeout(600);
   const report = await page.evaluate(measureContrast);
   const current = figures.get(bucket) ?? {
     checked: 0,
+    covered: 0,
     exempt: 0,
     lowest: null,
     skipped: 0,
   };
 
   current.checked += report.checked;
+  current.covered += report.covered;
   current.exempt += report.exempt;
   current.skipped += report.skipped;
   if (
@@ -261,24 +268,26 @@ const measure = async (
     ).toBeGreaterThan(0);
   }
 
-  return { bodyBackground: report.bodyBackground };
+  return { bodyBackground: report.bodyBackground, measured: report.measured };
 };
 
 // Measures the screen, then brings each matching element into view and
-// measures what that adds.
+// measures what that adds. Answers every text node it measured.
 const measureScrolling = async (
   page: Page,
   bucket: string,
   screen: string,
   selector: string,
-): Promise<void> => {
-  await measure(page, bucket, screen);
+): Promise<MeasuredText[]> => {
+  const { measured } = await measure(page, bucket, screen);
   const count = await page.locator(selector).count();
 
   for (let index = 0; index < count; index += 1) {
     await page.locator(selector).nth(index).scrollIntoViewIfNeeded();
-    await measure(page, bucket, screen, true);
+    measured.push(...(await measure(page, bucket, screen, true)).measured);
   }
+
+  return measured;
 };
 
 const hexLuminance = (hex: string): number => {
@@ -298,7 +307,7 @@ const writeFigures = (testName: string): void => {
   mkdirSync(RESULTS, { recursive: true });
   const lines = [...figures.entries()].map(
     ([bucket, value]) =>
-      `${testName} [${bucket}] text nodes ${String(value.checked)} (exempt ${String(value.exempt)}, over an image ${String(value.skipped)}), lowest ${String(value.lowest?.ratio ?? "-")}:1 (${value.lowest?.text ?? ""}; ${value.lowest?.color ?? ""} on ${value.lowest?.background ?? ""})`,
+      `${testName} [${bucket}] text nodes ${String(value.checked)} (exempt ${String(value.exempt)}, covered ${String(value.covered)}, over an image ${String(value.skipped)}), lowest ${String(value.lowest?.ratio ?? "-")}:1 (${value.lowest?.text ?? ""}; ${value.lowest?.color ?? ""} on ${value.lowest?.background ?? ""})`,
   );
 
   appendFileSync(join(RESULTS, "contrast.log"), `${lines.join("\n")}\n`);
