@@ -77,10 +77,10 @@ const subscribeToTheme = (listener: Listener): (() => void) => {
 - Requirement: [Срез работ, 1-2](../issues/05-включение-system-и-переключатель.md#срез-работ)
 - Risks and test gaps: jsdom has no `matchMedia`; the tests fake it.
 
-## What was deliberately not changed
+## 5. What was deliberately not changed
 The `color-literals.test.ts` allow-list stays at five files, the account does not store the choice (out of the ticket), and the vendored `ui/sonner.tsx` got only a local patch to read the resolved theme.
 
-## How it was checked
+## 6. How it was checked
 - `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0, `gate fast` exit 0.
 - `grep -rn "next-themes" frontend/src frontend/package.json` is empty.
 
