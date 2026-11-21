@@ -56,18 +56,28 @@ const parseColor = (text) => {
   if (hex?.[1] !== undefined) {
     const n = Number.parseInt(hex[1], 16);
 
-    return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], alpha: 1, isClipped: false };
+    return {
+      rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255],
+      alpha: 1,
+      isClipped: false,
+    };
   }
 
-  const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/.exec(
-    value,
-  );
+  const oklch =
+    /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+)(%?))?\s*\)$/.exec(
+      value,
+    );
 
   if (oklch !== null) {
-    const color = fromOklch(Number(oklch[1]), Number(oklch[2]), Number(oklch[3]));
+    const color = fromOklch(
+      Number(oklch[1]),
+      Number(oklch[2]),
+      Number(oklch[3]),
+    );
 
     if (oklch[4] !== undefined) {
-      color.alpha = oklch[5] === "%" ? Number(oklch[4]) / 100 : Number(oklch[4]);
+      color.alpha =
+        oklch[5] === "%" ? Number(oklch[4]) / 100 : Number(oklch[4]);
     }
 
     return color;
@@ -86,7 +96,9 @@ const luminance = ({ rgb }) => {
 };
 
 const ratio = (first, second) => {
-  const [high, low] = [luminance(first), luminance(second)].sort((x, y) => y - x);
+  const [high, low] = [luminance(first), luminance(second)].sort(
+    (x, y) => y - x,
+  );
 
   return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
 };
@@ -107,7 +119,11 @@ const rootBlock = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 const LIGHT = {};
 
 for (const match of rootBlock.matchAll(/^\s*(--[a-z0-9-]+):\s*([^;]+);/gm)) {
-  if (match[1] !== undefined && match[2] !== undefined && match[1] !== "--radius") {
+  if (
+    match[1] !== undefined &&
+    match[2] !== undefined &&
+    match[1] !== "--radius"
+  ) {
     LIGHT[match[1]] = match[2].trim();
   }
 }
@@ -117,7 +133,11 @@ const LIGHT_NEXT = { "--muted-foreground": "oklch(0.545 0 0)" };
 
 // Light as it is on `main`, to check the figures in globals.css's comments.
 const LIGHT_NOW = { ...LIGHT };
-const LIGHT_AFTER = { ...LIGHT, ...LIGHT_NEXT, "--image-backing": "oklch(1 0 0)" };
+const LIGHT_AFTER = {
+  ...LIGHT,
+  ...LIGHT_NEXT,
+  "--image-backing": "oklch(1 0 0)",
+};
 
 const DARK = {
   // the ground and its steps (decision 14): background < card < muted
@@ -223,10 +243,36 @@ const DARK = {
 
 // ---------------------------------------------------------------- pairs
 
-const KEYS = ["blue", "green", "purple", "red", "orange", "teal", "pink", "indigo"];
+const KEYS = [
+  "blue",
+  "green",
+  "purple",
+  "red",
+  "orange",
+  "teal",
+  "pink",
+  "indigo",
+];
 const HIGHLIGHTS = ["yellow", "green", "blue", "red", "purple"];
-const SURFACES = ["background", "card", "popover", "muted", "sidebar", "row-selected"];
-const CODE = ["keyword", "string", "comment", "constant", "title", "built-in", "tag", "addition", "deletion"];
+const SURFACES = [
+  "background",
+  "card",
+  "popover",
+  "muted",
+  "sidebar",
+  "row-selected",
+];
+const CODE = [
+  "keyword",
+  "string",
+  "comment",
+  "constant",
+  "title",
+  "built-in",
+  "tag",
+  "addition",
+  "deletion",
+];
 const TEXT = 4.5;
 const GRAPHIC = 3;
 
@@ -234,7 +280,8 @@ const GRAPHIC = 3;
 // `--`; { mix: [top, share, base] } is color-mix(in srgb) of the token `top`
 // at `share` over `base`.
 const pairs = [];
-const add = (fg, bg, threshold, label) => pairs.push({ fg, bg, threshold, label });
+const add = (fg, bg, threshold, label) =>
+  pairs.push({ fg, bg, threshold, label });
 
 for (const surface of SURFACES) {
   add("foreground", surface, TEXT, "text");
@@ -243,7 +290,15 @@ for (const surface of SURFACES) {
   add("foreground-400", surface, GRAPHIC, "icon");
 }
 
-for (const surface of ["background", "card", "popover", "muted", "sidebar", "row-selected", "accent"]) {
+for (const surface of [
+  "background",
+  "card",
+  "popover",
+  "muted",
+  "sidebar",
+  "row-selected",
+  "accent",
+]) {
   add("muted-foreground", surface, TEXT, "text");
 }
 
@@ -290,15 +345,38 @@ for (const kind of ["insert", "delete"]) {
   add(mark, "background", TEXT, "sign on the page");
 }
 
-for (const [name, active] of [["comment-highlight", false], ["comment-highlight-active", true]]) {
+for (const [name, active] of [
+  ["comment-highlight", false],
+  ["comment-highlight-active", true],
+]) {
   const over = (base) => ({ mix: [name, 0.6, base] });
 
-  add("foreground", over("background"), TEXT, `text in an anchor${active ? " (current)" : ""}`);
-  add("foreground-700", over("background"), TEXT, `text in an anchor${active ? " (current)" : ""}`);
-  add("foreground-600", over("background"), TEXT, `text in an anchor${active ? " (current)" : ""}`);
+  add(
+    "foreground",
+    over("background"),
+    TEXT,
+    `text in an anchor${active ? " (current)" : ""}`,
+  );
+  add(
+    "foreground-700",
+    over("background"),
+    TEXT,
+    `text in an anchor${active ? " (current)" : ""}`,
+  );
+  add(
+    "foreground-600",
+    over("background"),
+    TEXT,
+    `text in an anchor${active ? " (current)" : ""}`,
+  );
 
   for (const highlight of HIGHLIGHTS) {
-    add("foreground", over(`highlight-${highlight}`), TEXT, `anchor over ${highlight}${active ? " (current)" : ""}`);
+    add(
+      "foreground",
+      over(`highlight-${highlight}`),
+      TEXT,
+      `anchor over ${highlight}${active ? " (current)" : ""}`,
+    );
   }
 }
 
@@ -306,7 +384,12 @@ for (const key of KEYS) {
   add(`presence-${key}`, "background", GRAPHIC, "caret");
   add(`presence-foreground`, `presence-${key}`, TEXT, "name label");
   add("foreground", `presence-${key}-selection`, TEXT, "text in a selection");
-  add("foreground-600", `presence-${key}-selection`, TEXT, "text in a selection");
+  add(
+    "foreground-600",
+    `presence-${key}-selection`,
+    TEXT,
+    "text in a selection",
+  );
   add(`document-${key}`, `document-${key}-tint`, TEXT, "document letter");
 }
 
@@ -314,7 +397,12 @@ for (const variant of ["info", "warning"]) {
   add("foreground", `callout-${variant}`, TEXT, "text in a callout");
   add("muted-foreground", `callout-${variant}`, TEXT, "text in a callout");
   add(`callout-${variant}-border`, "background", GRAPHIC, "bar and icon");
-  add(`callout-${variant}-border`, `callout-${variant}`, GRAPHIC, "bar and icon");
+  add(
+    `callout-${variant}-border`,
+    `callout-${variant}`,
+    GRAPHIC,
+    "bar and icon",
+  );
 }
 
 for (const name of CODE) {
@@ -375,7 +463,10 @@ const makeResolver = (palette) => {
   return { token, solid };
 };
 
-const nameOf = (spec) => (typeof spec === "string" ? spec : `${spec.mix[0]} ${spec.mix[1] * 100}% on ${nameOf(spec.mix[2])}`);
+const nameOf = (spec) =>
+  typeof spec === "string"
+    ? spec
+    : `${spec.mix[0]} ${spec.mix[1] * 100}% on ${nameOf(spec.mix[2])}`;
 const format = (value) => value.toFixed(2).padStart(5, " ");
 
 const checkTheme = (title, palette, { known = [] } = {}) => {
@@ -386,7 +477,10 @@ const checkTheme = (title, palette, { known = [] } = {}) => {
 
   for (const pair of pairs) {
     const isKnown = known.some(([fg, bg]) => fg === pair.fg && bg === pair.bg);
-    const base = typeof pair.bg === "string" ? solid(pair.bg, ground) : solid(pair.bg, ground);
+    const base =
+      typeof pair.bg === "string"
+        ? solid(pair.bg, ground)
+        : solid(pair.bg, ground);
     const value = ratio(solid(pair.fg, base), base);
     const isOk = value >= pair.threshold - 1e-9;
     const status = isOk ? "ok" : isKnown ? "known" : "FAIL";
@@ -400,7 +494,9 @@ const checkTheme = (title, palette, { known = [] } = {}) => {
     );
   }
 
-  console.log(`\n== ${title}: ${pairs.length} pairs, ${failures} below threshold\n`);
+  console.log(
+    `\n== ${title}: ${pairs.length} pairs, ${failures} below threshold\n`,
+  );
   console.log(lines.join("\n"));
 
   return failures;
@@ -413,22 +509,37 @@ const printTokens = () => {
   const clipped = [];
 
   console.log("\n== Tokens: light (after ticket 02) and dark\n");
-  console.log("token".padEnd(34) + "light".padEnd(26) + "light hex".padEnd(11) + "dark".padEnd(28) + "dark hex");
+  console.log(
+    "token".padEnd(34) +
+      "light".padEnd(26) +
+      "light hex".padEnd(11) +
+      "dark".padEnd(28) +
+      "dark hex",
+  );
 
   for (const name of names) {
     const lightValue = LIGHT_AFTER[name] ?? "(none)";
     const darkColor = dark.token(name.slice(2));
-    const lightHex = LIGHT_AFTER[name] === undefined ? "" : toHex(light.token(name.slice(2)));
+    const lightHex =
+      LIGHT_AFTER[name] === undefined ? "" : toHex(light.token(name.slice(2)));
     const darkHex = `${toHex(darkColor)}${darkColor.alpha < 1 ? ` @${Math.round(darkColor.alpha * 100)}%` : ""}`;
 
     if (darkColor.isClipped) {
       clipped.push(name);
     }
 
-    console.log(name.padEnd(34) + lightValue.padEnd(26) + lightHex.padEnd(11) + DARK[name].padEnd(28) + darkHex);
+    console.log(
+      name.padEnd(34) +
+        lightValue.padEnd(26) +
+        lightHex.padEnd(11) +
+        DARK[name].padEnd(28) +
+        darkHex,
+    );
   }
 
-  console.log(`\n${names.length} dark tokens. Out of gamut, clipped: ${clipped.length === 0 ? "none" : clipped.join(", ")}`);
+  console.log(
+    `\n${names.length} dark tokens. Out of gamut, clipped: ${clipped.length === 0 ? "none" : clipped.join(", ")}`,
+  );
 
   return names;
 };
@@ -440,8 +551,16 @@ const reproduceLight = () => {
   const ground = token("background");
   const at = (fg, bg) => ratio(solid(fg, ground), solid(bg, ground));
   const expected = [
-    ["muted-foreground on muted (the old value)", at("muted-foreground", "muted"), 4.34],
-    ["document-orange on its tint", at("document-orange", "document-orange-tint"), 4.52],
+    [
+      "muted-foreground on muted (the old value)",
+      at("muted-foreground", "muted"),
+      4.34,
+    ],
+    [
+      "document-orange on its tint",
+      at("document-orange", "document-orange-tint"),
+      4.52,
+    ],
     ["document-green", at("document-green", "document-green-tint"), 4.57],
     ["document-teal", at("document-teal", "document-teal-tint"), 4.86],
     ["document-pink", at("document-pink", "document-pink-tint"), 5.14],
@@ -449,23 +568,83 @@ const reproduceLight = () => {
     ["document-blue", at("document-blue", "document-blue-tint"), 5.49],
     ["document-purple", at("document-purple", "document-purple-tint"), 5.92],
     ["document-indigo", at("document-indigo", "document-indigo-tint"), 6.41],
-    ["presence-foreground on presence-blue", at("presence-foreground", "presence-blue"), 6.7],
-    ["presence-foreground on presence-green", at("presence-foreground", "presence-green"), 5.02],
-    ["presence-foreground on presence-purple", at("presence-foreground", "presence-purple"), 6.98],
-    ["presence-foreground on presence-red", at("presence-foreground", "presence-red"), 6.47],
-    ["presence-foreground on presence-orange", at("presence-foreground", "presence-orange"), 5.18],
-    ["presence-foreground on presence-teal", at("presence-foreground", "presence-teal"), 5.47],
-    ["presence-foreground on presence-pink", at("presence-foreground", "presence-pink"), 6.04],
-    ["presence-foreground on presence-indigo", at("presence-foreground", "presence-indigo"), 7.9],
-    ["foreground-600 on highlight-yellow", at("foreground-600", "highlight-yellow"), 6.7],
-    ["foreground-600 on highlight-green", at("foreground-600", "highlight-green"), 6.44],
-    ["foreground-600 on highlight-blue", at("foreground-600", "highlight-blue"), 5.81],
-    ["foreground-600 on highlight-red", at("foreground-600", "highlight-red"), 5.68],
-    ["foreground-600 on highlight-purple", at("foreground-600", "highlight-purple"), 5.71],
+    [
+      "presence-foreground on presence-blue",
+      at("presence-foreground", "presence-blue"),
+      6.7,
+    ],
+    [
+      "presence-foreground on presence-green",
+      at("presence-foreground", "presence-green"),
+      5.02,
+    ],
+    [
+      "presence-foreground on presence-purple",
+      at("presence-foreground", "presence-purple"),
+      6.98,
+    ],
+    [
+      "presence-foreground on presence-red",
+      at("presence-foreground", "presence-red"),
+      6.47,
+    ],
+    [
+      "presence-foreground on presence-orange",
+      at("presence-foreground", "presence-orange"),
+      5.18,
+    ],
+    [
+      "presence-foreground on presence-teal",
+      at("presence-foreground", "presence-teal"),
+      5.47,
+    ],
+    [
+      "presence-foreground on presence-pink",
+      at("presence-foreground", "presence-pink"),
+      6.04,
+    ],
+    [
+      "presence-foreground on presence-indigo",
+      at("presence-foreground", "presence-indigo"),
+      7.9,
+    ],
+    [
+      "foreground-600 on highlight-yellow",
+      at("foreground-600", "highlight-yellow"),
+      6.7,
+    ],
+    [
+      "foreground-600 on highlight-green",
+      at("foreground-600", "highlight-green"),
+      6.44,
+    ],
+    [
+      "foreground-600 on highlight-blue",
+      at("foreground-600", "highlight-blue"),
+      5.81,
+    ],
+    [
+      "foreground-600 on highlight-red",
+      at("foreground-600", "highlight-red"),
+      5.68,
+    ],
+    [
+      "foreground-600 on highlight-purple",
+      at("foreground-600", "highlight-purple"),
+      5.71,
+    ],
     ["foreground on diff-insert", at("foreground", "diff-insert"), 17],
     ["foreground on diff-delete", at("foreground", "diff-delete"), 15.85],
-    ["diff-insert-mark on its fill", at("diff-insert-mark", "diff-insert"), 6.76],
-    ["diff-delete-mark on its fill", at("diff-delete-mark", "diff-delete"), 7.4],
+    [
+      "diff-insert-mark on its fill",
+      at("diff-insert-mark", "diff-insert"),
+      6.76,
+    ],
+    [
+      "diff-delete-mark on its fill",
+      at("diff-delete-mark", "diff-delete"),
+      7.4,
+    ],
     ["diff-insert-mark on white", at("diff-insert-mark", "background"), 7.87],
     ["diff-delete-mark on white", at("diff-delete-mark", "background"), 9.23],
     ["code-keyword on muted", at("code-keyword", "muted"), 4.91],
@@ -477,22 +656,35 @@ const reproduceLight = () => {
     ["code-deletion", at("code-deletion", "muted"), 9.63],
     ["code-string", at("code-string", "muted"), 11.74],
     ["table-border on white", at("table-border", "background"), 3.1],
-    ["foreground-400 on white (\"2.6:1\")", at("foreground-400", "background"), 2.6],
+    [
+      'foreground-400 on white ("2.6:1")',
+      at("foreground-400", "background"),
+      2.6,
+    ],
   ];
   let failures = 0;
 
-  console.log("\n== Light figures of globals.css comments, reproduced (tolerance 0.01; the last two are written to one decimal: 0.05)\n");
+  console.log(
+    "\n== Light figures of globals.css comments, reproduced (tolerance 0.01; the last two are written to one decimal: 0.05)\n",
+  );
 
   for (const [label, value, wanted] of expected) {
     // code-title: the comment says 6.73, the exact figure is 6.7435 (the comment truncated).
-    const tolerance = wanted === 3.1 || wanted === 2.6 ? 0.05 : label === "code-title" ? 0.015 : 0.01;
+    const tolerance =
+      wanted === 3.1 || wanted === 2.6
+        ? 0.05
+        : label === "code-title"
+          ? 0.015
+          : 0.01;
     const isOk = Math.abs(value - wanted) <= tolerance + 1e-9;
 
     if (!isOk) {
       failures += 1;
     }
 
-    console.log(`${isOk ? "ok  " : "FAIL"} ${format(value)}:1 [${value.toFixed(4)}] (comment ${wanted})  ${label}`);
+    console.log(
+      `${isOk ? "ok  " : "FAIL"} ${format(value)}:1 [${value.toFixed(4)}] (comment ${wanted})  ${label}`,
+    );
   }
 
   return failures;
@@ -501,7 +693,8 @@ const reproduceLight = () => {
 const printNewMutedForeground = () => {
   const { token, solid } = makeResolver(LIGHT_AFTER);
   const ground = token("background");
-  const at = (bg) => ratio(solid("muted-foreground", ground), solid(bg, ground));
+  const at = (bg) =>
+    ratio(solid("muted-foreground", ground), solid(bg, ground));
 
   console.log(
     `\n== New light --muted-foreground ${LIGHT_AFTER["--muted-foreground"]}: muted ${format(at("muted"))}, sidebar ${format(at("sidebar"))}, white ${format(at("background"))}, row-selected ${format(at("row-selected"))}, accent ${format(at("accent"))}`,
@@ -514,9 +707,13 @@ if (!process.argv.includes("--tokens")) {
   let failures = reproduceLight();
 
   printNewMutedForeground();
-  failures += checkTheme("Light (after ticket 02)", LIGHT_AFTER, { known: KNOWN_LIGHT });
+  failures += checkTheme("Light (after ticket 02)", LIGHT_AFTER, {
+    known: KNOWN_LIGHT,
+  });
   failures += checkTheme("Dark", DARK);
 
-  console.log(`\n${failures === 0 ? "All pairs pass." : `${failures} failure(s).`}`);
+  console.log(
+    `\n${failures === 0 ? "All pairs pass." : `${failures} failure(s).`}`,
+  );
   process.exit(failures === 0 ? 0 : 1);
 }
