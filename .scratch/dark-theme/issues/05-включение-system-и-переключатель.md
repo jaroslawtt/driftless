@@ -36,10 +36,15 @@ Source: ../spec.md (решения 2–5); docs/product/critic/dark-theme-2026-1
 ## Критерии приёмки
 
 - [ ] Без ключа тема следует ОС: тест функции скрипта на обоих значениях `matchMedia`.
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/helpers/get-theme-script` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] «Appearance» и «Theme» меняют тему сразу; другая вкладка следует (тест на `storage`).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/libs/packages/theme frontend/src/_pages/settings frontend/src/libs/components/user-menu` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] `grep -rn "next-themes" frontend/src frontend/package.json` — пусто.
+  - evidence: commit pass · feat(dark-theme): System by default, Appearance section and Theme submenu (dark-theme/05) · - - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] Гидратация `/settings` без ошибок в консоли (тест страницы).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/settings` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 60cbe279dd4a15bd78d20da0956d32e300f45b9d
 
 ## Проверка
 
