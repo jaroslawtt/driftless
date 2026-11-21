@@ -103,6 +103,17 @@ are not edited; the new ADR refines their "light theme only" notes. The prototyp
 reproduced); the prototype ran on production builds of the frontend with Playwright Chromium on its own ports
 against `driftless_test`, its throwaway users removed; `pnpm lint` exit 0.
 
+## 7. What review found and what remains
+
+> VERIFIED
+> Consider: none
+> Noted: the 21 below-threshold dark: variants of ADR-0028 decision 15 come from a scratch script outside the PR; ticket 02 re-checks each surface with its own test.
+> Dismissed: none
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 204720
+> Could not verify: the prototype results (first frame dark with hydration held, 0 console errors in 11 loads, next-themes); the prototype branch was discarded.
+> Could not verify: the 21-below-threshold count of decision 15; it came from a scratch script outside the PR.
+
 ## Check yourself
 
 1. Why does the ADR reject `next-themes` although the prototype on it also showed a dark first frame?

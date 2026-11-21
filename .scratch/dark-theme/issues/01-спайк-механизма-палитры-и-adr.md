@@ -1,7 +1,8 @@
 # 01 — Спайк механизма темы и тёмной палитры, ADR-0028: тёмная тема (docs)
 
 Type: task
-Status: open
+Status: done 2026-11-21T12:10Z
+PR: #265
 Blocked by: —
 Source: ../spec.md (решения 1–14; разделы «Риски», «Тикеты и порядок»); docs/product/critic/dark-theme-2026-11-21.md
 
@@ -66,17 +67,22 @@ Source: ../spec.md (решения 1–14; разделы «Риски», «Ти
 
 - [x] `docs/adr/0028-dark-theme.md` записан и ссылается на спеку и отзыв критика.
   - evidence: commit pass · docs(dark-theme): ADR-0028, mechanism prototype results, palette with contrast figures (dark-theme/01) · - - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 - [x] В ADR таблица тёмных значений всех 96 цветовых токенов и `--image-backing`, у каждой пары
       цифра контраста; `node .scratch/dark-theme/contrast.mjs` печатает те же цифры, ни одна пара
       ниже своего порога.
   - evidence: test-run pass · `node .scratch/dark-theme/contrast.mjs` exit 0 · mac - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 - [x] Скрипт воспроизводит светлые цифры комментариев `globals.css` (`muted-foreground` на
       `muted` 4.34:1, буква `document-orange` на тинте 4.52:1) с точностью 0.01.
   - evidence: test-run pass · `node .scratch/dark-theme/contrast.mjs` exit 0 (light figures reproduced) · mac - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 - [x] Новое светлое `--muted-foreground` даёт ≥ 4.5:1 на `muted`, `sidebar` и белом (цифры в ADR).
   - evidence: test-run pass · `node .scratch/dark-theme/contrast.mjs` exit 0 (muted-foreground 4.54 4.75 4.96) · mac - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 - [x] В ADR — итог пересчёта 50 вариантов `dark:` (сколько ниже порога, что с ними делать).
   - evidence: commit pass · docs(dark-theme): ADR-0028, decision 15 recalculation of the dark: variants · - - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 - [ ] В ADR — итог прототипа: первый кадр трёх страниц тёмный при задержанной гидратации, число
       сообщений консоли об ошибках — 0, решение по `next-themes` с причиной.
       not verified: первый кадр офлайн-оболочки при заведомо задержанном JS (`page.route` не видит
@@ -84,6 +90,7 @@ Source: ../spec.md (решения 1–14; разделы «Риски», «Ти
       чанках, консоль 0 ошибок.
 - [x] `pnpm lint` — exit 0.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 0d984e7
+  - evidence: review pass · PR #265 · - - · c6406e3dd9597290152613bda75489acece97167
 
 ## Проверка
 
