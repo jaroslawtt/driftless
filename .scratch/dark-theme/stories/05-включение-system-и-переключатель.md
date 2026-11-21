@@ -84,6 +84,28 @@ The `color-literals.test.ts` allow-list stays at five files, the account does no
 - `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0, `gate fast` exit 0.
 - `grep -rn "next-themes" frontend/src frontend/package.json` is empty.
 
+## 7. What review found and what remains
+
+Round 1:
+
+> REJECTED: [med] frontend/src/libs/helpers/get-theme-script.helper.ts:37-51 with frontend/src/libs/packages/theme/theme.ts:56-67 — for 10 s after load the head script's MutationObserver on document.head repaints every meta[name=theme-color] with the colour captured at load; pauseTransitions() appends and removes a <style> in <head>, which fires that observer and reverts what applyTheme just set. Loaded dark, OS switched to light 2.5 s later: the class and color-scheme go light, the three theme-color tags stay #161616 (reproduced in Playwright on a production build; at 13 s the same switch gives #ffffff). The same path applies to a choice in Appearance or Theme within the first 10 s.
+> Consider: none
+> Noted: [low] after a reload the page holds three theme-color meta tags (React adds one at hydration); the head script rewrites all of them.
+> Dismissed: none
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 201544
+> Could not verify: a Sonner toast in each theme; storage propagation from another tab in a real browser (a unit test covers it); the hydrateRoot test of the Appearance section was not run separately (it is inside the green gate).
+
+Round 2, after the rework d61ce57 (the head script's `paint` reads the theme state when it runs):
+
+> VERIFIED: rework d61ce57 fixes item 1 — frontend/src/libs/helpers/get-theme-script.helper.ts:41-50 now reads the state when paint runs (dark class on <html> → #161616, an explicit "light" in storage → #ffffff, System light → tags left to applyTheme), so a <head> mutation from pauseTransitions() no longer reverts the store's colour; theme.test.tsx runs the real script against jsdom's document with the observer alive and checks an OS switch and two settings choices after a <head> mutation (the old captured colour fails the first case). Gate fast green on d61ce57.
+> Consider: none
+> Noted: none
+> Dismissed: none
+> Review depth: low — second round, rework diff only (f681197..d61ce57)
+> Review tokens: 0
+> Could not verify: the fix was not reproduced in a real browser on a production build; jsdom covers the same sequence.
+
 ## Check yourself
 1. Why does choosing System remove the key instead of writing `system`?
    - Answer: no key already means System in both the script and the store, so one state has one representation.
