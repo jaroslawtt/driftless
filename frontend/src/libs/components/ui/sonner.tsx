@@ -1,17 +1,18 @@
 "use client"
 
-import { useTheme } from "next-themes"
+import { useThemeChoice } from "~/libs/packages/theme/theme"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  // local patch: the app has no next-themes provider (its `useTheme` always
+  // said "system"); the theme is the device's choice of ADR-0028. Re-apply
+  // after `shadcn add sonner`.
+  const theme = useThemeChoice() ?? "light"
 
   return (
     <Sonner
-      // local patch: exactOptionalPropertyTypes rejects an explicit undefined
-      // here. Re-apply after `shadcn add sonner`.
-      theme={theme as NonNullable<ToasterProps["theme"]>}
+      theme={theme}
       className="toaster group"
       icons={{
         success: (

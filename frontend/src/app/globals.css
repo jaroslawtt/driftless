@@ -44,6 +44,9 @@
   --color-foreground-300: var(--foreground-300);
   --color-avatar-medium: var(--avatar-medium);
   --color-avatar-light: var(--avatar-light);
+  --color-avatar-mid: var(--avatar-mid);
+  --color-avatar-mid-foreground: var(--avatar-mid-foreground);
+  --color-overlay: var(--overlay);
   --color-row-selected: var(--row-selected);
   --color-table-border: var(--table-border);
   --color-highlight-yellow: var(--highlight-yellow);
@@ -124,6 +127,16 @@
   --foreground-300: oklch(0.87 0 0);
   --avatar-medium: oklch(0.439 0 0);
   --avatar-light: oklch(0.922 0 0);
+  /* The sign-up strip's third avatar (ticket dark-theme/04): a mid grey that
+     is 3.34:1 on --muted (the strip's ground) with --avatar-mid-foreground,
+     4.92:1, on it. --avatar-light is too faint for a circle on that ground. */
+  --avatar-mid: oklch(0.62 0 0);
+  --avatar-mid-foreground: oklch(0.205 0 0);
+  /* The dimming behind a dialog, a sheet and an alert dialog, and the shadow
+     of a hovered tile (an alpha of black, so only its strength differs by
+     theme: a shadow and a dim read weaker on a dark page). */
+  --overlay: oklch(0 0 0 / 10%);
+  --shadow-color: oklch(0 0 0 / 7%);
   /* A selected table row: the design's #FAFAFA, which is also what
      muted/50 over white comes to. Opaque, so the 2px ring around an avatar
      in that row can take the same colour and still hide what it overlaps. */
@@ -333,6 +346,10 @@
   --foreground-300: oklch(0.42 0 0);
   --avatar-medium: oklch(0.7 0 0);
   --avatar-light: oklch(0.35 0 0);
+  --avatar-mid: oklch(0.6 0 0);
+  --avatar-mid-foreground: oklch(0.15 0 0);
+  --overlay: oklch(0 0 0 / 60%);
+  --shadow-color: oklch(0 0 0 / 45%);
   --row-selected: oklch(0.25 0 0);
   --accent: oklch(0.29 0 0);
   --accent-foreground: oklch(0.985 0 0);
@@ -1469,6 +1486,10 @@
     --foreground-300: oklch(0.87 0 0);
     --avatar-medium: oklch(0.439 0 0);
     --avatar-light: oklch(0.922 0 0);
+    --avatar-mid: oklch(0.62 0 0);
+    --avatar-mid-foreground: oklch(0.205 0 0);
+    --overlay: oklch(0 0 0 / 10%);
+    --shadow-color: oklch(0 0 0 / 7%);
     --row-selected: oklch(0.985 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);

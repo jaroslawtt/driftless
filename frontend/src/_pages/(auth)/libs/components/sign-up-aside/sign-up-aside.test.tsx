@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SignUpAside } from "./sign-up-aside";
 
 // Тексты записаны литералами, а не импортом из компонента: сравнение с тем же
@@ -46,5 +46,35 @@ describe("SignUpAside", () => {
     expect(
       screen.getByText("Used by small teams who write together every day."),
     ).toBeVisible();
+  });
+
+  // jsdom computes no CSS variables, so the test holds what decides the colours
+  // in both themes: every circle and its initials are token classes (the dark
+  // values are set in `.dark`; theme-contrast.test.ts has the ratios), never a
+  // literal that stays the same on a dark strip.
+  describe.each(["light", "dark"] as const)("%s theme", (theme) => {
+    beforeEach(() => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+    });
+
+    afterEach(() => {
+      document.documentElement.classList.remove("dark");
+    });
+
+    it("paints the avatars with theme tokens only", () => {
+      render(<SignUpAside />);
+
+      const classes = ["MK", "AL", "IV"].map(
+        (initials) => screen.getByText(initials).className,
+      );
+
+      expect(classes[0]).toContain("bg-primary text-primary-foreground");
+      expect(classes[1]).toContain("bg-avatar-medium text-primary-foreground");
+      expect(classes[2]).toContain("bg-avatar-mid text-avatar-mid-foreground");
+
+      for (const value of classes) {
+        expect(value).not.toMatch(/#|white|black/);
+      }
+    });
   });
 });

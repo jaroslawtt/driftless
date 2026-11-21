@@ -3943,6 +3943,27 @@ of both themes (one parser of `:root` and `.dark`, one WCAG 2 luminance, one
 list of pairs with thresholds; it replaced `access-contrast.test.ts` and
 `document-colors.test.ts`).
 
+Colours outside tokens (ticket dark-theme/04). The sign-up strip's avatars are
+`bg-primary`, `bg-avatar-medium` and `bg-avatar-mid` with `text-primary-foreground`
+/ `text-avatar-mid-foreground` (new tokens `--avatar-mid` and
+`--avatar-mid-foreground`, light 0.62 / 0.205, dark 0.6 / 0.15): each circle is
+3:1 or more on the strip's `--muted` and each pair of initials 4.5:1 or more, in
+both themes (`theme-contrast.test.ts`, pairs and the figures of the three
+circles). The dimming behind `Dialog`, `Sheet` and `AlertDialog` is `bg-overlay`
+(`--overlay`, black at 10% light and 60% dark) and the hover shadow of a
+document tile and of a Recent tile `var(--shadow-color)` (black at 7% light,
+45% dark); both are repeated in `@media print`. `ui/sonner.tsx` takes its theme
+from `useThemeChoice` (it had `next-themes`, which the app has no provider for
+and which always said "system"). `frontend/src/app/color-literals.test.ts` scans
+`frontend/src` (not `ui/`, tests or `globals.css`, comments skipped) and fails
+on a hex, `rgb(`, `rgba(`, `hsl(`, `oklch(`, a Tailwind palette class
+(`bg-white`, `text-black`, `bg-zinc-500`) or an arbitrary colour (`bg-[#…]`);
+exactly five files are allowed: `google-button.tsx` (the Google logo),
+`document-collaboration-caret.extension.ts`, `app/manifest.ts`, `app/layout.tsx`
+(`viewport.themeColor`) and `get-theme-script.helper.ts` (the `theme-color`
+value). Offline screens, the error and 404 pages used tokens only and needed no
+change; forced colours use system colours in either theme.
+
 UI is built from **shadcn/ui** components wherever one exists — add the
 primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
 the like. Installed (`radix-nova` preset, neutral base) into
