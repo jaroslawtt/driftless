@@ -161,6 +161,65 @@ Guest routes, the public page, the dialog, toasts and `/settings` (tickets 03-05
 - `gate fast` exit 0: lint, typecheck and test green.
 - The sweeper test fails when the snapshot accounting is removed (checked by hand, then restored).
 
+## 9. What review found and what remains
+
+> VERIFIED
+> Noted: low — backend/src/packages/document-publications/document-publications.test.ts:597-640 the "trash first" race order holds the row lock with a hand-written transaction (SELECT … FOR UPDATE, then UPDATE trashed_at), not DocumentService.trash; the publish-first order goes through the real trash route, so the item holds, but a regression where the real trash stops taking FOR UPDATE is caught only indirectly; low — document-publication.service.ts publish spends the 429 token inside the transaction after the row lock, so a PUT whose upsert later fails still costs a token (minor).
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 188224
+> Could not verify: the exact 1084-pass count (gate full suite green, count not re-read); that no log line holds the token beyond the console spies existing (document-publications.test.ts:884) and the service writing no logs; migration 0024 not diffed against db:generate beyond the green typecheck and test run; the 429 test, the frontend documentsTrashAction change and the canonical-JSON move not re-read, only backed by the green gate.
+
+Code: `backend/src/packages/document-publications/document-publications.test.ts:597-640` · key lines: 615, 620
+
+```ts
+        }
+      ).unpublishedIds,
+    ).toEqual([documentId]);
+    expect(await rowCount(documentId)).toBe(0);
+  });
+
+  test("trash first: a publish that waits for the row finds the Trash and is 404", async () => {
+    const owner = await signUp();
+    const documentId = await createDocument(owner);
+    let release = (): void => {};
+    let locked = (): void => {};
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // What a move to Trash holds: the row FOR UPDATE, trashed_at set.
+    const trashing = database.transaction(async (executor) => {
+      await executor
+        .select({ id: documentModel.id })
+        .from(documentModel)
+        .where(eq(documentModel.id, documentId))
+        .for("update");
+      await executor
+        .update(documentModel)
+        .set({ trashedAt: new Date() })
+        .where(eq(documentModel.id, documentId));
+      locked();
+      await released;
+    });
+
+    await isLocked;
+
+    let answer: Response | null = null;
+    const publishing = put(owner, documentId).then((response) => {
+      answer = response;
+    });
+
+    await Bun.sleep(200);
+    expect(answer).toBeNull();
+    release();
+    await trashing;
+    await publishing;
+```
+
+What remains: the "trash first" race order simulates the move to Trash by hand, so a regression where `DocumentService.trash` stops locking the row `FOR UPDATE` is caught only through the publish-first order; a PUT whose upsert fails after the limiter still spends a token.
+
 ## Check yourself
 
 1. Why does the publish read the document `FOR KEY SHARE` and not `FOR UPDATE`, and what stops a publication from surviving a move to Trash?

@@ -1,7 +1,8 @@
 # 02 — Backend владельца: таблица публикаций, снимок, `trash` с `unpublishedIds`, выключатель
 
 Type: task
-Status: open
+Status: done 2026-11-22T01:00Z
+PR: #280
 Blocked by: 01
 Source: ../spec.md (решения 1–3, 9, 15, 16; «Риски» — чистильщик); docs/product/critic/web-publishing-2026-11-22.md (замечание 1); ADR-0029
 
@@ -98,34 +99,45 @@ Source: ../spec.md (решения 1–3, 9, 15, 16; «Риски» — чист
 - [ ] Миграция `0024` создана `db:generate` и применяется: `pnpm --filter @driftless/backend
     test` exit 0 на чистом прогоне.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] Только владелец публикует, обновляет и снимает: участник (editor, viewer) — 403, чужой
       и кривой id — один 404, документ в Корзине — 404; тест каждого случая.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] `PUT` повторно сохраняет токен; `DELETE` и новый `PUT` дают новый токен; снимок берёт
       `findLive`; строка `documents` (`version`, `updated_at`) и история не меняются — тест.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] `POST /documents/trash` → 200 `{ unpublishedIds }` (схема в shared), набор до 50, повтор
       `[]`; остальные маршруты жизненного цикла — 204; Restore публикацию не возвращает — тест.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] Ни при какой гонке `PUT` и `trash` публикация документа в Корзине не остаётся (тест с
       двумя транзакциями в обоих порядках).
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] Purge, `DocumentTrashPurger` и удаление аккаунта удаляют публикацию каскадом — тест.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] Чистильщик оставляет картинку, на которую ссылается только снимок публикации, — тест в
       `attachment-sweeper.test.ts` (без учёта снимков он красный).
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-attachments/attachment-sweeper.test.ts` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] `WEB_PUBLISHING_ENABLED=false` — маршруты `/documents/:id/publication` и
       `GET /account/publications` 404 до чтения сессии; по умолчанию `false`; preload
       закрепляет `"true"` — тест конфига и контроллера.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] 429 с `Retry-After` после 30 `PUT`/`DELETE` в минуту одного пользователя — тест с
       замороженными часами.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] Ни одна строка лога сервиса не содержит токен — тест со шпионом `console`.
   - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
+  - evidence: review pass · PR #280 · - - · 93421708dd101dfeefe9aab0ae2d0ddbdc1c044a
 
 ## Проверка
 
@@ -152,3 +164,7 @@ Source: ../spec.md (решения 1–3, 9, 15, 16; «Риски» — чист
 - Существующие тесты, ждавшие 204 от `trash`, переведены на 200 (около 14 файлов).
 
 Не проверено: гостевых маршрутов, страницы и интерфейса нет (тикеты 03–05); работа выключателя в `true` на реальном процессе не гонялась, только на `serverApp` с `app.request`.
+
+Проверка (PR #280, VERIFIED, глубина low): замечаний к доработке нет. Отмечено (low, не блокирует):
+- гонка «сначала Корзина» в `document-publications.test.ts:597-640` держит строку рукописной транзакцией (`SELECT … FOR UPDATE`, `UPDATE trashed_at`), а не `DocumentService.trash`; если настоящая Корзина перестанет брать `FOR UPDATE`, это заметит только порядок «сначала публикация»;
+- `publish` тратит токен лимита (429) внутри транзакции после блокировки строки: `PUT`, чья запись упала позже, всё равно стоит токен.
