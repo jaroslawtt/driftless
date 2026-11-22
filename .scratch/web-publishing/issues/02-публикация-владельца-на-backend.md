@@ -97,24 +97,35 @@ Source: ../spec.md (решения 1–3, 9, 15, 16; «Риски» — чист
 
 - [ ] Миграция `0024` создана `db:generate` и применяется: `pnpm --filter @driftless/backend
     test` exit 0 на чистом прогоне.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] Только владелец публикует, обновляет и снимает: участник (editor, viewer) — 403, чужой
       и кривой id — один 404, документ в Корзине — 404; тест каждого случая.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] `PUT` повторно сохраняет токен; `DELETE` и новый `PUT` дают новый токен; снимок берёт
       `findLive`; строка `documents` (`version`, `updated_at`) и история не меняются — тест.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] `POST /documents/trash` → 200 `{ unpublishedIds }` (схема в shared), набор до 50, повтор
       `[]`; остальные маршруты жизненного цикла — 204; Restore публикацию не возвращает — тест.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] Ни при какой гонке `PUT` и `trash` публикация документа в Корзине не остаётся (тест с
       двумя транзакциями в обоих порядках).
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] Purge, `DocumentTrashPurger` и удаление аккаунта удаляют публикацию каскадом — тест.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] Чистильщик оставляет картинку, на которую ссылается только снимок публикации, — тест в
       `attachment-sweeper.test.ts` (без учёта снимков он красный).
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-attachments/attachment-sweeper.test.ts` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] `WEB_PUBLISHING_ENABLED=false` — маршруты `/documents/:id/publication` и
       `GET /account/publications` 404 до чтения сессии; по умолчанию `false`; preload
       закрепляет `"true"` — тест конфига и контроллера.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] 429 с `Retry-After` после 30 `PUT`/`DELETE` в минуту одного пользователя — тест с
       замороженными часами.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] Ни одна строка лога сервиса не содержит токен — тест со шпионом `console`.
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/packages/document-publications` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · c7f7a1c365ba58db4a0603452f932fb5c3ec505c
 
 ## Проверка
 
@@ -127,3 +138,17 @@ Source: ../spec.md (решения 1–3, 9, 15, 16; «Риски» — чист
   тосты и `/settings` (05); выключатель остаётся `false` до тикета 05.
 
 ## Результат
+
+Сделано в ветке `web-publishing/02`.
+
+- Миграция **0024** `document_publications` (из `db:generate`): `document_id` — первичный ключ с каскадом от `documents`, уникальный `token`, `title`, `content`, `content_hash`, `published_at`, `updated_at`.
+- Пакет `backend/src/packages/document-publications/` и контракты `shared/src/packages/document-publications/`: `GET`, `PUT`, `DELETE /documents/:id/publication`, `GET /account/publications`. Отказы по ADR-0008 (участнику 403, чужой, кривой id и Корзина — 404), лимит 30 в минуту (`RateLimiter`, `Retry-After: 2`), порядок: выключатель, 401, 413/422, 404, 403, Корзина, 429.
+- Снимок берёт `DocumentService.findLive`, иначе сохранённое содержимое; строка `documents` и история не меняются. Хеш — тот же канонический JSON, что у истории: вынесен в `backend/src/libs/helpers/canonical-json/`, не скопирован.
+- Гонка с Корзиной: `PUT` читает документ `FOR KEY SHARE` в транзакции записи, Корзина держит `FOR UPDATE`; тест с двумя транзакциями в обоих порядках.
+- `POST /documents/trash` → 200 `{ unpublishedIds }` (публикации удаляются в той же транзакции, что `updateLifecycle`); archive, unarchive, restore, purge — по-прежнему 204. Фронтенд: `requestDocumentLifecycle` читает ответ схемой, `documentsTrashAction` отдаёт `unpublishedIds` (нечитаемое тело — `[]`: перенос состоялся). Тосты — тикет 05.
+- Purge, `DocumentTrashPurger`, удаление аккаунта — каскад; тест на каждый путь. Чистильщик вложений считает снимок ссылкой (тест красный без этого учёта).
+- `WEB_PUBLISHING_ENABLED` (по умолчанию `false`, `config.webPublishing.enabled`); preload закрепляет `"true"`; 404 до чтения сессии проверяет тест с собственными контроллерами.
+- Логи: сервис не пишет строк, токен не может попасть в лог (тест со шпионом `console`).
+- Существующие тесты, ждавшие 204 от `trash`, переведены на 200 (около 14 файлов).
+
+Не проверено: гостевых маршрутов, страницы и интерфейса нет (тикеты 03–05); работа выключателя в `true` на реальном процессе не гонялась, только на `serverApp` с `app.request`.
