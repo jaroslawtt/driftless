@@ -83,6 +83,7 @@ const renderSettings = ({
       google={google}
       googleReturn={{ pendingEmail, status }}
       initialSessions={{ status: "loaded", items: [], readAt: "2026-11-17" }}
+      publications={{ status: "off" }}
       userId="user-1"
     />,
   );

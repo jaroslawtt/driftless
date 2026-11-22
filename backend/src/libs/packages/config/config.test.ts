@@ -29,7 +29,7 @@ const expectPort = (result: ReturnType<typeof parse>, port: number): void => {
       database: { url: DATABASE_URL },
       google: null,
       history: { restoreEnabled: false },
-      webPublishing: { enabled: false },
+      webPublishing: { enabled: true },
       mail: DEFAULT_MAIL,
     },
   });
@@ -64,7 +64,7 @@ describe("config parse", () => {
         database: { url },
         google: null,
         history: { restoreEnabled: false },
-        webPublishing: { enabled: false },
+        webPublishing: { enabled: true },
         mail: DEFAULT_MAIL,
       },
     });
@@ -266,7 +266,7 @@ describe("config parse", () => {
     );
   });
 
-  test("web publishing is off by default and on only with true", () => {
+  test("web publishing is on by default and off only with false", () => {
     const base = { DATABASE_URL, FRONTEND_ORIGIN };
     const enabledOf = (value: string | undefined) => {
       const result = parse(
@@ -276,8 +276,8 @@ describe("config parse", () => {
       return result.success ? result.config.webPublishing.enabled : null;
     };
 
-    expect(enabledOf(undefined)).toBe(false);
-    expect(enabledOf("")).toBe(false);
+    expect(enabledOf(undefined)).toBe(true);
+    expect(enabledOf("")).toBe(true);
     expect(enabledOf("false")).toBe(false);
     expect(enabledOf("true")).toBe(true);
   });

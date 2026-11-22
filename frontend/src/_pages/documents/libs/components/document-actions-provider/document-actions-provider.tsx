@@ -24,6 +24,7 @@ import { MoveDocumentsDialog } from "~/libs/components/components";
 import {
   getDocumentPlace,
   getMoveMessage,
+  getTrashMessage,
   isStaleMoveFailure,
   MOVE_STALE_MESSAGES,
 } from "~/libs/helpers/helpers";
@@ -427,7 +428,10 @@ const DocumentActionsProvider: FC<Properties> = ({
           return false;
         }
 
-        const message = getSuccessMessage(action, ids.length);
+        const message =
+          action === "trash"
+            ? getTrashMessage(ids.length, result.unpublishedIds?.length ?? 0)
+            : getSuccessMessage(action, ids.length);
 
         if (action === "trash") {
           toast(message, {

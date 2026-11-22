@@ -3333,6 +3333,26 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     });
   });
 
+  it("Move to Trash: a document whose publication was taken away says so in the toast", async () => {
+    vi.mocked(documentsTrashAction).mockResolvedValueOnce({
+      status: "success",
+      unpublishedIds: [DOCUMENT_ID],
+    });
+
+    await renderDocument({});
+    await findEditor();
+    await chooseItem("Move to Trash");
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledExactlyOnceWith("/");
+    });
+    expect(toast.mock.calls[0]?.[0]).toBe("Moved to Trash and unpublished");
+    // Undo still offers the document back; the publication is not restored.
+    expect(toast.mock.calls[0]?.[1]).toMatchObject({
+      action: { label: "Undo" },
+    });
+  });
+
   it("Move to Trash без вопроса: action, переход на /, уведомление с Undo, Undo восстанавливает", async () => {
     await renderDocument({});
     await findEditor();

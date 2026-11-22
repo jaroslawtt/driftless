@@ -1,7 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { type FC, useCallback, useRef, useState } from "react";
-import { type GoogleSettings, type SessionsList } from "../../types/types";
+import {
+  type GoogleSettings,
+  type PublicationsSettings,
+  type SessionsList,
+} from "../../types/types";
 import { AppearanceSection } from "../appearance-section/appearance-section";
 import { ConnectedAccountsSection } from "../connected-accounts-section/connected-accounts-section";
 import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
@@ -10,6 +14,7 @@ import { ExportSection } from "../export-section/export-section";
 import { PasswordSection } from "../password-section/password-section";
 import { PasswordSetupSection } from "../password-setup-section/password-setup-section";
 import { ProfileSection } from "../profile-section/profile-section";
+import { PublishedPagesSection } from "../published-pages-section/published-pages-section";
 import { SessionsSection } from "../sessions-section/sessions-section";
 import { accountSessionsListAction } from "~/packages/users/users";
 
@@ -26,12 +31,15 @@ type Properties = {
   googleReturn: { pendingEmail: null | string; status: null | string };
   // The sessions as the server read them for this page.
   initialSessions: SessionsList;
+  // The published pages as the server read them (ADR-0029); `off` draws no
+  // section.
+  publications: PublicationsSettings;
   // The account's id: what this browser erases after a deletion.
   userId: string;
 };
 
 // The sections of /settings (ADR-0024): Profile, Email, Connected accounts (ADR-0026, only with Google on), Password
-// ("Set a password" for an account with none), Sessions
+// ("Set a password" for an account with none), Sessions, Published pages (ADR-0029, only with web publishing on), Appearance,
 // Export all documents and Delete account; the Profile section holds the avatar (ticket 07). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
@@ -45,6 +53,7 @@ const AccountSettings: FC<Properties> = ({
   google,
   googleReturn,
   initialSessions,
+  publications,
   userId,
 }) => {
   const router = useRouter();
@@ -129,6 +138,9 @@ const AccountSettings: FC<Properties> = ({
         />
       )}
       <SessionsSection list={sessions} onReload={reloadSessions} />
+      {publications.status !== "off" && (
+        <PublishedPagesSection initial={publications} />
+      )}
       <AppearanceSection />
       <ExportSection />
       <DeleteAccountSection

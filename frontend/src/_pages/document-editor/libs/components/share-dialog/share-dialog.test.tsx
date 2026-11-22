@@ -19,6 +19,11 @@ import {
 import { DocumentSaveProvider } from "../document-save-provider/document-save-provider";
 import { ShareDialog } from "./share-dialog";
 import {
+  documentPublicationGetAction,
+  documentPublicationPublishAction,
+  documentPublicationUnpublishAction,
+} from "~/packages/document-publications/document-publications";
+import {
   documentMemberDeleteAction,
   documentMemberUpdateAction,
   documentSharingGetAction,
@@ -49,6 +54,12 @@ vi.mock("../../helpers/create-collaboration-connection.helper", async () => {
     })),
   };
 });
+
+vi.mock("~/packages/document-publications/document-publications", () => ({
+  documentPublicationGetAction: vi.fn(),
+  documentPublicationPublishAction: vi.fn(),
+  documentPublicationUnpublishAction: vi.fn(),
+}));
 
 vi.mock("~/packages/documents/documents", () => ({
   collaborationTicketAction: vi.fn(),
@@ -102,6 +113,12 @@ beforeEach(() => {
   vi.mocked(documentSharingGetAction).mockResolvedValue({
     status: "success",
     data: SHARED,
+  });
+  // Web publishing is off unless a test turns it on (the backend's 404).
+  vi.mocked(documentPublicationGetAction).mockResolvedValue({
+    status: "error",
+    reason: "not-found",
+    message: "Not found",
   });
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -889,5 +906,256 @@ describe("ShareDialog", () => {
     expect(
       within(dialog).getByRole("button", { name: "Remove eve@example.com" }),
     ).toBeInTheDocument();
+  });
+});
+
+const PUBLISHED_TOKEN = "published-page-token-".padEnd(43, "c");
+const PUBLICATION = {
+  token: PUBLISHED_TOKEN,
+  publishedAt: "2026-11-22T10:00:00.000Z",
+  updatedAt: "2026-11-22T10:30:00.000Z",
+  isCurrent: true,
+};
+const PUBLISH_CONFIRMATION =
+  "Anyone with the link can read this page without signing in. It shows the document as it is now, with its pictures; comments, history and names are not shown.";
+
+const getPublishSwitch = (dialog: HTMLElement): HTMLElement => {
+  return within(dialog).getByRole("switch", { name: "Publish to web" });
+};
+
+const answerPublication = (publication: typeof PUBLICATION | null): void => {
+  vi.mocked(documentPublicationGetAction).mockResolvedValue({
+    status: "success",
+    data: { publication },
+  });
+};
+
+describe("ShareDialog: Publish to web", () => {
+  it("has no section when the backend answers 404 (publishing is off)", async () => {
+    const dialog = await renderOpen();
+
+    expect(
+      within(dialog).queryByRole("switch", { name: "Publish to web" }),
+    ).toBeNull();
+    expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+  });
+
+  it("publishes after the confirmation and shows only the answer's link and time", async () => {
+    answerPublication(null);
+    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
+      status: "success",
+      data: PUBLICATION,
+    });
+
+    const dialog = await renderOpen();
+
+    expect(getPublishSwitch(dialog)).not.toBeChecked();
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Public link" }),
+    ).toBeNull();
+
+    fireEvent.click(getPublishSwitch(dialog));
+
+    const confirmation = await screen.findByRole("alertdialog");
+
+    expect(
+      within(confirmation).getByText(PUBLISH_CONFIRMATION),
+    ).toBeInTheDocument();
+    expect(documentPublicationPublishAction).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Publish" }),
+    );
+    await flush();
+
+    expect(documentPublicationPublishAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+    expect(getPublishSwitch(dialog)).toBeChecked();
+    // The link holds only the token: no email, no name, no document id.
+    expect(
+      within(dialog).getByRole("textbox", { name: "Public link" }),
+    ).toHaveValue(`${window.location.origin}/p/${PUBLISHED_TOKEN}`);
+    expect(
+      within(dialog).getByText("Published version from 2026-11-22 10:30 UTC"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText("Update published version")).toBeNull();
+  });
+
+  it("Cancel in the confirmation sends nothing", async () => {
+    answerPublication(null);
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(getPublishSwitch(dialog));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    await flush();
+
+    expect(documentPublicationPublishAction).not.toHaveBeenCalled();
+    expect(getPublishSwitch(dialog)).not.toBeChecked();
+  });
+
+  it("Copy link puts the public link in the clipboard", async () => {
+    answerPublication(PUBLICATION);
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy public link" }),
+    );
+    await flush();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      `${window.location.origin}/p/${PUBLISHED_TOKEN}`,
+    );
+    expect(getNotice(dialog)).toHaveTextContent("Copied");
+  });
+
+  it("isCurrent false: says the document changed and updates the published version", async () => {
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
+      status: "success",
+      data: { ...PUBLICATION, updatedAt: "2026-11-22T11:00:00.000Z" },
+    });
+
+    const dialog = await renderOpen();
+
+    expect(
+      within(dialog).getByText(
+        "The document has changed since it was published",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Update published version" }),
+    );
+    await flush();
+
+    expect(documentPublicationPublishAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+    expect(
+      within(dialog).queryByText(
+        "The document has changed since it was published",
+      ),
+    ).toBeNull();
+    expect(
+      within(dialog).getByText("Published version from 2026-11-22 11:00 UTC"),
+    ).toBeInTheDocument();
+  });
+
+  it("unpublishes after the confirmation", async () => {
+    answerPublication(PUBLICATION);
+    vi.mocked(documentPublicationUnpublishAction).mockResolvedValue({
+      status: "success",
+      data: null,
+    });
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(getPublishSwitch(dialog));
+
+    const confirmation = await screen.findByRole("alertdialog");
+
+    expect(
+      within(confirmation).getByText(
+        "The link will stop working for good. Publishing again makes a new link.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Unpublish" }),
+    );
+    await flush();
+
+    expect(documentPublicationUnpublishAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+    expect(getPublishSwitch(dialog)).not.toBeChecked();
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Public link" }),
+    ).toBeNull();
+  });
+
+  it("one change at a time: while Update is out every control is aria-disabled and says Saving…", async () => {
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+
+    const pending =
+      createDeferred<
+        Awaited<ReturnType<typeof documentPublicationPublishAction>>
+      >();
+
+    vi.mocked(documentPublicationPublishAction).mockReturnValue(
+      pending.promise,
+    );
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Update published version" }),
+    );
+    await flush();
+
+    expect(getPublishSwitch(dialog)).toHaveAttribute("aria-disabled", "true");
+    expect(getSwitch(dialog)).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Update published version" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Copy public link" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(getNotice(dialog)).toHaveTextContent("Saving…");
+
+    // A second click and the switch do nothing while it is out.
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Update published version" }),
+    );
+    fireEvent.click(getPublishSwitch(dialog));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy public link" }),
+    );
+    await flush();
+
+    expect(documentPublicationPublishAction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(writeText).not.toHaveBeenCalled();
+
+    pending.resolve({
+      status: "success",
+      data: { ...PUBLICATION, updatedAt: "2026-11-22T11:00:00.000Z" },
+    });
+    await flush();
+
+    expect(getPublishSwitch(dialog)).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("a refusal is shown in the alert and the section stays as it was", async () => {
+    answerPublication(null);
+    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
+      status: "error",
+      reason: "rate-limited",
+      message: "Too many attempts. Try again later.",
+    });
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(getPublishSwitch(dialog));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Publish",
+      }),
+    );
+    await flush();
+
+    expect(getAlert(dialog)).toHaveTextContent(
+      "Too many attempts. Try again later.",
+    );
+    expect(getPublishSwitch(dialog)).not.toBeChecked();
   });
 });

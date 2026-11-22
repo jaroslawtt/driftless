@@ -57,10 +57,10 @@ and reservations.
 Web publishing storage and API (ADR-0029, decisions 1-3, 9, 15 and 16; ticket
 web-publishing/02; `backend/src/packages/document-publications/`,
 `shared/src/packages/document-publications/`; migration `0024`). The backend
-side of the owner only: no guest route (`GET /published/…`), page, dialog or
-settings section yet (tickets 03-05). The switch `WEB_PUBLISHING_ENABLED`
-(`config.webPublishing.enabled`, Zod, `"true"` turns it on, default off,
-`backend/.env.example`) gates every route of the epic: off, `GET`, `PUT`, `DELETE
+side of the owner (the guest routes, page and the owner's interface are the
+paragraphs below). The switch `WEB_PUBLISHING_ENABLED`
+(`config.webPublishing.enabled`, Zod, **on by default since ticket 05**: not
+set or empty is on, only `"false"` turns it off, `backend/.env.example`) gates every route of the epic: off, `GET`, `PUT`, `DELETE
 /documents/:id/publication` and `GET /account/publications` answer 404 **before
 the session is read** (as the Google routes); the preload `bun-test.setup.ts`
 pins it to `"true"` whatever `backend/.env` says, and the test of the off case
@@ -100,7 +100,8 @@ recently refreshed first. The attachment sweeper's pass 1 counts the snapshot as
 reference. The service writes no log line, so no token reaches a log. On the
 frontend `requestDocumentLifecycle` reads the Trash answer with that schema and
 `documentsTrashAction` answers `{ status: "success", unpublishedIds }` (a body it
-cannot read is `[]`: the move succeeded); the toasts are ticket 05.
+cannot read is `[]`: the move succeeded); the toasts are "Web publishing, the
+owner's interface" below.
 
 Web publishing, the guest routes (ADR-0029, decisions 4-8, 10 and 15; ticket
 web-publishing/03; `published-document.controller.ts`,
@@ -137,8 +138,9 @@ the page `Cache-Control: no-store`; a picture `private, no-cache`, `ETag`,
 errors included, `X-Robots-Tag: noindex, nofollow, noarchive` and
 `Referrer-Policy: no-referrer`; never `public` or `max-age`. The guest code
 imports no comments, history, rooms, sessions or avatars (a test reads its
-imports) and logs nothing but the two fixed warnings. The switch is still off
-by default; the Next bridge and the page are "Web publishing, the guest page" below (ticket 04), the owner's interface is ticket 05.
+imports) and logs nothing but the two fixed warnings. The Next bridge and
+the page are "Web publishing, the guest page" below (ticket 04), the owner's
+interface is "Web publishing, the owner's interface" below (ticket 05).
 Tests: `published.test.ts`.
 
 Web publishing, the guest page (ADR-0029, decisions 4, 5, 10 and 14; ticket
@@ -208,6 +210,52 @@ app); `proxy.ts`'s matcher is unchanged. `/offline-shell` stays `○`. Tests:
 `service-worker-registration.test.tsx`, `proxy.test.ts`,
 `app-route.enum.test.ts` and the publication cases of
 `document-attachment-nodes.extension.test.tsx`.
+
+Web publishing, the owner's interface (ADR-0029, decisions 2, 3, 9, 15 and 16;
+ticket web-publishing/05; `frontend/src/packages/document-publications/`,
+`share-dialog/publish-to-web-section.tsx`,
+`_pages/settings/libs/components/published-pages-section/`; no migration).
+**The switch is on by default now**: `WEB_PUBLISHING_ENABLED` unset or empty is
+on, `"false"` is off (the config test holds the three values; the off case of the
+backend tests builds its own controllers, and the preload still pins `"true"`).
+Server actions (`documentPublicationGetAction`, `…PublishAction` (`PUT`),
+`…UnpublishAction` (`DELETE`), `accountPublicationsListAction`) go through
+`requestDocumentPublications`: the document id checked as a UUID, the answer with
+the shared schemas, a 401 to `/session-expired?next=` (the document's page, or
+`/settings`), 403, 404, 413/422 and 429 to reasons (`forbidden`, `not-found`,
+`invalid`, `rate-limited`), a call that never reached the backend `unreachable`.
+**A 404 of the owner's `GET` means "publishing is off"**: the Share dialog and
+`/settings` draw no section. The Share dialog's owner view (`ShareDialogRoot`)
+reads the publication beside the sharing on every opening; any failed read also
+leaves the section out (a switch that cannot say whether the page is published
+would lie). "Publish to web" sits under the link section: a switch whose
+turning on asks in an `AlertDialog` ("Anyone with the link can read this page
+without signing in. It shows the document as it is now, with its pictures;
+comments, history and names are not shown." → "Publish"), the absolute link
+(`window.location.origin` + `/p/<token>`, `getPublishedPagePath`: the token only)
+with "Copy link", "Published version from <UTC time>" (`formatUtcDateTime`, the
+answer's `updatedAt`), and, while `isCurrent` is false, "The document has changed
+since it was published" with "Update published version" (the same `PUT`); turning
+off asks ("The link will stop working for good. Publishing again makes a new
+link." → "Unpublish"). It shares the dialog's one-change-at-a-time `run`: while
+a change is out the switch, "Update", "Copy link" and "Unpublish" are
+`aria-disabled`, the notice says "Saving…", the dialog shows only the server's
+answer and a refusal is the dialog's `role="alert"`. Editors and readers have no
+Share button, so no section. **Trash toasts** (`getTrashMessage`, in the
+editor's menu and in `DocumentActionsProvider`): from `unpublishedIds` one
+document says "Moved to Trash and unpublished", a set "N documents moved to
+Trash, M unpublished", none unpublished the older texts; Undo restores the
+document, never the publication. **`/settings`** has "Published pages"
+(`PublishedPagesSection`, after Sessions, drawn only when
+`accountPublicationsListAction` did not answer 404): each page's title,
+"Published <UTC date>", "Copy link" and "Unpublish" behind the same confirmation;
+empty "You haven't published anything"; one request at a time, the list after a
+change is the server's answer read again, a failed read is "Couldn't load your
+published pages." with "Try again". No view of the owner's email or name reaches
+a guest. Tests: `share-dialog.test.tsx`, `published-pages-section.test.tsx`,
+`document-publications-actions.test.ts`, the Trash cases of
+`document-editor.test.tsx` and `documents.test.tsx`,
+`get-trash-message.helper.test.ts`, `config.test.ts`.
 
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted

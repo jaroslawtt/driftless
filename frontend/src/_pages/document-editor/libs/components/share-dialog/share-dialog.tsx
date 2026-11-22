@@ -1,6 +1,7 @@
 "use client";
 import {
   DocumentAccess,
+  type DocumentPublicationDto,
   DocumentRole,
   type DocumentRoleValue,
   type ShareLinkResponseDto,
@@ -15,6 +16,7 @@ import {
 } from "react";
 import { SHARE_ROLE_OPTIONS } from "../../constants/constants";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import { PublishToWebSection } from "./publish-to-web-section";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,6 +47,7 @@ import {
 import { getSharePath } from "~/libs/helpers/helpers";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import { type ActionResult } from "~/libs/types/types";
+import { documentPublicationGetAction } from "~/packages/document-publications/document-publications";
 import {
   documentMemberDeleteAction,
   documentMemberUpdateAction,
@@ -71,7 +74,13 @@ const ROLE_TRIGGER_CLASS = `h-[30px] w-[108px] text-[12.5px] ${INERT_CLASS}`;
 type Sharing =
   | { status: "error"; message: string }
   | { status: "loading" }
-  | { status: "ready"; sharing: DocumentSharing };
+  | {
+      status: "ready";
+      sharing: DocumentSharing;
+      // `undefined`: web publishing is off (the backend answered 404), so
+      // the section is not drawn; `null`: not published.
+      publication: DocumentPublicationDto | null | undefined;
+    };
 
 // A line for a live region. The id changes with every message and the
 // region renders the text in an element keyed by it, so the same text
@@ -155,7 +164,9 @@ const RoleSelect: FC<RoleSelectProperties> = ({
 type PanelProperties = {
   documentId: string;
   sharing: DocumentSharing;
+  publication: DocumentPublicationDto | null | undefined;
   updateSharing: UpdateSharing;
+  updatePublication: (next: DocumentPublicationDto | null) => void;
   // A change is in flight: nothing else that changes the sharing starts.
   isSaving: boolean;
   run: Run;
@@ -174,7 +185,9 @@ type PanelProperties = {
 const SharingPanel: FC<PanelProperties> = ({
   documentId,
   sharing,
+  publication,
   updateSharing,
+  updatePublication,
   isSaving,
   run,
   announce,
@@ -475,6 +488,17 @@ const SharingPanel: FC<PanelProperties> = ({
         )}
       </section>
 
+      {publication !== undefined && (
+        <PublishToWebSection
+          documentId={documentId}
+          publication={publication}
+          isSaving={isSaving}
+          run={run}
+          announce={announce}
+          onChange={updatePublication}
+        />
+      )}
+
       <section
         className="flex flex-col gap-2 border-t pt-4"
         aria-labelledby={ids.membersHeading}
@@ -625,8 +649,14 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
   const updateSharing: UpdateSharing = (update) => {
     setSharing((current) =>
       current.status === "ready"
-        ? { status: "ready", sharing: update(current.sharing) }
+        ? { ...current, sharing: update(current.sharing) }
         : current,
+    );
+  };
+
+  const updatePublication = (next: DocumentPublicationDto | null): void => {
+    setSharing((current) =>
+      current.status === "ready" ? { ...current, publication: next } : current,
     );
   };
 
@@ -687,12 +717,25 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
       setSharing({ status: "loading" });
 
       try {
-        const result = await documentSharingGetAction(documentId);
+        const [result, published] = await Promise.all([
+          documentSharingGetAction(documentId),
+          documentPublicationGetAction(documentId),
+        ]);
 
         if (current === loadCount.current) {
+          // A 404 of the publication read is "publishing is off": no
+          // section. Any other failure also leaves it out, since a switch
+          // that cannot say whether the page is published would lie.
           setSharing(
             result.status === "success"
-              ? { status: "ready", sharing: result.data }
+              ? {
+                  status: "ready",
+                  sharing: result.data,
+                  publication:
+                    published.status === "success"
+                      ? published.data.publication
+                      : undefined,
+                }
               : { status: "error", message: result.message },
           );
         }
@@ -763,7 +806,9 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
           <SharingPanel
             documentId={documentId}
             sharing={sharing.sharing}
+            publication={sharing.publication}
             updateSharing={updateSharing}
+            updatePublication={updatePublication}
             isSaving={isSaving}
             run={run}
             announce={(text) => {

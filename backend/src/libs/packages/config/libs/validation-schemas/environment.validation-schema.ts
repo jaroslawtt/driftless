@@ -109,13 +109,13 @@ const environmentValidationSchema = z
       .enum(["true", "false", ""])
       .optional()
       .transform((value) => value === "true"),
-    // ADR-0029, decision 15: "true" turns web publishing on (the owner's
-    // routes and GET /account/publications). Anything else, or nothing, keeps
-    // it off: those routes answer 404 before the session is read.
+    // ADR-0029, decision 15: web publishing is on unless "false" is set (the
+    // owner's routes and GET /account/publications). Off, those routes answer
+    // 404 before the session is read. Not set or empty: on.
     WEB_PUBLISHING_ENABLED: z
       .enum(["true", "false", ""])
       .optional()
-      .transform((value) => value === "true"),
+      .transform((value) => value !== "false"),
     // ADR-0026, decision 10: both set turn Google sign-in on, neither leaves it
     // off, one alone stops the start (checked below). An empty line is not set.
     GOOGLE_CLIENT_ID: z.preprocess(
