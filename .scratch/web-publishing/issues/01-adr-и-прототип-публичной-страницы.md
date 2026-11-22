@@ -85,25 +85,33 @@ Chromium; цифры — в ADR и в «Результате».
 - [ ] `docs/adr/0029-web-publishing.md` записан, ссылается на спеку и отзыв критика и
       покрывает решения 1–16 (у каждого причина и отвергнутая альтернатива); проверка —
       ревью PR по списку решений спеки.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR — итог прототипа: путь рендера (серверный или клиентский) с причиной, JS первой
       загрузки `/p/<token>` в байтах из `route-bundle-stats.json`, время до HTML и до
       отрисовки (медиана и p95) на 3 KB и 955 KB, размер HTML; те же цифры в «Результате».
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR — замер чтения снимка (медиана, p95 на 3 KB и 955 KB) и числа лимитов:
       отказывает только корзина адреса клиента (429 с `Retry-After`); корзины токена и процесса
       пишут одно предупреждение за окно и не отказывают; порядок отказов 404 формы токена без
       запроса к базе → 429 адреса → единый 404 `{ message: "Page not found" }`.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR дословно: «Moved to Trash and unpublished», «N documents moved to Trash, M
       unpublished», тексты без снятой публикации неизменны, Undo публикацию не возвращает;
       `POST /documents/trash` отвечает 200 `{ unpublishedIds }`, archive, unarchive, restore,
       purge — 204.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR: ни id документа и владельца, ни email, ни имени, ни текста комментария в
       публичных ответах, HTML и логах; токен не пишется в логи; `X-Robots-Tag: noindex,
     nofollow, noarchive` и `metadata.robots`; `Cache-Control: no-store` страницы и JSON;
       `WEB_PUBLISHING_ENABLED` по умолчанию `false` до тикета 05.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] ADR-0008, ADR-0011 и ADR-0022 содержат «Уточнение» со ссылкой на ADR-0029
       (`grep -l "0029" docs/adr/0008-*.md docs/adr/0011-*.md docs/adr/0022-*.md` — три файла).
+  - evidence: test-run pass · `grep -l 0029 docs/adr/0008-*.md docs/adr/0011-*.md docs/adr/0022-*.md` exit 0 · mac - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] Номера ADR 0029 и миграции 0024 зарезервированы до записи (строка в «Результате»).
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 55833127da57ca6bf7365128361e7c043f70d444
 
 ## Проверка
 
