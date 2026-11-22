@@ -4,6 +4,7 @@ import {
   type documentPublicationResponseValidationSchema,
   type documentPublicationValidationSchema,
   type documentTrashResponseValidationSchema,
+  type publishedDocumentValidationSchema,
 } from "../validation-schemas/validation-schemas";
 
 type DocumentPublicationDto = z.infer<
@@ -18,8 +19,10 @@ type AccountPublicationsResponseDto = z.infer<
 type DocumentTrashResponseDto = z.infer<
   typeof documentTrashResponseValidationSchema
 >;
+type PublishedDocumentDto = z.infer<typeof publishedDocumentValidationSchema>;
 
 export {
+  type PublishedDocumentDto,
   type AccountPublicationsResponseDto,
   type DocumentPublicationDto,
   type DocumentPublicationResponseDto,

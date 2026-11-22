@@ -372,4 +372,7 @@ export {
   documentPublicationValidationSchema,
   type DocumentTrashResponseDto,
   documentTrashResponseValidationSchema,
+  type PublishedDocumentDto,
+  PublishedApiPath,
+  publishedDocumentValidationSchema,
 } from "./packages/document-publications/document-publications";

@@ -10,7 +10,10 @@ import {
 import { documentAttachmentController } from "~/packages/document-attachments/document-attachments";
 import { documentCommentController } from "~/packages/document-comments/document-comments";
 import { documentExportController } from "~/packages/document-export/document-export";
-import { documentPublicationController } from "~/packages/document-publications/document-publications";
+import {
+  documentPublicationController,
+  publishedDocumentController,
+} from "~/packages/document-publications/document-publications";
 import {
   documentSharingController,
   shareLinkController,
@@ -46,6 +49,8 @@ const serverApp = new ServerApplication({
     ],
     // The caller's notifications and preferences (ADR-0021).
     [ApiPath.NOTIFICATIONS]: notificationController,
+    // The guest's read-only publications, no session (ADR-0029).
+    [ApiPath.PUBLISHED]: publishedDocumentController,
     [ApiPath.SHARE_LINKS]: shareLinkController,
     // The owner's spaces and folders (ADR-0020).
     [ApiPath.SPACES]: spaceController,

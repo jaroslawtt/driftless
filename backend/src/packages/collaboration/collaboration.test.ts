@@ -1473,6 +1473,7 @@ describe("limits of a connection", () => {
         [ApiPath.DOCUMENTS]: { routes: new Hono() },
         [ApiPath.NOTIFICATIONS]: { routes: new Hono() },
         [ApiPath.SHARE_LINKS]: { routes: new Hono() },
+        [ApiPath.PUBLISHED]: { routes: new Hono() },
         [ApiPath.SPACE_LINKS]: { routes: new Hono() },
         [ApiPath.SPACES]: { routes: new Hono() },
         [ApiPath.USERS]: { routes: new Hono() },

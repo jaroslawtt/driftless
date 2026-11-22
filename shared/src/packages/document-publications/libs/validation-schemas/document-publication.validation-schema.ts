@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { sanitizeDocumentContent } from "../../../documents/libs/helpers/sanitize-document-content/sanitize-document-content.helper";
+import { documentContentValidationSchema } from "../../../documents/libs/validation-schemas/validation-schemas";
 
 // PUT takes no fields: the snapshot is read on the server.
 const documentPublicationRequestValidationSchema = z.strictObject({});
@@ -33,7 +35,17 @@ const documentTrashResponseValidationSchema = z.strictObject({
   unpublishedIds: z.array(z.uuid()),
 });
 
+// What a guest reads: the snapshot and its two dates, nothing else (ADR-0029,
+// decision 5): no document id, owner or token.
+const publishedDocumentValidationSchema = z.strictObject({
+  title: z.string(),
+  content: documentContentValidationSchema.transform(sanitizeDocumentContent),
+  publishedAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+
 export {
+  publishedDocumentValidationSchema,
   accountPublicationsResponseValidationSchema,
   documentPublicationRequestValidationSchema,
   documentPublicationResponseValidationSchema,
