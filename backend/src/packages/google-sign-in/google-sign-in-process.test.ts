@@ -37,7 +37,10 @@ import {
   type FakeOidcProvider,
   type FakeOidcRejection,
 } from "~/libs/packages/fake-oidc-provider/fake-oidc-provider";
-import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
+import {
+  deleteTestUsers,
+  LOCK_WAIT_TIMEOUT_MS,
+} from "~/libs/test-helpers/test-helpers";
 import { userModel } from "~/packages/users/user.model";
 
 // Ticket google-sign-in/07: the Google epic (ADR-0026) on the real system.
@@ -657,7 +660,7 @@ beforeAll(async () => {
   backendOff = new Backend(false);
   await backend.start();
   await backendOff.start();
-});
+}, LOCK_WAIT_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const connection of connections.splice(0)) connection.destroy();

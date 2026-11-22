@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { count, eq } from "drizzle-orm";
+import { count, eq, inArray } from "drizzle-orm";
 import { GoogleSignInController } from "./google-sign-in.controller";
 import { GoogleSignInService } from "./google-sign-in.service";
 import { PendingLinkStore } from "./libs/packages/pending-link-store/pending-link-store";
@@ -47,6 +47,8 @@ import { UserEntity, userRepository } from "~/packages/users/users";
 const REDIRECT_URI = "http://localhost:3000/api/auth/google/callback";
 const PASSWORD = "lovelace1";
 const createdEmails: string[] = [];
+// Every address this file ever made, for `countRows`.
+const allEmails = new Set<string>();
 
 let provider: FakeOidcProvider;
 let pendingLinkStore: PendingLinkStore;
@@ -141,6 +143,7 @@ const uniqueEmail = (): string => {
   const email = `google-${crypto.randomUUID()}@example.com`;
 
   createdEmails.push(email);
+  allEmails.add(email.toLowerCase());
 
   return email;
 };
@@ -226,11 +229,22 @@ const signInWith = async (
   };
 };
 
+// Counts only the rows this file made (its own addresses):
+// other runs write to the shared driftless_test at the same moment.
 const countRows = async (): Promise<{ identities: number; users: number }> => {
-  const [users] = await database.client.select({ n: count() }).from(userModel);
+  const emails = [...allEmails];
+  const owners = database.client
+    .select({ id: userModel.id })
+    .from(userModel)
+    .where(inArray(userModel.email, emails));
+  const [users] = await database.client
+    .select({ n: count() })
+    .from(userModel)
+    .where(inArray(userModel.email, emails));
   const [identities] = await database.client
     .select({ n: count() })
-    .from(userIdentityModel);
+    .from(userIdentityModel)
+    .where(inArray(userIdentityModel.userId, owners));
 
   return { identities: identities?.n ?? 0, users: users?.n ?? 0 };
 };
@@ -300,6 +314,7 @@ describe("POST /auth/google, a new address", () => {
     const before = await countRows();
     const user = uniqueUser({ email: uniqueEmail().toUpperCase() });
     createdEmails.push(user.email.toLowerCase());
+    allEmails.add(user.email.toLowerCase());
     const { body, response } = await signInWith(user, {
       headers: { "X-Driftless-User-Agent": "Test Browser/1.0" },
     });

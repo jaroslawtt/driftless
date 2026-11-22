@@ -34,7 +34,10 @@ import * as Y from "yjs";
 import { z } from "zod";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
-import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
+import {
+  deleteTestUsers,
+  LOCK_WAIT_TIMEOUT_MS,
+} from "~/libs/test-helpers/test-helpers";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { documentModel } from "~/packages/documents/document.model";
 
@@ -519,7 +522,7 @@ const dropExport = (socket: Socket): void => {
 
 beforeAll(async () => {
   await backend.start();
-});
+}, LOCK_WAIT_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();

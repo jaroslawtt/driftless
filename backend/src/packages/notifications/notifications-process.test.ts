@@ -37,7 +37,10 @@ import { notificationModel } from "./notification.model";
 import { notificationProducer } from "./notifications";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
-import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
+import {
+  deleteTestUsers,
+  LOCK_WAIT_TIMEOUT_MS,
+} from "~/libs/test-helpers/test-helpers";
 import { documentModel } from "~/packages/documents/document.model";
 
 // Ticket notifications/07: notifications on the real system (ADR-0021).
@@ -195,7 +198,7 @@ const startBackend = async (): Promise<Backend> => {
 
 beforeAll(async () => {
   shared = await startBackend();
-});
+}, LOCK_WAIT_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();

@@ -33,7 +33,10 @@ import { z } from "zod";
 import { documentPublicationModel } from "./document-publication.model";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
-import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
+import {
+  deleteTestUsers,
+  LOCK_WAIT_TIMEOUT_MS,
+} from "~/libs/test-helpers/test-helpers";
 import { documentModel } from "~/packages/documents/document.model";
 
 // Ticket web-publishing/06: the web-publishing epic (ADR-0029) on the real
@@ -565,7 +568,7 @@ const share = async (
 beforeAll(async () => {
   await backend.start();
   reference = await guest("/published/not-a-token");
-});
+}, LOCK_WAIT_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();
