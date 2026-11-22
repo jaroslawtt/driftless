@@ -7,19 +7,19 @@ import {
   getDocumentSchemaVersion,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import * as Y from "yjs";
 import { z } from "zod";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { CollaborationTicketController } from "~/packages/collaboration/collaboration-ticket.controller";
 import { type CollaborationService } from "~/packages/collaboration/collaboration.service";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
 import { notificationProducer } from "~/packages/notifications/notifications";
-import { userModel } from "~/packages/users/user.model";
 
 // A name is read live (ADR-0024, decision 14): a change shows at once in
 // every answer that names a person, with no copy to refresh, and presence
@@ -32,9 +32,7 @@ afterEach(async () => {
   await notificationProducer.settled();
 
   if (ids.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, ids.splice(0)));
+    await deleteTestUsers(ids.splice(0));
   }
 });
 

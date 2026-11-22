@@ -1,13 +1,11 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ServerApplication } from "./server-application.package";
 import { ApiPath, HttpCode } from "~/libs/enums/enums";
 import { HttpError } from "~/libs/exceptions/exceptions";
-import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
-import { userModel } from "~/packages/users/user.model";
+import { deleteTestUsersByEmail } from "~/libs/test-helpers/test-helpers";
 import { UserEntity, userRepository } from "~/packages/users/users";
 
 // One application whose only controller throws whatever the test hands it.
@@ -120,7 +118,7 @@ describe("ServerApplication onError", () => {
         code: "22021",
       });
     } finally {
-      await database.client.delete(userModel).where(eq(userModel.email, email));
+      await deleteTestUsersByEmail([email]);
     }
   });
 });

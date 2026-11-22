@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { sessionPlugin } from "./auth";
 import { AuthController } from "./auth.controller";
@@ -12,6 +12,7 @@ import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { passwordResetService } from "~/packages/password-reset/password-reset";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { sessionService } from "~/packages/sessions/sessions";
@@ -130,7 +131,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

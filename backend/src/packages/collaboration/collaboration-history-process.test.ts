@@ -19,16 +19,16 @@ import {
 } from "@shared/index";
 import { type Socket, type TCPSocketListener } from "bun";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as decoding from "lib0/decoding";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { z } from "zod";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // Ticket version-history/07: the history and restore scenario on the real
 // system. Every test talks HTTP and websocket to a separate backend process
@@ -213,7 +213,7 @@ afterEach(async () => {
   for (const backend of backends.splice(0)) await backend.stop();
   const ids = userIds.splice(0);
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

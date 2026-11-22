@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
 import { SessionEntity } from "./session.entity";
 import { SessionRepository } from "./session.repository";
 import { database } from "~/libs/packages/database/database";
 import { token } from "~/libs/packages/token/token";
-import { userModel } from "~/packages/users/user.model";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { UserEntity, userRepository } from "~/packages/users/users";
 
 // driftless_test is shared by every worktree: each test creates its own user
@@ -32,7 +31,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

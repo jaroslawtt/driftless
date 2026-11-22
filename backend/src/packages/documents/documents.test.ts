@@ -25,6 +25,7 @@ import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentShareLinkModel } from "~/packages/document-sharing/document-share-link.model";
 import { documentModel } from "~/packages/documents/document.model";
@@ -75,7 +76,7 @@ const deleteCreatedUsers = async (): Promise<void> => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 };
 

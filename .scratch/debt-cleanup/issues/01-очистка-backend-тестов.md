@@ -103,3 +103,19 @@ Backend-тесты всех worktree работают на одной базе `
 - Отдельная база на прогон (спека, решение 1: отвергнуто).
 
 ## Результат
+
+- `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0 (1110 pass, 232 s).
+- `grep -rln --include='*.test.ts' "delete(userModel)" backend/src` prints nothing: the helper writes the
+  call over several lines, so no test file, and not the helper either, matches.
+- `select setting from pg_settings where name = 'log_lock_waits'` on `driftless_test`: `on`;
+  `docker-compose.yml` is not in the diff.
+- document-sharing test file, ten runs in a row: all green (40 pass each, about 3.7 s).
+- Five rounds of two concurrent full backend runs (from this one worktree, with other agents' runs also on the
+  database), started 2026-11-22T23:04:10Z: `docker logs --since 2026-11-22T23:04:10Z driftless-postgres-1 |
+  grep -c "deadlock detected"` answers **0** (before: 23); five `still waiting for` lines were logged, so lock-wait
+  logging works. **All ten concurrent runs exited 1** (1096 pass, 4 fail of 1100 in the one read): the failures are
+  not deadlocks. `google-sign-in.test.ts` compares global `users` / `identities` counts (`countRows`), which other
+  concurrent runs change; `collaboration-attachments-process.test.ts` hits 5 s timeouts while it waits for the
+  shared advisory lock; one registry timing test missed by 117 ms. I did not rerun these on a clean `main` to prove
+  they predate this change.
+- The deadlock in the helper's own test is simulated with a mocked `40P01`, not made by two real sessions.

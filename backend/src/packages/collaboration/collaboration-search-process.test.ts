@@ -15,14 +15,12 @@ import {
   sanitizeDocumentContent,
 } from "@shared/index";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
 import * as decoding from "lib0/decoding";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 import { z } from "zod";
 import { config } from "~/libs/packages/config/config";
-import { database } from "~/libs/packages/database/database";
-import { userModel } from "~/packages/users/user.model";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 
 // Ticket full-text-search/05: search on the real system (ADR-0018). Every
 // test talks HTTP and websocket to a separate backend process
@@ -130,7 +128,7 @@ afterEach(async () => {
   const ids = userIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

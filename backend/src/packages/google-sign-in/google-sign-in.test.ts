@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { count, eq, inArray } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { GoogleSignInController } from "./google-sign-in.controller";
 import { GoogleSignInService } from "./google-sign-in.service";
 import { PendingLinkStore } from "./libs/packages/pending-link-store/pending-link-store";
@@ -28,6 +28,10 @@ import { OidcClient } from "~/libs/packages/oidc-client/oidc-client";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
+import {
+  deleteTestUsers,
+  deleteTestUsersByEmail,
+} from "~/libs/test-helpers/test-helpers";
 import { AuthService } from "~/packages/auth/auth.service";
 import { DUMMY_PASSWORD_HASH } from "~/packages/auth/libs/constants/constants";
 import { createSignInLimiters } from "~/packages/auth/libs/helpers/helpers";
@@ -129,9 +133,7 @@ afterEach(async () => {
   const emails = createdEmails.splice(0);
 
   if (emails.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.email, emails));
+    await deleteTestUsersByEmail(emails);
   }
 });
 
@@ -1014,7 +1016,7 @@ describe("POST /auth/google/link", () => {
   test("answers 409 account-changed when the account is gone", async () => {
     const { accountId, linkToken } = await startLink();
 
-    await database.client.delete(userModel).where(eq(userModel.id, accountId));
+    await deleteTestUsers([accountId]);
 
     const response = await link(linkToken, PASSWORD);
 

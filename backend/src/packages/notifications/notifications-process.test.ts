@@ -37,8 +37,8 @@ import { notificationModel } from "./notification.model";
 import { notificationProducer } from "./notifications";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // Ticket notifications/07: notifications on the real system (ADR-0021).
 // Every test talks HTTP, and where a room matters websocket, to a separate
@@ -205,7 +205,7 @@ afterEach(async () => {
   const ids = userIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
 
     // The cleanup: nothing of the users is left in the table.
     const left = await database.client
@@ -1378,9 +1378,7 @@ describe("notifications on a real backend process", () => {
       await waitList(viewer, (list) => itemsOf(list, "mention").length === 1);
 
       // The actor's account is deleted: the row stays and names no one.
-      await database.client
-        .delete(userModel)
-        .where(eq(userModel.id, editor.id));
+      await deleteTestUsers([editor.id]);
       userIds.splice(userIds.indexOf(editor.id), 1);
 
       const list = await listOf(viewer);

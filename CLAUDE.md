@@ -4073,6 +4073,13 @@ package, the `database` barrel or a domain barrel such as `users.ts` (all read
 directly (`../users/user.model`). The `~/` alias does resolve under
 `drizzle-kit`. `drizzle.config.ts` loads `backend/.env` itself.
 
+Every backend test deletes the users it made with `deleteTestUsers(ids)` (or
+`deleteTestUsersByEmail`) from `~/libs/test-helpers/test-helpers`, never with a
+bare `delete(userModel)`: the helper first waits for the notification writes the
+test started (`notificationProducer.settled()`) and repeats a delete that Postgres
+cancelled as a deadlock victim (SQLSTATE `40P01`) up to three times. The preload
+also sets `log_lock_waits = on` on the test database (`ALTER DATABASE`, under the
+migration lock), so a lock wait longer than a second is named in the Postgres log.
 `driftless_test` is one database shared by every worktree. Backend tests that
 write to it delete only the rows they created (random emails, cleanup by id in
 `afterEach`) rather than truncating tables, and the preload takes a Postgres

@@ -16,7 +16,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import postgres from "postgres";
 import * as Y from "yjs";
@@ -31,6 +31,7 @@ import { RateLimiter } from "~/libs/packages/rate-limiter/rate-limiter";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token as tokenPackage } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { AccountController } from "~/packages/account/account.controller";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
@@ -40,7 +41,6 @@ import {
   documentService,
 } from "~/packages/documents/documents";
 import { DocumentTrashPurger } from "~/packages/documents/libs/packages/trash-purger/trash-purger";
-import { userModel } from "~/packages/users/user.model";
 
 const DAY = 86_400_000;
 const NOT_FOUND_BODY = { message: "Document not found" };
@@ -65,7 +65,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

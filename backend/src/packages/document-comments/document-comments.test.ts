@@ -8,7 +8,7 @@ import {
   encodeCollaborationState,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentCommentThreadModel } from "./document-comment-thread.model";
@@ -17,12 +17,12 @@ import { DocumentCommentRepository } from "./document-comment.repository";
 import { DocumentCommentService } from "./document-comment.service";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { documentModel } from "~/packages/documents/document.model";
 import { notificationProducer } from "~/packages/notifications/notifications";
-import { userModel } from "~/packages/users/user.model";
 
 const ids: string[] = [];
 
@@ -32,9 +32,7 @@ afterEach(async () => {
   await notificationProducer.settled();
 
   if (ids.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, ids.splice(0)));
+    await deleteTestUsers(ids.splice(0));
   }
 });
 
@@ -512,7 +510,7 @@ describe("document comments API", () => {
     const { documentId, owner, editor } = await setup();
     const thread = await startThread(editor, documentId);
 
-    await database.client.delete(userModel).where(eq(userModel.id, editor.id));
+    await deleteTestUsers([editor.id]);
 
     const seen = documentCommentThreadDetailValidationSchema.parse(
       await (await request(owner, `${path(documentId)}/${thread.id}`)).json(),

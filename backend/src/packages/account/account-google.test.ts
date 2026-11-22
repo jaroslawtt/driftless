@@ -8,7 +8,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { AccountController } from "./account.controller";
 import { AccountRepository } from "./account.repository";
@@ -27,6 +27,7 @@ import { serverApp } from "~/libs/packages/server-application/server-application
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
 import { createSessionPlugin } from "~/libs/plugins/plugins";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { createSignInLimiters } from "~/packages/auth/libs/helpers/helpers";
 import { DocumentRepository } from "~/packages/documents/document.repository";
 import { GoogleSignInController } from "~/packages/google-sign-in/google-sign-in.controller";
@@ -67,7 +68,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

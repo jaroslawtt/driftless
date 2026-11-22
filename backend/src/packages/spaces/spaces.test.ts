@@ -7,15 +7,15 @@ import {
   SpaceRule,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { spaceFolderModel } from "./space-folder.model";
 import { spaceModel } from "./space.model";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // driftless_test is shared by every worktree: each test signs up random users
 // and afterEach deletes only those users by id. Their spaces, folders and
@@ -36,7 +36,7 @@ const afterEachDelete = async (): Promise<void> => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 };
 
@@ -909,7 +909,7 @@ describe("the database keeps a document in one place", () => {
     ).toHaveLength(1);
 
     // One statement: the NO ACTION foreign keys are checked at its end.
-    await database.client.delete(userModel).where(eq(userModel.id, owner.id));
+    await deleteTestUsers([owner.id]);
     createdUserIds.splice(createdUserIds.indexOf(owner.id), 1);
 
     expect(

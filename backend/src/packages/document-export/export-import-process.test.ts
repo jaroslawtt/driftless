@@ -25,7 +25,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { strFromU8, unzipSync } from "fflate";
 import * as decoding from "lib0/decoding";
 import postgres from "postgres";
@@ -34,9 +34,9 @@ import * as Y from "yjs";
 import { z } from "zod";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // Ticket export-import/09: the export routes of ADR-0025 on the real system.
 // Every test talks HTTP, and where a room matters websocket, to a separate
@@ -528,7 +528,7 @@ afterEach(async () => {
   const ids = userIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 
