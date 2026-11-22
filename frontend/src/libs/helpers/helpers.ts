@@ -38,3 +38,6 @@ export { getSpacePath } from "./get-space-path.helper";
 export { getTrashPurgeDays } from "./get-trash-purge-days.helper";
 export { isActionError } from "./is-action-error.helper";
 export { settleWithin } from "./settle-within.helper";
+export { formatUtcDateTime } from "./format-utc-date-time.helper";
+export { getPublishedPagePath } from "./get-published-page-path.helper";
+export { getTrashMessage } from "./get-trash-message.helper";

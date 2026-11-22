@@ -1,7 +1,12 @@
 import { type FC } from "react";
 import { AccountSettings, SettingsNav } from "./libs/components/components";
-import { type GoogleSettings, type SessionsList } from "./libs/types/types";
+import {
+  type GoogleSettings,
+  type PublicationsSettings,
+  type SessionsList,
+} from "./libs/types/types";
 import { AppSidebar } from "~/libs/components/components";
+import { accountPublicationsListAction } from "~/packages/document-publications/document-publications";
 import { getGoogleLink } from "~/packages/google-sign-in/api/api";
 import { GoogleSettingsStatus } from "~/packages/google-sign-in/google-sign-in";
 import { getCurrentUser } from "~/packages/users/api/api";
@@ -33,12 +38,22 @@ const getGoogleReturnStatus = (
 };
 
 const SettingsPage: FC<Properties> = async ({ searchParams }) => {
-  const [user, sessions, googleResult, parameters] = await Promise.all([
-    getCurrentUser(),
-    accountSessionsListAction(),
-    accountGoogleGetAction(),
-    searchParams,
-  ]);
+  const [user, sessions, googleResult, publicationsResult, parameters] =
+    await Promise.all([
+      getCurrentUser(),
+      accountSessionsListAction(),
+      accountGoogleGetAction(),
+      accountPublicationsListAction(),
+      searchParams,
+    ]);
+  // A 404 is "web publishing is off": no section. Any other failed read is
+  // drawn as such, with a way to read again.
+  const publications: PublicationsSettings =
+    publicationsResult.status === "success"
+      ? { status: "on", items: publicationsResult.data.items }
+      : publicationsResult.reason === "not-found"
+        ? { status: "off" }
+        : { status: "error" };
   const google: GoogleSettings =
     googleResult.status === "success"
       ? {
@@ -89,6 +104,7 @@ const SettingsPage: FC<Properties> = async ({ searchParams }) => {
               status: returnStatus,
             }}
             initialSessions={initialSessions}
+            publications={publications}
             userId={user.id}
           />
         </div>

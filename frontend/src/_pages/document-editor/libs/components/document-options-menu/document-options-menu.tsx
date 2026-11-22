@@ -26,6 +26,7 @@ import {
   getDocumentPath,
   getDocumentPrintPath,
   getMoveMessage,
+  getTrashMessage,
   isStaleMoveFailure,
   MOVE_STALE_MESSAGES,
 } from "~/libs/helpers/helpers";
@@ -227,7 +228,7 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
       return;
     }
 
-    toast("Moved to Trash", {
+    toast(getTrashMessage(1, result.unpublishedIds?.length ?? 0), {
       id: toastId,
       duration: TRASH_TOAST_DURATION,
       action: {

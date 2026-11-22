@@ -132,6 +132,7 @@ const renderSettings = (sessions: SessionsList = loaded([CURRENT])) => {
       google={{ status: "off" }}
       googleReturn={{ pendingEmail: null, status: null }}
       initialSessions={sessions}
+      publications={{ status: "off" }}
       userId={ACCOUNT.id}
     />,
   );
@@ -469,6 +470,7 @@ describe("Profile", () => {
         google={{ status: "off" }}
         googleReturn={{ pendingEmail: null, status: null }}
         initialSessions={loaded([CURRENT])}
+        publications={{ status: "off" }}
         userId={ACCOUNT.id}
       />,
     );

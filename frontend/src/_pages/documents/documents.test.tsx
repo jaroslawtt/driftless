@@ -2011,6 +2011,46 @@ describe("действия архива и корзины", () => {
     },
   );
 
+  it("Move to Trash from a row menu names the unpublished page in the toast", async () => {
+    vi.mocked(documentsTrashAction).mockResolvedValueOnce({
+      status: "success",
+      unpublishedIds: [getOwnedId(2)],
+    });
+    await renderTab({ view: "table" });
+
+    await chooseRowItem("Document 3", "Move to Trash");
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(toast.mock.calls[0]?.[0]).toBe("Moved to Trash and unpublished");
+    expect(getUndoToastOptions().action.label).toBe("Undo");
+  });
+
+  it("Move to Trash of a selection counts the unpublished pages in the toast", async () => {
+    vi.mocked(documentsTrashAction).mockResolvedValueOnce({
+      status: "success",
+      unpublishedIds: [ARCHIVED[1]?.id ?? ""],
+    });
+    await renderTab({ tab: "archived", view: "table" });
+
+    selectRows([
+      "Archived document 1",
+      "Archived document 2",
+      "Archived document 3",
+    ]);
+    fireEvent.click(
+      within(getSelectionBar()).getByRole("button", { name: "Move to Trash" }),
+    );
+
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(toast.mock.calls[0]?.[0]).toBe(
+      "3 documents moved to Trash, 1 unpublished",
+    );
+  });
+
   it("Move to Trash из меню строки: без вопроса, уведомление с Undo, Undo восстанавливает", async () => {
     await renderTab({ view: "table" });
 
