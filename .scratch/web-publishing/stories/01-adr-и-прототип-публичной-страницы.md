@@ -66,6 +66,16 @@ changed) and measured in headless Chromium: 10 loads per page after one warm-up.
 measured against `driftless_test` with a table that was dropped afterwards. `pnpm lint`, `pnpm typecheck` and
 `pnpm test` exit 0 on the branch; the gate result is in the PR report.
 
+## 6. What review found and what remains
+
+> VERIFIED
+> Noted: low — docs/adr/0029-web-publishing.md:92-94 decision 12 (headers) gives reasons per header but no rejected alternative, as in the spec itself; low — the snapshot-read and page figures are for a 5 KB fixture (4 918 bytes), not the 3 KB the ticket names, disclosed in the ADR and «Результат»; low — measured on port 3120 instead of 3100/3101, and the route-handler variant of a 429 page was not tried (the ADR records backend 429 plus page 200).
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 191698
+> Could not verify: the prototype build and the Chromium / snapshot-read timings were not re-run (the prototype branch is not in the PR); figures checked only for agreement between the ADR and «Результат».
+
+What remains: ticket 04 switches 16 editor files from values of `@tiptap/react` to `@tiptap/core` so the public page builds as a server component; `document-save-provider.test.tsx` failed once under gate load and passed on rerun.
+
 ## Check yourself
 
 1. Why does the ADR choose a server component for the public page, although the unchanged code does not build as one?
