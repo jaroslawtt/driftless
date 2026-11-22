@@ -331,12 +331,15 @@ const readPublication = async (page: Page): Promise<Publication | null> => {
 // A guest: no cookie, no Authorization, an address of its own unless named.
 const guest = async (
   path: string,
-  { address, headers }: { address?: string; headers?: HeadersInit } = {},
+  {
+    address,
+    headers,
+  }: { address?: string; headers?: Record<string, string> } = {},
 ): Promise<Response> => {
   const response = await fetch(`${backend.base}${path}`, {
     headers: {
       [AuthForwardedHeader.CLIENT_ADDRESS]: address ?? crypto.randomUUID(),
-      ...(headers as Record<string, string> | undefined),
+      ...headers,
     },
   });
 
@@ -521,7 +524,8 @@ const addMedia = async (page: Page): Promise<Media> => {
   image.setAttribute("alt", "A picture");
   file.setAttribute("attachmentId", fileId);
   file.setAttribute("name", "note.txt");
-  file.setAttribute("size", 10);
+  // The editor stores the size as a number; the typings only know strings.
+  file.setAttribute("size", 10 as unknown as string);
   fragment.insert(fragment.length, [image, file]);
   appendParagraph(client, marker);
   await waitFor(() => liveContains(page, marker));
@@ -560,7 +564,7 @@ const share = async (
 
 beforeAll(async () => {
   await backend.start();
-  reference = await guest(`/published/not-a-token`);
+  reference = await guest("/published/not-a-token");
 });
 
 afterEach(async () => {
