@@ -94,17 +94,18 @@ Code: `backend/bun-test.setup.ts:87-91` · key lines: 87, 89, 90
 
 ## 5. What was deliberately not changed
 
-No production code, no e2e wrapper (ticket 03), no retry for account deletion in production (ticket 05). Process
+No production code, no change to the registry timing test (ticket 02), no e2e wrapper (ticket 03), no retry for account deletion in production (ticket 05). Process
 tests whose backend lives for the whole file still delete in `afterEach`; they use the helper, whose retry covers the
 race, because their backend's notification writes run in another process and `settled()` cannot see them.
 
 ## 6. How it was checked
 
 `pnpm lint`, `pnpm typecheck` and `pnpm test` exit 0 (1110 backend tests pass), the helper's own test file, and the
-document-sharing file ten times in a row. Five rounds of two concurrent full runs left zero `deadlock detected` lines
-in the Postgres log (23 before), but every concurrent run failed a few tests that read global row counts or wait on
-the shared advisory lock; those are not deadlocks and were not compared with a clean `main`. Numbers are in the
-ticket's «Результат».
+document-sharing file ten times in a row. Five rounds of two concurrent full runs from two worktrees: all ten exit 0
+with 1110 pass, and the Postgres log has zero `deadlock detected` lines (23 before). The first attempt had failed on
+global row counts and 5 s lock-wait hook timeouts in the tests; the same change fixes both (the google-sign-in test
+counts only its own rows, the six process tests wait up to 120 s for a peer's lock). Numbers are in the ticket's
+«Результат».
 
 ## Check yourself
 

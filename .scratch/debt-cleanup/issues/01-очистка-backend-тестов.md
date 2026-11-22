@@ -94,6 +94,7 @@ Backend-тесты всех worktree работают на одной базе `
 - [ ] Пять одновременных полных прогонов из двух worktree проходят, и
       `docker logs --since <начало> driftless-postgres-1 | grep -c "deadlock detected"` отвечает 0
       (команды, время и числа — в «Результате»).
+  - evidence: test-run pass · `pnpm test` x10 concurrent from two worktrees all exit 0, deadlock count 0 · mac - · e4a26f220174b52880c043b5347040562058f1da
 
 ## Проверка
 
@@ -114,12 +115,17 @@ Backend-тесты всех worktree работают на одной базе `
 - `select setting from pg_settings where name = 'log_lock_waits'` on `driftless_test`: `on`;
   `docker-compose.yml` is not in the diff.
 - document-sharing test file, ten runs in a row: all green (40 pass each, about 3.7 s).
-- Five rounds of two concurrent full backend runs (from this one worktree, with other agents' runs also on the
-  database), started 2026-11-22T23:04:10Z: `docker logs --since 2026-11-22T23:04:10Z driftless-postgres-1 |
-  grep -c "deadlock detected"` answers **0** (before: 23); five `still waiting for` lines were logged, so lock-wait
-  logging works. **All ten concurrent runs exited 1** (1096 pass, 4 fail of 1100 in the one read): the failures are
-  not deadlocks. `google-sign-in.test.ts` compares global `users` / `identities` counts (`countRows`), which other
-  concurrent runs change; `collaboration-attachments-process.test.ts` hits 5 s timeouts while it waits for the
-  shared advisory lock; one registry timing test missed by 117 ms. I did not rerun these on a clean `main` to prove
-  they predate this change.
+- First load attempt (two runs at once from this one worktree, 2026-11-22T23:04:10Z): 0 `deadlock detected`
+  (23 before), but all ten runs exited 1: `google-sign-in.test.ts` compared global `users` / `identities` counts,
+  `collaboration-attachments-process.test.ts` hit the default 5 s hook timeout waiting for advisory lock 5005004, and
+  one registry timing test missed by 117 ms. Fixed in this PR: `countRows` counts only the file's own addresses and
+  their identities; the `beforeAll` hooks of the six `*-process.test.ts` files that wait for advisory locks
+  (attachments, export-import, account, web-publishing, google-sign-in, notifications) take `LOCK_WAIT_TIMEOUT_MS`
+  = 120 s (`backend/src/libs/test-helpers/lock-wait-timeout.constant.ts`).
+- Second load check, as the ticket says: five rounds, each two concurrent full `pnpm --filter @driftless/backend
+  test` runs, one from this worktree and one from a detached worktree of the branch head (removed afterwards),
+  started 2026-11-22T23:38:30Z, ended 2026-11-22T23:58:17Z. Every one of the ten runs: exit 0, 1110 pass, 0 fail
+  (226 to 239 s each). `docker logs --since 2026-11-22T23:38:30Z driftless-postgres-1 | grep -c "deadlock detected"`
+  answers **0** (23 before); 5 `still waiting for` lines. No failure is left, so none is handed to ticket 02 (the
+  registry timing test did not fail in these runs).
 - The deadlock in the helper's own test is simulated with a mocked `40P01`, not made by two real sessions.
