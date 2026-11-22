@@ -490,7 +490,7 @@ describe("search on a real backend process", () => {
       },
     );
 
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
 
     const hidden = await search(backend, member, original);
 

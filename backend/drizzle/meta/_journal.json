@@ -169,6 +169,13 @@
       "when": 1795107557232,
       "tag": "0023_loving_beast",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795307598368,
+      "tag": "0024_tearful_cammi",
+      "breakpoints": true
     }
   ]
 }

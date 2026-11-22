@@ -37,6 +37,11 @@ process.env["DATABASE_URL"] = testDatabaseUrl;
 // process with the flag set explicitly.
 process.env["HISTORY_RESTORE_ENABLED"] = "false";
 
+// Web publishing (ADR-0029, decision 15) ships off. The suites exercise the
+// routes, so the preload pins it on whatever backend/.env says; the test of
+// the off case builds its own controller.
+process.env["WEB_PUBLISHING_ENABLED"] = "true";
+
 // Mail (ADR-0024, decision 2): the mailer barrel picks the in-memory mailer
 // under NODE_ENV=test; the SMTP variables are cleared as well, so a developer's
 // backend/.env with Mailpit settings reaches no test.

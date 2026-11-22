@@ -376,7 +376,7 @@ describe("export of one document", () => {
 
     expect(
       (await post(owner, "/documents/trash", { ids: [documentId] })).status,
-    ).toBe(204);
+    ).toBe(200);
 
     const ownerAnswer = await get(owner, exportPath(documentId));
 
@@ -547,7 +547,7 @@ describe("export of one document", () => {
 
     expect(
       (await post(owner, "/documents/trash", { ids: [documentId] })).status,
-    ).toBe(204);
+    ).toBe(200);
     expect((await preflight(owner)).status).toBe(409);
   });
 

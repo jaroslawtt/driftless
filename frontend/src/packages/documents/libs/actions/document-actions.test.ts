@@ -358,6 +358,29 @@ describe("documentCreateAction", () => {
   );
 });
 
+// Корзина отвечает 200 { unpublishedIds } (ADR-0029, решение 9).
+describe("documentsTrashAction: снятые публикации", () => {
+  const OTHER_ID = "7d6c5b4a-3f2e-4d1c-8b0a-9f8e7d6c5b4a";
+
+  it("200 с телом — success с unpublishedIds", async () => {
+    stubFetch(200, { unpublishedIds: [OTHER_ID] });
+
+    expect(await documentsTrashAction([ID, OTHER_ID])).toEqual({
+      status: "success",
+      unpublishedIds: [OTHER_ID],
+    });
+  });
+
+  it("нечитаемое тело 200 — всё равно success, снятых нет", async () => {
+    stubFetch(200, { unpublishedIds: "nope" });
+
+    expect(await documentsTrashAction([ID])).toEqual({
+      status: "success",
+      unpublishedIds: [],
+    });
+  });
+});
+
 // Архив и корзина (ADR-0011, решение 5): один маршрут на действие, тело
 // { ids }, ответ 204.
 describe.each([
@@ -381,9 +404,12 @@ describe.each([
   it(`POST /documents${path} с { ids } и токеном сессии; 204 — success`, async () => {
     const fetchMock = stubNoContent();
 
-    expect(await action([ID, OTHER_ID], `/documents/${ID}`)).toEqual({
-      status: "success",
-    });
+    expect(await action([ID, OTHER_ID], `/documents/${ID}`)).toEqual(
+      // Trash names the publications it took away; a 204 names none.
+      path === "/trash"
+        ? { status: "success", unpublishedIds: [] }
+        : { status: "success" },
+    );
     expect(fetchMock).toHaveBeenCalledOnce();
 
     const { url, init } = getRequest(fetchMock);

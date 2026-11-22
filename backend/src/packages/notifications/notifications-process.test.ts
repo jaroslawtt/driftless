@@ -385,7 +385,7 @@ const lifecycle = async (
     { ids: [documentId] },
   );
 
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(action === "trash" ? 200 : 204);
 };
 
 const createSpace = async (owner: User, name: string): Promise<string> => {

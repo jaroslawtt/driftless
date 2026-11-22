@@ -851,7 +851,7 @@ describe("comments on a real backend process", () => {
       { ids: [documentId] },
     );
 
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
     await waitFor(() => client.closes.includes(4410));
 
     const noticesAtClose = client.notices.length;

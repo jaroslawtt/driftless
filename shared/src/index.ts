@@ -359,3 +359,17 @@ export {
   userSignInValidationSchema,
   userSignUpValidationSchema,
 } from "./packages/users/users";
+export {
+  type AccountPublicationsResponseDto,
+  accountPublicationsResponseValidationSchema,
+  DocumentPublicationApiPath,
+  type DocumentPublicationDto,
+  DocumentPublicationMessage,
+  documentPublicationRequestValidationSchema,
+  type DocumentPublicationResponseDto,
+  documentPublicationResponseValidationSchema,
+  DocumentPublicationRule,
+  documentPublicationValidationSchema,
+  type DocumentTrashResponseDto,
+  documentTrashResponseValidationSchema,
+} from "./packages/document-publications/document-publications";

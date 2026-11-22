@@ -11,10 +11,12 @@ type DocumentLifecycleFailure =
   | "invalid"
   | "not-found";
 
-// The answer of the archive and Trash actions: the backend's 204, or why
-// not with the message to show (the backend's own, else the generic one).
+// The answer of the archive and Trash actions: the backend's 204 (Trash:
+// 200 with `unpublishedIds`, the documents whose web publication the move
+// took away), or why not with the message to show (the backend's own, else
+// the generic one).
 type DocumentLifecycleActionResult =
   | { status: "error"; reason: DocumentLifecycleFailure; message: string }
-  | { status: "success" };
+  | { status: "success"; unpublishedIds?: string[] };
 
 export { type DocumentLifecycleActionResult, type DocumentLifecycleFailure };

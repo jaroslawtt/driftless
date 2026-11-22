@@ -6,6 +6,7 @@ import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { mailer } from "~/libs/packages/mailer/mailer";
 import { sessionPlugin } from "~/packages/auth/auth";
+import { documentPublicationService } from "~/packages/document-publications/document-publications";
 import {
   DocumentRepository,
   documentService,
@@ -39,6 +40,8 @@ const accountService = new AccountService({
 const accountController = new AccountController({
   accountService,
   isGoogleEnabled: config.google !== null,
+  isWebPublishingEnabled: config.webPublishing.enabled,
+  publications: documentPublicationService,
   sessionPlugin,
 });
 

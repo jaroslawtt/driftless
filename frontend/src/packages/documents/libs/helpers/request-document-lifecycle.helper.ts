@@ -2,6 +2,7 @@ import {
   ApiPath,
   type DocumentsApiPath,
   documentBulkValidationSchema,
+  documentTrashResponseValidationSchema,
 } from "@shared/index";
 import {
   type DocumentLifecycleActionResult,
@@ -62,7 +63,21 @@ const requestDocumentLifecycle = async ({
   );
 
   if (result.status === "success") {
-    return { status: "success" };
+    if (path !== "/trash") {
+      return { status: "success" };
+    }
+
+    // The Trash route names the publications it took away (ADR-0029,
+    // decision 9). The move itself succeeded, so a body that cannot be read
+    // is no failure: nothing is reported as unpublished.
+    const trashed = documentTrashResponseValidationSchema.safeParse(
+      result.data,
+    );
+
+    return {
+      status: "success",
+      unpublishedIds: trashed.success ? trashed.data.unpublishedIds : [],
+    };
   }
 
   return {

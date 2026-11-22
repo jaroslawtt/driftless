@@ -25,6 +25,8 @@ const AccountApiPath = {
   GOOGLE: "/google",
   GOOGLE_PENDING: "/google/pending",
   GOOGLE_DISCONNECT: "/google/disconnect",
+  // The caller's own published pages (ADR-0029, decision 16).
+  PUBLICATIONS: "/publications",
 } as const;
 
 export { AccountApiPath };

@@ -1,6 +1,7 @@
 import { DocumentAccess } from "@shared/index";
 import { getDocumentAttachmentIds } from "@shared/index";
 import { and, asc, count, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { documentPublicationModel } from "../document-publications/document-publication.model";
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import { documentVersionModel } from "../document-versions/document-version.model";
 import { documentModel } from "../documents/document.model";
@@ -258,6 +259,17 @@ class DocumentAttachmentRepository {
         for (const id of getDocumentAttachmentIds(content)) {
           referenced.add(id);
         }
+      }
+
+      // The published snapshot, which a visitor reads (ADR-0029, decision 4),
+      // is a reference like a version's content.
+      const [publication] = await executor
+        .select({ content: documentPublicationModel.content })
+        .from(documentPublicationModel)
+        .where(eq(documentPublicationModel.documentId, documentId));
+
+      for (const id of getDocumentAttachmentIds(publication?.content)) {
+        referenced.add(id);
       }
 
       const unreferenced = old

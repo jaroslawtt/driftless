@@ -853,7 +853,7 @@ describe("mentionable", () => {
       body: { ids: [documentId] },
     });
 
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
     expect((await find(owner, documentId)).status).toBe(404);
   });
 

@@ -21,6 +21,10 @@ type AppConfig = {
     // Strict mode (ADR-0017, decision 6): restore on, old protocol refused.
     restoreEnabled: boolean;
   };
+  webPublishing: {
+    // ADR-0029, decision 15: the publication routes answer only when on.
+    enabled: boolean;
+  };
   mail: {
     // The sender address (ADR-0024, decision 2).
     from: string;

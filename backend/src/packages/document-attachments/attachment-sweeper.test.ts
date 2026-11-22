@@ -24,6 +24,7 @@ import { LocalDiskAttachmentStorage } from "~/libs/packages/attachment-storage/a
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { documentPublicationModel } from "~/packages/document-publications/document-publication.model";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
@@ -290,6 +291,35 @@ describe("pass 1: attachments nothing refers to", () => {
       expect(await rowExists(attachment.id)).toBe(true);
       expect(await place.storage.exists(attachment.key)).toBe(true);
     }
+  });
+
+  test("one that only a web publication's snapshot names stays (ADR-0029, decision 4)", async () => {
+    const place = await newStorage();
+    const { id: ownerId } = await signUp();
+    const inSnapshot = crypto.randomUUID();
+    const documentId = await makeDocument(ownerId);
+    const lost = await makeAttachment({ ageDays: 8, documentId, place });
+    const held = await makeAttachment({
+      ageDays: 30,
+      documentId,
+      id: inSnapshot,
+      place,
+    });
+
+    await database.client.insert(documentPublicationModel).values({
+      documentId,
+      token: "T".repeat(43),
+      title: "Sweeper",
+      content: contentOf(inSnapshot) as never,
+      contentHash: "0".repeat(64),
+    });
+
+    const result = await sweeperOver(place.storage).sweep();
+
+    expect(result?.unreferenced).toBe(1);
+    expect(await rowExists(lost.id)).toBe(false);
+    expect(await rowExists(held.id)).toBe(true);
+    expect(await place.storage.exists(held.key)).toBe(true);
   });
 
   test("steps over batches of documents", async () => {

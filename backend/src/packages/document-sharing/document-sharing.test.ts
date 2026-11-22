@@ -1141,7 +1141,7 @@ describe("sharing a document in Trash", () => {
       token: owner.token,
       body: { ids: [documentId] },
     });
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(action === "trash" ? 200 : 204);
   };
 
   test("join by its link is a 404 that writes no member, for the owner too; after restore it joins", async () => {
