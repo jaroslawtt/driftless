@@ -257,6 +257,52 @@ a guest. Tests: `share-dialog.test.tsx`, `published-pages-section.test.tsx`,
 `document-editor.test.tsx` and `documents.test.tsx`,
 `get-trash-message.helper.test.ts`, `config.test.ts`.
 
+Verification of web-publishing (ticket web-publishing/06; ADR-0029).
+`web-publishing-process.test.ts` (in `backend/src/packages/document-publications/`)
+starts a separate backend process on `driftless_test` (an `ATTACHMENTS_DIR` of
+its own, `WEB_PUBLISHING_ENABLED=true`, stdout and stderr captured; no Mailpit)
+under advisory locks 5005004, 5005003 and 5005002, in that order, let go when it
+first answers, and drives it with HTTP and y-websocket clients; guest calls carry
+no cookie and no `Authorization`, each with an address of its own in
+`X-Driftless-Client-Address`. It covers: the owner publishing (201), a guest and a
+signed-in stranger reading the same page and the picture (headers `no-store`,
+`X-Robots-Tag`, `no-referrer`; picture `private, no-cache`, `ETag`, `nosniff`,
+sandbox, 304), an editor and a viewer refused with 403 on every owner route; a
+picture of another page, one the snapshot does not name and a text file all the
+one 404; a change in an open room making `isCurrent` false and Update keeping the
+token; Unpublish, and a new token after publishing again; Trash answering 200
+`{ unpublishedIds }` (a repeat `[]`), Restore bringing no page back, archive
+keeping it; a publication row put in by hand for a document in Trash still 404
+(the second guard `trashed_at is null` of `findLiveByToken`); purge and an
+account deletion removing the page and the row; the same 404 body and headers for
+a malformed token, an unknown one and a foreign attachment; the 61st page from one
+address 429 with `Retry-After` (message "Too many attempts. Try again later.");
+and 798 requests for one token from 14 addresses, all 200, with exactly one
+token-bucket warning in the output (the bucket refills 10 a second, so the
+requests are sent in parallel batches). At the end every guest answer and the
+whole process output are checked: no document id, owner id, email or name, no
+comment text, and no token in the output. Not measured: the timing difference
+between a live and an unknown token. `pnpm e2e:web-publishing` (Playwright,
+`e2e/web-publishing/`, not part of `pnpm test`, the gate or CI; ports 3100/3101
+as `e2e:history` (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`), `next dev` with
+`NEXT_PUBLIC_SERVICE_WORKER=1` after `sw:generate`, an `ATTACHMENTS_DIR` made for
+the run, users `e2e-web-publishing-<tag>-`, deleted with the directory at the end
+by `backend/src/scripts/e2e-web-publishing-database.ts`, which prints "Throwaway
+users deleted"; screenshots in `e2e/web-publishing/results/`) has an owner who
+writes a document with a picture and a file, opens Share, "Publish to web", reads
+the `AlertDialog` and publishes; a guest in a clean context reads `/p/<token>`
+(title, text, the picture loaded, the file card with no link, `X-Robots-Tag`,
+`no-referrer`, `X-Frame-Options: DENY`, HTML without the document id, owner id,
+email or name, no service-worker registration); a second signed-in user sees the
+same page; the owner edits and the dialog offers "Update published version", after
+which the guest reloads into the change; `/settings`' "Published pages" lists it
+and "Unpublish" (confirmed) makes the guest's page "This page isn't available";
+publishing again gives a new token, and Move to Trash says "Moved to Trash and
+unpublished", and Restore leaves the link 404. Under `next dev` Next rewrites the
+page's `Cache-Control` to `no-cache, must-revalidate`, so the browser run checks
+"no-store or no-cache" and the configured `no-store` is seen only in a production
+build.
+
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted
 by UTF-16 code units, array order preserved, and standard JSON scalar encoding.
@@ -4008,6 +4054,7 @@ Workspace members are listed in `pnpm-workspace.yaml`. Always run
 | `pnpm e2e:google-sign-in`                                      | Google sign-in, link, settings (Playwright)  |
 | `pnpm e2e:export-import`                                       | Export, print, import, limits (Playwright)   |
 | `pnpm e2e:dark-theme`                                          | Both themes, contrast walk, first frame      |
+| `pnpm e2e:web-publishing`                                      | Publish, guest page, update, Trash (Playwright) |
 
 `bun test` preloads `backend/bun-test.setup.ts`: it replaces `DATABASE_URL` with
 `TEST_DATABASE_URL` (the name must end in `_test`) and migrates that database,
@@ -4924,7 +4971,7 @@ first; the cached shell when the network did not answer, whatever the address)
 and a GET of `/_next/static/**` (cache first). It does **not** intercept: a
 non-GET request, a server action (`Next-Action`), an RSC request (`?_rsc=` or
 the `RSC` header), another origin, `/session-expired`, `/auth/*`, `/share/*`,
-`/space-invite/*`, `/api/*`, and it never sees a websocket. No page or RSC
+`/space-invite/*`, `/p/*`, `/api/*`, and it never sees a websocket. No page or RSC
 answer is stored, and online nothing changes. `ServiceWorkerRegistration`
 (root layout) registers `/sw.js` (scope `/`, `updateViaCache: "none"`) in
 production, and in development only with `NEXT_PUBLIC_SERVICE_WORKER=1`; not on
