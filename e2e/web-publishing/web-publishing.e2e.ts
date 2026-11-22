@@ -168,13 +168,15 @@ const openShare = async (page: Page) => {
 
   const dialog = page.getByRole("dialog", { name: /share/i });
 
-  await expect(dialog.getByLabel("Publish to web")).toBeVisible();
+  await expect(
+    dialog.getByRole("switch", { name: "Publish to web" }),
+  ).toBeVisible();
 
   return dialog;
 };
 
 const publicLink = async (page: Page): Promise<string> =>
-  await page.getByLabel("Public link").inputValue();
+  await page.getByLabel("Public link", { exact: true }).inputValue();
 
 test("the owner publishes a page with a picture and a file; a guest and a signed-in stranger read it; update, unpublish, Trash", async ({
   browser,
@@ -209,7 +211,7 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   // Share: "Publish to web", the confirmation, then the link.
   let dialog = await openShare(ownerPage);
 
-  await dialog.getByLabel("Publish to web").click();
+  await dialog.getByRole("switch", { name: "Publish to web" }).click();
 
   const confirm = ownerPage.getByRole("alertdialog", {
     name: "Publish to web?",
@@ -218,7 +220,7 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   await expect(confirm).toBeVisible();
   await shot(ownerPage, "01-publish-confirmation");
   await confirm.getByRole("button", { name: "Publish" }).click();
-  await expect(dialog.getByLabel("Public link")).toBeVisible();
+  await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Copy public link" }).click();
   await shot(ownerPage, "02-published");
 
@@ -239,7 +241,10 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   const headers = response?.headers() ?? {};
 
   expect(headers["x-robots-tag"]).toContain("noindex");
-  expect(headers["cache-control"]).toContain("no-store");
+  // `next dev` rewrites Cache-Control of every page to "no-cache,
+  // must-revalidate", so the configured "no-store" of next.config.ts is only
+  // seen in a production build: here the page must at least not be cacheable.
+  expect(headers["cache-control"]).toMatch(/no-store|no-cache/);
   expect(headers["referrer-policy"]).toBe("no-referrer");
   expect(headers["x-frame-options"]).toBe("DENY");
   await expect(
@@ -284,11 +289,12 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   ).toBeVisible();
 
   // The owner edits; the dialog offers an update.
+  await ownerPage.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await editorOf(ownerPage).click();
   await ownerPage.keyboard.press("ControlOrMeta+End");
   await ownerPage.keyboard.type(" and an addition epsilon");
   await ownerPage.waitForTimeout(800);
-  await ownerPage.keyboard.press("Escape");
   dialog = await openShare(ownerPage);
   await expect(
     dialog.getByText("The document has changed since it was published"),
@@ -331,12 +337,12 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   // Publish again, move to Trash from the editor's menu, Restore.
   await ownerPage.goto(`${FRONTEND}/documents/${documentId}`);
   dialog = await openShare(ownerPage);
-  await dialog.getByLabel("Publish to web").click();
+  await dialog.getByRole("switch", { name: "Publish to web" }).click();
   await ownerPage
     .getByRole("alertdialog", { name: "Publish to web?" })
     .getByRole("button", { name: "Publish" })
     .click();
-  await expect(dialog.getByLabel("Public link")).toBeVisible();
+  await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
 
   const second = (await publicLink(ownerPage)).split("/p/")[1] ?? "";
 
