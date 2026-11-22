@@ -3,19 +3,24 @@ import {
   normalizeAttachmentName,
   normalizeAttachmentSize,
 } from "@shared/index";
+import { Node } from "@tiptap/core";
 import { type DOMOutputSpec } from "@tiptap/pm/model";
-import { Node } from "@tiptap/react";
-import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
+import {
+  getAttachmentUrl,
+  resolveAttachmentSource,
+} from "../helpers/get-attachment-url.helper";
 import { formatDocumentVersionBytes } from "../helpers/get-document-version-labels.helper";
 import { isAttachmentId } from "../helpers/is-attachment-id.helper";
 import { mergeDiffAttributes } from "../helpers/merge-diff-attributes.helper";
+import { type AttachmentSource } from "../types/types";
 
 // See DocumentImage.
 type DocumentIdStorage = { documentId: null | string };
 
 type Options = {
-  // See DocumentImage: the page's document, never an attribute of the node.
-  documentId: null | string;
+  // See DocumentImage: the page's attachment source, never an attribute of
+  // the node.
+  source: AttachmentSource | null;
 };
 
 const getAttributes = (
@@ -30,6 +35,47 @@ const getAttributes = (
   };
 };
 
+// What the card offers beside the name and size: a download link on the
+// page's document, nothing to download on a published page (ADR-0029,
+// decision 5: a guest gets the pictures the snapshot names, never a file),
+// "File unavailable" with no source.
+const getFileAction = (
+  source: AttachmentSource | null,
+  attachmentId: string,
+  name: string,
+): DOMOutputSpec => {
+  if (source === null) {
+    return ["span", { class: "document-file-unavailable" }, "File unavailable"];
+  }
+
+  switch (source.kind) {
+    case "document": {
+      return [
+        "a",
+        {
+          class: "document-file-download",
+          href: getAttachmentUrl(source, attachmentId),
+          download: name,
+          rel: "noopener",
+        },
+        "Download",
+      ];
+    }
+    case "publication": {
+      return [
+        "span",
+        { class: "document-file-unavailable" },
+        "Download isn't available on the published page",
+      ];
+    }
+    default: {
+      const exhaustive: never = source;
+
+      return exhaustive;
+    }
+  }
+};
+
 // A file block of the document (ADR-0022): an atom drawn as a card with the
 // name and size the node remembers as hints (the attachment's row is the
 // truth) and a "Download" link on the page's document. Like the image it
@@ -42,7 +88,7 @@ const DocumentFile = Node.create<Options, DocumentIdStorage>({
   selectable: true,
 
   addOptions() {
-    return { documentId: null };
+    return { source: null };
   },
 
   addStorage() {
@@ -81,20 +127,11 @@ const DocumentFile = Node.create<Options, DocumentIdStorage>({
 
   renderHTML({ node, HTMLAttributes }) {
     const { attachmentId, name, size } = getAttributes(node.attrs);
-    const documentId = this.storage.documentId ?? this.options.documentId;
-    const action: DOMOutputSpec =
-      documentId === null
-        ? ["span", { class: "document-file-unavailable" }, "File unavailable"]
-        : [
-            "a",
-            {
-              class: "document-file-download",
-              href: getAttachmentUrl(documentId, attachmentId),
-              download: name,
-              rel: "noopener",
-            },
-            "Download",
-          ];
+    const source = resolveAttachmentSource(
+      this.storage.documentId,
+      this.options.source,
+    );
+    const action = getFileAction(source, attachmentId, name);
 
     return mergeDiffAttributes(
       [

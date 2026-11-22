@@ -157,7 +157,15 @@ type CollaborationConnectionState = {
   hasChanged: boolean;
 };
 
+// Where the address of an image or file node points (ADR-0022, decision 3;
+// ADR-0029, decision 5): at a document the signed-in user reads, or at a
+// published page a guest reads by its token. Never an attribute of a node.
+type AttachmentSource =
+  | { kind: "document"; documentId: string }
+  | { kind: "publication"; token: string };
+
 export {
+  type AttachmentSource,
   type OfflineDocumentInfo,
   type OfflineOnlyDocument,
   type DocumentCopyStatus,

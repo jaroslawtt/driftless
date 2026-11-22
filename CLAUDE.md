@@ -138,8 +138,76 @@ errors included, `X-Robots-Tag: noindex, nofollow, noarchive` and
 `Referrer-Policy: no-referrer`; never `public` or `max-age`. The guest code
 imports no comments, history, rooms, sessions or avatars (a test reads its
 imports) and logs nothing but the two fixed warnings. The switch is still off
-by default; the Next bridge and the page are tickets 04 and 05.
+by default; the Next bridge and the page are "Web publishing, the guest page" below (ticket 04), the owner's interface is ticket 05.
 Tests: `published.test.ts`.
+
+Web publishing, the guest page (ADR-0029, decisions 4, 5, 10 and 14; ticket
+web-publishing/04; `frontend/src/_pages/published-page/`,
+`frontend/src/packages/document-publications/`, `app/p/[token]/`,
+`app/api/published/[token]/attachments/[attachmentId]/route.ts`; no backend
+change). `/p/<token>` (`AppRoute.PUBLISHED`, **not** in `APP_ROUTE_ACCESS`:
+open to a guest and a signed-in user alike, the proxy passes both) is a
+**server component**: `getPublishedPage(token)` (`cache()` per render) checks
+the token's shape (43 base64url characters, `isPublishedToken`; the wrong one
+is `notFound()` with no request), asks `GET /published/:token` through
+`requestApi`, never `requestApiWithSession` (no `Authorization`, no cookie;
+only `X-Driftless-Client-Address`, the first `X-Forwarded-For` address, goes
+along), and checks the answer with `publishedDocumentValidationSchema`. The
+backend's 404 is `notFound()`: "This page isn't available" / "The link may be
+wrong, or the page is no longer published." with status 404 (the one answer
+for every "no"); its 429 is the message "Too many requests. Try again in a
+minute." with **status 200** (a page cannot set 429); any other failure goes
+to `app/error.tsx`. The page is `StaticDocumentContent` in a 720px column
+(the print page's) with `getDocumentExtensions("", { attachmentSource })`, then
+"Published <date>" and, when `updatedAt` differs, "Updated <date>" (UTC,
+`getDateLabel`); no sidebar, user menu, bell, "Open in editor" or "Published
+by", and the HTML holds no document id, owner, email, `/documents/` or
+`/api/documents/`. The theme is the device's (ADR-0028), print is light.
+**`attachmentSource` replaces the `documentId` option** of
+`getDocumentExtensions`, `DocumentImage` and `DocumentFile`: a union
+`{ kind: "document", documentId } | { kind: "publication", token }`
+(`AttachmentSource`), turned into an address by `getAttachmentUrl(source,
+attachmentId)` through an exhaustive `switch` with a `never` default
+(`/api/documents/<id>/attachments/<id>` or
+`/api/published/<token>/attachments/<id>`); a node's storage
+(`setAttachmentDocumentId`) still wins over the option
+(`resolveAttachmentSource`). On a published page a file card is the name and
+size, no link, and "Download isn't available on the published page"; a
+missing source or a picture that fails stays "File unavailable". **The
+extensions now import their values from `@tiptap/core`**, a direct dependency
+pinned to 3.31.3 like the other Tiptap packages (one copy in the lock), not
+from `@tiptap/react`, which is a `"use client"` module whose values are client
+references on the server (`Extension.create is not a function` at build);
+`@tiptap/react` stays for types, the editor and the node views. **The picture
+bridge** `GET /api/published/<token>/attachments/<attachmentId>`
+(`getPublishedAttachmentResponse`, on `file-bridge`, whose `getFileResponse`
+takes `anonymousHeaders` for a route with no session: `requestApiStream`, no
+cookie read, no `Authorization`): the token's shape and the id as a UUID are
+checked first (the same 404 `{ message: "Page not found" }`, no backend
+request), only `If-None-Match` and the client's address go to the backend, only
+`Content-Type`, `Content-Length`, `Content-Disposition`, `ETag`,
+`Cache-Control`, `X-Content-Type-Options`, `Content-Security-Policy` and
+`X-Robots-Tag` come back, a 404 and a 429 (with `Retry-After`) pass as they
+are, anything else is a 502 with a fixed text, a client that leaves aborts the
+backend request, and the handler logs nothing, so the token reaches no log of
+Next. **Headers** (`next.config.ts`): `/p/:path*` gets `Referrer-Policy:
+no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy:
+frame-ancestors 'none'`, `X-Robots-Tag: noindex, nofollow, noarchive` and
+`Cache-Control: no-store`; `/api/published/:path*` the first three without the
+CSP, which would replace the backend's `default-src 'none'; sandbox` (a picture
+is kept out of a frame by `X-Frame-Options`), and keeps the backend's
+`Cache-Control: private, no-cache`. `metadata`: `title` is the snapshot's,
+`robots: { index: false, follow: false }`, no description, no Open Graph.
+`robots.txt` does not close `/p/` (a crawler must read the `noindex`). The
+service worker ignores `/p` and `/p/*` (`IGNORED_PATH_PREFIXES`) and
+`ServiceWorkerRegistration` does not register there (a guest never opened the
+app); `proxy.ts`'s matcher is unchanged. `/offline-shell` stays `○`. Tests:
+`published-page.test.tsx`, `get-published-page.test.ts`,
+`published-attachment-bridge.test.ts` (a real `node:http` backend),
+`next.config.test.ts`, `get-request-route.test.ts`,
+`service-worker-registration.test.tsx`, `proxy.test.ts`,
+`app-route.enum.test.ts` and the publication cases of
+`document-attachment-nodes.extension.test.tsx`.
 
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted
@@ -1749,7 +1817,7 @@ line inside the menu, which stays open, and the next opening forgets it.
 reads the document as the editor's page does (`getDocument`: 404 `notFound()`
 for a stranger or a member's document in Trash; the owner's document in Trash
 gets a message page), draws `StaticDocumentContent` with
-`getDocumentExtensions("", { documentId, isImageEager: true })` (no editor, no
+`getDocumentExtensions("", { attachmentSource, isImageEager: true })` (no editor, no
 sidebar, no top bar; pictures are not `loading="lazy"`), and `PrintDocument`
 calls `window.print()` once every picture has loaded or failed
 (`waitForImages`, at most 15 s) and keeps a "Print" button that is not itself
@@ -4458,7 +4526,7 @@ nodes (attachments are not search-indexed, ADR-0022, decision 10). The server
 never checks that the file exists: a node whose attachment was deleted is
 valid and draws "File unavailable". Repairs (`getDocumentContentRepairs`) do
 not touch them. **The document's id is never an attribute**: the page passes
-it as the extension option, `getDocumentExtensions(…, { documentId })`
+it as the extension option, `getDocumentExtensions(…, { attachmentSource })`
 (`DocumentWorkspace` / `PendingDocumentWorkspace` take `documentId`, the
 stored document's page gives `document.id`), and it builds
 `/api/documents/<documentId>/attachments/<attachmentId>` (the Next bridge

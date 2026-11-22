@@ -1,6 +1,6 @@
+import { Extension } from "@tiptap/core";
 import { skipTrailingNodeMeta } from "@tiptap/extensions";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
-import { Extension } from "@tiptap/react";
 import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 
 // StarterKit's TrailingNode for a collaborative editor (ADR-0010,

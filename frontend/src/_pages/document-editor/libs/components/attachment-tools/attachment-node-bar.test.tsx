@@ -61,7 +61,7 @@ const setup = ({ canDelete }: { canDelete: boolean }): Editor => {
     element: document.createElement("div"),
     extensions: getDocumentExtensions("", {
       isEditable: true,
-      documentId: DOCUMENT_ID,
+      attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
     }),
     content: CONTENT,
   });

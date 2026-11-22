@@ -1,6 +1,6 @@
+import { combineTransactionSteps } from "@tiptap/core";
 import { type Transaction } from "@tiptap/pm/state";
 import { AttrStep } from "@tiptap/pm/transform";
-import { combineTransactionSteps } from "@tiptap/react";
 
 // Where the transactions changed the document, in the new document's
 // positions: the range each step replaced, carried through the steps after

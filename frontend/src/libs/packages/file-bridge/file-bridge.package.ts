@@ -1,3 +1,4 @@
+import { requestApiStream } from "~/libs/packages/api/api";
 import { requestApiStreamWithSession } from "~/libs/packages/session/session";
 
 // How long a download waits for the backend's answer headers; the body then
@@ -75,6 +76,13 @@ const getFailureResponse = (request: Request, timedOut: boolean): Response => {
   return timedOut ? gatewayTimeout() : badGateway();
 };
 
+type FileResponseOptions = {
+  // Set for a route that has no session: these headers (the client's
+  // address, never a credential) are added to the request, and neither the
+  // session cookie nor a Bearer token is used. Null keeps the session.
+  anonymousHeaders?: Record<string, string> | null;
+};
+
 /**
  * A file the backend streams, passed to the browser by a route handler
  * (ADR-0022, decisions 2 and 7; ADR-0024, decision 9): the backend's body
@@ -89,12 +97,17 @@ const getFileResponse = async (
   request: Request,
   path: string,
   headers: readonly string[],
+  { anonymousHeaders = null }: FileResponseOptions = {},
 ): Promise<Response> => {
   const sent = new Headers();
   const ifNoneMatch = request.headers.get("if-none-match");
 
   if (ifNoneMatch !== null) {
     sent.set("if-none-match", ifNoneMatch);
+  }
+
+  for (const [name, value] of Object.entries(anonymousHeaders ?? {})) {
+    sent.set(name, value);
   }
 
   const controller = new AbortController();
@@ -107,11 +120,18 @@ const getFileResponse = async (
   let upstream: Response | { status: "unauthorized" };
 
   try {
-    upstream = await requestApiStreamWithSession(path, {
+    const init = {
       method: "GET",
       headers: sent,
       signal: AbortSignal.any([request.signal, controller.signal]),
-    });
+    };
+
+    // A route with no session (a published page's picture, ADR-0029): the
+    // cookie is never read and no Authorization goes to the backend.
+    upstream =
+      anonymousHeaders === null
+        ? await requestApiStreamWithSession(path, init)
+        : await requestApiStream(path, init);
   } catch {
     return getFailureResponse(request, timedOut);
   } finally {

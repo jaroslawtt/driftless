@@ -1,5 +1,5 @@
+import { Extension } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { Extension } from "@tiptap/react";
 import { isInDocumentTitle } from "../helpers/helpers";
 
 // Enter at the start of the title adds an empty line under it and moves the

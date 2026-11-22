@@ -10,6 +10,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { type Awareness } from "y-protocols/awareness";
 import { type Doc } from "yjs";
 import { getBlockPlaceholder } from "../helpers/helpers";
+import { type AttachmentSource } from "../types/types";
 import { AttachmentUpload } from "./attachment-upload.extension";
 import { BlankDocumentTitle } from "./blank-document-title.extension";
 import { Callout } from "./callout.extension";
@@ -83,16 +84,17 @@ const getDocumentExtensions = (
   {
     isEditable = false,
     collaboration = null,
-    documentId = null,
+    attachmentSource = null,
     isImageEager = false,
   }: {
     isEditable?: boolean;
     // Pictures load at once, not lazily: the print page (ADR-0025,
     // decision 3).
     isImageEager?: boolean;
-    // The document the page shows, for the address of image and file nodes
-    // (ADR-0022, decision 3). Without it they read "File unavailable".
-    documentId?: null | string;
+    // Where the page's attachments are served from, for the address of
+    // image and file nodes (ADR-0022, decision 3; ADR-0029, decision 5): a
+    // document or a published page. Without it they read "File unavailable".
+    attachmentSource?: AttachmentSource | null;
     collaboration?: null | {
       document: Doc;
       presence?: null | { awareness: Awareness; user: CollaborationUser };
@@ -137,8 +139,11 @@ const getDocumentExtensions = (
     ChecklistItem,
     DocumentCodeBlock,
     Callout,
-    DocumentImage.configure({ documentId, isEager: isImageEager }),
-    DocumentFile.configure({ documentId }),
+    DocumentImage.configure({
+      source: attachmentSource,
+      isEager: isImageEager,
+    }),
+    DocumentFile.configure({ source: attachmentSource }),
     DocumentTable,
     DocumentTableRow,
     DocumentTableHeader,

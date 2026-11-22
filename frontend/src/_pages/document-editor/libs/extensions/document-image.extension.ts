@@ -1,9 +1,13 @@
 import { DocumentNodeType, normalizeAttachmentAlt } from "@shared/index";
+import { Node } from "@tiptap/core";
 import { type DOMOutputSpec, DOMSerializer } from "@tiptap/pm/model";
-import { Node } from "@tiptap/react";
-import { getAttachmentUrl } from "../helpers/get-attachment-url.helper";
+import {
+  getAttachmentUrl,
+  resolveAttachmentSource,
+} from "../helpers/get-attachment-url.helper";
 import { isAttachmentId } from "../helpers/is-attachment-id.helper";
 import { mergeDiffAttributes } from "../helpers/merge-diff-attributes.helper";
+import { type AttachmentSource } from "../types/types";
 
 const UNAVAILABLE_TEXT = "File unavailable";
 
@@ -12,10 +16,11 @@ const UNAVAILABLE_TEXT = "File unavailable";
 type DocumentIdStorage = { documentId: null | string };
 
 type Options = {
-  // The document the page shows (ADR-0022, decision 3): never an attribute
-  // of the node, so a copy of the node in another document carries no id of
-  // this one. Without it (a version preview) the image is "unavailable".
-  documentId: null | string;
+  // Where the page's attachments are served from (ADR-0022, decision 3;
+  // ADR-0029, decision 5): never an attribute of the node, so a copy of the
+  // node in another document carries no id of this one. Without it (a version
+  // preview) the image is "unavailable".
+  source: AttachmentSource | null;
   // The picture loads at once instead of when it nears the screen: the print
   // page prints after every picture has loaded (ADR-0025, decision 3), and
   // a lazy one far down the page would never start.
@@ -43,12 +48,12 @@ const getUnavailableSpec = (
 };
 
 const getImageSpec = (
-  documentId: null | string,
+  source: AttachmentSource | null,
   attachmentId: string,
   alt: string,
   isEager: boolean,
 ): DOMOutputSpec => {
-  if (documentId === null) {
+  if (source === null) {
     return getUnavailableSpec(attachmentId, alt);
   }
 
@@ -63,7 +68,7 @@ const getImageSpec = (
     [
       "img",
       {
-        src: getAttachmentUrl(documentId, attachmentId),
+        src: getAttachmentUrl(source, attachmentId),
         alt,
         loading: isEager ? "eager" : "lazy",
         draggable: "false",
@@ -87,7 +92,7 @@ const getAttribute = (
 // attachment's id and the alt text. It reads HTML only through its own
 // data-* attributes, so a pasted <img src="https://…"> makes no node and
 // never links to an outside resource; the address is built from the page's
-// documentId option.
+// attachment source option.
 const DocumentImage = Node.create<Options, DocumentIdStorage>({
   name: DocumentNodeType.IMAGE,
   group: "block",
@@ -96,7 +101,7 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
   selectable: true,
 
   addOptions() {
-    return { documentId: null, isEager: false };
+    return { source: null, isEager: false };
   },
 
   addStorage() {
@@ -135,7 +140,7 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
 
     return mergeDiffAttributes(
       getImageSpec(
-        this.storage.documentId ?? this.options.documentId,
+        resolveAttachmentSource(this.storage.documentId, this.options.source),
         attachmentId,
         alt,
         this.options.isEager,
@@ -148,11 +153,14 @@ const DocumentImage = Node.create<Options, DocumentIdStorage>({
     const { options, storage } = this;
 
     return ({ node }) => {
-      const documentId = storage.documentId ?? options.documentId;
+      const source = resolveAttachmentSource(
+        storage.documentId,
+        options.source,
+      );
       const [attachmentId, alt] = getAttribute(node.attrs);
       const { dom } = DOMSerializer.renderSpec(
         document,
-        getImageSpec(documentId, attachmentId, alt, options.isEager),
+        getImageSpec(source, attachmentId, alt, options.isEager),
       );
       const image = dom.querySelector("img");
 

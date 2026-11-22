@@ -15,6 +15,10 @@ const AppRoute = {
   // A space's share link (ADR-0020, decision 4): opening it makes the
   // signed-in user a member of the space and leads to its screen.
   SPACE_INVITE: "/space-invite/:token",
+  // A published page (ADR-0029, decision 4): the snapshot of a document for
+  // anyone with the link. Not in APP_ROUTE_ACCESS: open to everyone, a guest
+  // and a signed-in user alike. A pattern, like DOCUMENT.
+  PUBLISHED: "/p/:token",
   SIGN_IN: "/sign-in",
   SIGN_UP: "/sign-up",
   // Where a Google sign-in whose address belongs to an account with a

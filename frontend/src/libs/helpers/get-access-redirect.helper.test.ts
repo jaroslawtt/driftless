@@ -20,6 +20,9 @@ describe("getAccessRedirect", () => {
     ["/api/auth/google/callback", false, null],
     ["/session-expired", true, null],
     ["/session-expired", false, null],
+    // A published page is open to everyone (ADR-0029, decision 4).
+    ["/p/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", false, null],
+    ["/p/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", true, null],
     ["/terms", false, null],
     ["/terms", true, null],
     ["/sign-in/extra", true, null],

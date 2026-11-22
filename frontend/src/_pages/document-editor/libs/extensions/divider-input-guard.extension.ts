@@ -1,4 +1,4 @@
-import { Extension, InputRule } from "@tiptap/react";
+import { Extension, InputRule } from "@tiptap/core";
 import { isDividerAllowed } from "../helpers/is-divider-allowed.helper";
 
 // The input rules of StarterKit's divider (@tiptap/extension-horizontal-

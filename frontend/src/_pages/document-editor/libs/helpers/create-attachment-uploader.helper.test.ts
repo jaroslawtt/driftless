@@ -133,7 +133,7 @@ const setup = ({
     element,
     extensions: getDocumentExtensions("", {
       isEditable: true,
-      documentId: DOCUMENT_ID,
+      attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
       ...(doc === undefined ? {} : { collaboration: { document: doc } }),
     }),
     ...(doc === undefined ? { content } : {}),

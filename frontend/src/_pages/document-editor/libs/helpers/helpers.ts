@@ -5,7 +5,11 @@
 export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
 export { createDraftKey } from "./create-draft-key.helper";
-export { getAttachmentUrl } from "./get-attachment-url.helper";
+export {
+  getAttachmentUrl,
+  getDocumentSource,
+  resolveAttachmentSource,
+} from "./get-attachment-url.helper";
 export { getBlockPlaceholder } from "./get-block-placeholder.helper";
 export { getChangedRanges } from "./get-changed-ranges.helper";
 export { getCodeBlockLanguage } from "./get-code-block-language.helper";

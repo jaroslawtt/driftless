@@ -48,6 +48,10 @@ describe("getRequestRoute", () => {
     "/api/auth/google/callback?code=a&state=b",
     "/share/abc",
     "/space-invite/abc",
+    "/p",
+    "/p/x",
+    "/p/Zm9vYmFy?x=1",
+    "/api/published/x/attachments/y",
     "/api/notifications/unread-count",
   ])("never handles a navigation to %s", (path) => {
     expect(getRequestRoute(describeRequest({ url: `${ORIGIN}${path}` }))).toBe(
@@ -59,6 +63,9 @@ describe("getRequestRoute", () => {
     expect(getRequestRoute(describeRequest({ url: `${ORIGIN}/authors` }))).toBe(
       "navigate",
     );
+    expect(
+      getRequestRoute(describeRequest({ url: `${ORIGIN}/privacy-policy` })),
+    ).toBe("navigate");
   });
 
   it("ignores non-GET requests", () => {

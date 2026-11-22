@@ -1,6 +1,6 @@
 import { DocumentNodeType } from "@shared/index";
+import { type Editor, Extension } from "@tiptap/core";
 import { type EditorState, PluginKey } from "@tiptap/pm/state";
-import { type Editor, Extension } from "@tiptap/react";
 import {
   exitSuggestion,
   Suggestion,

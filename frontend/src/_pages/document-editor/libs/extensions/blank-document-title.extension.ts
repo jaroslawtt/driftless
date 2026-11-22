@@ -1,5 +1,5 @@
+import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Extension } from "@tiptap/react";
 import { hasRemoteChange } from "../helpers/has-remote-change.helper";
 import { isDocumentBlank } from "../helpers/helpers";
 
