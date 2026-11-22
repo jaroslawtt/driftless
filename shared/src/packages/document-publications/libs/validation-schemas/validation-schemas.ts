@@ -1,4 +1,5 @@
 export {
+  publishedDocumentValidationSchema,
   accountPublicationsResponseValidationSchema,
   documentPublicationRequestValidationSchema,
   documentPublicationResponseValidationSchema,

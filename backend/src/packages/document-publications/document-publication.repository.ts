@@ -1,11 +1,14 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { documentPublicationModel } from "./document-publication.model";
 import {
   type DocumentPublicationObject,
+  type GuestAttachmentObject,
+  type GuestPublicationObject,
   type OwnedPublicationObject,
   type PublishableDocument,
 } from "./libs/types/types";
 import { type DatabaseExecutor } from "~/libs/packages/database/database";
+import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
 
@@ -54,6 +57,64 @@ class DocumentPublicationRepository {
     }
 
     return row;
+  }
+
+  // The guest's read: the publication of a token whose document is not in
+  // Trash (a second guard: Trash deletes the publication in its own
+  // transaction). Nothing of the owner is selected.
+  public async findLiveByToken(
+    token: string,
+    executor: DatabaseExecutor,
+  ): Promise<GuestPublicationObject | null> {
+    const [row] = await executor
+      .select({
+        content: documentPublicationModel.content,
+        documentId: documentPublicationModel.documentId,
+        publishedAt: documentPublicationModel.publishedAt,
+        title: documentPublicationModel.title,
+        updatedAt: documentPublicationModel.updatedAt,
+      })
+      .from(documentPublicationModel)
+      .innerJoin(
+        documentModel,
+        eq(documentModel.id, documentPublicationModel.documentId),
+      )
+      .where(
+        and(
+          eq(documentPublicationModel.token, token),
+          isNull(documentModel.trashedAt),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
+  }
+
+  // An attachment of the document, by id: the caller checks that the
+  // snapshot names it.
+  public async findAttachment(
+    { attachmentId, documentId }: { attachmentId: string; documentId: string },
+    executor: DatabaseExecutor,
+  ): Promise<GuestAttachmentObject | null> {
+    const [row] = await executor
+      .select({
+        contentType: documentAttachmentModel.contentType,
+        kind: documentAttachmentModel.kind,
+        name: documentAttachmentModel.name,
+        sha256: documentAttachmentModel.sha256,
+        sizeBytes: documentAttachmentModel.sizeBytes,
+        storageKey: documentAttachmentModel.storageKey,
+      })
+      .from(documentAttachmentModel)
+      .where(
+        and(
+          eq(documentAttachmentModel.id, attachmentId),
+          eq(documentAttachmentModel.documentId, documentId),
+        ),
+      )
+      .limit(1);
+
+    return row ?? null;
   }
 
   public async find(

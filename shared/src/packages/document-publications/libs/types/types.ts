@@ -1,4 +1,5 @@
 export {
+  type PublishedDocumentDto,
   type AccountPublicationsResponseDto,
   type DocumentPublicationDto,
   type DocumentPublicationResponseDto,

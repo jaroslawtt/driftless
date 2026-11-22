@@ -1,4 +1,6 @@
 export {
+  type GuestAttachmentObject,
+  type GuestPublicationObject,
   type DocumentPublicationObject,
   type OwnedPublicationObject,
   type PublishableDocument,

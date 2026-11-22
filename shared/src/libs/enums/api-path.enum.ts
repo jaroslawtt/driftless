@@ -7,6 +7,8 @@ const ApiPath = {
   DOCUMENTS: "/documents",
   // The caller's notifications and their preferences (ADR-0021).
   NOTIFICATIONS: "/notifications",
+  // The guest's read-only web publications, no session (ADR-0029).
+  PUBLISHED: "/published",
   SHARE_LINKS: "/share-links",
   // The join route of a space's share link (ADR-0020, decision 4).
   SPACE_LINKS: "/space-links",

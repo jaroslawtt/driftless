@@ -292,6 +292,7 @@ const buildApp = (
       }),
       [ApiPath.NOTIFICATIONS]: empty,
       [ApiPath.SHARE_LINKS]: empty,
+      [ApiPath.PUBLISHED]: empty,
       [ApiPath.SPACE_LINKS]: empty,
       [ApiPath.SPACES]: empty,
       [ApiPath.USERS]: empty,

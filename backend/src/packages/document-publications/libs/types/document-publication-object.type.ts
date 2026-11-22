@@ -1,4 +1,4 @@
-import { type DocumentContent } from "@shared/index";
+import { type AttachmentKindValue, type DocumentContent } from "@shared/index";
 
 type DocumentPublicationObject = {
   content: DocumentContent;
@@ -26,7 +26,25 @@ type OwnedPublicationObject = Pick<
   "documentId" | "publishedAt" | "title" | "token" | "updatedAt"
 >;
 
+// What the guest routes read: no token, no owner, no document facts beyond
+// the id the service needs to look the attachment up.
+type GuestPublicationObject = Pick<
+  DocumentPublicationObject,
+  "content" | "documentId" | "publishedAt" | "title" | "updatedAt"
+>;
+
+type GuestAttachmentObject = {
+  contentType: string;
+  kind: AttachmentKindValue;
+  name: string;
+  sha256: string;
+  sizeBytes: number;
+  storageKey: string;
+};
+
 export {
+  type GuestAttachmentObject,
+  type GuestPublicationObject,
   type DocumentPublicationObject,
   type OwnedPublicationObject,
   type PublishableDocument,

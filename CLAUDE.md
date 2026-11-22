@@ -102,6 +102,45 @@ frontend `requestDocumentLifecycle` reads the Trash answer with that schema and
 `documentsTrashAction` answers `{ status: "success", unpublishedIds }` (a body it
 cannot read is `[]`: the move succeeded); the toasts are ticket 05.
 
+Web publishing, the guest routes (ADR-0029, decisions 4-8, 10 and 15; ticket
+web-publishing/03; `published-document.controller.ts`,
+`published-document.service.ts` in `backend/src/packages/document-publications/`,
+`PublishedApiPath` and `publishedDocumentValidationSchema` in shared; no
+migration). The first backend routes with no `sessionPlugin`, mounted under
+`ApiPath.PUBLISHED` (`/published`): `GET /published/:token` answers 200
+`{ title, content, publishedAt, updatedAt }` (`z.strictObject`; the content is
+the snapshot, no document id, owner, token or comment) and `GET
+/published/:token/attachments/:attachmentId` the bytes of a picture. **One
+404**: every "no" answers `{ message: "Page not found" }` with the same
+headers (the switch off, a token that is not 43 base64url characters, an
+unknown token, a withdrawn publication, a document in Trash, a purged one, a
+deleted account, a malformed attachment id, an attachment of another document
+or another page, one the snapshot does not name, one that is not a picture of
+`ATTACHMENT_IMAGE_TYPES` (a text file, an SVG), a file gone from the disk).
+Order: the switch (404), the token's shape (404, no query to the database;
+the attachment id's shape too), the client-address bucket (`getClientAddress`
+of `X-Driftless-Client-Address`; 60 pages and 300 pictures a minute, separate
+`RateLimiter`s: 429 `{ message }` with `Retry-After`, the only bucket that
+refuses), the token bucket (600 a minute) and the process one (3000, a
+`ProcessRateLimiter`) that only write one fixed `console.warn` a window, no
+token in it, and let the request go on, so a script that forges addresses
+cannot switch a published page off, then the lookup
+(`findLiveByToken`: the publication joined to a document with `trashed_at is
+null`, a second guard beside Trash's own delete). A picture is served only when
+`getDocumentAttachmentIds(snapshot)` names it, the row belongs to the
+publication's document, `kind` is `image` and its type, found by the bytes at
+upload, is in the list. `If-None-Match` is a 304 only after all of that
+(`ETag` the quoted SHA-256), so a withdrawn page never answers 304. Headers:
+the page `Cache-Control: no-store`; a picture `private, no-cache`, `ETag`,
+`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
+'none'; sandbox`, `Content-Disposition: inline; filename*=UTF-8''…`; both,
+errors included, `X-Robots-Tag: noindex, nofollow, noarchive` and
+`Referrer-Policy: no-referrer`; never `public` or `max-age`. The guest code
+imports no comments, history, rooms, sessions or avatars (a test reads its
+imports) and logs nothing but the two fixed warnings. The switch is still off
+by default; the Next bridge and the page are tickets 04 and 05.
+Tests: `published.test.ts`.
+
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted
 by UTF-16 code units, array order preserved, and standard JSON scalar encoding.
