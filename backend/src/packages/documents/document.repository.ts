@@ -28,6 +28,7 @@ import {
 } from "drizzle-orm";
 // Model files, not barrels: the sharing barrel imports this package's.
 import { documentAttachmentModel } from "../document-attachments/document-attachment.model";
+import { documentPublicationModel } from "../document-publications/document-publication.model";
 import { documentMemberModel } from "../document-sharing/document-member.model";
 import {
   DocumentVersionError,
@@ -1068,6 +1069,25 @@ class DocumentRepository implements Pick<
           isNotNull(documentModel.trashedAt),
         ),
       );
+  }
+
+  // Takes the web publications of these documents away (ADR-0029, decision
+  // 9) and answers the ids that had one. Run in the move to Trash's
+  // transaction, after the caller locked the documents, so a publish that
+  // began before has committed and one that comes after finds the Trash.
+  public async deletePublications(
+    ids: readonly string[],
+    executor: DatabaseExecutor,
+  ): Promise<string[]> {
+    if (ids.length === 0) return [];
+
+    const rows = await executor
+      .delete(documentPublicationModel)
+      .where(inArray(documentPublicationModel.documentId, [...ids]))
+      .returning({ documentId: documentPublicationModel.documentId });
+    const removed = new Set(rows.map(({ documentId }) => documentId));
+
+    return ids.filter((id) => removed.has(id));
   }
 
   // The storage keys of the attachments of these documents, read in the

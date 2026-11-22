@@ -2369,7 +2369,7 @@ describe("a document moved to Trash", () => {
       body: { ids: [documentId] },
     });
 
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(action === "trash" ? 200 : 204);
   };
 
   test("closes the owner's and the members' connections with 4410, the change made before is written, and restore opens it again", async () => {
@@ -2433,7 +2433,7 @@ describe("a document moved to Trash", () => {
         body: { ids: [documentId] },
       });
 
-      expect(trashed.status).toBe(204);
+      expect(trashed.status).toBe(200);
 
       const read = await request({
         method: "GET",

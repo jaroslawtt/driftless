@@ -54,6 +54,54 @@ documents, earlier history, and all history in Trash return 404. Only owners rea
 archived history; writes require unarchiving. Document purge cascades versions
 and reservations.
 
+Web publishing storage and API (ADR-0029, decisions 1-3, 9, 15 and 16; ticket
+web-publishing/02; `backend/src/packages/document-publications/`,
+`shared/src/packages/document-publications/`; migration `0024`). The backend
+side of the owner only: no guest route (`GET /published/…`), page, dialog or
+settings section yet (tickets 03-05). The switch `WEB_PUBLISHING_ENABLED`
+(`config.webPublishing.enabled`, Zod, `"true"` turns it on, default off,
+`backend/.env.example`) gates every route of the epic: off, `GET`, `PUT`, `DELETE
+/documents/:id/publication` and `GET /account/publications` answer 404 **before
+the session is read** (as the Google routes); the preload `bun-test.setup.ts`
+pins it to `"true"` whatever `backend/.env` says, and the test of the off case
+builds its own controllers. Table `document_publications` (`document_id` primary
+key with `ON DELETE CASCADE` from `documents`, so purge, the Trash purger and an
+account deletion remove it; `token` unique, `Token.generate()`, 43 base64url
+characters, stored as is; `title`; `content` jsonb, the snapshot; `content_hash`,
+SHA-256 of the canonical JSON; `published_at`, `updated_at`). The canonical JSON
+and its hash are one helper, `canonicalJson` / `hashCanonicalJson`
+(`backend/src/libs/helpers/canonical-json/`), shared with the history snapshots.
+Owner routes under `/documents/:id/publication`, behind `sessionPlugin`: `GET` →
+`{ publication: { token, publishedAt, updatedAt, isCurrent } | null }`
+(`isCurrent`: the stored hash equals the hash of the document now, as an open
+room holds it, else as stored); `PUT` (body empty or `{}`, at most 1 KiB: 413,
+else 422) creates the publication with a new token (201) or replaces the
+snapshot and keeps the token (200); `DELETE` → 204 also with no publication (a new
+`PUT` then makes a new token). The snapshot is `DocumentService.findLive` (changes
+a room accepted and has not written yet) or the stored content, validated and
+sanitized, the title `getDocumentTitle`; the `documents` row (`version`,
+`updated_at`), the history and `historySequence` do not change. Refusals follow
+ADR-0008: a malformed, missing or foreign id one 404, a member (editor or
+viewer) 403, a document in Trash 404 (archive is no obstacle); the order is the
+switch (404), 401, 413/422, 404, 403, Trash 404, 429 (30 `PUT` and `DELETE` a
+minute per user, `RateLimiter`, `Retry-After` 2). **Race with Trash**: `PUT` reads
+the document `FOR KEY SHARE` in the transaction that writes the publication (the
+room's ordinary write is not blocked), the move to Trash holds `FOR UPDATE`, so
+either the publish commits first and Trash then deletes the publication, or Trash
+commits first and the publish is 404; no publication of a document in Trash can
+stay. `DocumentService.trash` deletes the publications of the moved documents in
+the same transaction as `updateLifecycle` and `POST /documents/trash` answers
+200 `{ unpublishedIds }` (`documentTrashResponseValidationSchema`, the ids that
+had one, in request order; a repeat `[]`; works with the switch off); archive,
+unarchive, restore and purge stay 204, and restore does not bring a publication
+back. `GET /account/publications` → `{ items: [{ documentId, title, token,
+publishedAt, updatedAt }] }`, the caller's own documents (archived too), most
+recently refreshed first. The attachment sweeper's pass 1 counts the snapshot as a
+reference. The service writes no log line, so no token reaches a log. On the
+frontend `requestDocumentLifecycle` reads the Trash answer with that schema and
+`documentsTrashAction` answers `{ status: "success", unpublishedIds }` (a body it
+cannot read is `[]`: the move succeeded); the toasts are ticket 05.
+
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted
 by UTF-16 code units, array order preserved, and standard JSON scalar encoding.
@@ -1405,7 +1453,9 @@ the rest go on; `AttachmentSweepRule`: batch 100, interval 1 hour):
 
 1. rows **older than 7 days** that the current `documents.content` and the
    `content` of **every stored version** (`document_versions`, which also holds
-   what an unexpired restore reservation protects) do not name: in batches of
+   what an unexpired restore reservation protects) and the `content` of the
+   document's web publication snapshot (`document_publications`, ADR-0029,
+   decision 4) do not name: in batches of
    documents that have such a row (by id), and per document one transaction
    takes the upload's `attachments:<documentId>` advisory lock, reads the
    content and the versions without locking `documents`, deletes the rows and
@@ -3373,8 +3423,9 @@ to the archive on restore. Neither changes `updated_at` or `version`.
 only, behind `sessionPlugin`, body ≤ 4 KiB else 413 before it is read)
 take `{ ids }` (`documentBulkValidationSchema`, `z.strictObject`: 1 to
 `DocumentValidationRule.BULK_IDS_MAX` = 50 UUIDs, lowercased, none
-twice; else 422 `{ message: "Invalid document ids" }`) and answer 204.
-All or nothing, in one transaction: `findLifecycleForUpdate` reads the
+twice; else 422 `{ message: "Invalid document ids" }`) and answer 204,
+except `/trash`, which answers 200 `{ unpublishedIds }` (ADR-0029, decision 9;
+"Web publishing storage and API" above). All or nothing, in one transaction: `findLifecycleForUpdate` reads the
 ids the caller may read `FOR UPDATE OF documents` in id order, then
 `updateLifecycle` runs one UPDATE scoped by owner. Any id with no row
 (someone else's, missing, in Trash for a member) is 404 for the whole
@@ -3392,8 +3443,8 @@ by `documentService.setLifecycleListener` in the collaboration barrel),
 and answers only once those rooms are closed and written — a room already
 closing on its own or closed by a concurrent trash is awaited through
 the registry's `closing` map —, so the stored content is final when the
-204 comes; a listener that throws after the commit is logged and the
-answer stays 204. Archive changes no access: an
+204 comes (200 with `unpublishedIds`); a listener that throws after the
+commit is logged and the answer stays as it was. Archive changes no access: an
 archived document opens and is edited as before, by its members too,
 and only leaves the default (`all`) lists of the owner and the members.
 Delete forever (ticket

@@ -54,6 +54,7 @@ const parse = (environment: Environment): ConfigParseResult => {
               issuer: result.data.GOOGLE_ISSUER,
               redirectUri: `${result.data.FRONTEND_ORIGIN}${GoogleSignInRule.CALLBACK_PATH}`,
             },
+      webPublishing: { enabled: result.data.WEB_PUBLISHING_ENABLED },
       history: { restoreEnabled: result.data.HISTORY_RESTORE_ENABLED },
     },
   };

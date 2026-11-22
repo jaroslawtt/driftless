@@ -895,7 +895,7 @@ describe("avatars", () => {
             ids: [documentId],
           })
         ).status,
-      ).toBe(204);
+      ).toBe(200);
       expect(await avatarStatus(member, owner.id)).toBe(404);
     },
     TEST_TIMEOUT,

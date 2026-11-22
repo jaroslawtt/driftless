@@ -10,6 +10,7 @@ import {
 import { documentAttachmentController } from "~/packages/document-attachments/document-attachments";
 import { documentCommentController } from "~/packages/document-comments/document-comments";
 import { documentExportController } from "~/packages/document-export/document-export";
+import { documentPublicationController } from "~/packages/document-publications/document-publications";
 import {
   documentSharingController,
   shareLinkController,
@@ -37,6 +38,7 @@ const serverApp = new ServerApplication({
       documentExportController,
       documentController,
       documentSharingController,
+      documentPublicationController,
       collaborationTicketController,
       documentVersionController,
       documentCommentController,

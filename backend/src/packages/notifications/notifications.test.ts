@@ -486,7 +486,7 @@ describe("access is checked again at every read", () => {
       body: { ids: [documentId] },
     });
 
-    expect(trash.status).toBe(204);
+    expect(trash.status).toBe(200);
 
     for (const user of [owner, member]) {
       expect((await list(user)).items).toEqual([]);

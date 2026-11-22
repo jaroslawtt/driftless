@@ -11,6 +11,7 @@ import {
   type DocumentResponseDto,
   type DocumentSpaceDto,
   type DocumentSummaryDto,
+  type DocumentTrashResponseDto,
   documentContentValidationSchema,
   getDefaultDocumentListSort,
   getDocumentExcerpt,
@@ -62,6 +63,7 @@ type Constructor = {
     | "countOwned"
     | "create"
     | "createForDraft"
+    | "deletePublications"
     | "deleteTrashed"
     | "findAttachmentStorageKeys"
     | "findAccessible"
@@ -321,8 +323,13 @@ class DocumentService {
   // not only those this request moved: a repeat that raced another trash
   // of the same document, or met a room closing on its own, still waits
   // for that room's write.
-  public async trash(change: LifecycleChange): Promise<void> {
-    await this.changeLifecycle("trash", change);
+  // The publications of the moved documents are deleted in the same
+  // transaction (ADR-0029, decision 9); the ids that had one are answered,
+  // so the page can say so. A repeat answers none.
+  public async trash(
+    change: LifecycleChange,
+  ): Promise<DocumentTrashResponseDto> {
+    const unpublishedIds = await this.changeLifecycle("trash", change);
 
     try {
       await this.lifecycleListener.onDocumentsTrashed(change.ids);
@@ -334,6 +341,8 @@ class DocumentService {
         toSafeLogEntry(error),
       );
     }
+
+    return { unpublishedIds };
   }
 
   public async restore(change: LifecycleChange): Promise<void> {
@@ -686,12 +695,13 @@ class DocumentService {
   // with DocumentNotFoundError, then any document the caller does not own
   // with DocumentForbiddenError, then, for archive and unarchive, any
   // document in Trash with DocumentInTrashError; nothing is written then.
-  // A repeat changes no row.
+  // A repeat changes no row. A trash also deletes the documents' publications
+  // and answers their ids; the other actions answer none.
   private async changeLifecycle(
     action: DocumentLifecycleAction,
     { ids, userId }: LifecycleChange,
-  ): Promise<void> {
-    await this.database.transaction(async (executor) => {
+  ): Promise<string[]> {
+    return await this.database.transaction(async (executor) => {
       const found = await this.lockOwned({ ids, userId }, executor);
       const isTrashRefused = action === "archive" || action === "unarchive";
 
@@ -703,6 +713,10 @@ class DocumentService {
         { action, ids, ownerId: userId },
         executor,
       );
+
+      return action === "trash"
+        ? await this.documentRepository.deletePublications(ids, executor)
+        : [];
     });
   }
 

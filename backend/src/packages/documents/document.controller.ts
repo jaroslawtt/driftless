@@ -1,6 +1,7 @@
 import {
   documentBulkValidationSchema,
   DocumentErrorMessage,
+  type DocumentTrashResponseDto,
   type DocumentListResponseDto,
   type DocumentResponseDto,
   documentCreateValidationSchema,
@@ -40,7 +41,8 @@ type Constructor = {
 // A larger body is refused before it is read (ADR-0011, decision 5).
 const BULK_BODY_MAX_BYTES = 4096;
 
-// Each lifecycle route and the service method behind it.
+// Each lifecycle route and the service method behind it. All answer 204
+// but trash, which answers 200 `{ unpublishedIds }`.
 const LIFECYCLE_ROUTES = [
   [DocumentsApiPath.ARCHIVE, "archive"],
   [DocumentsApiPath.UNARCHIVE, "unarchive"],
@@ -201,10 +203,24 @@ class DocumentController {
           );
         }
 
-        await documentService[method]({
+        const change = {
           ids: result.data.ids,
           userId: context.get("user").id,
-        }).catch((error: unknown) => {
+        };
+
+        // Trash answers which publications it took away (ADR-0029,
+        // decision 9); the others stay 204.
+        if (method === "trash") {
+          const trashed = await documentService
+            .trash(change)
+            .catch((error: unknown) => {
+              throw toHttpError(error);
+            });
+
+          return context.json(trashed satisfies DocumentTrashResponseDto);
+        }
+
+        await documentService[method](change).catch((error: unknown) => {
           throw toHttpError(error);
         });
 

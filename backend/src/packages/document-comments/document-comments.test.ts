@@ -205,7 +205,7 @@ const lifecycle = async (
     body: { ids: [documentId] },
   });
 
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(action === "trash" ? 200 : 204);
 };
 
 type Setup = {

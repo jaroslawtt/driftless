@@ -598,7 +598,7 @@ describe("export of one document", () => {
       const made = await createDocument(owner);
 
       await shareDocument(owner, made.id, member, "viewer");
-      await post(owner, "/documents/trash", { ids: [made.id] });
+      await post(owner, "/documents/trash", { ids: [made.id] }, 200);
 
       expect((await get(member, singleUrl(made.id, "markdown"))).status).toBe(
         404,
@@ -761,7 +761,7 @@ describe("export of a set", () => {
 
       await shareDocument(other, foreign.id, owner, "editor");
       await post(owner, "/documents/archive", { ids: [archived.id] });
-      await post(owner, "/documents/trash", { ids: [trashed.id] });
+      await post(owner, "/documents/trash", { ids: [trashed.id] }, 200);
       await post(owner, "/documents/move", {
         ids: [inSpace.id],
         spaceId: space.id,
@@ -837,7 +837,7 @@ describe("export of a set", () => {
       const made = await createDocument(owner);
       const trashed = await createDocument(owner);
 
-      await post(owner, "/documents/trash", { ids: [trashed.id] });
+      await post(owner, "/documents/trash", { ids: [trashed.id] }, 200);
 
       for (let count = 0; count < ExportLimit.SET_PER_HOUR + 5; count++) {
         expect(

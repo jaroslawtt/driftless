@@ -2601,8 +2601,11 @@ describe("archive and Trash", () => {
     ids: string[],
   ): Promise<void> => {
     const response = await bulk(user, action, { ids });
-    expect(response.status).toBe(204);
-    expect(await response.text()).toBe("");
+    // Trash names the publications it took away (ADR-0029, decision 9).
+    expect(response.status).toBe(action === "trash" ? 200 : 204);
+    expect(await response.text()).toBe(
+      action === "trash" ? JSON.stringify({ unpublishedIds: [] }) : "",
+    );
   };
 
   const list = async (
@@ -3127,7 +3130,7 @@ describe("archive and Trash", () => {
 
     release();
     await holder;
-    expect((await trashed).status).toBe(204);
+    expect((await trashed).status).toBe(200);
   });
 
   test("trash and archive of the same documents at once, ids in either order: no deadlock, and the end state matches the answers", async () => {
@@ -3140,7 +3143,7 @@ describe("archive and Trash", () => {
       bulk(owner, "archive", { ids: [b, a] }),
     ]);
 
-    expect(trashed.status).toBe(204);
+    expect(trashed.status).toBe(200);
     expect([204, 409]).toContain(archived.status);
 
     for (const id of [a, b]) {
@@ -3172,7 +3175,7 @@ describe("archive and Trash", () => {
     try {
       expect(
         await service.trash({ ids: [document.id], userId: owner.id }),
-      ).toBeUndefined();
+      ).toEqual({ unpublishedIds: [] });
       expect(logged).toHaveBeenCalledTimes(1);
     } finally {
       logged.mockRestore();

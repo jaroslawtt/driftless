@@ -1,5 +1,6 @@
 import {
   AccountApiPath,
+  type AccountPublicationsResponseDto,
   type AccountAvatarResponseDto,
   type AccountDeletionSummaryResponseDto,
   AccountErrorCode,
@@ -45,6 +46,7 @@ import {
 } from "~/libs/packages/oidc-client/oidc-client";
 import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
 import { type SessionEnv, type SessionPlugin } from "~/libs/plugins/plugins";
+import { type DocumentPublicationService } from "~/packages/document-publications/document-publications";
 import {
   AlreadyLinkedError,
   GoogleSignInMessage,
@@ -84,6 +86,10 @@ type Constructor = {
   // Google is on only with a client id and secret (ADR-0026, decision 10).
   // Off: the /google routes answer 404, before the session is read.
   isGoogleEnabled?: boolean;
+  // The caller's published pages (ADR-0029, decision 16): served only with
+  // web publishing on (decision 15), else 404 before the session is read.
+  isWebPublishingEnabled?: boolean;
+  publications?: Pick<DocumentPublicationService, "listOwned">;
   sessionPlugin: SessionPlugin;
 };
 
@@ -262,6 +268,8 @@ class AccountController {
   public constructor({
     accountService,
     isGoogleEnabled = false,
+    isWebPublishingEnabled = false,
+    publications,
     sessionPlugin,
   }: Constructor) {
     // Past 4 KiB, 413 before the body is read.
@@ -404,6 +412,27 @@ class AccountController {
         return context.body(null, HttpCode.NO_CONTENT);
       },
     );
+
+    if (isWebPublishingEnabled && publications !== undefined) {
+      this.routes.get(
+        AccountApiPath.PUBLICATIONS,
+        sessionPlugin,
+        async (context) => {
+          return context.json(
+            (await publications.listOwned(
+              context.get("user").id,
+            )) satisfies AccountPublicationsResponseDto,
+          );
+        },
+      );
+    } else {
+      this.routes.get(AccountApiPath.PUBLICATIONS, () => {
+        throw new HttpError({
+          message: "Not found",
+          status: HttpCode.NOT_FOUND,
+        });
+      });
+    }
 
     // The state of the account's Google identity, then the pending link, the
     // link and the disconnect (ADR-0026, decisions 5-8). 404 while Google is

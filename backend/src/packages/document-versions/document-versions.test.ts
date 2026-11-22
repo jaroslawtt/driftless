@@ -116,7 +116,7 @@ const lifecycle = async (actor: Actor, id: string, action: string) => {
     method: "POST",
     body: { ids: [id] },
   });
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(action === "trash" ? 200 : 204);
 };
 const join = async ({
   member,
