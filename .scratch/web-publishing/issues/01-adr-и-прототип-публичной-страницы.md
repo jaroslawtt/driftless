@@ -1,7 +1,8 @@
 # 01 — ADR-0029 и прототип публичной страницы: что открыто, лимиты, Корзина, рендер на 955 KB
 
 Type: task
-Status: open
+Status: done 2026-11-22T00:16Z
+PR: #278
 Blocked by: —
 Source: ../spec.md (решения 1–16; «Риски», «Тикеты и порядок»); docs/product/critic/web-publishing-2026-11-22.md (замечания 1 и 2, «что не может знать»); ADR-0029
 
@@ -85,25 +86,33 @@ Chromium; цифры — в ADR и в «Результате».
 - [ ] `docs/adr/0029-web-publishing.md` записан, ссылается на спеку и отзыв критика и
       покрывает решения 1–16 (у каждого причина и отвергнутая альтернатива); проверка —
       ревью PR по списку решений спеки.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR — итог прототипа: путь рендера (серверный или клиентский) с причиной, JS первой
       загрузки `/p/<token>` в байтах из `route-bundle-stats.json`, время до HTML и до
       отрисовки (медиана и p95) на 3 KB и 955 KB, размер HTML; те же цифры в «Результате».
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR — замер чтения снимка (медиана, p95 на 3 KB и 955 KB) и числа лимитов:
       отказывает только корзина адреса клиента (429 с `Retry-After`); корзины токена и процесса
       пишут одно предупреждение за окно и не отказывают; порядок отказов 404 формы токена без
       запроса к базе → 429 адреса → единый 404 `{ message: "Page not found" }`.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR дословно: «Moved to Trash and unpublished», «N documents moved to Trash, M
       unpublished», тексты без снятой публикации неизменны, Undo публикацию не возвращает;
       `POST /documents/trash` отвечает 200 `{ unpublishedIds }`, archive, unarchive, restore,
       purge — 204.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] В ADR: ни id документа и владельца, ни email, ни имени, ни текста комментария в
       публичных ответах, HTML и логах; токен не пишется в логи; `X-Robots-Tag: noindex,
     nofollow, noarchive` и `metadata.robots`; `Cache-Control: no-store` страницы и JSON;
       `WEB_PUBLISHING_ENABLED` по умолчанию `false` до тикета 05.
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] ADR-0008, ADR-0011 и ADR-0022 содержат «Уточнение» со ссылкой на ADR-0029
       (`grep -l "0029" docs/adr/0008-*.md docs/adr/0011-*.md docs/adr/0022-*.md` — три файла).
+  - evidence: test-run pass · `grep -l 0029 docs/adr/0008-*.md docs/adr/0011-*.md docs/adr/0022-*.md` exit 0 · mac - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] Номера ADR 0029 и миграции 0024 зарезервированы до записи (строка в «Результате»).
+  - evidence: commit pass · docs(web-publishing): ADR-0029, clarifications of ADR-0008/0011/0022, prototype figures (web-publishing/01) · - - · 5b1d56d5c22f95692254a5287a101f881a15f795
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · 55833127da57ca6bf7365128361e7c043f70d444
 
 ## Проверка
 
@@ -117,3 +126,29 @@ Chromium; цифры — в ADR и в «Результате».
 - Ответ владельцу о жалобах на контент и правке `/terms` (вопрос спеки, работу не блокирует).
 
 ## Результат
+
+Номера: ADR **0029** занят (`docs/adr/0029-web-publishing.md`, PR #278); миграция **0024** зарезервирована за тикетом 02 (`document_publications`), тикет 01 её не создавал.
+
+ADR-0029 записан: решения 1–16 спеки, у каждого причина и отвергнутый путь; уточнения «Уточнение 2026-11-22» в ADR-0008, ADR-0011, ADR-0022.
+
+**Прототип (временная ветка, в PR не входит).** `/p/[token]` серверным компонентом через `StaticDocumentContent` и `getDocumentExtensions`:
+
+- как есть **не собирается**: `TypeError: cV.Extension.create is not a function` — 14 расширений и 2 helper-а берут `Extension`/`Node`/`Mark`/`mergeAttributes`/`InputRule` из клиентского модуля `@tiptap/react`;
+- замена `@tiptap/react` на `@tiptap/core` в этих 16 файлах (только значения) и `@tiptap/core` 3.31.3 прямой зависимостью — сборка exit 0, страница отдаёт 200 с текстом, кодом и картинкой. **Выбран серверный компонент**, запасной путь — клиентский, как печать.
+
+Замер (Chromium 1217, новый контекст на загрузку, 1 прогрев и 10 замеров, без троттлинга; медиана / p95, мс; порты 3120, так как 3100 и 3101 держали чужие процессы):
+
+| Страница                      | JS первой загрузки (байт) | JS gzip (байт) | HTML (байт / gzip)  | до HTML   | до отрисовки | `load`    |
+| ----------------------------- | ------------------------- | -------------- | ------------------- | --------- | ------------ | --------- |
+| серверная, 5 KB               | 1 900 017                 | 543 975        | 25 726 / 5 131      | 9 / 12    | 32 / 32      | 115 / 124 |
+| серверная, 955 KB             | 1 900 017                 | 543 975        | 1 623 633 / 105 673 | 95 / 106  | 136 / 152    | 239 / 253 |
+| клиентская, 5 KB (как печать) | 2 166 533                 | 633 471        | 25 902 / 4 830      | 9 / 16    | 32 / 36      | 137 / 145 |
+| клиентская, 955 KB            | 2 166 533                 | 633 471        | 1 650 542 / 48 858  | 54 / 130  | 132 / 212    | 221 / 334 |
+
+(5 KB вместо 3 KB: 38 блоков, 4 918 байт JSON; `/sign-in` для сравнения 1 565 001 байт.)
+
+Чтение снимка (`driftless_test`, throwaway-таблица на 20 000 строк, удалена; медиана / p95, мс): 5 KB — `SELECT` и разбор 0,34 / 0,43, сериализация 0,01 / 0,01; 955 KB — 7,97 / 8,98 и 1,32 / 1,74, всего 9,32 / 10,28. Из них числа решения 8 (60 и 300 в минуту на адрес отказывают; 600 на токен и 3000 на процесс предупреждают; 30 в минуту на владельца).
+
+Пункт 6 (429): серверный компонент Next 16 **не может** ответить 429 (только `notFound()`); `rewrite` в `proxy.ts` со `status: 429` вернул 200. Выбрано: backend отвечает 429, страница рисует «Too many requests…» со статусом 200, `no-store`, `X-Robots-Tag`.
+
+Проверки: `pnpm lint`, `pnpm typecheck`, `pnpm test` и gate — см. отчёт PR.
