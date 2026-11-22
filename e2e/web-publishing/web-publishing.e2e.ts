@@ -1,0 +1,369 @@
+import { join } from "node:path";
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
+import {
+  COLLABORATION_FRAGMENT_NAME,
+  type DocumentContent,
+  documentContentToYXmlFragment,
+  documentContentValidationSchema,
+  encodeCollaborationState,
+  sanitizeDocumentContent,
+} from "@shared/index";
+import * as Y from "yjs";
+
+// Ticket web-publishing/06: the web-publishing scenario (ADR-0029) with real
+// browser contexts: the owner, a guest in a clean context with no cookie, and
+// a second signed-in user, against a real backend (WEB_PUBLISHING_ENABLED, an
+// ATTACHMENTS_DIR of the run's own) and `next dev` with the service worker
+// switched on for the other pages. Servers, database and the directory come
+// from playwright.config.ts. The screenshots are light.
+//
+// Event order: the owner writes a document with a picture and a file ->
+// Share, "Publish to web", the confirmation, "Copy link" -> the guest opens
+// /p/<token> (headers, HTML without names, no service worker) -> a signed-in
+// stranger sees the same page -> the owner edits, "Update published version"
+// -> the guest reloads and sees the change -> Settings' "Published pages"
+// and "Unpublish" -> the guest sees the 404 page -> publish again, move to
+// Trash ("Moved to Trash and unpublished"), Restore: the link stays 404.
+
+const BACKEND = process.env["E2E_BACKEND_ORIGIN"] ?? "";
+const FRONTEND = process.env["E2E_FRONTEND_ORIGIN"] ?? "";
+const TAG = process.env["E2E_RUN_TAG"] ?? "";
+const SCREENSHOTS = join(import.meta.dirname, "results/screenshots");
+
+// A real 1x1 PNG, so the browser can decode and draw it.
+const PIXEL = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+type User = { email: string; fullName: string; id: string; token: string };
+
+const api = async (
+  method: string,
+  path: string,
+  token?: string,
+  body?: unknown,
+): Promise<Response> =>
+  await fetch(`${BACKEND}${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const signUp = async (fullName: string): Promise<User> => {
+  const email = `e2e-web-publishing-${TAG}-${crypto.randomUUID()}@example.com`;
+  const response = await api("POST", "/auth/sign-up", undefined, {
+    fullName,
+    email,
+    password: "lovelace1",
+    hasAcceptedTerms: true,
+  });
+  const body = (await response.json()) as {
+    session: { token: string };
+    user: { id: string };
+  };
+
+  return { email, fullName, id: body.user.id, token: body.session.token };
+};
+
+const text = (value: string) => ({ type: "text", text: value });
+
+const plan = (): DocumentContent =>
+  sanitizeDocumentContent(
+    documentContentValidationSchema.parse({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 1 },
+          content: [text("Weekly web plan")],
+        },
+        { type: "paragraph", content: [text("alpha beta gamma delta")] },
+        { type: "paragraph" },
+      ],
+    }),
+  );
+
+const createDocument = async (owner: User): Promise<string> => {
+  const doc = new Y.Doc();
+
+  documentContentToYXmlFragment(
+    plan(),
+    doc.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+  );
+
+  const response = await api("POST", "/documents", owner.token, {
+    state: encodeCollaborationState(Y.encodeStateAsUpdate(doc)),
+  });
+
+  return ((await response.json()) as { id: string }).id;
+};
+
+const openContext = async (
+  browser: Browser,
+  user: User,
+): Promise<{ context: BrowserContext; page: Page }> => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+  });
+
+  await context.addCookies([
+    { name: "session", value: user.token, url: FRONTEND },
+  ]);
+
+  return { context, page: await context.newPage() };
+};
+
+const editorOf = (page: Page) => page.locator(".ProseMirror").first();
+
+const shot = async (page: Page, name: string): Promise<void> => {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(SCREENSHOTS, `${name}.png`) });
+};
+
+// Puts the caret on a new empty line at the end of the document.
+const newLineAtEnd = async (page: Page): Promise<void> => {
+  await editorOf(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
+};
+
+// A file dropped on the text, as a browser delivers it.
+const dropFile = async (
+  page: Page,
+  file: { mimeType: string; name: string; text: string },
+): Promise<void> => {
+  const dataTransfer = await page.evaluateHandle(
+    ({ mimeType, name, text: content }) => {
+      const transfer = new DataTransfer();
+
+      transfer.items.add(new File([content], name, { type: mimeType }));
+
+      return transfer;
+    },
+    file,
+  );
+
+  // Over the last paragraph, where ProseMirror finds a position.
+  const box = await editorOf(page).locator("p").last().boundingBox();
+
+  await editorOf(page).dispatchEvent("drop", {
+    dataTransfer,
+    clientX: (box?.x ?? 0) + 20,
+    clientY: (box?.y ?? 0) + (box?.height ?? 0) / 2,
+  });
+};
+
+const openShare = async (page: Page) => {
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: /share/i });
+
+  await expect(dialog.getByLabel("Publish to web")).toBeVisible();
+
+  return dialog;
+};
+
+const publicLink = async (page: Page): Promise<string> =>
+  await page.getByLabel("Public link").inputValue();
+
+test("the owner publishes a page with a picture and a file; a guest and a signed-in stranger read it; update, unpublish, Trash", async ({
+  browser,
+}) => {
+  const owner = await signUp("Ada Owner");
+  const stranger = await signUp("Sam Stranger");
+  const documentId = await createDocument(owner);
+  const ownerSide = await openContext(browser, owner);
+  const ownerPage = ownerSide.page;
+
+  await ownerPage.goto(`${FRONTEND}/documents/${documentId}`);
+  await expect(editorOf(ownerPage)).toContainText("alpha beta gamma delta");
+
+  // A picture from the "/" menu and a text file dropped on the text.
+  await newLineAtEnd(ownerPage);
+  await ownerPage.keyboard.type("/image");
+
+  const chooserPromise = ownerPage.waitForEvent("filechooser");
+
+  await ownerPage.getByRole("option", { name: /^Image/ }).click();
+  await (
+    await chooserPromise
+  ).setFiles({ name: "chart.png", mimeType: "image/png", buffer: PIXEL });
+  await expect(editorOf(ownerPage).locator("img")).toBeVisible();
+  await dropFile(ownerPage, {
+    mimeType: "text/plain",
+    name: "notes.txt",
+    text: "some notes",
+  });
+  await expect(editorOf(ownerPage)).toContainText("notes.txt");
+
+  // Share: "Publish to web", the confirmation, then the link.
+  let dialog = await openShare(ownerPage);
+
+  await dialog.getByLabel("Publish to web").click();
+
+  const confirm = ownerPage.getByRole("alertdialog", {
+    name: "Publish to web?",
+  });
+
+  await expect(confirm).toBeVisible();
+  await shot(ownerPage, "01-publish-confirmation");
+  await confirm.getByRole("button", { name: "Publish" }).click();
+  await expect(dialog.getByLabel("Public link")).toBeVisible();
+  await dialog.getByRole("button", { name: "Copy public link" }).click();
+  await shot(ownerPage, "02-published");
+
+  const link = await publicLink(ownerPage);
+  const token = link.split("/p/")[1] ?? "";
+
+  expect(token).toHaveLength(43);
+
+  // The guest: a clean context, no cookie.
+  const guestContext = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+  });
+  const guestPage = await guestContext.newPage();
+  const response = await guestPage.goto(`${FRONTEND}/p/${token}`);
+
+  expect(response?.status()).toBe(200);
+
+  const headers = response?.headers() ?? {};
+
+  expect(headers["x-robots-tag"]).toContain("noindex");
+  expect(headers["cache-control"]).toContain("no-store");
+  expect(headers["referrer-policy"]).toBe("no-referrer");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  await expect(
+    guestPage.getByRole("heading", { name: "Weekly web plan" }),
+  ).toBeVisible();
+  await expect(guestPage.getByText("alpha beta gamma delta")).toBeVisible();
+  await expect
+    .poll(async () =>
+      guestPage
+        .locator("img")
+        .first()
+        .evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await expect(guestPage.getByText("notes.txt")).toBeVisible();
+  expect(await guestPage.getByRole("link", { name: /download/i }).count()).toBe(
+    0,
+  );
+
+  const html = await guestPage.content();
+
+  for (const secret of [documentId, owner.email, owner.fullName, owner.id]) {
+    expect(html).not.toContain(secret);
+  }
+
+  expect(
+    await guestPage.evaluate(
+      async () => (await navigator.serviceWorker.getRegistrations()).length,
+    ),
+  ).toBe(0);
+  await shot(guestPage, "03-guest-page");
+
+  // A signed-in stranger sees the same page.
+  const strangerSide = await openContext(browser, stranger);
+
+  await strangerSide.page.goto(`${FRONTEND}/p/${token}`);
+  await expect(
+    strangerSide.page.getByRole("heading", { name: "Weekly web plan" }),
+  ).toBeVisible();
+  await expect(
+    strangerSide.page.getByText("alpha beta gamma delta"),
+  ).toBeVisible();
+
+  // The owner edits; the dialog offers an update.
+  await editorOf(ownerPage).click();
+  await ownerPage.keyboard.press("ControlOrMeta+End");
+  await ownerPage.keyboard.type(" and an addition epsilon");
+  await ownerPage.waitForTimeout(800);
+  await ownerPage.keyboard.press("Escape");
+  dialog = await openShare(ownerPage);
+  await expect(
+    dialog.getByText("The document has changed since it was published"),
+  ).toBeVisible();
+  await shot(ownerPage, "04-changed");
+  await dialog
+    .getByRole("button", { name: "Update published version" })
+    .click();
+  await expect(
+    dialog.getByText("The document has changed since it was published"),
+  ).toBeHidden();
+  await guestPage.reload();
+  await expect(guestPage.getByText("epsilon")).toBeVisible();
+
+  // Settings: "Published pages" and Unpublish.
+  await ownerPage.goto(`${FRONTEND}/settings`);
+  await expect(
+    ownerPage.getByRole("heading", { name: "Published pages" }),
+  ).toBeVisible();
+  await ownerPage
+    .getByRole("button", { name: "Unpublish Weekly web plan" })
+    .click();
+
+  const unpublish = ownerPage.getByRole("alertdialog");
+
+  await expect(unpublish).toBeVisible();
+  await shot(ownerPage, "05-unpublish-confirmation");
+  await unpublish
+    .getByRole("button", { name: "Unpublish", exact: true })
+    .click();
+  await expect(
+    ownerPage.getByRole("button", { name: "Unpublish Weekly web plan" }),
+  ).toBeHidden();
+  await guestPage.reload();
+  await expect(
+    guestPage.getByRole("heading", { name: "This page isn\u2019t available" }),
+  ).toBeVisible();
+  await shot(guestPage, "06-unpublished");
+
+  // Publish again, move to Trash from the editor's menu, Restore.
+  await ownerPage.goto(`${FRONTEND}/documents/${documentId}`);
+  dialog = await openShare(ownerPage);
+  await dialog.getByLabel("Publish to web").click();
+  await ownerPage
+    .getByRole("alertdialog", { name: "Publish to web?" })
+    .getByRole("button", { name: "Publish" })
+    .click();
+  await expect(dialog.getByLabel("Public link")).toBeVisible();
+
+  const second = (await publicLink(ownerPage)).split("/p/")[1] ?? "";
+
+  expect(second).not.toBe(token);
+  await guestPage.goto(`${FRONTEND}/p/${second}`);
+  await expect(guestPage.getByText("epsilon")).toBeVisible();
+  await ownerPage.keyboard.press("Escape");
+  await ownerPage.getByRole("button", { name: "More options" }).click();
+  await ownerPage.getByRole("menuitem", { name: "Move to Trash" }).click();
+  await expect(
+    ownerPage.getByText("Moved to Trash and unpublished"),
+  ).toBeVisible();
+  await shot(ownerPage, "07-trashed");
+  await guestPage.reload();
+  await expect(
+    guestPage.getByRole("heading", { name: "This page isn\u2019t available" }),
+  ).toBeVisible();
+
+  expect(
+    (
+      await api("POST", "/documents/restore", owner.token, {
+        ids: [documentId],
+      })
+    ).status,
+  ).toBe(204);
+  await guestPage.reload();
+  await expect(
+    guestPage.getByRole("heading", { name: "This page isn\u2019t available" }),
+  ).toBeVisible();
+});

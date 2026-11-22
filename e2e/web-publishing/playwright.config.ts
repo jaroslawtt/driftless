@@ -89,7 +89,7 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: `pnpm exec next dev -p ${String(FRONTEND_PORT)} -H 127.0.0.1`,
+      command: `pnpm run sw:generate && pnpm exec next dev -p ${String(FRONTEND_PORT)} -H 127.0.0.1`,
       cwd: FRONTEND,
       env: {
         API_BASE_URL: BACKEND_ORIGIN,

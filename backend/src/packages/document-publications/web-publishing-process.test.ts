@@ -270,9 +270,7 @@ const createDocument = async (owner: User): Promise<Page> => {
 
   expect(response.status).toBe(201);
 
-  const { id } = documentResponseValidationSchema.parse(
-    await response.json(),
-  );
+  const { id } = documentResponseValidationSchema.parse(await response.json());
 
   secrets.add(id);
 
@@ -789,15 +787,17 @@ describe("a guest reads a published page", () => {
       await waitFor(() => liveContains(page, added));
 
       expect((await readPublication(page))?.isCurrent).toBe(false);
-      expect(JSON.stringify((await readPage(publication.token)).content)).not
-        .toContain(added);
+      expect(
+        JSON.stringify((await readPage(publication.token)).content),
+      ).not.toContain(added);
 
       const updated = await publish(page, 200);
 
       expect(updated.token).toBe(publication.token);
       expect((await readPublication(page))?.isCurrent).toBe(true);
-      expect(JSON.stringify((await readPage(publication.token)).content))
-        .toContain(added);
+      expect(
+        JSON.stringify((await readPage(publication.token)).content),
+      ).toContain(added);
     },
     TEST_TIMEOUT,
   );
@@ -837,15 +837,19 @@ describe("a guest reads a published page", () => {
       const publication = await publish(page);
 
       expect(
-        (await call("POST", "/documents/archive", owner.token, {
-          ids: [page.documentId],
-        })).status,
+        (
+          await call("POST", "/documents/archive", owner.token, {
+            ids: [page.documentId],
+          })
+        ).status,
       ).toBe(204);
       expect((await getPage(publication.token)).status).toBe(200);
       expect(
-        (await call("POST", "/documents/unarchive", owner.token, {
-          ids: [page.documentId],
-        })).status,
+        (
+          await call("POST", "/documents/unarchive", owner.token, {
+            ids: [page.documentId],
+          })
+        ).status,
       ).toBe(204);
 
       const moved = await trash(owner, [page.documentId]);
@@ -857,9 +861,11 @@ describe("a guest reads a published page", () => {
         unpublishedIds: [],
       });
       expect(
-        (await call("POST", "/documents/restore", owner.token, {
-          ids: [page.documentId],
-        })).status,
+        (
+          await call("POST", "/documents/restore", owner.token, {
+            ids: [page.documentId],
+          })
+        ).status,
       ).toBe(204);
       await expectNotFound(await getPage(publication.token));
       expect(await readPublication(page)).toBeNull();
@@ -906,9 +912,11 @@ describe("a guest reads a published page", () => {
       // Trash delete.
       expect((await trash(owner, [purged.documentId])).status).toBe(200);
       expect(
-        (await call("POST", "/documents/purge", owner.token, {
-          ids: [purged.documentId],
-        })).status,
+        (
+          await call("POST", "/documents/purge", owner.token, {
+            ids: [purged.documentId],
+          })
+        ).status,
       ).toBe(204);
       await expectNotFound(await getPage(purgedPublication.token));
       expect(
