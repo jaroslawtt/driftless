@@ -142,6 +142,29 @@ const notFound = (): Response =>
 - Requirement: [Срез работ, пункт 5](../issues/03-гостевые-маршруты-backend.md#суть)
 - Risks and test gaps: Response time can still differ between a token that exists and one that does not; not measured.
 
+## 6. What review found and what remains
+
+> VERIFIED
+> Consider: the second defence `trashed_at is null` in `findLiveByToken` (document-publication.repository.ts) has no test of its own — a mutant replacing it with `true` keeps published.test.ts green, because the test reaches Trash only through the API, which deletes the publication in the same transaction; a test should insert a publication for a trashed document directly. Debt for ticket 06.
+> Noted: the `kind = image` and byte-detected image type checks of the picture route are each untested alone (the only non-picture fixture, an SVG, fails both); the `documentId` scoping of `findAttachment` is masked by the snapshot check (defence in depth).
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 186526
+> Could not verify: timing difference between a live and an unknown token; no seeded comment text was searched for in the answers; no separate-process test.
+
+Code: `backend/src/packages/document-publications/document-publication.repository.ts:82-88` · key lines: 85
+
+```ts
+      .where(
+        and(
+          eq(documentPublicationModel.token, token),
+          isNull(documentModel.trashedAt),
+        ),
+      )
+      .limit(1);
+```
+
+What remains: the `trashed_at is null` check is held only by Trash deleting the publication in the same transaction; ticket 06 should add a direct test, and the comment-text and timing checks.
+
 ## Check yourself
 
 1. Why does an empty token bucket not answer 429, while an empty address bucket does?
