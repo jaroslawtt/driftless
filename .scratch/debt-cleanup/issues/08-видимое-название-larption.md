@@ -1,0 +1,90 @@
+# 08 — Видимое название продукта: Larption вместо «Syncpad» и «Driftless»
+
+Type: task
+Status: open
+Blocked by: 07
+Source: ../spec.md («Тикеты и порядок», строка 08; «Что нужно от владельца»); решение владельца 2026-11-23 — название **Larption**
+
+## Суть
+
+Продукт называет себя двумя именами. Интерфейс пишет «Syncpad» (заголовки страниц вроде
+«Archive · Syncpad», манифест PWA, боковая панель, страницы входа, публичная и печатная
+страница), а письма, отправитель по умолчанию и имена архивов выгрузки — «Driftless». Владелец
+выбрал одно имя: **Larption**. Тикет меняет только то, что видит человек, и берёт имя из одной
+константы, чтобы следующее переименование было одной правкой.
+
+## Срез работ
+
+1. Константа `PRODUCT_NAME = "Larption"` в `shared` (рядом с другими общими константами, по
+   `.claude/architecture.md`), экспорт через `@shared/index`.
+2. Frontend: каждое видимое «Syncpad» — из константы: `metadata.title` и шаблоны заголовков
+   (`app/layout.tsx`, страницы `app/**/page.tsx`), `app/manifest.ts` (`name`, `short_name`),
+   боковая панель (`app-sidebar.tsx`), страницы входа (`auth-layout.tsx`, `sign-up-aside.tsx`),
+   редактор, публичная страница `/p/[token]`, страница печати, экран Documents.
+3. Frontend: видимое «Driftless» в текстах (например `sign-in-status.constant.ts:38`, «a different
+   Driftless account») — из константы.
+4. Backend: темы и тексты писем (`get-password-reset-mail.helper.ts`, `get-google-linked-mail.helper.ts`,
+   `get-google-unlinked-mail.helper.ts`, `get-account-deleted-mail.helper.ts`,
+   `get-email-changed-mail.helper.ts` и остальные `get-*-mail.helper.ts`) — из константы.
+5. Backend: `DEFAULT_MAIL_FROM` (`environment.validation-schema.ts:10`) — `Larption
+   <no-reply@larption.local>`; пример в `backend/.env.example` и сообщение об ошибке схемы
+   (`:101`) — тоже.
+6. Backend: имена архивов выгрузки (`document-export.service.ts`: `driftless-selection-<дата>.zip`,
+   `driftless-documents-<дата>.zip`) — `larption-selection-…`, `larption-documents-…`.
+7. Тесты, которые сравнивают эти тексты (unit, процессные, e2e `e2e/**`), — по новой константе или
+   новому тексту; `grep` после правки находит «Syncpad» нигде в `frontend/src`, `backend/src`,
+   `shared/src`, `e2e/`.
+8. `CLAUDE.md` (корень и файлы `docs/features/`, которые сделал тикет 07): упоминания видимого
+   имени «Syncpad» в описаниях экранов — Larption; заголовок и описание репозитория «Driftless»
+   как имя кода остаются.
+
+**Не меняется** (внутренние имена; их смена потеряла бы данные пользователей или сломала бы
+развёртывание): имена пакетов `@driftless/*`, базы `driftless` / `driftless_test`, cookie,
+IndexedDB `driftless-local-copies` и `driftless-offline`, ключ `localStorage` `driftless-theme`,
+канал `BroadcastChannel`, заголовки `X-Driftless-*`, `Symbol.for("driftless.*")`, папка
+репозитория.
+
+## Где в коде
+
+- `frontend/src/app/manifest.ts`, `frontend/src/app/layout.tsx`, `frontend/src/app/**/page.tsx`
+  (`grep -rl Syncpad frontend/src` на 2026-11-23 даёт около 20 файлов без тестов).
+- `frontend/src/libs/components/app-sidebar/app-sidebar.tsx`,
+  `frontend/src/_pages/(auth)/libs/components/auth-layout/auth-layout.tsx`,
+  `frontend/src/_pages/(auth)/libs/components/sign-up-aside/sign-up-aside.tsx`,
+  `frontend/src/_pages/(auth)/libs/constants/sign-in-status.constant.ts:38`.
+- `backend/src/packages/*/libs/helpers/get-*-mail.helper.ts`.
+- `backend/src/libs/packages/config/libs/validation-schemas/environment.validation-schema.ts:10`, `:101`.
+- `backend/src/packages/document-export/document-export.service.ts` (имена архивов).
+
+## Тесты
+
+- Unit-тест константы не нужен; тесты писем проверяют тему с `PRODUCT_NAME`.
+- Тест, который читает исходники `frontend/src`, `backend/src`, `shared/src` и падает на строке
+  `Syncpad` (по образцу `color-literals.test.ts`), чтобы старое имя не вернулось.
+- Существующие тесты заголовков страниц, манифеста, писем и выгрузки — на новое имя.
+
+## Критерии приёмки
+
+- [ ] `PRODUCT_NAME` в `shared` — единственное место, где написано «Larption» в коде (кроме тестов
+      и `DEFAULT_MAIL_FROM`, если строка шаблона требует литерала).
+- [ ] `grep -rn Syncpad frontend/src backend/src shared/src e2e` ничего не находит, и тест об этом
+      проходит.
+- [ ] Письма (сброс пароля, смена пароля, смена email, удаление аккаунта, Google, «Set a
+      password») говорят «Larption»; отправитель по умолчанию — `Larption <no-reply@larption.local>`.
+- [ ] Архивы выгрузки называются `larption-selection-<дата>.zip` и `larption-documents-<дата>.zip`.
+- [ ] Ключи IndexedDB, `localStorage`, cookie и заголовки не изменились (diff их не трогает).
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+
+## Проверка
+
+Открыть `/sign-in`, `/`, документ, `/settings`, публичную страницу и печать: заголовок вкладки и
+надписи — Larption. Письмо сброса пароля в Mailpit — тема и текст с Larption.
+
+## Вне тикета
+
+- Переименование внутренних имён (пакеты, база, хранилища браузера) — отдельный эпик с переносом
+  данных, если владелец решит.
+- Логотип и иконки PWA.
+- Описание продукта (строка TODO в `CLAUDE.md`) — текст владельца.
+
+## Результат
