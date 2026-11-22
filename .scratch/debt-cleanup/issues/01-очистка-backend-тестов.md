@@ -80,13 +80,17 @@ Backend-тесты всех worktree работают на одной базе `
 - [ ] Ни один backend-тест не удаляет пользователей мимо помощника:
       `grep -rln --include='*.test.ts' "delete(userModel)" backend/src` выдаёт только файл
       помощника и его тест.
+  - evidence: test-run pass · `grep -rln --include=*.test.ts "delete(userModel)" backend/src` prints nothing, exit 1 (no match) · mac - · 3037247a153a5077012af617e1adff668c42f728
 - [ ] Тест помощника проходит: повтор на `40P01`, без повтора на другом коде, ожидание
       `settled()` (`pnpm --filter @driftless/backend test src/libs/test-helpers` exit 0).
+  - evidence: test-run pass · `pnpm --filter @driftless/backend test src/libs/test-helpers` exit 0 · mac - · 3037247a153a5077012af617e1adff668c42f728
 - [ ] «migration 0005: cascades» ждёт `settled()` перед своими удалениями (тест в файле зелёный
       десять раз подряд: `for i in $(seq 10); do pnpm --filter @driftless/backend test
       src/packages/document-sharing/document-sharing.test.ts || break; done`).
+  - evidence: test-run pass · `document-sharing.test.ts` ten runs in a row, each exit 0 · mac - · 3037247a153a5077012af617e1adff668c42f728
 - [ ] `select setting from pg_settings where name = 'log_lock_waits'` в соединении с
       `driftless_test` после `bun test` отвечает `on`; `git diff main -- docker-compose.yml` пуст.
+  - evidence: test-run pass · `select setting from pg_settings where name = log_lock_waits` answers on, docker-compose.yml unchanged · mac - · 3037247a153a5077012af617e1adff668c42f728
 - [ ] Пять одновременных полных прогонов из двух worktree проходят, и
       `docker logs --since <начало> driftless-postgres-1 | grep -c "deadlock detected"` отвечает 0
       (команды, время и числа — в «Результате»).
