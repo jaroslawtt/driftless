@@ -3,6 +3,7 @@ import {
   type DocumentCalloutVariant,
   DocumentNodeType,
 } from "@shared/index";
+import { type Editor, mergeAttributes, Node } from "@tiptap/core";
 import {
   DOMParser,
   Fragment,
@@ -10,7 +11,6 @@ import {
   type ResolvedPos,
   type Schema,
 } from "@tiptap/pm/model";
-import { type Editor, mergeAttributes, Node } from "@tiptap/react";
 
 const CALLOUT_NODE_NAME = DocumentNodeType.CALLOUT;
 

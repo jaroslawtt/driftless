@@ -49,6 +49,19 @@ describe("proxy", () => {
     expect(getLocation(path, "session=token")).toBeNull();
   });
 
+  // ADR-0029, decisions 4 and 14: a published page and its picture bridge are
+  // open to everyone, a guest and a signed-in user alike: no redirect either
+  // way.
+  it("lets a guest and a signed-in user reach a published page and its pictures", () => {
+    const token = "A".repeat(43);
+    const picture = `/api/published/${token}/attachments/3f1c2b8e-8f3a-4d2e-9b7a-1c2d3e4f5a6b`;
+
+    for (const path of [`/p/${token}`, picture]) {
+      expect(getLocation(path)).toBeNull();
+      expect(getLocation(path, "session=token")).toBeNull();
+    }
+  });
+
   // ADR-0022, decision 2: the proxy clones a request body and cuts it at
   // 10 MB, so the attachment route handlers must stay outside the matcher.
   // Next anchors a matcher entry; so does this check.

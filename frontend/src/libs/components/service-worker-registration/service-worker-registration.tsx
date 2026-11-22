@@ -9,6 +9,18 @@ const SERVICE_WORKER_URL = "/sw.js";
 // the user is past them (ADR-0023, decision 8). It knows nothing of the user.
 const UNREGISTERED_PATHS = ["/sign-in", "/sign-up"];
 
+// A published page is for guests who never opened the app (ADR-0029,
+// decision 14): it registers no worker, and the worker ignores it.
+const PUBLISHED_PREFIX = "/p";
+
+const isUnregistered = (pathname: string): boolean => {
+  return (
+    UNREGISTERED_PATHS.includes(pathname) ||
+    pathname === PUBLISHED_PREFIX ||
+    pathname.startsWith(`${PUBLISHED_PREFIX}/`)
+  );
+};
+
 // A dev server's hot reload fights a worker, so outside production it is
 // registered only on request: NEXT_PUBLIC_SERVICE_WORKER=1 (and
 // `pnpm sw:generate` first, since public/sw.js is a build product).
@@ -21,7 +33,7 @@ const isEnabled = (): boolean => {
 
 const ServiceWorkerRegistration: FC = () => {
   const pathname = usePathname();
-  const isSkipped = UNREGISTERED_PATHS.includes(pathname);
+  const isSkipped = isUnregistered(pathname);
 
   useEffect(() => {
     if (isSkipped || !isEnabled() || !("serviceWorker" in navigator)) {

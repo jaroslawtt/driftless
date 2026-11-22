@@ -1,5 +1,5 @@
 import { DocumentNodeType } from "@shared/index";
-import { type Extensions, Extension, Mark } from "@tiptap/react";
+import { type Extensions, Extension, Mark } from "@tiptap/core";
 
 // The version preview's markup of a comparison (ADR-0027, decision 6). These
 // extensions are added only to the preview's list, never to

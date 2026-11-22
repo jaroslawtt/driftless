@@ -1,10 +1,10 @@
+import { Extension, isiOS, isMacOS } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import {
   type EditorState,
   TextSelection,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Extension, isiOS, isMacOS } from "@tiptap/react";
 import { isInDocumentTitle } from "../helpers/helpers";
 
 // The keys whose default (Tiptap's core keymap) starts with deleteSelection,

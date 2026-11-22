@@ -14,6 +14,7 @@ const IGNORED_PATH_PREFIXES = [
   "/auth",
   "/share",
   "/space-invite",
+  "/p",
   "/api",
 ] as const;
 

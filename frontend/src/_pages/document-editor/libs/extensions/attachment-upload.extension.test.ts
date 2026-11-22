@@ -53,7 +53,10 @@ const createEditor = (isEditable: boolean): Editor => {
   const editor = new Editor({
     element: document.createElement("div"),
     editable: isEditable,
-    extensions: getDocumentExtensions("", { isEditable, documentId: "d" }),
+    extensions: getDocumentExtensions("", {
+      isEditable,
+      attachmentSource: { kind: "document", documentId: "d" },
+    }),
     content: CONTENT,
   });
 

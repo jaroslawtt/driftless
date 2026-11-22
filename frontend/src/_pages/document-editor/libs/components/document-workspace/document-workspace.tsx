@@ -20,6 +20,7 @@ import {
 import {
   addTrailingParagraph,
   countWords,
+  getDocumentSource,
   getStartBlockType,
   isDocumentBlank,
 } from "../../helpers/helpers";
@@ -299,7 +300,7 @@ const DocumentWorkspace: FC<Properties> = ({
   const [extensions] = useState(() => {
     return getDocumentExtensions(editedLabel, {
       isEditable,
-      documentId,
+      attachmentSource: getDocumentSource(documentId),
       collaboration:
         collaboration === undefined
           ? null
@@ -401,7 +402,10 @@ const PendingDocumentWorkspace: FC<PendingProperties> = ({
   scrollAreaRef,
 }) => {
   const [extensions] = useState(() => {
-    return getDocumentExtensions(editedLabel, { isEditable, documentId });
+    return getDocumentExtensions(editedLabel, {
+      isEditable,
+      attachmentSource: getDocumentSource(documentId),
+    });
   });
   const { content: documentContent, initialSummary } = useStaticWorkspace(
     content,

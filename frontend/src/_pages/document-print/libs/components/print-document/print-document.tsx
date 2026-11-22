@@ -24,7 +24,10 @@ type Properties = {
 const PrintDocument: FC<Properties> = ({ content, documentId, title }) => {
   const articleReference = useRef<HTMLElement>(null);
   const extensions = useMemo(() => {
-    return getDocumentExtensions("", { documentId, isImageEager: true });
+    return getDocumentExtensions("", {
+      attachmentSource: { kind: "document", documentId },
+      isImageEager: true,
+    });
   }, [documentId]);
 
   useEffect(() => {

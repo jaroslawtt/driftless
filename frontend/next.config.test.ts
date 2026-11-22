@@ -11,4 +11,35 @@ describe("next.config headers", () => {
       headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
     });
   });
+
+  // ADR-0029, decisions 10 and 14: a published page and its pictures.
+  describe("published pages", () => {
+    const common = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+    ];
+
+    it("gives /p/* the guest headers and Cache-Control: no-store", async () => {
+      const rules = (await nextConfig.headers?.()) ?? [];
+
+      expect(rules).toContainEqual({
+        source: "/p/:path*",
+        headers: [
+          ...common,
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      });
+    });
+
+    it("gives /api/published/* the guest headers and leaves Cache-Control and the CSP to the bridge", async () => {
+      const rules = (await nextConfig.headers?.()) ?? [];
+
+      expect(rules).toContainEqual({
+        source: "/api/published/:path*",
+        headers: common,
+      });
+    });
+  });
 });

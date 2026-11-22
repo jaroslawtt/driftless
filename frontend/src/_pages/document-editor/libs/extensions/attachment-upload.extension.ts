@@ -1,3 +1,4 @@
+import { Extension } from "@tiptap/core";
 import { isChangeOrigin } from "@tiptap/extension-collaboration";
 import {
   type EditorState,
@@ -6,7 +7,6 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { Extension } from "@tiptap/react";
 import { type AttachmentUploadStorage } from "../helpers/get-attachment-upload-storage.helper";
 import { getChangeMap } from "../helpers/get-change-map.helper";
 

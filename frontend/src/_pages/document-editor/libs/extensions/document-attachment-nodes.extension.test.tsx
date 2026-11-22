@@ -48,7 +48,10 @@ const createEditor = (
 ): Editor => {
   const editor = new Editor({
     element: document.createElement("div"),
-    extensions: getDocumentExtensions("", { documentId }),
+    extensions: getDocumentExtensions("", {
+      attachmentSource:
+        documentId === null ? null : { kind: "document", documentId },
+    }),
     content,
   });
 
@@ -92,7 +95,7 @@ describe("DocumentImage и DocumentFile", () => {
     const editor = new Editor({
       element: document.createElement("div"),
       extensions: getDocumentExtensions("", {
-        documentId: DOCUMENT_ID,
+        attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
         isImageEager: true,
       }),
       content: CONTENT,
@@ -237,7 +240,7 @@ describe("DocumentImage и DocumentFile", () => {
 
   it("статический рендер даёт тот же HTML узлов, что редактор", () => {
     const extensions: Extensions = getDocumentExtensions("", {
-      documentId: DOCUMENT_ID,
+      attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
     });
     const editor = createEditor(CONTENT);
     const markup = renderToStaticMarkup(
@@ -275,7 +278,7 @@ describe("подложка картинки в тёмной теме", () => {
 
   it("редактор и статический рендер дают картинке одни и те же классы", () => {
     const extensions: Extensions = getDocumentExtensions("", {
-      documentId: DOCUMENT_ID,
+      attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
     });
     const editor = createEditor(CONTENT);
     const container = document.createElement("div");

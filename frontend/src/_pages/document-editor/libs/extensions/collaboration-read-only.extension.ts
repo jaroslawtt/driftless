@@ -1,6 +1,6 @@
+import { Extension } from "@tiptap/core";
 import { isChangeOrigin } from "@tiptap/extension-collaboration";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Extension } from "@tiptap/react";
 
 // A read-only collaborative editor changes only with the room (ADR-0010,
 // decisions 4 and 8): a viewer's, or anyone's once the connection was
