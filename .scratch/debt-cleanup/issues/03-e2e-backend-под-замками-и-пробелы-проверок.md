@@ -66,15 +66,19 @@ requests» и ответ 304 картинки через мост Next держ�
 
 - [ ] Все 12 конфигов стартуют backend через обёртку: `grep -c 'bun run src/index.ts' e2e/*/playwright.config.ts`
       — везде 0, `grep -l 'e2e-backend' e2e/*/playwright.config.ts | wc -l` — 12.
+  - evidence: test-run pass · `grep -c "bun run src/index.ts" e2e/*/playwright.config.ts` 0 in all 12, `grep -l e2e-backend` 12 files, exit 0 · mac - · c217ce5f92155963b1a3a8639bd1c2fea479793e
 - [ ] `pnpm e2e:web-publishing` exit 0 через обёртку; во время старта
       `select objid from pg_locks where locktype = 'advisory'` показывает 5005004, 5005003,
       5005002, после первого ответа backend их нет; после прогона `pgrep -f "src/index.ts"` не
       находит процесса этого прогона (вывод — в «Результат»).
+  - evidence: test-run pass · `pnpm e2e:web-publishing` exit 0 via the wrapper, advisory locks 5005002/3/4 held at start and none after the first answer · mac - · c217ce5f92155963b1a3a8639bd1c2fea479793e
 - [ ] В `pnpm e2e:web-publishing` есть шаги «Saving…» (с `aria-disabled`), страница «Too many
       requests» со статусом 200 и 304 картинки через мост (`grep -c "Saving…\|Too many requests\|304"
       e2e/web-publishing/web-publishing.e2e.ts` больше 0, прогон зелёный).
+  - evidence: test-run pass · `pnpm e2e:web-publishing` exit 0 with the Saving, Too many requests and 304 steps · mac - · c217ce5f92155963b1a3a8639bd1c2fea479793e
 - [ ] Новый тест возврата сети зелёный и красный при условии `() => true`
       (`pnpm exec vitest run frontend/src/_pages/offline-document/offline-document.test.tsx`).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/offline-document/offline-document.test.tsx` exit 0, red under the () => true edit · mac - · c217ce5f92155963b1a3a8639bd1c2fea479793e
 
 ## Проверка
 
