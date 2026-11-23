@@ -1,0 +1,145 @@
+# Styling and themes
+
+> Tailwind tokens, the dark theme, colours outside tokens and the dark-theme verification. Moved out of the root `CLAUDE.md` unchanged; add new text about this area here.
+
+### Frontend styling
+
+Tailwind CSS v4 through `@tailwindcss/postcss` — there is **no
+`tailwind.config`**. Theme tokens are declared CSS-first in
+`frontend/src/app/globals.css` via `@import "tailwindcss"` and an `@theme inline`
+block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
+`--font-sans`, which `src/app/layout.tsx` binds to Instrument Sans via
+`next/font` (`--font-serif` is Source Serif 4, `--font-mono` Geist Mono, for
+code in documents). Beyond the shadcn set it adds
+`foreground-700`, `foreground-600` (text) and
+`foreground-400` (icons only: 2.6:1 on white is too faint for text) and
+`foreground-300` (fills and faint icons of disabled controls), named by
+neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
+and `row-selected` (an opaque selected-row fill, so avatar rings can match
+it), the highlight palette `highlight-yellow`, `-green`, `-blue`,
+`-red`, `-purple` (ADR-0009), the presence palette `presence-<key>`
+for each `PRESENCE_COLORS` key (a caret, its name label and an avatar,
+with `presence-foreground`, white, on it: 5.02:1 or more) plus the
+selection tints `--presence-<key>-selection` (used as `var()`), and the document callout's fills and frames
+`callout-info`, `callout-info-border`, `callout-warning`,
+`callout-warning-border`, and the code block's syntax colours
+`--code-keyword`, `-string`, `-comment`, `-constant`, `-title`,
+`-built-in`, `-tag`, `-addition`, `-deletion` (used as `var()` in
+`.document-content`, not as utilities), and a document's colour on the
+Documents screen's Recent strip, `document-<key>` (the letter) and
+`document-<key>-tint` (the band and the letter's square) for each
+`DOCUMENT_COLORS` key, own tokens with the presence palette's values
+(letter on its tint 4.52:1 or more, the figures in `globals.css`).
+Use a token before a hex.
+
+**Dark theme** (ADR-0028; tickets dark-theme/02-06). The theme is
+the device's choice, never the account's: `localStorage` key `driftless-theme`,
+`light`, `dark` or no key, which is **System** and the default: the theme
+follows `prefers-color-scheme`. `getThemeScript` (`libs/helpers/get-theme-script.helper.ts`)
+builds an inline script that `layout.tsx` puts first in `<head>` (so it is also
+in the prerendered `/offline-shell`, which stays `○`): `dark` and `light` are
+explicit, anything else (no key, `system`, junk, a throwing storage) asks
+`matchMedia("(prefers-color-scheme: dark)")`; a dark result adds the class
+`dark` and `color-scheme: dark` to `<html>`. Because the `meta
+name="theme-color"` tags are not parsed yet when the script runs, it rewrites
+their `content` (`#161616` dark, `#ffffff` for an explicit light) after
+`DOMContentLoaded`; `viewport.themeColor` has two entries by
+`prefers-color-scheme` and `manifest.ts` stays white. `<html>` has
+`suppressHydrationWarning`. The store (`libs/packages/theme/`,
+`useSyncExternalStore`, server snapshot `null`) offers `useThemeChoice`
+(`system` / `light` / `dark`), `useResolvedTheme` (System resolved to the OS's;
+`ui/sonner.tsx` reads it) and `setThemeChoice`, which writes the key (System
+removes it), toggles `dark`, `color-scheme` and the `theme-color` tags, and
+switches every transition off for one frame (a `<style>` removed after two
+animation frames, ADR-0028, decision 5); while subscribed it also follows the
+OS's `change` in System and the `storage` event of other tabs. The switch is
+`/settings`' "Appearance" section (`AppearanceSection`, a `RadioGroup`
+System / Light / Dark before "Export all documents") and the user menu's "Theme"
+submenu (above "Make available offline"); before hydration no option is
+checked. `next-themes` is not a dependency. `.dark` in `globals.css` holds the
+dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and
+`row-selected` on a ground of oklch(0.2) (the document palettes have dark values
+under `.dark` with the same keys, ticket dark-theme/03: muted fills under
+light text for highlights, diff, comment anchor and callouts, Tailwind 400/300
+steps with a dark `--presence-foreground` for carets and document letters,
+900 steps for presence selections and tints, GitHub dark for code,
+`--table-border` oklch(0.58); `--image-backing`, white in both themes, sits
+under a document's `img` in the editor and the static render alike, since a
+transparent PNG would vanish on the dark page; the pairs, the 60% comment
+anchor over each ground and the pairwise distance of the eight presence
+colours are in `theme-contrast.test.ts`; print puts the light values back);
+`:root` has `color-scheme: light`, and
+`@media print` puts the light values of every token `.dark` sets back, under
+`.dark` too, so paper is light in any theme. The `dark:` variants of `ui/` that
+the ADR found below the WCAG thresholds use `/70` rings and borders and `/15`
+destructive fills. The light `--muted-foreground` is oklch(0.545) (4.54:1 on
+`muted`). `frontend/src/app/theme-contrast.test.ts` is the one contrast test
+of both themes (one parser of `:root` and `.dark`, one WCAG 2 luminance, one
+list of pairs with thresholds; it replaced `access-contrast.test.ts` and
+`document-colors.test.ts`).
+
+Colours outside tokens (ticket dark-theme/04). The sign-up strip's avatars are
+`bg-primary`, `bg-avatar-medium` and `bg-avatar-mid` with `text-primary-foreground`
+/ `text-avatar-mid-foreground` (new tokens `--avatar-mid` and
+`--avatar-mid-foreground`, light 0.62 / 0.205, dark 0.6 / 0.15): each circle is
+3:1 or more on the strip's `--muted` and each pair of initials 4.5:1 or more, in
+both themes (`theme-contrast.test.ts`, pairs and the figures of the three
+circles). The dimming behind `Dialog`, `Sheet` and `AlertDialog` is `bg-overlay`
+(`--overlay`, black at 10% light and 60% dark) and the hover shadow of a
+document tile and of a Recent tile `var(--shadow-color)` (black at 7% light,
+45% dark); both are repeated in `@media print`. `ui/sonner.tsx` takes its theme
+from `useThemeChoice` (it had `next-themes`, which the app has no provider for
+and which always said "system"). `frontend/src/app/color-literals.test.ts` scans
+`frontend/src` (not `ui/`, tests or `globals.css`, comments skipped) and fails
+on a hex, `rgb(`, `rgba(`, `hsl(`, `oklch(`, a Tailwind palette class
+(`bg-white`, `text-black`, `bg-zinc-500`) or an arbitrary colour (`bg-[#…]`);
+exactly five files are allowed: `google-button.tsx` (the Google logo),
+`document-collaboration-caret.extension.ts`, `app/manifest.ts`, `app/layout.tsx`
+(`viewport.themeColor`) and `get-theme-script.helper.ts` (the `theme-color`
+value). Offline screens, the error and 404 pages used tokens only and needed no
+change; forced colours use system colours in either theme. Exports carry no
+theme: the HTML export has its own light inline `<style>`, and the print page
+is light on paper through `@media print`.
+
+Verification of the dark theme (ticket dark-theme/06). `pnpm e2e:dark-theme`
+(Playwright, `e2e/dark-theme/`, not part of `pnpm test`, the gate or CI;
+ports 3100/3101 as `e2e:history` (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`),
+plus `E2E_TLS_PORT`, 3103; backend in strict mode, `driftless_test` migrated
+first, users `e2e-dark-theme-<tag>-`, deleted at the end by
+`backend/src/scripts/e2e-dark-theme-database.ts`; screenshots and
+`contrast.log` in `e2e/dark-theme/results/`, git-ignored) runs against a
+**production build** (`next build`, then `next start`): `next dev` loads chunks
+the offline shell does not name and reloads in a loop with no network, and a
+production build takes only a `wss:` `COLLABORATION_URL`, so `tls-relay.ts`
+puts a certificate made for the run in front of the backend's websocket (the
+contexts ignore certificate errors). It opens every screen three ways: System
+with a light OS, System with a dark OS, and "Dark" chosen in "Appearance" on a
+light OS: `/sign-in`, `/sign-up`, Documents (cards with Recent, table), the
+editor (five highlights, both callouts, code, a table, a second participant's
+caret and selection, a comment anchor and a mention in the panel), the Share
+dialog, the history panel and the Changes view, `/settings`, the bell, the
+print page in `print` media (its paper must be light), the offline list and
+the offline document through the service worker (`context.setOffline`), and
+the editor in forced colours on a dark OS. On each it runs the contrast walk
+(`contrast.ts`, in the page): every visible text node (`checkVisibility`, in
+the viewport, not clipped by a scroll area and not under a painted box at its
+centre: `elementsFromPoint`, where a layer with no background, such as a tile
+link's transparent `::after`, does not count; the cards' excerpt and edit time
+and a Recent tile's edit time must be among the measured nodes), its computed
+colour against the first opaque background up its ancestors with the
+translucent ones over it composited (oklch / oklab / `color()` converted
+exactly), the WCAG 2 ratio against 4.5:1, or 3:1 for 24px or 18.66px bold;
+text in a disabled control and a separator glyph inside `aria-hidden` (the
+breadcrumb's "/") are exempt, text over a background image is counted apart.
+Any node below its threshold fails the run with its list, and so does a
+console error that names hydration. The first frame is checked on `/` and
+`/offline-shell` with the page's JavaScript held back (`/_next/static/**.js`
+never answered): `<html>` already has (or lacks) `dark` and `color-scheme`.
+The light `--destructive` is oklch(0.52 0.21 27.325) since this run, darker
+than shadcn's: the destructive button's text on its own 10% fill was 3.99:1.
+
+UI is built from **shadcn/ui** components wherever one exists — add the
+primitive with the CLI rather than hand-rolling buttons, dialogs, selects and
+the like. Installed (`radix-nova` preset, neutral base) into
+`frontend/src/libs/components/ui/`, re-exported from `ui/ui.ts`; config in
+`frontend/components.json`. See `.claude/architecture.md` §5.
