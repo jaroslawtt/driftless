@@ -10,7 +10,7 @@ describe("AuthLayout", () => {
   it("даёт логотип со ссылкой на корень", () => {
     render(<AuthLayout aside={null}>содержимое</AuthLayout>);
 
-    expect(screen.getByRole("link", { name: "Syncpad" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Larption" })).toHaveAttribute(
       "href",
       "/",
     );

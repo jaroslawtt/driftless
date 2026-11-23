@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type MetadataRoute } from "next";
 
 // The installable app (ADR-0023, decision 4). One pair of colours, white,
@@ -6,8 +7,8 @@ import { type MetadataRoute } from "next";
 // matcher leaves out, so a browser reads it with no session.
 const manifest = (): MetadataRoute.Manifest => ({
   id: "/",
-  name: "Syncpad",
-  short_name: "Syncpad",
+  name: PRODUCT_NAME,
+  short_name: PRODUCT_NAME,
   description: "Collaborative notes that stay in sync.",
   start_url: "/",
   scope: "/",

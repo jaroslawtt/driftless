@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -86,7 +87,7 @@ const generateDocumentPrintMetadata = async ({
   const { id } = await params;
   const document = await getDocument(id);
 
-  return { title: document === null ? "Syncpad" : document.title };
+  return { title: document === null ? PRODUCT_NAME : document.title };
 };
 
 export {

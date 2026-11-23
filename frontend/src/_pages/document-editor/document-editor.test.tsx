@@ -814,8 +814,8 @@ describe("DocumentEditorPage", () => {
   });
 
   it.each([
-    ["документ есть", getBackendDocument(), "Weekly plan · Syncpad"],
-    ["документа нет", null, "Syncpad"],
+    ["документ есть", getBackendDocument(), "Weekly plan · Larption"],
+    ["документа нет", null, "Larption"],
   ])("заголовок вкладки: %s", async (_case, document, title) => {
     stubBackend(document);
 

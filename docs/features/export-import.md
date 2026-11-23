@@ -194,8 +194,8 @@ documents in any state, in `<Space>/<Folder>/`, `<Space>/`, the root,
 `Archive/` and `Trash/` (those two names are reserved in the root), and no
 document the caller is only a member of. Names are `allocateExportName`'s
 (`Plan`, `Plan (2)`), never from the request; the archive is
-`driftless-selection-<UTC date>.zip`, `<space name>.zip` or
-`driftless-documents-<UTC date>.zip`. **Reading**: documents come in batches of
+`larption-selection-<UTC date>.zip`, `<space name>.zip` or
+`larption-documents-<UTC date>.zip`. **Reading**: documents come in batches of
 `ExportLimit.BATCH_SIZE` = 20 with no row lock (the room's write never waits),
 the content is `DocumentService.findLive` (the open room's unwritten changes
 too), each document goes through the ticket 02 serializers and its attachments
@@ -274,7 +274,7 @@ what `generateJSON` does, since `@tiptap/html` is not a dependency) → the
 assembly (`buildImportedDocument`, after `buildDocumentCopy`). **The DOM pass**
 exists because the editor's rules do not read `<img>`, a GFM checkbox or an
 alert: scripts, styles and media elements are removed; each
-`div[data-attachment-id]` of Driftless's own export becomes a placeholder
+`div[data-attachment-id]` of Larption's own export becomes a placeholder
 (bytes found in `assets` by the path of its `<img>`/`<a>` or by an
 `assets/<attachmentId>-…` name) or the paragraph "Image not imported: <name>" /
 "File not imported: <name>"; each `<img>` is a placeholder with an entry (a
@@ -408,7 +408,7 @@ it). Zip64 is read by fflate when an archive has it; import needs none.
 decision 11), a `.docx` inside is not read; pictures and files under `assets/`
 are found by their normalized path, relative to the Markdown file's directory
 (a result outside the archive's root is "not found", "Image not imported"), and
-an export of Driftless's own (`div[data-attachment-id]`) gets its bytes from
+an export of Larption's own (`div[data-attachment-id]`) gets its bytes from
 `assets/` of the same zip, the old `attachmentId` never reaching the new
 document. Other files are counted in one line of the summary, "N files in the
 archive were skipped". **The run**: a zip's documents are rows "<zip> › <path>";

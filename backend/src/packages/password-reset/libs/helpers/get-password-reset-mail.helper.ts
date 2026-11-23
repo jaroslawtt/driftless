@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type MailMessage } from "~/libs/packages/mailer/mailer";
 
 // The texts of ADR-0024, decision 3: plain text, in English, to the
@@ -12,9 +13,9 @@ const getPasswordResetMail = ({
 }): MailMessage => {
   return {
     kind: "password-reset",
-    subject: "Reset your Driftless password",
+    subject: `Reset your ${PRODUCT_NAME} password`,
     text: [
-      "Someone asked to reset the password of the Driftless account with this email address.",
+      `Someone asked to reset the password of the ${PRODUCT_NAME} account with this email address.`,
       "",
       "To choose a new password, open this link within an hour. It works once:",
       "",
@@ -37,9 +38,9 @@ const getPasswordSetupMail = ({
 }): MailMessage => {
   return {
     kind: "password-setup",
-    subject: "Set a password for your Driftless account",
+    subject: `Set a password for your ${PRODUCT_NAME} account`,
     text: [
-      "Someone asked to set a password for the Driftless account with this email address. The account signs in with Google today. A password lets you also change the email address or delete the account.",
+      `Someone asked to set a password for the ${PRODUCT_NAME} account with this email address. The account signs in with Google today. A password lets you also change the email address or delete the account.`,
       "",
       "To choose a password, open this link within an hour. It works once:",
       "",
@@ -68,7 +69,7 @@ const getPasswordChangedMail = (
     kind: "password-changed",
     subject: "Your password was changed",
     text: [
-      `The password of your Driftless account was changed, and ${devices}.`,
+      `The password of your ${PRODUCT_NAME} account was changed, and ${devices}.`,
       "",
       "If you didn't do this, reset your password from the sign-in page now.",
     ].join("\n"),

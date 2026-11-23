@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type Metadata, type Viewport } from "next";
 import { Geist_Mono, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { type FC, type PropsWithChildren } from "react";
@@ -35,7 +36,7 @@ const geistMono = Geist_Mono({
 });
 
 const metadata = {
-  title: "Syncpad",
+  title: PRODUCT_NAME,
   description: "Collaborative notes that stay in sync.",
   icons: {
     icon: [

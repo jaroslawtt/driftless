@@ -7,7 +7,7 @@ const MAX_PORT = 65_535;
 const DEFAULT_FRONTEND_ORIGIN = "http://localhost:3000";
 
 const DEFAULT_SMTP_PORT = 1025;
-const DEFAULT_MAIL_FROM = "Driftless <no-reply@driftless.local>";
+const DEFAULT_MAIL_FROM = "Larption <no-reply@larption.local>";
 const MAIL_FROM_PATTERN = /^(?:[^<>\r\n]+ )?<([^<>\r\n]+)>$|^([^<>\s]+)$/;
 
 const isMailFrom = (value: string): boolean => {
@@ -97,8 +97,7 @@ const environmentValidationSchema = z
       z
         .string()
         .refine(isMailFrom, {
-          message:
-            "must be an address such as Driftless <no-reply@example.com>",
+          message: "must be an address such as Larption <no-reply@example.com>",
         })
         .default(DEFAULT_MAIL_FROM),
     ),

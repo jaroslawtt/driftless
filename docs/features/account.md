@@ -66,7 +66,7 @@ whatever `backend/.env` says (the preload also clears `SMTP_HOST` and
 only, never the address, subject or text), `SmtpMailer` on `nodemailer` 10.6.0
 otherwise. Environment (Zod, a bad value stops the start): `SMTP_HOST`,
 `SMTP_PORT` (default 1025), `MAIL_FROM` (`a@b.c` or `Name <a@b.c>`; default
-`Driftless <no-reply@driftless.local>`), read as `config.mail`. `docker compose
+`Larption <no-reply@larption.local>`), read as `config.mail`. `docker compose
 up -d` also starts Mailpit (`axllent/mailpit`, SMTP 1025, inbox
 http://localhost:8025, API `/api/v1/messages`); `backend/.env.example` points
 `SMTP_HOST` at it. The texts of the first four mails are tickets 03-06's; those of `google-linked`, `google-unlinked` and `password-setup` are ADR-0026's, decision 4.
@@ -178,7 +178,7 @@ email already exists" }` (sign-up's `UserValidationMessage.EMAIL_TAKEN`, no
 `code`). **No session ends.** After the commit the `email-changed` mail
 (`getEmailChangedMail`, `account/libs/helpers/`) goes through
 `notifyDetached` to the **previous** address only: "The email of your
-Driftless account was changed", the new address masked by `maskEmail`
+Larption account was changed", the new address masked by `maskEmail`
 (first code point of the local part, `***`, the domain: `a***@example.com`),
 no name; nothing is sent to the new address (it is unconfirmed). A changed name
 shows at once in every live read (the owner in `GET /documents` and `GET
@@ -255,7 +255,7 @@ implementation closes each open (or opening) room of those documents with
 unlike `onDocumentsTrashed`, which writes) and drops what an earlier closed
 room kept, as `onDocumentsPurged` does, then deletes the files through
 `deleteAttachmentFiles` (a file left behind is the sweeper's pass 2); the
-`account-deleted` mail ("Your Driftless account was deleted", no name, to the
+`account-deleted` mail ("Your Larption account was deleted", no name, to the
 address the `DELETE` returned, `getAccountDeletedMail`) goes through
 `notifyDetached`. A failure after the commit is logged and the answer is
 still 204. A member's open editor of a deleted document gets 4404 (`deleted`, its

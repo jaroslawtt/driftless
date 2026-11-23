@@ -676,7 +676,7 @@ describe("POST /account/delete", () => {
     expect(box.findByKind("account-deleted")).toEqual([
       expect.objectContaining({
         to: user.email,
-        subject: "Your Driftless account was deleted",
+        subject: "Your Larption account was deleted",
       }),
     ]);
     expect(box.sent).toHaveLength(1);

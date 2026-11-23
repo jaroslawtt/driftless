@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type MailMessage } from "~/libs/packages/mailer/mailer";
 import { maskEmail } from "~/packages/account/libs/helpers/helpers";
 
@@ -13,11 +14,11 @@ const getGoogleLinkedMail = ({
 }): MailMessage => {
   return {
     kind: "google-linked",
-    subject: "Google was connected to your Driftless account",
+    subject: `Google was connected to your ${PRODUCT_NAME} account`,
     text: [
-      `The Google account ${maskEmail(googleEmail)} was connected to your Driftless account. You can now sign in with Google as well as with your password.`,
+      `The Google account ${maskEmail(googleEmail)} was connected to your ${PRODUCT_NAME} account. You can now sign in with Google as well as with your password.`,
       "",
-      "If you didn't do this, open Driftless on a device that is still signed in, disconnect Google in Settings and change your password. If you can't sign in, reset your password from the sign-in page.",
+      `If you didn't do this, open ${PRODUCT_NAME} on a device that is still signed in, disconnect Google in Settings and change your password. If you can't sign in, reset your password from the sign-in page.`,
     ].join("\n"),
     to,
   };

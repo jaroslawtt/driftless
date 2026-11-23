@@ -76,7 +76,7 @@ Trash (ADR-0011, decision 9; ticket archive-and-trash/04, its
 «Решения»), both from `getDocuments(page, scope)` with
 `scope=archived` / `scope=trashed` and the same list schema, in the same
 views and pages, with the headings and page titles "Archive" / "Archive ·
-Syncpad" and "Trash" / "Trash · Syncpad" and empty states without "New
+Larption" and "Trash" / "Trash · Larption" and empty states without "New
 document" ("No archived documents"; "Trash is empty", which says Trash
 keeps a document `DOCUMENT_TRASH_RETENTION_DAYS` = 30 days). An archive
 row is drawn like an own one; a Trash row (it opens the deleted

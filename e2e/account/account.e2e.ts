@@ -221,10 +221,7 @@ test("an owner resets the password from the mail, renames themself, uploads a ph
   await expect(ownerPage.getByText("It works for an hour.")).toBeVisible();
   await shot(ownerPage, "01-reset-link-requested");
 
-  const resetMail = await waitMail(
-    owner.email,
-    "Reset your Driftless password",
-  );
+  const resetMail = await waitMail(owner.email, "Reset your Larption password");
   const resetLink = new RegExp(
     `${FRONTEND.replaceAll(".", "\\.")}/reset-password#token=[A-Za-z0-9_-]{43}`,
   ).exec(resetMail.Text)?.[0];
@@ -356,13 +353,13 @@ test("an owner resets the password from the mail, renames themself, uploads a ph
 
   // One mail of deletion; every mail of the run went to the account it is
   // about and names no document or person.
-  await waitMail(owner.email, "Your Driftless account was deleted");
+  await waitMail(owner.email, "Your Larption account was deleted");
 
   const mails = await mailsTo(`e2e-account-${TAG}-`);
 
   expect(mails.map(({ Subject }) => Subject).sort()).toEqual([
-    "Reset your Driftless password",
-    "Your Driftless account was deleted",
+    "Reset your Larption password",
+    "Your Larption account was deleted",
     "Your password was changed",
   ]);
 

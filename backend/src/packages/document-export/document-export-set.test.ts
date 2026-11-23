@@ -652,7 +652,7 @@ describe("account", () => {
     const response = await getFrom(app, owner, accountQuery);
 
     expect(response.headers.get("content-disposition")).toMatch(
-      /^attachment; filename\*=UTF-8''driftless-documents-\d{4}-\d{2}-\d{2}\.zip$/,
+      /^attachment; filename\*=UTF-8''larption-documents-\d{4}-\d{2}-\d{2}\.zip$/,
     );
     expect(await entriesOf(response)).toEqual({});
   });

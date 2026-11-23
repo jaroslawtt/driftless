@@ -19,7 +19,7 @@ const message = {
   to: ADDRESS,
 } satisfies MailMessage;
 
-const from = "Driftless <no-reply@driftless.local>";
+const from = "Larption <no-reply@larption.local>";
 
 describe("mailer selection", () => {
   test("the test run uses the in-memory mailer", () => {

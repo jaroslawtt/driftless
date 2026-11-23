@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { GoogleSignInStatus } from "~/packages/google-sign-in/google-sign-in";
 
 // `/sign-in?status=password-changed`: where a done password reset leads
@@ -34,8 +35,7 @@ const SIGN_IN_STATUS_MESSAGES = {
     "Google hasn't verified this email address, so it can't be used to sign in.",
   [SignInStatus.GOOGLE_ALREADY_LINKED]:
     "This account is already connected to a different Google account. Sign in with that one, or with your password.",
-  [SignInStatus.GOOGLE_IDENTITY_TAKEN]:
-    "This Google account is connected to a different Driftless account. Sign in with that account instead.",
+  [SignInStatus.GOOGLE_IDENTITY_TAKEN]: `This Google account is connected to a different ${PRODUCT_NAME} account. Sign in with that account instead.`,
   [SignInStatus.GOOGLE_LINK_EXPIRED]:
     "That request expired. Start again with Continue with Google.",
 } as const satisfies Record<

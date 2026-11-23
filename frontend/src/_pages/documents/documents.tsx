@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { DocumentListScope } from "@shared/index";
 import { type Metadata } from "next";
 import { cookies } from "next/headers";
@@ -294,9 +295,9 @@ const getPlaceName = async (
   }
 };
 
-// The tab's title: "Syncpad" for "All documents", as before, and the tab's
-// heading before it for the others ("Archive · Syncpad", "Trash ·
-// Syncpad").
+// The tab's title: the product name for "All documents", as before, and the tab's
+// heading before it for the others ("Archive · Larption", "Trash ·
+// Larption").
 const generateDocumentsMetadata = async ({
   searchParams,
 }: Properties): Promise<Metadata> => {
@@ -305,14 +306,14 @@ const generateDocumentsMetadata = async ({
   const placeName = await getPlaceName(searchParameters, tab);
 
   if (placeName !== null) {
-    return { title: `${placeName} · Syncpad` };
+    return { title: `${placeName} · ${PRODUCT_NAME}` };
   }
 
   return {
     title:
       tab === DocumentListScope.ALL
-        ? "Syncpad"
-        : `${DOCUMENTS_TAB_TITLES[tab]} · Syncpad`,
+        ? PRODUCT_NAME
+        : `${DOCUMENTS_TAB_TITLES[tab]} · ${PRODUCT_NAME}`,
   };
 };
 

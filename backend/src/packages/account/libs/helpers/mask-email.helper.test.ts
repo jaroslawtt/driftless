@@ -27,9 +27,7 @@ describe("getEmailChangedMail", () => {
 
     expect(mail.kind).toBe("email-changed");
     expect(mail.to).toBe("ada@example.com");
-    expect(mail.subject).toBe(
-      "The email of your Driftless account was changed",
-    );
+    expect(mail.subject).toBe("The email of your Larption account was changed");
     expect(mail.text).toContain("g***@example.org");
     expect(mail.text).not.toContain("grace");
     expect(mail.text).not.toContain("ada@example.com");

@@ -1,3 +1,4 @@
+export { PRODUCT_NAME } from "./libs/constants/constants";
 export { ApiPath } from "./libs/enums/enums";
 export {
   ATTACHMENT_FILE_TYPE,

@@ -198,7 +198,7 @@ describe("readImportArchive", () => {
     expect(archive.skipped).toBe(2);
   });
 
-  it("imports the Driftless export: the block gets bytes from assets/", () => {
+  it("imports the Larption export: the block gets bytes from assets/", () => {
     const id = "0b3a5c1e-8f0e-4c1a-9a53-2f6f3a9d4e10";
     const html = `<h1>Plan</h1><div data-type="image" data-attachment-id="${id}" data-alt="pic"><img src="assets/${id}-pic.png" alt="pic"></div>`;
     const parsed = parseFirst(
