@@ -1,7 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDocumentComments } from "./use-document-comments.hook";
-import { documentCommentsListAction } from "~/packages/document-comments/document-comments";
+import {
+  documentCommentsListAction,
+  documentCommentThreadCreateAction,
+} from "~/packages/document-comments/document-comments";
 
 vi.mock("~/packages/document-comments/document-comments", () => ({
   documentCommentDeleteAction: vi.fn(),
@@ -106,5 +109,106 @@ describe("useDocumentComments: calls out across panel cycles", () => {
     });
 
     expect(result.current.openThreads).toEqual([]);
+  });
+});
+
+describe("useDocumentComments: a list answer older than a change", () => {
+  const THREAD_B = {
+    ...THREAD,
+    id: "00000000-0000-4000-8000-000000000002",
+    createdAt: "2026-11-01T11:00:00.000Z",
+  };
+
+  const setup = () => {
+    const resolvers: ((answer: ListAnswer) => void)[] = [];
+    let listener: Parameters<typeof subscribeToComments>[0] | null = null;
+
+    vi.mocked(documentCommentsListAction).mockImplementation(() => {
+      return new Promise<ListAnswer>((resolve) => {
+        resolvers.push(resolve);
+      });
+    });
+
+    const hook = renderHook(() => {
+      return useDocumentComments({
+        documentId: DOCUMENT_ID,
+        isEnabled: true,
+        subscribeToComments: (next) => {
+          listener = next;
+
+          return () => undefined;
+        },
+        userId: USER_ID,
+      });
+    });
+
+    return { resolvers, hook, notify: (event: unknown) => listener?.(event) };
+  };
+
+  it("keeps a thread deleted by a notice and a thread made meanwhile", async () => {
+    const { resolvers, hook, notify } = setup();
+
+    // The first read holds thread A.
+    act(() => hook.result.current.open());
+    await act(async () => {
+      resolvers[0]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+    expect(hook.result.current.openThreads.map((t) => t.id)).toEqual([
+      THREAD.id,
+    ]);
+
+    // A second read is out; meanwhile A is deleted and B is created.
+    act(() => hook.result.current.open());
+    act(() =>
+      notify({
+        type: "notice",
+        notice: { threadId: THREAD.id, version: 2, deleted: true },
+      }),
+    );
+    vi.mocked(documentCommentThreadCreateAction).mockResolvedValue({
+      status: "success",
+      data: { ...THREAD_B, comments: [] },
+    } as never);
+    await act(async () => {
+      await hook.result.current.createThread({} as never);
+    });
+
+    // The older answer still lists A and lacks B.
+    await act(async () => {
+      resolvers[1]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+
+    expect(hook.result.current.openThreads.map((t) => t.id)).toEqual([
+      THREAD_B.id,
+    ]);
+  });
+
+  it("applies a read that started after the changes", async () => {
+    const { resolvers, hook, notify } = setup();
+
+    act(() => hook.result.current.open());
+    await act(async () => {
+      resolvers[0]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+    act(() =>
+      notify({
+        type: "notice",
+        notice: { threadId: THREAD.id, version: 2, deleted: true },
+      }),
+    );
+
+    // A read started later lists A again: it is authoritative.
+    act(() => hook.result.current.open());
+    await act(async () => {
+      resolvers[1]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+
+    expect(hook.result.current.openThreads.map((t) => t.id)).toEqual([
+      THREAD.id,
+    ]);
   });
 });
