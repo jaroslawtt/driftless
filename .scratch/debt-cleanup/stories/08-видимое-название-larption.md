@@ -26,7 +26,7 @@ export { PRODUCT_NAME };
 
 ## 3. A scan keeps the old name out
 
-Code: `shared/src/libs/constants/product-name.test.ts:25-33` · key lines: 29
+Code: `shared/src/libs/constants/product-name.test.ts:23-32` · key lines: 28
 
 ```ts
 describe("product name", () => {
@@ -62,4 +62,4 @@ Package names, databases, browser storage keys, `X-Driftless-*` headers, lock na
    - Lines: `shared/src/libs/constants/product-name.constant.ts:1-3`
 2. Why does the test build the old name with `join`?
    - Answer: Otherwise the test file itself would contain the name and fail its own scan.
-   - Lines: `shared/src/libs/constants/product-name.test.ts:8-10`
+   - Lines: `shared/src/libs/constants/product-name.test.ts:8-9`

@@ -67,13 +67,19 @@ IndexedDB `driftless-local-copies` и `driftless-offline`, ключ `localStorag
 
 - [ ] `PRODUCT_NAME` в `shared` — единственное место, где написано «Larption» в коде (кроме тестов
       и `DEFAULT_MAIL_FROM`, если строка шаблона требует литерала).
+  - evidence: commit pass · feat(branding): Larption as the visible product name from one constant · - - · c95b339cc91745921eb03c73ee54a5b53c119046
 - [ ] `grep -rn Syncpad frontend/src backend/src shared/src e2e` ничего не находит, и тест об этом
       проходит.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
 - [ ] Письма (сброс пароля, смена пароля, смена email, удаление аккаунта, Google, «Set a
       password») говорят «Larption»; отправитель по умолчанию — `Larption <no-reply@larption.local>`.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
 - [ ] Архивы выгрузки называются `larption-selection-<дата>.zip` и `larption-documents-<дата>.zip`.
+  - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
 - [ ] Ключи IndexedDB, `localStorage`, cookie и заголовки не изменились (diff их не трогает).
+  - evidence: commit pass · feat(branding): Larption as the visible product name from one constant · - - · c95b339cc91745921eb03c73ee54a5b53c119046
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
 
 ## Проверка
 
