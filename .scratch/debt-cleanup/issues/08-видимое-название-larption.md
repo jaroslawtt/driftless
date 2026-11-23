@@ -1,7 +1,8 @@
 # 08 — Видимое название продукта: Larption вместо «Syncpad» и «Driftless»
 
 Type: task
-Status: open
+Status: done 2026-11-23T13:40Z
+PR: #306
 Blocked by: 07
 Source: ../spec.md («Тикеты и порядок», строка 08; «Что нужно от владельца»); решение владельца 2026-11-23 — название **Larption**
 
@@ -68,18 +69,24 @@ IndexedDB `driftless-local-copies` и `driftless-offline`, ключ `localStorag
 - [ ] `PRODUCT_NAME` в `shared` — единственное место, где написано «Larption» в коде (кроме тестов
       и `DEFAULT_MAIL_FROM`, если строка шаблона требует литерала).
   - evidence: commit pass · feat(branding): Larption as the visible product name from one constant · - - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 - [ ] `grep -rn Syncpad frontend/src backend/src shared/src e2e` ничего не находит, и тест об этом
       проходит.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 - [ ] Письма (сброс пароля, смена пароля, смена email, удаление аккаунта, Google, «Set a
       password») говорят «Larption»; отправитель по умолчанию — `Larption <no-reply@larption.local>`.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 - [ ] Архивы выгрузки называются `larption-selection-<дата>.zip` и `larption-documents-<дата>.zip`.
   - evidence: test-run pass · `pnpm test` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 - [ ] Ключи IndexedDB, `localStorage`, cookie и заголовки не изменились (diff их не трогает).
   - evidence: commit pass · feat(branding): Larption as the visible product name from one constant · - - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · c95b339cc91745921eb03c73ee54a5b53c119046
+  - evidence: review pass · PR #306 · - - · f0426de88f8bd2dbf89e0074d72b800cfe5d8edc
 
 ## Проверка
 
@@ -99,9 +106,11 @@ IndexedDB `driftless-local-copies` и `driftless-offline`, ключ `localStorag
 
 1. `PRODUCT_NAME = "Larption"` в `shared/src/libs/constants/product-name.constant.ts`, экспорт из `@shared/index`.
 2. Frontend: заголовки страниц (`layout.tsx`, `app/**/page.tsx`, `documents.tsx`, `document-editor.tsx`, страницы публикации и печати), `manifest.ts`, боковая панель, `auth-layout`, `sign-up-aside`, текст в «Appearance», статус Google в `sign-in-status.constant.ts` — из константы.
-3. Backend: темы и тексты пяти почтовых helper-ов — из константы; `DEFAULT_MAIL_FROM`, пример в `.env.example` и сообщение схемы — `Larption <no-reply@larption.local>` (литерал, как разрешает критерий 1); архивы `larption-selection-…` и `larption-documents-…`.
+3. Backend: темы и тексты пяти почтовых helper-ов — из константы; `DEFAULT_MAIL_FROM` и сообщение схемы строятся из `PRODUCT_NAME` (`Larption <no-reply@larption.local>`), литерал остался только в `.env.example`; архивы `larption-selection-…` и `larption-documents-…`.
 4. Тесты и e2e переведены на новое имя; новый тест `shared/src/libs/constants/product-name.test.ts` сканирует `frontend/src`, `backend/src`, `shared/src`, `e2e` и падает на старом имени. `docs/features/*.md` обновлены.
 
 Оставлено намеренно (внутренние имена): `@driftless/*`, базы `driftless`/`driftless_test`, ключи `driftless-local-copies`, `driftless-offline`, `driftless-theme`, `BroadcastChannel`, `X-Driftless-*`, `Symbol.for("driftless.*")`, advisory-lock имена, заголовок и описание репозитория в `CLAUDE.md` («Driftless» как имя кода), строка TODO с описанием продукта, имена старых ADR и тикетов.
 
 Команды: `gate fast` — green (EXIT=0); `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 (первый запуск gate был красным только на собственном тесте, который находил старое имя в своём комментарии). Скриншоты заголовков и браузерная проверка письма в Mailpit не делались: заголовки и темы писем проверяют unit-тесты.
+
+Доработка после ревью (f0426de): первое ревью отклонило PR — в `appearance-section.tsx` новый импорт встал выше `"use client";`, и Prettier превратил директиву в пустое выражение `("use client");`; директива возвращена первой строкой. Там же: отправитель по умолчанию и сообщение схемы строятся из `PRODUCT_NAME`, два импорта `@shared/index` в `documents.tsx` объединены, добавлена проверка имени архива `larption-selection-<дата>.zip` (`document-export-set.test.ts:478`). Повторное ревью — VERIFIED, `gate fast` на f0426de — green (EXIT=0).
