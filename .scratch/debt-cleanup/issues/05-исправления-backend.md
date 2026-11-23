@@ -1,7 +1,7 @@
 # 05 — Backend: частота комментариев, очистка Корзины, уведомления при восстановлении, встраивание картинок, удаление аккаунта
 
 Type: task
-Status: open
+Status: done
 Blocked by: 01, 02
 Source: ../spec.md (решение 5; «Зачем» — Backend); docs/product/critic/debt-cleanup-2026-11-23.md (решение владельца о взаимоблокировке удаления аккаунта)
 
@@ -123,3 +123,30 @@ Source: ../spec.md (решение 5; «Зачем» — Backend); docs/product/
 - `generation` в `GET /documents/:id` (спека, «Вне эпика»).
 
 ## Результат
+
+Сделано (ветка `debt-cleanup/05`):
+
+1. Комментарии: `peekWriteToken` в начале пяти записей, `takeWriteToken` внутри транзакции после проверки доступа и поиска повтора `requestId`. 404, повтор и resolve/reopen «в уже достигнутое состояние» токен не тратят; 31-я настоящая запись — 429. Существующие тесты лимита на 30 записей переписаны на чередование resolve/reopen (повтор resolve теперь бесплатен).
+2. Очистка Корзины: `deleteTrashedBefore` возвращает `string[]`, `DocumentTrashPurger.setLifecycleListener`, barrel `collaboration` ставит реестр; падение слушателя пишется в лог и пачку не отменяет (тест: 150 документов, две пачки 100 и 50, слушатель падает, обе доходят).
+3. Реестр комнат: `heldNotices` (последнее уведомление на ветку, в порядке прихода), рассылка в `release`, сброс в `detach` и при закрытии после неудачного коммита.
+4. CSP гостевой картинки: `default-src 'none'; sandbox; frame-ancestors 'none'`, тесты `published.test.ts`, `web-publishing-process.test.ts`, мост; ADR-0029, решение 12 — «Уточнение 2026-11-23»; `next.config.ts` не менялся (его комментарий про CSP остаётся верным по смыслу).
+5. `withDeadlockRetry` (`backend/src/libs/helpers/`), тест помощника (4 случая) и детерминированный тест взаимоблокировки в `account-deletion.test.ts`.
+
+Проверка мутацией (в помощнике условие повтора заменено на `if (true)`, т.е. без повтора):
+
+```
+code: "40P01",
+...
+expect((await deletion)?.status).toBe(204);
+Expected: 204
+Received: 500
+(fail) POST /account/delete > a deadlock with a notification write to the user is retried: 204 after the writer finishes [1466.03ms]
+ 13 pass
+ 1 fail
+```
+
+С исправлением: 14 pass, 0 fail.
+
+Команды: `pnpm lint` exit 0, `pnpm typecheck` exit 0, `pnpm test` exit 0 (vitest 3784 passed; bun 1119 pass, 0 fail).
+
+Не выполнено: `pnpm e2e:web-publishing` отложен — порт 3100 занят чужим процессом (`lsof`: node, PID 97376). Картинка `/p/<token>` с новым CSP проверена только тестами; CSP без `frame-ancestors` в `sandbox`-политике браузер для `<img>` не блокирует, но в браузере это не смотрели.
