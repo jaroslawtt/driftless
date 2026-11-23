@@ -88,3 +88,14 @@ IndexedDB `driftless-local-copies` и `driftless-offline`, ключ `localStorag
 - Описание продукта (строка TODO в `CLAUDE.md`) — текст владельца.
 
 ## Результат
+
+Сделано (ветка `debt-cleanup/08`):
+
+1. `PRODUCT_NAME = "Larption"` в `shared/src/libs/constants/product-name.constant.ts`, экспорт из `@shared/index`.
+2. Frontend: заголовки страниц (`layout.tsx`, `app/**/page.tsx`, `documents.tsx`, `document-editor.tsx`, страницы публикации и печати), `manifest.ts`, боковая панель, `auth-layout`, `sign-up-aside`, текст в «Appearance», статус Google в `sign-in-status.constant.ts` — из константы.
+3. Backend: темы и тексты пяти почтовых helper-ов — из константы; `DEFAULT_MAIL_FROM`, пример в `.env.example` и сообщение схемы — `Larption <no-reply@larption.local>` (литерал, как разрешает критерий 1); архивы `larption-selection-…` и `larption-documents-…`.
+4. Тесты и e2e переведены на новое имя; новый тест `shared/src/libs/constants/product-name.test.ts` сканирует `frontend/src`, `backend/src`, `shared/src`, `e2e` и падает на старом имени. `docs/features/*.md` обновлены.
+
+Оставлено намеренно (внутренние имена): `@driftless/*`, базы `driftless`/`driftless_test`, ключи `driftless-local-copies`, `driftless-offline`, `driftless-theme`, `BroadcastChannel`, `X-Driftless-*`, `Symbol.for("driftless.*")`, advisory-lock имена, заголовок и описание репозитория в `CLAUDE.md` («Driftless» как имя кода), строка TODO с описанием продукта, имена старых ADR и тикетов.
+
+Команды: `gate fast` — green (EXIT=0); `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0 (первый запуск gate был красным только на собственном тесте, который находил старое имя в своём комментарии). Скриншоты заголовков и браузерная проверка письма в Mailpit не делались: заголовки и темы писем проверяют unit-тесты.

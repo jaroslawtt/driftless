@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // The product name has one home, PRODUCT_NAME. The product was called
-// "Syncpad" before; this scan keeps that name out of the source.
+// the earlier name; this scan keeps it out of the source.
 const ROOT = path.resolve(__dirname, "../../../..");
 const SCANNED = ["frontend/src", "backend/src", "shared/src", "e2e"] as const;
 const OLD_NAME = ["Sync", "pad"].join("");
