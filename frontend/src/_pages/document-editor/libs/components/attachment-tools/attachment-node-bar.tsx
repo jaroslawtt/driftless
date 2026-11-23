@@ -3,6 +3,7 @@ import { DocumentNodeType, normalizeAttachmentAlt } from "@shared/index";
 import { NodeSelection } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { type FC, useId, useLayoutEffect, useRef, useState } from "react";
+import { getAttachmentUploadStorage } from "../../helpers/get-attachment-upload-storage.helper";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +17,6 @@ import {
   Input,
 } from "~/libs/components/ui/ui";
 import { attachmentDeleteAction } from "~/packages/attachments/attachments";
-import { getAttachmentUploadStorage } from "../../helpers/get-attachment-upload-storage.helper";
 
 type Selected = {
   position: number;

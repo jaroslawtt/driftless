@@ -38,7 +38,8 @@ describe("Changes view in forced colours", () => {
   it("draws the deletion sign in CanvasText, as specific as the red rule", () => {
     // The red rule is `del[data-diff] .diff-sign`; a plain `.diff-sign` in
     // forced colours would lose to it.
-    const rule = /del\[data-diff\] \.diff-sign\s*\{[^}]*color:\s*CanvasText\s*;/;
+    const rule =
+      /del\[data-diff\] \.diff-sign\s*\{[^}]*color:\s*CanvasText\s*;/;
 
     expect(getForcedColorsBlocks().some((block) => rule.test(block))).toBe(
       true,

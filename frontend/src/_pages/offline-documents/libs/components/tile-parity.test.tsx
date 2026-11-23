@@ -87,7 +87,7 @@ describe("DocumentTile and OfflineDocumentTile", () => {
       offline.container.querySelector("[data-slot=document-tile]"),
     );
 
-    expect(offlineParts.root).not.toBe("missing");
+    expect(offlineParts["root"]).not.toBe("missing");
     expect(offlineParts).toEqual(onlineParts);
   });
 });

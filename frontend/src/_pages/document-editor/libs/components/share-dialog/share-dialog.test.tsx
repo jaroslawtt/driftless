@@ -952,7 +952,9 @@ describe("ShareDialog: Publish to web", () => {
     const dialog = await renderOpen();
 
     expect(
-      within(dialog).getByText("Couldn't check whether this page is published."),
+      within(dialog).getByText(
+        "Couldn't check whether this page is published.",
+      ),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByRole("switch", { name: "Publish to web" }),
@@ -966,7 +968,9 @@ describe("ShareDialog: Publish to web", () => {
     expect(documentSharingGetAction).toHaveBeenCalledTimes(1);
     expect(getPublishSwitch(dialog)).not.toBeChecked();
     expect(
-      within(dialog).queryByText("Couldn't check whether this page is published."),
+      within(dialog).queryByText(
+        "Couldn't check whether this page is published.",
+      ),
     ).toBeNull();
   });
 
@@ -983,7 +987,9 @@ describe("ShareDialog: Publish to web", () => {
     await flush();
 
     expect(
-      within(dialog).queryByText("Couldn't check whether this page is published."),
+      within(dialog).queryByText(
+        "Couldn't check whether this page is published.",
+      ),
     ).toBeNull();
     expect(
       within(dialog).queryByRole("switch", { name: "Publish to web" }),

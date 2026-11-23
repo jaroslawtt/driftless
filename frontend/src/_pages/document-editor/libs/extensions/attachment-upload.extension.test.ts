@@ -70,6 +70,7 @@ const createController = (): AttachmentUploadController => {
     pick: vi.fn(),
     addFiles: vi.fn(),
     handleSlice: vi.fn(() => false),
+    forgetCutId: vi.fn(),
   };
 };
 
