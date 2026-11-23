@@ -717,7 +717,7 @@ describe("a guest reads a published page", () => {
       expect(picture.headers.get("cache-control")).toBe("private, no-cache");
       expect(picture.headers.get("x-content-type-options")).toBe("nosniff");
       expect(picture.headers.get("content-security-policy")).toBe(
-        "default-src 'none'; sandbox",
+        "default-src 'none'; sandbox; frame-ancestors 'none'",
       );
       expect(picture.headers.get("x-robots-tag")).toBe(
         "noindex, nofollow, noarchive",

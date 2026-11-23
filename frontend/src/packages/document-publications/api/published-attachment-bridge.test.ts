@@ -88,7 +88,7 @@ beforeEach(() => {
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader(
       "content-security-policy",
-      "default-src 'none'; sandbox",
+      "default-src 'none'; sandbox; frame-ancestors 'none'",
     );
     response.setHeader("content-disposition", "inline; filename*=UTF-8''a.png");
     response.setHeader("x-robots-tag", "noindex, nofollow, noarchive");

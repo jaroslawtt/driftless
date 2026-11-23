@@ -93,6 +93,8 @@
 
 Для `/p/:token` и `/api/published/:path*` (`next.config.ts` `headers`): `Referrer-Policy: no-referrer` (токен в адресе, как у `/reset-password`), `X-Frame-Options: DENY` и `Content-Security-Policy: frame-ancestors 'none'` (встраивание вне эпика), `X-Robots-Tag` решения 6. Токен не пишется в логи (решение 5).
 
+**Уточнение 2026-11-23 (ticket debt-cleanup/05).** Для `/api/published/*` запрет встраивания в `iframe` даёт не `next.config.ts`, а CSP самого backend: гостевая картинка отдаёт `Content-Security-Policy: default-src 'none'; sandbox; frame-ancestors 'none'`, мост Next передаёт заголовок как есть. Причина: `next.config.ts` намеренно не ставит свой CSP на `/api/published/*` (он заменил бы `default-src 'none'; sandbox` backend), и там оставался только `X-Frame-Options: DENY`, без `frame-ancestors`, который решение обещало. Для `/p/:path*` ничего не меняется. Маршрут вложений участника и аватары вне уточнения.
+
 ## Решение 13. Сервис-воркер не трогает публичные страницы
 
 `/p` добавляется в `IGNORED_PATH_PREFIXES` (`frontend/sw/get-request-route.ts`), а регистрация воркера пропускает `/p/*` (`service-worker-registration.tsx`). Причина: гостю не нужно устанавливать приложение, а офлайн-оболочка на `/p/…` показала бы «You're offline» вместо страницы; страница и её ответы не кэшируются никем (решение 7). Отвергнуто: офлайн-копия публичной страницы — вне эпика.

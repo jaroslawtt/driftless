@@ -400,7 +400,7 @@ describe("published pictures (ADR-0029, decision 6)", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-cache");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; sandbox",
+      "default-src 'none'; sandbox; frame-ancestors 'none'",
     );
     expect(response.headers.get("content-disposition")).toBe(
       "inline; filename*=UTF-8''pic.png",
