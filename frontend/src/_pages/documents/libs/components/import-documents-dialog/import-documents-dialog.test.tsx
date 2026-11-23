@@ -104,17 +104,25 @@ const success = (id: string): DocumentCreateActionResult => ({
   data: { id, version: 1, createdAt: "", updatedAt: "" },
 });
 
+// Closes the dialog that renderDialog drew; null when none is mounted.
+let closeDialog: (() => void) | null = null;
+
 const renderDialog = (
   target: Parameters<typeof ImportDocumentsDialog>[0]["target"] = null,
 ): void => {
-  render(
+  const draw = (isOpen: boolean) => (
     <ImportDocumentsDialog
-      isOpen
+      isOpen={isOpen}
       onOpenChange={onOpenChange}
       target={target}
       userId="user-1"
-    />,
+    />
   );
+  const { rerender } = render(draw(true));
+
+  closeDialog = () => {
+    rerender(draw(false));
+  };
 };
 
 const pick = (files: File[]): void => {
@@ -171,7 +179,25 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  if (closeDialog !== null) {
+    // Radix's focus scope hands focus back in a timer it sets when the dialog
+    // leaves. Unmounting an open dialog lets that timer fire after the test
+    // environment is gone, so close it, wait for it to leave and for the
+    // timer, and only then unmount.
+    closeDialog();
+    closeDialog = null;
+    await waitFor(
+      () => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      },
+      { timeout: 5000 },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   cleanup();
   vi.clearAllMocks();
 });

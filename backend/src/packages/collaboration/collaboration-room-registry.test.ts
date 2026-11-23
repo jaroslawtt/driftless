@@ -79,6 +79,26 @@ class FakeConnection implements ICollaborationConnection {
   public send(): void {}
 }
 
+// Polls a condition every few milliseconds up to a ceiling. A test waits for
+// the event it needs (a room opened, a write landed, a connection closed), not
+// for a fixed time that a loaded machine can outrun.
+const WAIT_CEILING_MS = 5000;
+
+const until = async (
+  condition: () => boolean,
+  ceilingMs = WAIT_CEILING_MS,
+): Promise<void> => {
+  const deadline = performance.now() + ceilingMs;
+
+  while (!condition()) {
+    if (performance.now() > deadline) {
+      throw new Error(`Condition not met within ${ceilingMs} ms`);
+    }
+
+    await Bun.sleep(2);
+  }
+};
+
 const createProtocol = (
   name: string,
   { contentFailures = 0, stateBytes = 1, unreadable = false } = {},
@@ -90,6 +110,9 @@ const createProtocol = (
   const roleChanges: [ICollaborationConnection, DocumentAccessValue][] = [];
   // Every comment notice the registry handed a room, in order.
   const notices: CollaborationCommentNotice[] = [];
+  // The documents whose rooms of this protocol were destroyed (closed for
+  // good), in order.
+  const destroyed: string[] = [];
   const protocol: ICollaborationProtocol = {
     name,
     createRoom: (parameters): ICollaborationRoom => {
@@ -104,7 +127,9 @@ const createProtocol = (
         announceComment: (notice) => {
           notices.push(notice);
         },
-        destroy: () => {},
+        destroy: () => {
+          destroyed.push(parameters.documentId);
+        },
         getContent: () => {
           if (failuresLeft > 0) {
             failuresLeft -= 1;
@@ -136,7 +161,7 @@ const createProtocol = (
     },
   };
 
-  return { created, notices, protocol, roleChanges };
+  return { created, destroyed, notices, protocol, roleChanges };
 };
 
 const createRepository = () => {
@@ -457,7 +482,7 @@ describe("history capture across the collaboration room lifecycle", () => {
     const yjs = createProtocol("yjs");
     const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     const save = repository.saveCollaborationState;
     let isFailing = true;
     let retryCount = 0;
@@ -486,40 +511,34 @@ describe("history capture across the collaboration room lifecycle", () => {
       "00000000-0000-4000-8000-000000000002",
       "00000000-0000-4000-8000-000000000003",
     ];
-    const opened = new Map<string, () => void>();
-    const createRoom = yjs.protocol.createRoom;
-    spyOn(yjs.protocol, "createRoom").mockImplementation((parameters) => {
-      const room = createRoom(parameters);
-      opened.get(parameters.documentId)?.();
-      return room;
-    });
+    const sentinelId = "00000000-0000-4000-8000-000000000004";
+    const isOpened = (documentId: string): boolean =>
+      yjs.created.some((parameters) => parameters.documentId === documentId);
     try {
       change(registry, connection);
       await registry.closeAll();
       isFailing = false;
       for (const documentId of otherIds) {
-        const didOpen = new Promise<boolean>((resolve) => {
-          opened.set(documentId, () => resolve(true));
-        });
         connect({ documentId });
         await retryStarted;
-        expect(
-          await Promise.race([didOpen, Bun.sleep(500).then(() => false)]),
-        ).toBe(true);
+        await until(() => isOpened(documentId));
       }
       expect(retryCount).toBe(1);
-      const reopened = new Promise<boolean>((resolve) => {
-        opened.set(DOCUMENT_ID, () => resolve(true));
-      });
       connect({ documentId: DOCUMENT_ID });
-      await Bun.sleep(10);
+      // An unrelated document asked for after the retained one takes the same
+      // steps; once it is open, a wrongly opened retained document would be
+      // open too.
+      connect({ documentId: sentinelId, userId: "sentinel" });
+      await until(() => isOpened(sentinelId));
       expect(
         yjs.created.filter(({ documentId }) => documentId === DOCUMENT_ID),
       ).toHaveLength(1);
       releaseRetry();
-      expect(
-        await Promise.race([reopened, Bun.sleep(500).then(() => false)]),
-      ).toBe(true);
+      await until(
+        () =>
+          yjs.created.filter(({ documentId }) => documentId === DOCUMENT_ID)
+            .length === 2,
+      );
       expect(retryCount).toBe(1);
     } finally {
       isFailing = false;
@@ -648,19 +667,20 @@ describe("CollaborationRoomRegistry", () => {
   });
 
   test("the first write is conditional on the version read; later ones are not", async () => {
-    const { connect, registry, repository } = setUp();
+    const yjs = createProtocol("yjs");
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     change(registry, connection);
     registry.leave(connection);
-    await Bun.sleep(10);
+    await until(() => repository.writes.length === 1);
 
     const reconnected = connect();
 
     change(registry, reconnected);
     registry.leave(reconnected);
-    await Bun.sleep(10);
+    await until(() => repository.writes.length === 2);
 
     expect(repository.writes.map((write) => write.initialVersion)).toEqual([
       1,
@@ -669,14 +689,15 @@ describe("CollaborationRoomRegistry", () => {
   });
 
   test("another write between the read and the first write wins: the room closes with 4409 unwritten", async () => {
-    const { connect, registry, repository } = setUp();
+    const yjs = createProtocol("yjs");
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     // Something else wrote the row: a new version, still no state.
     repository.version = 2;
     change(registry, connection);
-    await Bun.sleep(TIMING.saveDelay + 30);
+    await until(() => connection.closes.length > 0);
 
     expect(connection.closes).toEqual([4409]);
     expect(repository.writes).toEqual([]);
@@ -702,16 +723,15 @@ describe("CollaborationRoomRegistry", () => {
     const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     change(registry, connection);
     registry.leave(connection);
-    await Bun.sleep(10);
+    await until(() => repository.writes.length === 1);
 
-    expect(repository.writes).toHaveLength(1);
-
-    await Bun.sleep(TIMING.closeDelay + 20);
+    // The room closes closeDelay after the leave.
+    await until(() => yjs.destroyed.length === 1);
     connect();
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 2);
 
     // A new room, opened from the stored state.
     expect(yjs.created).toHaveLength(2);
@@ -721,13 +741,23 @@ describe("CollaborationRoomRegistry", () => {
   test("a connection back before closeDelay keeps the room", async () => {
     const yjs = createProtocol("yjs");
     const { connect, registry } = setUp([yjs]);
+    const otherId = "00000000-0000-4000-8000-000000000002";
 
-    registry.leave(connect());
-    await Bun.sleep(TIMING.closeDelay / 2);
+    const first = connect();
+
+    await until(() => yjs.created.length === 1);
+    registry.leave(first);
     connect();
-    await Bun.sleep(TIMING.closeDelay);
+    // The last leave of another document starts its own closeDelay after this
+    // one's; once that room is closed, this one's timer would have fired.
+    const other = connect({ documentId: otherId });
 
-    expect(yjs.created).toHaveLength(1);
+    await until(() => yjs.created.length === 2);
+    registry.leave(other);
+    await until(() => yjs.destroyed.length === 1);
+
+    expect(yjs.destroyed).toEqual([otherId]);
+    expect(yjs.created).toHaveLength(2);
   });
 
   test("a document open in another protocol closes the connection with 4409", () => {
@@ -739,13 +769,14 @@ describe("CollaborationRoomRegistry", () => {
   });
 
   test("a write that finds no row closes every connection with 4404", async () => {
-    const { connect, registry, repository } = setUp();
+    const yjs = createProtocol("yjs");
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     repository.exists = false;
     change(registry, connection);
-    await Bun.sleep(TIMING.saveDelay + 30);
+    await until(() => connection.closes.length > 0);
 
     expect(connection.closes).toEqual([4404]);
   });
@@ -828,13 +859,14 @@ describe("CollaborationRoomRegistry", () => {
 
   test("a failed write is retried and logged without the document", async () => {
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    const { connect, registry, repository } = setUp();
+    const yjs = createProtocol("yjs");
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     repository.failNext = true;
     change(registry, connection);
-    await Bun.sleep(TIMING.saveDelay * 2 + 40);
+    await until(() => repository.writes.length === 1);
 
     expect(repository.writes).toHaveLength(1);
     expect(JSON.stringify(consoleError.mock.calls)).not.toContain("v1");
@@ -845,14 +877,13 @@ describe("CollaborationRoomRegistry", () => {
   // belongs to the write's try.
   test("content that cannot be read for a write is logged and written on the retry", async () => {
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    const { connect, registry, repository } = setUp([
-      createProtocol("yjs", { contentFailures: 1 }),
-    ]);
+    const yjs = createProtocol("yjs", { contentFailures: 1 });
+    const { connect, registry, repository } = setUp([yjs]);
     const connection = connect();
 
-    await Bun.sleep(20);
+    await until(() => yjs.created.length === 1);
     change(registry, connection);
-    await Bun.sleep(TIMING.saveDelay * 2 + 40);
+    await until(() => repository.writes.length === 1);
 
     expect(repository.writes).toHaveLength(1);
     expect(consoleError).toHaveBeenCalledWith(

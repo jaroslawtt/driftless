@@ -186,10 +186,11 @@ describe("SharePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open document" }));
 
     expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "This link no longer works",
-      }),
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "This link no longer works" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];

@@ -1724,7 +1724,7 @@ describe("действия архива и корзины", () => {
     });
     fireEvent.keyDown(trigger, { key });
 
-    return await screen.findByRole("menu");
+    return await screen.findByRole("menu", undefined, { timeout: 5000 });
   };
 
   const getMenuItems = (menu: HTMLElement): (string | null)[] => {
@@ -2454,9 +2454,12 @@ describe("действия архива и корзины", () => {
       });
       fireEvent.click(archive);
 
-      await waitFor(() => {
-        expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
-      });
+      await waitFor(
+        () => {
+          expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
+        },
+        { timeout: 5000 },
+      );
       expect(documentsArchiveAction).toHaveBeenCalledOnce();
       expect(screen.getByRole("status")).toHaveTextContent("3 selected");
       expect(
@@ -2465,9 +2468,12 @@ describe("действия архива и корзины", () => {
       expect(archive).toHaveFocus();
       // Сообщение уходит до конца действия: кнопки освобождаются, когда
       // действие доиграло, — под нагрузкой это следующая отрисовка.
-      await waitFor(() => {
-        expect(archive).not.toHaveAttribute("aria-disabled");
-      });
+      await waitFor(
+        () => {
+          expect(archive).not.toHaveAttribute("aria-disabled");
+        },
+        { timeout: 5000 },
+      );
       expect(router.refresh).toHaveBeenCalledOnce();
     },
   );
@@ -5961,7 +5967,11 @@ describe("пространства: раздел, экран места, «Move 
   const openDialog = async (): Promise<HTMLElement> => {
     fireEvent.click(within(getBar()).getByRole("button", { name: "Move to…" }));
 
-    return await screen.findByRole("dialog", { name: "Move to…" });
+    return await screen.findByRole(
+      "dialog",
+      { name: "Move to…" },
+      { timeout: 5000 },
+    );
   };
 
   const chooseAndMove = async (
@@ -6415,9 +6425,12 @@ describe("пространства: раздел, экран места, «Move 
 
         await chooseAndMove(await openDialog(), "Notes");
 
-        await waitFor(() => {
-          expect(toast.error).toHaveBeenCalledWith(message);
-        });
+        await waitFor(
+          () => {
+            expect(toast.error).toHaveBeenCalledWith(message);
+          },
+          { timeout: 5000 },
+        );
         expect(router.refresh).toHaveBeenCalledTimes(isRefreshed ? 1 : 0);
         expect(toast).not.toHaveBeenCalled();
         expect(
