@@ -77,7 +77,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "bun run src/index.ts",
+      command: "bun run src/scripts/e2e-backend.ts",
       cwd: BACKEND,
       env: {
         DATABASE_URL: testDatabaseUrl,
@@ -89,7 +89,8 @@ export default defineConfig({
       // A 401 is an answer: the server is up.
       gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
       reuseExistingServer: false,
-      timeout: 60_000,
+      // Includes the wait for the cleaners' advisory locks (e2e-backend.ts).
+      timeout: 150_000,
     },
     {
       command: `bun run e2e/dark-theme/tls-relay.ts ${String(TLS_PORT)} ${String(BACKEND_PORT)}`,

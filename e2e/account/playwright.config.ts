@@ -73,7 +73,7 @@ export default defineConfig({
   use: { baseURL: FRONTEND_ORIGIN, trace: "retain-on-failure" },
   webServer: [
     {
-      command: "bun run src/index.ts",
+      command: "bun run src/scripts/e2e-backend.ts",
       cwd: BACKEND,
       env: {
         ATTACHMENTS_DIR: attachmentsDirectory,
@@ -88,7 +88,8 @@ export default defineConfig({
       // A 401 is an answer: the server is up.
       gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
       reuseExistingServer: false,
-      timeout: 60_000,
+      // Includes the wait for the cleaners' advisory locks (e2e-backend.ts).
+      timeout: 150_000,
     },
     {
       command: `pnpm exec next dev -p ${String(FRONTEND_PORT)} -H 127.0.0.1`,
