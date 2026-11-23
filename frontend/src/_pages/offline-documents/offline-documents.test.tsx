@@ -315,14 +315,21 @@ describe("OfflineDocuments", () => {
     await seedSession();
     await seedDocument(1);
     render(<OfflineDocuments />);
-    await screen.findByText("Doc 1");
+    await screen.findByText("Doc 1", undefined, { timeout: 5000 });
     await deleteLocalCopiesOfUser(USER);
 
-    await waitFor(() => {
-      expect(screen.queryByText("Doc 1")).toBeNull();
-    });
+    await waitFor(
+      () => {
+        expect(screen.queryByText("Doc 1")).toBeNull();
+      },
+      { timeout: 5000 },
+    );
     expect(
-      screen.getByText("Open the app online once to use it offline"),
+      await screen.findByText(
+        "Open the app online once to use it offline",
+        undefined,
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
   });
 });

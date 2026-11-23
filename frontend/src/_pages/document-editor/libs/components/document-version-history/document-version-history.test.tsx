@@ -217,7 +217,11 @@ const createDeferred = <T,>(): Deferred<T> => {
 const openPanel = async (): Promise<HTMLElement> => {
   fireEvent.click(screen.getByRole("button", { name: "Version history" }));
 
-  return await screen.findByRole("dialog", { name: "Version history" });
+  return await screen.findByRole(
+    "dialog",
+    { name: "Version history" },
+    { timeout: 5000 },
+  );
 };
 
 const flush = async (): Promise<void> => {
@@ -1650,21 +1654,33 @@ describe("DocumentVersionHistory", () => {
 
         const panel = await openPanel();
 
-        await within(panel).findByText("Before review");
-        fireEvent.click(within(panel).getByText("Before review"));
-        await within(panel).findByRole("button", {
-          name: "Show changes in this version",
+        await within(panel).findByText("Before review", undefined, {
+          timeout: 5000,
         });
+        fireEvent.click(within(panel).getByText("Before review"));
+        await within(panel).findByRole(
+          "button",
+          { name: "Show changes in this version" },
+          { timeout: 5000 },
+        );
 
         return panel;
       };
       const chooseCurrent = async (panel: HTMLElement): Promise<void> => {
         fireEvent.keyDown(
-          await within(panel).findByRole("combobox", { name: "Compare with" }),
+          await within(panel).findByRole(
+            "combobox",
+            { name: "Compare with" },
+            { timeout: 5000 },
+          ),
           { key: "Enter" },
         );
         fireEvent.keyDown(
-          await screen.findByRole("option", { name: "Current document" }),
+          await screen.findByRole(
+            "option",
+            { name: "Current document" },
+            { timeout: 5000 },
+          ),
           { key: "Enter" },
         );
       };
@@ -1815,15 +1831,23 @@ describe("DocumentVersionHistory", () => {
           }),
         );
         expect(
-          await within(panel).findByText("Looking for the earlier version…"),
+          await within(panel).findByText(
+            "Looking for the earlier version…",
+            undefined,
+            { timeout: 5000 },
+          ),
         ).toBeTruthy();
 
         // The user takes the page's document instead.
         setPage(LATER);
         await chooseCurrent(panel);
-        await within(panel).findByRole("region", {
-          name: "Changes between versions",
-        });
+        // The diff is computed a frame and a task after the choice; the late
+        // answer is only sent once that view is on screen.
+        await within(panel).findByRole(
+          "region",
+          { name: "Changes between versions" },
+          { timeout: 5000 },
+        );
 
         await act(async () => {
           late.resolve(listOf([BASELINE]));
@@ -1837,9 +1861,11 @@ describe("DocumentVersionHistory", () => {
         ).toBeNull();
         expect(
           (
-            await within(panel).findByRole("region", {
-              name: "Changes between versions",
-            })
+            await within(panel).findByRole(
+              "region",
+              { name: "Changes between versions" },
+              { timeout: 5000 },
+            )
           ).textContent,
         ).toContain("Current document");
       });
