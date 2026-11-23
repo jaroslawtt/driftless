@@ -18,7 +18,7 @@ const OfflineDocumentTile: FC<Properties> = ({ document, owner }) => {
   return (
     <li
       data-slot="document-tile"
-      className="group/tile relative flex min-h-[140px] flex-col gap-2.5 rounded-[10px] border bg-background px-3.5 pt-3.5 pb-3 hover:border-foreground-300 has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
+      className="group/tile relative flex min-h-[140px] flex-col gap-2.5 rounded-[10px] border bg-background px-3.5 pt-3.5 pb-3 before:absolute before:inset-x-0 before:top-full before:h-px hover:border-foreground-300 hover:shadow-[0_4px_14px_var(--shadow-color)] has-[a:focus-visible]:ring-3 has-[a:focus-visible]:ring-ring/50 motion-safe:transition-[border-color,box-shadow,translate] motion-safe:duration-150 motion-safe:hover:-translate-y-px forced-colors:has-[a:focus-visible]:outline-2 forced-colors:has-[a:focus-visible]:outline-offset-2"
     >
       <div className="flex h-5 items-center gap-1.5">
         <Icon
@@ -33,11 +33,17 @@ const OfflineDocumentTile: FC<Properties> = ({ document, owner }) => {
           {document.title}
         </a>
       </div>
-      <p className="line-clamp-2 min-h-[37.5px] break-words text-[12.5px] leading-normal text-foreground-600">
+      <p
+        data-slot="document-tile-excerpt"
+        className="line-clamp-2 min-h-[37.5px] break-words text-[12.5px] leading-normal text-foreground-600"
+      >
         {document.excerpt}
       </p>
       <UnsentChangesBadge documentId={document.id} className="self-start" />
-      <div className="mt-auto flex min-w-0 items-center gap-1.5">
+      <div
+        data-slot="document-tile-footer"
+        className="mt-auto flex min-w-0 items-center gap-1.5"
+      >
         {document.sharing === null ? (
           <CollaboratorAvatars collaborators={[owner]} />
         ) : (
