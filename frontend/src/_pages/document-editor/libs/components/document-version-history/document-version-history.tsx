@@ -20,7 +20,10 @@ import {
   type RestorePreparation,
   useDocumentVersionHistory,
 } from "../../hooks/use-document-version-history.hook";
-import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import {
+  type SavedChangesResult,
+  useDocumentSave,
+} from "../document-save-provider/document-save-provider";
 import { DocumentVersionPreview } from "../document-version-preview/document-version-preview";
 import { DocumentVersionRestoreDialog } from "../document-version-restore-dialog/document-version-restore-dialog";
 import { DocumentVersionCheckpointDialog } from "./document-version-checkpoint-dialog";
@@ -43,6 +46,7 @@ import {
 const UNAVAILABLE_STATUSES: ReadonlySet<string> = new Set([
   "access-revoked",
   "deleted",
+  "generation-changed",
   "session-changed",
   "signed-out",
   "trashed",
@@ -64,7 +68,7 @@ type Properties = {
   isStopped: boolean;
   // Resolves once the room has acknowledged every change of this tab, or
   // false when it did not in time (DocumentSaveProvider).
-  waitForSavedChanges: () => Promise<boolean>;
+  waitForSavedChanges: () => Promise<SavedChangesResult>;
   // Loads the page again, no "Leave site?" (DocumentSaveProvider).
   reloadWithoutPrompt: () => void;
 };
@@ -132,8 +136,23 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   // first, since the replacement closes the room and a change still on its
   // way would be lost; only then the server prepares the confirmation.
   const handlePrepare = async (): Promise<RestorePreparation> => {
-    if (!(await waitForSavedChanges())) {
-      return { status: "error", reason: "unsaved", message: "" };
+    const saved = await waitForSavedChanges();
+
+    switch (saved.status) {
+      case "saved":
+        break;
+      case "final":
+        // The page ended: nothing to prepare from it, the dialog closes.
+        setRestoring(null);
+
+        return { status: "error", reason: "final", message: "" };
+      case "timeout":
+        return { status: "error", reason: "unsaved", message: "" };
+      default: {
+        const exhaustive: never = saved;
+
+        return exhaustive;
+      }
     }
 
     return await history.prepareRestore();

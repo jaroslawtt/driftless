@@ -187,6 +187,11 @@ const RestoreContent: FC<ContentProperties> = ({
       return;
     }
 
+    // The page ended while waiting: the panel closed this dialog.
+    if (result.reason === "final") {
+      return;
+    }
+
     if (result.reason === "unsaved") {
       setStep({
         status: "prepare-failed",

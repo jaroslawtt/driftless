@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type DocumentCommentListener } from "../components/document-save-provider/document-save-provider";
 import { useDocumentComments } from "./use-document-comments.hook";
 import {
   documentCommentsListAction,
@@ -121,7 +122,7 @@ describe("useDocumentComments: a list answer older than a change", () => {
 
   const setup = () => {
     const resolvers: ((answer: ListAnswer) => void)[] = [];
-    let listener: Parameters<typeof subscribeToComments>[0] | null = null;
+    let listener: DocumentCommentListener | null = null;
 
     vi.mocked(documentCommentsListAction).mockImplementation(() => {
       return new Promise<ListAnswer>((resolve) => {
@@ -142,7 +143,8 @@ describe("useDocumentComments: a list answer older than a change", () => {
       });
     });
 
-    return { resolvers, hook, notify: (event: unknown) => listener?.(event) };
+    return { resolvers, hook, notify: (event: Parameters<DocumentCommentListener>[0]) =>
+        listener?.(event) };
   };
 
   it("keeps a thread deleted by a notice and a thread made meanwhile", async () => {

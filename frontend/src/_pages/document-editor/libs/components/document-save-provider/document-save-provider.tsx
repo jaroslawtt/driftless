@@ -84,6 +84,12 @@ type DocumentCommentEvent =
 
 type DocumentCommentListener = (event: DocumentCommentEvent) => void;
 
+// What waiting for this tab's changes came to (see `waitForSavedChanges`).
+type SavedChangesResult =
+  | { status: "saved" }
+  | { status: "final" }
+  | { status: "timeout" };
+
 type DocumentSave = {
   // Calls `listener` with every comment notice of the page's connection and
   // with a "resync" after every sync, the first and those after a
@@ -178,14 +184,15 @@ type DocumentSave = {
   // Deletes the abandoned records, each while it is as read; the draft
   // goes on, no reload.
   discardAbandonedCopy: () => void;
-  // Resolves once the room has acknowledged every change of this tab, or
-  // the connection stopped for good (nothing more will be saved): true.
-  // False after SAVED_CHANGES_TIMEOUT with changes still unacknowledged
-  // (offline, a slow room), and at once when the connection goes (the
-  // page was left). Move to Trash waits for it, since the room
+  // Resolves `saved` once the room has acknowledged every change of this
+  // tab, `final` when the connection stopped for good first (nothing more
+  // will be saved, and a restore must not be prepared from this page), and
+  // `timeout` after SAVED_CHANGES_TIMEOUT with changes still
+  // unacknowledged (offline, a slow room), or at once when the connection
+  // goes (the page was left). Move to Trash waits for it, since the room
   // closes with 4410 on trash and a change not yet in it would be lost
   // (ticket archive-and-trash/03, «Решения»).
-  waitForSavedChanges: () => Promise<boolean>;
+  waitForSavedChanges: () => Promise<SavedChangesResult>;
   // The owner archived the document (ADR-0011): the "Archived" badge, and
   // Unarchive instead of Archive in the menu.
   isArchived: boolean;
@@ -1993,35 +2000,42 @@ const DocumentSaveProvider: FC<Properties> = ({
       setArchived: (value): void => {
         setArchivedState((current) => ({ ...current, value }));
       },
-      waitForSavedChanges: (): Promise<boolean> => {
+      waitForSavedChanges: (): Promise<SavedChangesResult> => {
         const pendingChanges = pendingChangesRef.current;
         const waiters = savedChangesWaiters.current;
-        const isSettled = (): boolean => {
-          return (
-            pendingChanges.made <= pendingChanges.confirmed ||
-            isCollaborationFinal(lastStatus.current)
-          );
-        };
+        // Acknowledged changes win over a final status that came later.
+        const getSettled = (): SavedChangesResult | null => {
+          if (pendingChanges.made <= pendingChanges.confirmed) {
+            return { status: "saved" };
+          }
 
-        if (isSettled()) {
-          return Promise.resolve(true);
+          return isCollaborationFinal(lastStatus.current)
+            ? { status: "final" }
+            : null;
+        };
+        const settledNow = getSettled();
+
+        if (settledNow !== null) {
+          return Promise.resolve(settledNow);
         }
 
         return new Promise((resolve) => {
-          const finish = (isSaved: boolean): void => {
+          const finish = (result: SavedChangesResult): void => {
             clearTimeout(timer);
             waiters.delete(check);
-            resolve(isSaved);
+            resolve(result);
           };
           const check = (isCancelled: boolean): void => {
+            const settled = getSettled();
+
             if (isCancelled) {
-              finish(false);
-            } else if (isSettled()) {
-              finish(true);
+              finish({ status: "timeout" });
+            } else if (settled !== null) {
+              finish(settled);
             }
           };
           const timer = setTimeout(() => {
-            finish(false);
+            finish({ status: "timeout" });
           }, SAVED_CHANGES_TIMEOUT);
 
           waiters.add(check);
@@ -2075,5 +2089,6 @@ export {
   type DocumentCommentEvent,
   type DocumentCommentListener,
   DocumentSaveProvider,
+  type SavedChangesResult,
   useDocumentSave,
 };
