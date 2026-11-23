@@ -55,6 +55,19 @@ Package names, databases, browser storage keys, `X-Driftless-*` headers, lock na
 
 `gate fast` exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` exit 0. No browser run.
 
+## 6. What review found and what remains
+
+> REJECTED (b60059b1)
+> Blocking: `appearance-section.tsx` lost `"use client";` as its first line: the new import went above it and Prettier turned it into the no-op `("use client");`.
+> Consider: the default sender and the schema message spelled the name as a literal; this story gave a wrong reason for it; no test checked `larption-selection-<date>.zip`; two `@shared/index` imports in `documents.tsx`.
+> Noted: the scan test fails on a planted old name and ignores the internal keys (mutation check); no visible old name in source; no storage key, header or package renamed.
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: unknown
+
+The orchestrator fixed all five in f0426de; the second review was VERIFIED and found no other file whose directive moved. Gate fast on f0426de green (exit 0, [gate] green (fast)).
+
+What remains: no browser run (tab titles, the reset mail in Mailpit); `e2e:account` and `e2e:google-sign-in` were updated but not run; the scan test looks only for "Syncpad", so a visible "Driftless" coming back is not caught.
+
 ## Check yourself
 
 1. Why do storage keys such as `driftless-offline` keep their name?
