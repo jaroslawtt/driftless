@@ -143,6 +143,9 @@ const ImportDocumentsDialog: FC<Properties> = ({
   const [rows, setRows] = useState<readonly Row[]>([]);
   const [error, setError] = useState<null | string>(null);
   const [isRunning, setIsRunning] = useState(false);
+  // True once a run ended: the same chosen files are not sent again, only the
+  // retry repeats the ones that failed (with their draft ids).
+  const [hasRun, setHasRun] = useState(false);
   // What the run is doing now while it uploads a file's pictures and files.
   const [progress, setProgress] = useState<null | string>(null);
   const draftIds = useRef(new Map<string, string>());
@@ -509,7 +512,7 @@ const ImportDocumentsDialog: FC<Properties> = ({
   };
 
   const run = async (queue: readonly File[]): Promise<void> => {
-    if (queue.length === 0 || !start()) {
+    if (queue.length === 0 || hasRun || !start()) {
       return;
     }
 
@@ -549,6 +552,7 @@ const ImportDocumentsDialog: FC<Properties> = ({
       stopped = await createAll(items);
     }
 
+    setHasRun(true);
     finish();
   };
 
@@ -618,6 +622,7 @@ const ImportDocumentsDialog: FC<Properties> = ({
               const picked = [...(event.target.files ?? [])];
 
               setRows([]);
+              setHasRun(false);
               draftIds.current = new Map();
 
               if (picked.length > IMPORT_FILES_MAX) {
@@ -679,7 +684,9 @@ const ImportDocumentsDialog: FC<Properties> = ({
           )}
           <Button
             type="button"
-            aria-disabled={isRunning || files.length === 0 ? "true" : undefined}
+            aria-disabled={
+              isRunning || hasRun || files.length === 0 ? "true" : undefined
+            }
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onClick={() => {
               void run(files);
