@@ -270,7 +270,7 @@ test("an owner and a viewer search by a word deep in a document", async ({
   expect(
     (await api("POST", "/documents/trash", owner.token, { ids: [trashedId] }))
       .status,
-  ).toBe(204);
+  ).toBe(200);
   await viewerPage.goto(`${FRONTEND}/?q=${trashWord}`);
   await expect(
     viewerPage.getByRole("heading", {

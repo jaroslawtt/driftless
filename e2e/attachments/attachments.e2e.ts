@@ -357,7 +357,8 @@ test("an owner and a viewer: a picture and a file go in live, download, a refuse
     ids: [documentId],
   });
 
-  expect(trashed.status).toBe(204);
+  // Trash answers 200 { unpublishedIds } since web-publishing/02.
+  expect(trashed.status).toBe(200);
   expect((await viewerPage.request.get(bridge)).status()).toBe(404);
   expect((await ownerPage.request.get(bridge)).status()).toBe(404);
   await ownerPage.goto(documentUrl);

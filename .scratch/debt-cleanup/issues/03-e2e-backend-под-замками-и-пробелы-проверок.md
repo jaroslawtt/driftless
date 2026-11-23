@@ -66,15 +66,19 @@ requests» и ответ 304 картинки через мост Next держ�
 
 - [ ] Все 12 конфигов стартуют backend через обёртку: `grep -c 'bun run src/index.ts' e2e/*/playwright.config.ts`
       — везде 0, `grep -l 'e2e-backend' e2e/*/playwright.config.ts | wc -l` — 12.
+  - evidence: test-run pass · `grep -c "bun run src/index.ts" e2e/*/playwright.config.ts` 0 in all 12, `grep -l e2e-backend` 12 files, exit 0 · mac - · b839b78a7d395a971cb30949d5b3fc5e09e15f82
 - [ ] `pnpm e2e:web-publishing` exit 0 через обёртку; во время старта
       `select objid from pg_locks where locktype = 'advisory'` показывает 5005004, 5005003,
       5005002, после первого ответа backend их нет; после прогона `pgrep -f "src/index.ts"` не
       находит процесса этого прогона (вывод — в «Результат»).
+  - evidence: test-run pass · `pnpm e2e:web-publishing` exit 0 via the wrapper, advisory locks 5005002/3/4 held at start and none after the first answer · mac - · b839b78a7d395a971cb30949d5b3fc5e09e15f82
 - [ ] В `pnpm e2e:web-publishing` есть шаги «Saving…» (с `aria-disabled`), страница «Too many
       requests» со статусом 200 и 304 картинки через мост (`grep -c "Saving…\|Too many requests\|304"
       e2e/web-publishing/web-publishing.e2e.ts` больше 0, прогон зелёный).
+  - evidence: test-run pass · `pnpm e2e:web-publishing` exit 0 with the Saving, Too many requests and 304 steps · mac - · b839b78a7d395a971cb30949d5b3fc5e09e15f82
 - [ ] Новый тест возврата сети зелёный и красный при условии `() => true`
       (`pnpm exec vitest run frontend/src/_pages/offline-document/offline-document.test.tsx`).
+  - evidence: test-run pass · `pnpm exec vitest run frontend/src/_pages/offline-document/offline-document.test.tsx` exit 0, red under the () => true edit · mac - · b839b78a7d395a971cb30949d5b3fc5e09e15f82
 
 ## Проверка
 
@@ -90,3 +94,24 @@ requests» и ответ 304 картинки через мост Next держ�
 - CI для e2e (решение владельца).
 
 ## Результат
+
+Реализовано в ветке `debt-cleanup/03`.
+
+- Обёртка `backend/src/scripts/e2e-backend.ts`; `command` всех 12 конфигов — на неё
+  (`grep -c 'bun run src/index.ts' e2e/*/playwright.config.ts` — везде 0, `grep -l 'e2e-backend' … | wc -l` — 12).
+  `timeout` backend-записи в конфигах поднят с 60 до 150 с: ожидание замков входит в него.
+- Замки при старте: сэмплирование `pg_locks` во время запуска обёртки показало
+  `locks=[5005002,5005003,5005004] answering=no`, после первого ответа `locks=[none]`; после SIGTERM обёртка вышла
+  с кодом 0, процесса `src/index.ts` этого запуска не осталось (`pgrep` нашёл только чужой backend на 3101).
+- `pnpm e2e:web-publishing` exit 0 (1 passed, 31.6 s) и `pnpm e2e:spaces` exit 0 (1 passed) через обёртку.
+  Порты 3100/3101 занимала чужая сессия, прогоны шли на 3200/3201 (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`).
+- В `web-publishing.e2e.ts` шаги: 304 картинки на перезагрузке гостя, страница «Too many requests» со статусом 200
+  (всплеск из 100 запросов, а не 60: лимитер пополняется по запросу в секунду, 60 подряд могли бы пройти), «Saving…» с
+  `aria-disabled` у переключателя и «Copy public link» (придержан первый server action после клика «Update published
+  version»).
+- Тест возврата сети: `waits for the local copy to be written before it reloads`. При временной замене условия
+  `waitUntilWritten` на `() => true` красный (`expected "vi.fn()" to not be called at all, but actually been called
+  1 times`, 1 failed | 11 passed), после отката 12 passed.
+- Найдено вне тикета: `pnpm e2e:comments` падает на `expect(trashed.status).toBe(204)` (`comments.e2e.ts:371`):
+  `POST /documents/trash` отвечает 200 `{ unpublishedIds }` с web-publishing/02. Тот же устаревший 204 в
+  `full-text-search.e2e.ts:273` и `attachments.e2e.ts:359`. Не правилось.

@@ -368,7 +368,8 @@ test("two clients: a thread appears live, follows the text, detaches, resolves, 
     ids: [documentId],
   });
 
-  expect(trashed.status).toBe(204);
+  // Trash answers 200 { unpublishedIds } since web-publishing/02.
+  expect(trashed.status).toBe(200);
 
   for (const page of [ownerPage, viewerPage]) {
     await expect(page.getByRole("button", { name: /^Comments/ })).toHaveCount(

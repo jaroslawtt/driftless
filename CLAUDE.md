@@ -295,13 +295,35 @@ the `AlertDialog` and publishes; a guest in a clean context reads `/p/<token>`
 `no-referrer`, `X-Frame-Options: DENY`, HTML without the document id, owner id,
 email or name, no service-worker registration); a second signed-in user sees the
 same page; the owner edits and the dialog offers "Update published version", after
-which the guest reloads into the change; `/settings`' "Published pages" lists it
+which the guest reloads into the change; while that update's server action is
+held by the test (`page.route` on the document's own URL, the `Next-Action`
+header) the dialog's notice reads "Saving…" and the "Publish to web" switch and
+"Copy public link" are `aria-disabled`, then the server's answer shows; the
+guest's reload of a page with a picture gets a 304 from the bridge
+(`/api/published/<token>/attachments/<id>`, a `response` listener); a burst of
+100 requests for `/p/<token>` with one `X-Forwarded-For` address of the
+documentation range (`203.0.113.x`, one per run) makes the next guest from that
+address read "Too many requests. Try again in a minute." with status 200;
+`/settings`' "Published pages" lists it
 and "Unpublish" (confirmed) makes the guest's page "This page isn't available";
 publishing again gives a new token, and Move to Trash says "Moved to Trash and
 unpublished", and Restore leaves the link 404. Under `next dev` Next rewrites the
 page's `Cache-Control` to `no-cache, must-revalidate`, so the browser run checks
 "no-store or no-cache" and the configured `no-store` is seen only in a production
 build.
+
+E2E backend start (ticket debt-cleanup/03; `backend/src/scripts/e2e-backend.ts`).
+A starting backend runs the retention purges and the attachment sweeper at once
+over every row of the shared `driftless_test`, and the tests of those cleaners
+seed such rows under session-level advisory locks. The `webServer` command of
+all 12 `e2e/*/playwright.config.ts` is therefore `bun run
+src/scripts/e2e-backend.ts`, not `bun run src/index.ts`: on a connection of its
+own to `DATABASE_URL` (which must end in `_test`) it takes `pg_advisory_lock`
+5005004, 5005003 and 5005002 in that order (the process tests' order), starts
+`bun run src/index.ts` with its own environment, polls `/auth/me` on `PORT` (a
+401 is an answer), lets the locks go after the first answer, passes `SIGTERM`
+and `SIGINT` to the backend and exits with its code. The backend's `timeout` in
+the configs is 150 s, since the wait for the locks counts in it.
 
 Snapshots are independently stored normalized JSON, bounded by the existing
 1 MiB UTF-8 content limit. SHA-256 hashes canonical JSON with object keys sorted

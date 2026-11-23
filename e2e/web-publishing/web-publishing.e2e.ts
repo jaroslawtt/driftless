@@ -26,8 +26,10 @@ import * as Y from "yjs";
 // Event order: the owner writes a document with a picture and a file ->
 // Share, "Publish to web", the confirmation, "Copy link" -> the guest opens
 // /p/<token> (headers, HTML without names, no service worker) -> a signed-in
-// stranger sees the same page -> the owner edits, "Update published version"
-// -> the guest reloads and sees the change -> Settings' "Published pages"
+// stranger sees the same page (the picture's revalidation is a 304; a burst
+// from one address makes the page "Too many requests", status 200) -> the owner edits, "Update published version"
+// -> (a held request shows "Saving…" and the inert controls) -> the guest
+// reloads and sees the change -> Settings' "Published pages"
 // and "Unpublish" -> the guest sees the 404 page -> publish again, move to
 // Trash ("Moved to Trash and unpublished"), Restore: the link stays 404.
 
@@ -264,6 +266,23 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
     0,
   );
 
+  // The picture bridge answers a revalidation with 304 (`private, no-cache`
+  // and the ETag): the browser asks again on a reload and gets no bytes.
+  const bridgeStatuses: number[] = [];
+
+  guestPage.on("response", (bridgeResponse) => {
+    if (
+      new URL(bridgeResponse.url()).pathname.startsWith(
+        `/api/published/${token}/attachments/`,
+      )
+    ) {
+      bridgeStatuses.push(bridgeResponse.status());
+    }
+  });
+  await guestPage.reload();
+  await expect.poll(() => bridgeStatuses).toContain(304);
+  await expect(guestPage.getByText("alpha beta gamma delta")).toBeVisible();
+
   const html = await guestPage.content();
 
   for (const secret of [documentId, owner.email, owner.fullName, owner.id]) {
@@ -288,6 +307,34 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
     strangerSide.page.getByText("alpha beta gamma delta"),
   ).toBeVisible();
 
+  // The guest's address bucket (60 pages a minute per client address, the
+  // first X-Forwarded-For address): an address of its own in the documentation
+  // range (RFC 5737) is used up by a burst, and the next guest from it reads
+  // the page "Too many requests" with status 200 (a page cannot set 429).
+  const burstAddress = `203.0.113.${String(1 + Math.floor(Math.random() * 254))}`;
+
+  await Promise.all(
+    Array.from({ length: 100 }, async () => {
+      await fetch(`${FRONTEND}/p/${token}`, {
+        headers: { "X-Forwarded-For": burstAddress },
+      });
+    }),
+  );
+
+  const limitedContext = await browser.newContext({
+    extraHTTPHeaders: { "X-Forwarded-For": burstAddress },
+    viewport: { width: 1280, height: 800 },
+  });
+  const limitedPage = await limitedContext.newPage();
+  const limitedResponse = await limitedPage.goto(`${FRONTEND}/p/${token}`);
+
+  expect(limitedResponse?.status()).toBe(200);
+  await expect(
+    limitedPage.getByText("Too many requests. Try again in a minute."),
+  ).toBeVisible();
+  await shot(limitedPage, "03a-too-many-requests");
+  await limitedContext.close();
+
   // The owner edits; the dialog offers an update.
   await ownerPage.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -300,12 +347,55 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
     dialog.getByText("The document has changed since it was published"),
   ).toBeVisible();
   await shot(ownerPage, "04-changed");
+  // The first server action the click sends is held, so the dialog can be
+  // seen while the change is in flight: the notice, and the switch and "Copy
+  // link" inert (aria-disabled), with the dialog showing only the server's
+  // answer once the request is let go.
+  let isActionHeld = false;
+  let releaseAction: () => void = () => {};
+  const actionReleased = new Promise<void>((resolve) => {
+    releaseAction = resolve;
+  });
+  const documentPath = `/documents/${documentId}`;
+
+  await ownerPage.route(
+    (url) => url.pathname === documentPath,
+    async (route) => {
+      if (
+        !isActionHeld &&
+        route.request().method() === "POST" &&
+        route.request().headers()["next-action"] !== undefined
+      ) {
+        isActionHeld = true;
+        await actionReleased;
+      }
+
+      await route.continue();
+    },
+  );
   await dialog
     .getByRole("button", { name: "Update published version" })
     .click();
+  await expect.poll(() => isActionHeld).toBe(true);
+  await expect(dialog.locator("[aria-live='polite']")).toHaveText("Saving…");
+  await expect(
+    dialog.getByRole("switch", { name: "Publish to web" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    dialog.getByRole("button", { name: "Copy public link" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    dialog.getByText("The document has changed since it was published"),
+  ).toBeVisible();
+  await shot(ownerPage, "04a-saving");
+  releaseAction();
   await expect(
     dialog.getByText("The document has changed since it was published"),
   ).toBeHidden();
+  await ownerPage.unroute((url) => url.pathname === documentPath);
+  await expect(
+    dialog.getByRole("switch", { name: "Publish to web" }),
+  ).toHaveAttribute("aria-disabled", "false");
   await guestPage.reload();
   await expect(guestPage.getByText("epsilon")).toBeVisible();
 

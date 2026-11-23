@@ -38,6 +38,38 @@ vi.mock("~/_pages/document-editor/libs/helpers/reload-page.helper", () => ({
   reloadPage: vi.fn(),
 }));
 
+// A test can hold the local copy's writes: until it releases `gate`,
+// createLocalCopy and appendLocalUpdates do not finish.
+const gate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
+
+vi.mock(
+  "~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store",
+  async (importOriginal) => {
+    const original =
+      await importOriginal<
+        typeof import("~/libs/packages/local-copies/libs/packages/local-copy-store/local-copy-store")
+      >();
+
+    return {
+      ...original,
+      appendLocalUpdates: async (
+        ...parameters: Parameters<typeof original.appendLocalUpdates>
+      ) => {
+        await gate.wait;
+
+        return await original.appendLocalUpdates(...parameters);
+      },
+      createLocalCopy: async (
+        ...parameters: Parameters<typeof original.createLocalCopy>
+      ) => {
+        await gate.wait;
+
+        return await original.createLocalCopy(...parameters);
+      },
+    };
+  },
+);
+
 const USER = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT = "22222222-2222-4222-8222-222222222222";
 const GENERATION = "33333333-3333-4333-8333-333333333333";
@@ -120,6 +152,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  gate.wait = null;
   document.cookie = "session-expires=; Max-Age=0";
   vi.clearAllMocks();
 });
@@ -311,6 +344,40 @@ describe("OfflineDocument", () => {
       expect(copies).toHaveLength(1);
       expect(copies[0]?.generation).toBe(GENERATION);
       expect(actions.documentCreateAction).not.toHaveBeenCalled();
+    });
+
+    it("waits for the local copy to be written before it reloads", async () => {
+      const editor = await ready();
+      let release: () => void = () => {};
+
+      gate.wait = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      editor.commands.insertContentAt(editor.state.doc.content.size, {
+        type: "paragraph",
+        content: [{ type: "text", text: "Typed offline" }],
+      });
+      goOnline();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      // The write is still out: a reload now would lose the edit.
+      expect(reloadPage).not.toHaveBeenCalled();
+
+      release();
+
+      await waitFor(
+        () => {
+          expect(reloadPage).toHaveBeenCalledTimes(1);
+        },
+        { timeout: 4000 },
+      );
+
+      const copies = await readLocalCopies({
+        userId: USER,
+        documentKey: `document:${DOCUMENT}`,
+      });
+
+      expect(copies).toHaveLength(1);
     });
 
     it("reloads with no edits too, so the server's page replaces the shell", async () => {
