@@ -57,7 +57,7 @@ git-ignored; the test preload points it at a temp directory removed after the
 run), behind `IAttachmentStorage` (`write`, `read`, `delete`, `exists`,
 `list`), whose one implementation is `LocalDiskAttachmentStorage`
 (`backend/src/libs/packages/attachment-storage/` since ticket account/07, which
-uses a second one for avatars, "Own avatar" below): the key is
+uses a second one for avatars, "Own avatar" in `account.md`): the key is
 checked against the UUID pattern before any disk call, the path is
 `<dir>/ab/cd/<uuid>` and never holds a name, a type or a header, `write` reads
 the stream into `<dir>/tmp/<uuid>` counting bytes and hashing on the fly (past

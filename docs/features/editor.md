@@ -363,7 +363,7 @@ same HTML as the node view (no shift at mount). `parseHTML` reads only the
 node's own `div[data-type][data-attachment-id]` and its `data-alt`,
 `data-name`, `data-size`: a pasted `<img src="https://…">` makes no node and
 no outside address. The "Image" and "File" entries of `DOCUMENT_INSERT_ITEMS` and the upload
-are "Inserting attachments" above. The schema version changed with them (the node list):
+are "Inserting attachments" in `attachments.md`. The schema version changed with them (the node list):
 `ACCEPTED_PREVIOUS_SCHEMA_VERSIONS` (`9bca6e84`, the list before `image` and
 `file`) and `isDocumentSchemaVersionAccepted` (shared) let history reads and
 restores (`DocumentVersionService`) and the local copies of the editor

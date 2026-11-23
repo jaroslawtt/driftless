@@ -132,7 +132,7 @@ are unchanged). `IDocumentCommentWriteListener.onCommentWritten`
 room registry's): called beside `announce` for a new thread, a new reply and an
 edit, never for a repeated request; `insertComment` returns the comment's id;
 `addedMentionIds` is the comments service's own count (the users a write
-mentioned for the first time, "Mentions in comments" above). A `mention`
+mentioned for the first time, "Mentions in comments" in `comments.md`). A `mention`
 (ticket notifications/04) goes to each of them who is not the author (a
 mention of oneself is allowed and silent), may read the document now
 (`NotificationRepository.findReadableUserIds`: not in Trash, owner or member,

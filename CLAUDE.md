@@ -32,9 +32,11 @@ Feature descriptions live in `docs/features/`, one file per area. **Before worki
 
 
 Driftless is a TypeScript **pnpm monorepo** (pnpm 11, Node + Bun) with three
-workspace packages. It is **early**: the backend serves the `auth`
-`shared`
-holds the first contracts (`packages/users` — sign-in/sign-up DTOs, Zod
+workspace packages: `backend` serves the HTTP API, the real-time rooms and
+the background jobs, `frontend` is the Next.js web client, and their routes,
+screens and behaviour are described area by area in the files of the index
+above. `shared`
+holds the contracts both sides use (`packages/users` — sign-in/sign-up DTOs, Zod
 schemas, validation messages; `packages/auth` — API paths,
 `AuthSessionResponseDto` and `AuthMeResponseDto` with their Zod schemas;
 `packages/documents` — API paths, DTOs, the sharing contracts

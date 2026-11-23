@@ -665,7 +665,7 @@ take `{ ids }` (`documentBulkValidationSchema`, `z.strictObject`: 1 to
 `DocumentValidationRule.BULK_IDS_MAX` = 50 UUIDs, lowercased, none
 twice; else 422 `{ message: "Invalid document ids" }`) and answer 204,
 except `/trash`, which answers 200 `{ unpublishedIds }` (ADR-0029, decision 9;
-"Web publishing storage and API" above). All or nothing, in one transaction: `findLifecycleForUpdate` reads the
+"Web publishing storage and API" in `web-publishing.md`). All or nothing, in one transaction: `findLifecycleForUpdate` reads the
 ids the caller may read `FOR UPDATE OF documents` in id order, then
 `updateLifecycle` runs one UPDATE scoped by owner. Any id with no row
 (someone else's, missing, in Trash for a member) is 404 for the whole
