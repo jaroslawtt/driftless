@@ -32,6 +32,9 @@ type OfflineDocumentsState =
       status: "found";
       userId: string;
       items: DocumentListItem[];
+      // The full name of each document's owner, from the snapshot's head
+      // (none: the snapshot kept no owner).
+      ownerNames: ReadonlyMap<string, null | string>;
       drafts: PendingDraft[];
       // The address of a fresh draft, made after mount (never in the first
       // render, which must be the shell's own).
@@ -40,16 +43,28 @@ type OfflineDocumentsState =
 
 const NOT_AVAILABLE = "Not available offline";
 
-const Message: FC<{ title: string; children: ReactNode }> = ({
-  title,
-  children,
-}) => {
+const NEW_DOCUMENT_LINK_CLASS =
+  "inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium";
+
+const Message: FC<{
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}> = ({ title, children, action = null }) => {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
       <h1 className="text-xl font-semibold">{title}</h1>
       <p className="max-w-sm text-sm text-foreground-600">{children}</p>
+      {action}
     </main>
   );
+};
+
+// "?" when the snapshot kept no owner name, never the "Y" of "You".
+const getInitials = (fullName: null | string): string => {
+  const { initials } = getNameParts(fullName ?? "");
+
+  return initials === "" ? "?" : initials;
 };
 
 const DisabledControl: FC<{ children: ReactNode }> = ({ children }) => {
@@ -102,6 +117,12 @@ const OfflineDocuments: FC = () => {
         status: "found",
         userId: session.userId,
         items: getOfflineListItems(snapshots ?? [], new Date()),
+        ownerNames: new Map(
+          (snapshots ?? []).map(({ head }) => [
+            head.documentId,
+            head.owner?.fullName ?? null,
+          ]),
+        ),
         drafts: getPendingDrafts(drafts ?? []),
         newDraftPath: getNewDocumentPath(crypto.randomUUID()),
       };
@@ -171,10 +192,7 @@ const OfflineDocuments: FC = () => {
     );
   }
 
-  if (
-    state.status === "none" ||
-    (state.items.length === 0 && state.drafts.length === 0)
-  ) {
+  if (state.status === "none") {
     return (
       <Message title="Open the app online once to use it offline">
         Documents you open while connected are saved on this device and show up
@@ -183,7 +201,23 @@ const OfflineDocuments: FC = () => {
     );
   }
 
-  const { userId, items, drafts, newDraftPath } = state;
+  const { userId, items, ownerNames, drafts, newDraftPath } = state;
+
+  // A live session with nothing saved yet: say so, and still allow a draft.
+  if (items.length === 0 && drafts.length === 0) {
+    return (
+      <Message
+        title="No documents on this device yet"
+        action={
+          <a href={newDraftPath} className={NEW_DOCUMENT_LINK_CLASS}>
+            New document
+          </a>
+        }
+      >
+        Documents you open while connected are saved here.
+      </Message>
+    );
+  }
 
   return (
     <LocalChangesProvider userId={userId}>
@@ -206,10 +240,7 @@ const OfflineDocuments: FC = () => {
             <DisabledControl>Sort</DisabledControl>
             <DisabledControl>Archive</DisabledControl>
             <DisabledControl>Trash</DisabledControl>
-            <a
-              href={newDraftPath}
-              className="inline-flex h-8 items-center rounded-md border px-3 text-sm font-medium"
-            >
+            <a href={newDraftPath} className={NEW_DOCUMENT_LINK_CLASS}>
               New document
             </a>
           </div>
@@ -246,8 +277,7 @@ const OfflineDocuments: FC = () => {
                     // No picture offline: the service worker caches only
                     // code (ADR-0023), so the initials stay.
                     avatar: null,
-                    initials: getNameParts(item.sharing?.ownerFullName ?? "You")
-                      .initials,
+                    initials: getInitials(ownerNames.get(item.id) ?? null),
                     tone: AvatarTone.DARK,
                   }}
                 />

@@ -89,13 +89,64 @@ describe("OfflineDocuments", () => {
     ).toBeTruthy();
   });
 
-  it("shows the empty state with no snapshot", async () => {
+  it("with a live session and nothing saved, says so and offers New document", async () => {
     await seedSession();
+    render(<OfflineDocuments />);
+
+    expect(
+      await screen.findByText("No documents on this device yet"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Documents you open while connected are saved here."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "New document" }).getAttribute("href"),
+    ).toMatch(/^\/documents\/new\?draft=[0-9a-f-]{36}$/);
+  });
+
+  it("with no session marker, asks to open the app online once", async () => {
     render(<OfflineDocuments />);
 
     expect(
       await screen.findByText("Open the app online once to use it offline"),
     ).toBeTruthy();
+  });
+
+  it("draws the initial of the owner's full name on their own document", async () => {
+    await seedSession();
+    await seedDocument(1, { access: "owner" });
+
+    render(<OfflineDocuments />);
+
+    await screen.findByText("Doc 1");
+    expect(screen.getByText("AL")).toBeTruthy();
+    expect(screen.queryByText("Y")).toBeNull();
+  });
+
+  it("draws ? when the snapshot kept no owner name", async () => {
+    await seedSession();
+    await saveOfflineSnapshot({
+      userId: USER,
+      documentId: idOf(1),
+      state: new Uint8Array([0]),
+      title: "Doc 1",
+      excerpt: "",
+      owner: null,
+      access: "owner",
+      createdAt: "2026-01-01T10:00:00.000Z",
+      updatedAt: "2026-01-02T10:00:00.000Z",
+      archivedAt: null,
+      trashedAt: null,
+      space: null,
+      generation: GENERATION,
+      knownClientIds: [1],
+      schemaVersion: getDocumentSchemaVersion(),
+      isOpening: true,
+    });
+    render(<OfflineDocuments />);
+
+    await screen.findByText("Doc 1");
+    expect(screen.getByText("?")).toBeTruthy();
   });
 
   it("shows the empty state when the session marker is missing", async () => {
