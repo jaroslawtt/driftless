@@ -1,7 +1,8 @@
 # 07 — Документация: устаревшее в `CLAUDE.md` и `HANDOFF.md`, раздел `CLAUDE.md` по областям, проверка размера корня
 
 Type: task
-Status: open
+Status: done 2026-11-23T13:15Z
+PR: #304
 Blocked by: 01, 02, 03, 04, 05, 06
 Source: ../spec.md (решение 8; «Зачем» — Документация); docs/product/critic/debt-cleanup-2026-11-23.md (замечание 1)
 
@@ -83,21 +84,27 @@ Source: ../spec.md (решение 8; «Зачем» — Документаци�
 - [ ] `grep -nE "no UI yet|Nothing inserts the nodes yet|no sweeper \(ticket 06\) yet" CLAUDE.md docs/features/*.md`
       пуст.
   - evidence: test-run pass · `grep -nE "no UI yet|Nothing inserts the nodes yet|no sweeper" CLAUDE.md docs/features/*.md` empty, exit 1 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 - [ ] Построчная сверка: ноль потерянных и ноль задвоенных строк, разрезанные строки
       перечислены (вывод в описании PR).
   - evidence: test-run pass · line multiset comparison before and after the split: 0 lost, 0 doubled · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 - [ ] `wc -l CLAUDE.md` не больше 400; `node scripts/check-claude-md.mjs` exit 0.
   - evidence: test-run pass · `node scripts/check-claude-md.mjs` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
   - evidence: gate pass · `gate fast` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 - [ ] `pnpm lint` запускает проверку: `grep -n "check-claude-md" package.json` находит её в
       скрипте `lint`; три запуска на испорченных копиях дают exit 1.
   - evidence: test-run pass · three runs on broken copies, each exit 1 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 - [ ] Договорённость в корне называет `docs/features/<область>.md` и строку оглавления
       (`grep -n "docs/features" CLAUDE.md`).
   - evidence: commit pass · chore(docs): lint fails when the root CLAUDE.md passes 400 lines or the feature index drifts · - - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 - [ ] `node scripts/check-handoff.mjs` exit 0; в «Риски и долги» `HANDOFF.md` нет закрытого
       эпиком и проблем окружения.
   - evidence: test-run pass · `node scripts/check-handoff.mjs` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: review pass · PR #304 · - - · c2ae51de2236c5cc44d175d516a55a4b6f4aad84
 
 ## Проверка
 
