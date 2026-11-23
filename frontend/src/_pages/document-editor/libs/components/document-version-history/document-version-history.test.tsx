@@ -1210,6 +1210,29 @@ describe("DocumentVersionHistory", () => {
       });
     });
 
+    it("the replacement's own 4411 arriving before its answer does not take the dialog away: the page still starts over", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const { rerender } = render(<DocumentVersionHistory />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      mockSave("owner", { status: "generation-changed" });
+      rerender(<DocumentVersionHistory />);
+      expect(screen.queryByRole("alertdialog")).not.toBeNull();
+
+      result.resolve(RESTORED);
+      await waitFor(() => {
+        expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it("confirming sends the token and a fresh operation id for that version; success only after the result, then the page starts over", async () => {
       const result =
         createDeferred<

@@ -431,7 +431,9 @@ Version history panel (ADR-0017; ticket version-history/05;
 editor's top bar has a "Version history" button (`DocumentVersionHistory`, after
 Share) for a stored document: not on a draft, and not once the connection ended
 for good (`signed-out`, `session-changed`, `access-revoked`, `deleted`,
-`trashed`, `generation-changed`), which unmounts the panel and drops what it loaded. It opens a
+`trashed`, `generation-changed`), which unmounts the panel and drops what it loaded
+(except while this page's own restore is being confirmed: its 4411 may come
+before the answer, and the panel stays until the answer reloads the page). It opens a
 shadcn `Sheet` with the newest-first timeline (`useDocumentVersionHistory`;
 pages of the server's default size by `nextCursor`, "Load older versions"):
 name (a checkpoint's own, else "Starting version" / "Automatic version" /
