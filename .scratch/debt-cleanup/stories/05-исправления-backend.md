@@ -116,3 +116,16 @@ Code: `backend/src/packages/document-publications/published-document.controller.
 ## 7. What was deliberately not changed
 
 `frame-ancestors` for member attachments and avatars, `40P01` retries in other transactions, and `generation` in `GET /documents/:id` are out of the ticket.
+
+## 8. What review found and what remains
+
+> VERIFIED
+> Consider: none
+> Noted: [low] deleteComment spends the write token before its 403 checks (document-comment.service.ts:482), unlike edit; [low] a 409 limit or thread-resolved refusal after the repeat check also spends a token (document-comment.service.ts:246, :348) — the ticket names only 404 and repeats as free; [low] frontend/next.config.ts:30-33 comment still credits only X-Frame-Options for the picture
+> Dismissed: none
+> Gate: orchestrator's gate fast on 88ce460 green (exit 0, [gate] green (fast)); two earlier runs were cut by machine load, not by the code
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 203753
+> Could not verify: the documents.test.ts purger case and the deadlock-test mutation were not rerun by the verifier (the implementer's mutation output is in the ticket); e2e:web-publishing not run (port 3100 held by an older server)
+
+What remains: the three low notes above (the delete path spends its token before the 403 checks, a 409 refusal after the repeat check spends a token, the stale comment in `frontend/next.config.ts:30-33`); `pnpm e2e:web-publishing` was not run in this ticket.
