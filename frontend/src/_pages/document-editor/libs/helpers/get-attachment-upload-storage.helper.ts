@@ -17,6 +17,10 @@ type AttachmentUploadController = {
   // A pasted or dropped slice that may carry image or file nodes of another
   // document. true when it was taken over (the nodes are copied first).
   handleSlice: (slice: Slice, position: null | number) => boolean;
+  // Forgets an id a cut took out of the text: its file was deleted, so a
+  // paste of the cut block is a foreign one (its copy fails and the name is
+  // pasted) instead of a silent "File unavailable".
+  forgetCutId: (attachmentId: string) => void;
 };
 
 type AttachmentUploadStorage = {

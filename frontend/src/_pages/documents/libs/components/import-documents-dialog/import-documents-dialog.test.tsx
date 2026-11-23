@@ -256,6 +256,30 @@ describe("ImportDocumentsDialog", () => {
     expect(text).not.toHaveBeenCalled();
   });
 
+  it("does not send the same files again after a run ended", async () => {
+    renderDialog();
+    pick([makeFile("a.md", "# A")]);
+    await start();
+    await waitFor(() => {
+      expect(documentCreateAction).toHaveBeenCalledTimes(1);
+    });
+    await screen.findByText(/created/);
+
+    const button = screen.getByRole("button", { name: /^Import 1 file/ });
+
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(documentCreateAction).toHaveBeenCalledTimes(1);
+
+    pick([makeFile("b.md", "# B")]);
+    expect(
+      screen.getByRole("button", { name: /^Import 1 file/ }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
+
   it("retries a lost answer with the same draft id", async () => {
     vi.mocked(documentCreateAction).mockResolvedValueOnce({
       status: "error",
@@ -297,7 +321,7 @@ describe("ImportDocumentsDialog", () => {
     const row = await screen.findByText(/created with changes/);
 
     expect(row).toHaveTextContent(/1 image not imported.*1 file not imported/i);
-    expect(row).toHaveTextContent(/1 web image became links/i);
+    expect(row).toHaveTextContent(/1 web image became a link/i);
   });
 
   it("uploads each picture, replaces its placeholder, and moves the document into the space after that", async () => {

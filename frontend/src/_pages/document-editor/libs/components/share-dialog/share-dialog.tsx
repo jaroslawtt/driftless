@@ -80,6 +80,9 @@ type Sharing =
       // `undefined`: web publishing is off (the backend answered 404), so
       // the section is not drawn; `null`: not published.
       publication: DocumentPublicationDto | null | undefined;
+      // The read failed for another reason than 404 (a 500, no network): the
+      // section says so instead of a switch that could lie.
+      isPublicationUnreadable: boolean;
     };
 
 // A line for a live region. The id changes with every message and the
@@ -165,6 +168,8 @@ type PanelProperties = {
   documentId: string;
   sharing: DocumentSharing;
   publication: DocumentPublicationDto | null | undefined;
+  isPublicationUnreadable: boolean;
+  onRetryPublication: () => void;
   updateSharing: UpdateSharing;
   updatePublication: (next: DocumentPublicationDto | null) => void;
   // A change is in flight: nothing else that changes the sharing starts.
@@ -186,6 +191,8 @@ const SharingPanel: FC<PanelProperties> = ({
   documentId,
   sharing,
   publication,
+  isPublicationUnreadable,
+  onRetryPublication,
   updateSharing,
   updatePublication,
   isSaving,
@@ -488,6 +495,30 @@ const SharingPanel: FC<PanelProperties> = ({
         )}
       </section>
 
+      {isPublicationUnreadable && (
+        <section
+          className="flex flex-col items-start gap-2 border-t pt-4"
+          aria-label="Publish to web"
+        >
+          <p role="alert" className="text-[13px] text-destructive">
+            Couldn&apos;t check whether this page is published.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            aria-disabled={isSaving}
+            className={SMALL_BUTTON_CLASS}
+            onClick={() => {
+              if (!isSaving) {
+                onRetryPublication();
+              }
+            }}
+          >
+            Try again
+          </Button>
+        </section>
+      )}
+
       {publication !== undefined && (
         <PublishToWebSection
           documentId={documentId}
@@ -660,6 +691,31 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
     );
   };
 
+  // Reads only the publication again, through the one change at a time. A
+  // 404 is "publishing is off": the section goes away.
+  const retryPublication = (): void => {
+    run({
+      request: async () => {
+        const result = await documentPublicationGetAction(documentId);
+
+        if (result.status === "success") {
+          return { status: "success", data: result.data.publication };
+        }
+
+        return result.reason === "not-found"
+          ? { status: "success", data: undefined }
+          : { status: "error", message: result.message };
+      },
+      onSuccess: (next) => {
+        setSharing((current) =>
+          current.status === "ready"
+            ? { ...current, publication: next, isPublicationUnreadable: false }
+            : current,
+        );
+      },
+    });
+  };
+
   const run: Run = ({ request, onSuccess, notice: doneNotice = "" }) => {
     if (inFlight.current !== null) {
       return;
@@ -724,8 +780,9 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
 
         if (current === loadCount.current) {
           // A 404 of the publication read is "publishing is off": no
-          // section. Any other failure also leaves it out, since a switch
-          // that cannot say whether the page is published would lie.
+          // section. Any other failure draws a line with "Try again" in its
+          // place, since a switch that cannot say whether the page is
+          // published would lie.
           setSharing(
             result.status === "success"
               ? {
@@ -735,6 +792,9 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
                     published.status === "success"
                       ? published.data.publication
                       : undefined,
+                  isPublicationUnreadable:
+                    published.status === "error" &&
+                    published.reason !== "not-found",
                 }
               : { status: "error", message: result.message },
           );
@@ -807,6 +867,8 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
             documentId={documentId}
             sharing={sharing.sharing}
             publication={sharing.publication}
+            isPublicationUnreadable={sharing.isPublicationUnreadable}
+            onRetryPublication={retryPublication}
             updateSharing={updateSharing}
             updatePublication={updatePublication}
             isSaving={isSaving}

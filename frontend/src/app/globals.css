@@ -758,7 +758,8 @@
         border-style: dashed;
       }
 
-      & .diff-sign {
+      & .diff-sign,
+      & del[data-diff] .diff-sign {
         color: CanvasText;
       }
 

@@ -942,6 +942,60 @@ describe("ShareDialog: Publish to web", () => {
     );
   });
 
+  it("says so and offers Try again when the read fails with a 500, then draws the switch", async () => {
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong",
+    });
+
+    const dialog = await renderOpen();
+
+    expect(
+      within(dialog).getByText(
+        "Couldn't check whether this page is published.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("switch", { name: "Publish to web" }),
+    ).toBeNull();
+
+    answerPublication(null);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(documentPublicationGetAction).toHaveBeenCalledTimes(2);
+    expect(documentSharingGetAction).toHaveBeenCalledTimes(1);
+    expect(getPublishSwitch(dialog)).not.toBeChecked();
+    expect(
+      within(dialog).queryByText(
+        "Couldn't check whether this page is published.",
+      ),
+    ).toBeNull();
+  });
+
+  it("draws nothing when Try again learns that publishing is off", async () => {
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "unreachable",
+      message: "No connection",
+    });
+
+    const dialog = await renderOpen();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(
+      within(dialog).queryByText(
+        "Couldn't check whether this page is published.",
+      ),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("switch", { name: "Publish to web" }),
+    ).toBeNull();
+  });
+
   it("publishes after the confirmation and shows only the answer's link and time", async () => {
     answerPublication(null);
     vi.mocked(documentPublicationPublishAction).mockResolvedValue({

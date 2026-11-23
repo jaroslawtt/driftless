@@ -19,7 +19,7 @@ const getImportReport = (counts: Counts): ImportReport => {
 
   if (counts.webImagesAsLinks > 0) {
     lines.push(
-      `${count(counts.webImagesAsLinks, "web image", "web images")} became links`,
+      `${count(counts.webImagesAsLinks, "web image", "web images")} ${counts.webImagesAsLinks === 1 ? "became a link" : "became links"}`,
     );
   }
 
@@ -49,7 +49,7 @@ const getImportReport = (counts: Counts): ImportReport => {
 
   if (counts.unknownBlocks > 0) {
     lines.push(
-      `${count(counts.unknownBlocks, "unsupported block", "unsupported blocks")} became paragraphs`,
+      `${count(counts.unknownBlocks, "unsupported block", "unsupported blocks")} ${counts.unknownBlocks === 1 ? "became a paragraph" : "became paragraphs"}`,
     );
   }
 

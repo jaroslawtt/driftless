@@ -498,6 +498,71 @@ describe("pasting a node of another document", () => {
     expect(copy).not.toHaveBeenCalled();
   });
 
+  it("pastes a cut block as a foreign one once its id is forgotten", async () => {
+    const { editor, copy } = setup({
+      content: {
+        type: "doc",
+        content: [
+          TITLE,
+          { type: "image", attrs: { attachmentId: IMAGE_ID, alt: "" } },
+          paragraph(),
+        ],
+      },
+    });
+
+    copy.mockResolvedValue({
+      status: "error",
+      reason: "not-found",
+      message: "x",
+    });
+    editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+    editor.view.dom.dispatchEvent(new Event("cut", { bubbles: true }));
+    editor.commands.deleteSelection();
+    // The file was deleted meanwhile (the node bar tells the uploader).
+    getController(editor)?.forgetCutId(IMAGE_ID);
+
+    expect(
+      getController(editor)?.handleSlice(
+        getSlice(editor, { attachmentId: IMAGE_ID, alt: "A chart" }),
+        null,
+      ),
+    ).toBe(true);
+    await flush();
+
+    expect(copy).toHaveBeenCalledWith(DOCUMENT_ID, IMAGE_ID);
+    expect(JSON.stringify(editor.getJSON())).toContain("A chart");
+    expect(JSON.stringify(editor.getJSON())).not.toContain(
+      `"attachmentId":"${IMAGE_ID}"`,
+    );
+  });
+
+  it("does not copy when a block that was moved is pasted again", () => {
+    const { editor, copy } = setup({
+      content: {
+        type: "doc",
+        content: [
+          TITLE,
+          { type: "image", attrs: { attachmentId: IMAGE_ID, alt: "" } },
+          paragraph(),
+        ],
+      },
+    });
+    const slice = getSlice(editor, { attachmentId: IMAGE_ID, alt: "" });
+
+    editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+    editor.view.dom.dispatchEvent(new Event("cut", { bubbles: true }));
+    editor.commands.deleteSelection();
+
+    // First paste: a move (ProseMirror inserts the block itself).
+    expect(getController(editor)?.handleSlice(slice, null)).toBe(false);
+    editor.view.dispatch(
+      editor.state.tr.insert(editor.state.doc.content.size, slice.content),
+    );
+    // Second paste: the document holds the id, so it is no foreign block.
+    expect(getController(editor)?.handleSlice(slice, null)).toBe(false);
+    expect(copy).not.toHaveBeenCalled();
+  });
+
   it("drops the placeholder and the answer of a copy when the page goes away", async () => {
     const { editor, uploader, copy, announce } = setup();
     let resolve: (

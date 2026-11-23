@@ -3,6 +3,7 @@ import { DocumentNodeType, normalizeAttachmentAlt } from "@shared/index";
 import { NodeSelection } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { type FC, useId, useLayoutEffect, useRef, useState } from "react";
+import { getAttachmentUploadStorage } from "../../helpers/get-attachment-upload-storage.helper";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -204,6 +205,11 @@ const AttachmentNodeBar: FC<Properties> = ({
     }
 
     setIsOpen(false);
+    // The file is gone: a cut block of it pasted later must go the way of a
+    // foreign attachment (a failed copy, the name), not come back broken.
+    getAttachmentUploadStorage(editor)?.controller?.forgetCutId(
+      selected.attachmentId,
+    );
 
     let removed = 0;
 
