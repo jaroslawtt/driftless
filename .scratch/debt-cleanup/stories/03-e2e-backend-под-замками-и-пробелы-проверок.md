@@ -150,6 +150,19 @@ No production code. The three other e2e files that expect 204 from `POST /docume
 3200/3201 (3100/3101 were taken by another session); the offline test file is green and red under the `() => true`
 edit. Numbers are in the ticket's «Результат».
 
+## 7. What review found and what remains
+
+> VERIFIED
+> Act on: [low, fixed in 682d8852] a new comment in `offline-document.test.tsx` was in Russian, not the team's English; [fixed in 9f7185e5] the comments, attachments and full-text-search e2e runs still expected 204 from `POST /documents/trash`, which answers 200 `{ unpublishedIds }` since web-publishing/02 — `pnpm e2e:comments` is green again (1 passed, exit 0).
+> Consider: [low] `e2e-backend.ts:55-66` — a SIGKILL from Playwright can leave the child backend running (SIGTERM is forwarded, and no lock is held after startup); [low] `e2e-backend.ts:36-44,70-76` — readiness accepts any answer on `PORT`, so with a foreign process on the port the locks go early and our backend fails with EADDRINUSE.
+> Noted: lock order 5005004, 5005003, 5005002 matches the process tests; every failure path releases the locks; the 429 step sends 100 requests because the limiter refills one a second.
+> Dismissed: none
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 207045
+> Could not verify: the reviewer ran no e2e; the 429 and 304 steps passed once; nine of the twelve configs were edited and not run.
+
+What remains: the two low wrapper risks above; the other nine e2e runs go through the wrapper only on their next run.
+
 ## Check yourself
 
 1. Why does the wrapper take the locks before it starts the backend, and not after the first answer?

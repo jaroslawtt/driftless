@@ -1,7 +1,8 @@
 # 03 — E2E-backend под замками чистильщиков и браузерные пробелы публикации и возврата сети
 
 Type: task
-Status: open
+Status: done 2026-11-23T01:20Z
+PR: #296
 Blocked by: —
 Source: ../spec.md (решения 2 и 4; «Зачем» — e2e-backend без замков, «Не проверено в браузере или тестом»); docs/product/critic/debt-cleanup-2026-11-23.md (замечание 2)
 
