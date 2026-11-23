@@ -82,15 +82,22 @@ Source: ../spec.md (решение 8; «Зачем» — Документаци�
 
 - [ ] `grep -nE "no UI yet|Nothing inserts the nodes yet|no sweeper \(ticket 06\) yet" CLAUDE.md docs/features/*.md`
       пуст.
+  - evidence: test-run pass · `grep -nE "no UI yet|Nothing inserts the nodes yet|no sweeper" CLAUDE.md docs/features/*.md` empty, exit 1 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
 - [ ] Построчная сверка: ноль потерянных и ноль задвоенных строк, разрезанные строки
       перечислены (вывод в описании PR).
+  - evidence: test-run pass · line multiset comparison before and after the split: 0 lost, 0 doubled · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
 - [ ] `wc -l CLAUDE.md` не больше 400; `node scripts/check-claude-md.mjs` exit 0.
+  - evidence: test-run pass · `node scripts/check-claude-md.mjs` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
+  - evidence: gate pass · `gate fast` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
 - [ ] `pnpm lint` запускает проверку: `grep -n "check-claude-md" package.json` находит её в
       скрипте `lint`; три запуска на испорченных копиях дают exit 1.
+  - evidence: test-run pass · three runs on broken copies, each exit 1 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
 - [ ] Договорённость в корне называет `docs/features/<область>.md` и строку оглавления
       (`grep -n "docs/features" CLAUDE.md`).
+  - evidence: commit pass · chore(docs): lint fails when the root CLAUDE.md passes 400 lines or the feature index drifts · - - · b5371859dd9105896f347f652cfe5cc6d10e363a
 - [ ] `node scripts/check-handoff.mjs` exit 0; в «Риски и долги» `HANDOFF.md` нет закрытого
       эпиком и проблем окружения.
+  - evidence: test-run pass · `node scripts/check-handoff.mjs` exit 0 · mac - · b5371859dd9105896f347f652cfe5cc6d10e363a
 
 ## Проверка
 
@@ -105,3 +112,28 @@ Source: ../spec.md (решение 8; «Зачем» — Документаци�
 - Вложенные `backend/CLAUDE.md` и `frontend/CLAUDE.md` (спека, решение 8: отвергнуто).
 
 ## Результат
+
+Сделано (ветка `debt-cleanup/07`, три коммита):
+
+1. Устаревшее: «no UI yet», «Nothing inserts the nodes yet», «no sweeper (ticket 06) yet», «no UI: the dialog/screen is ticket 0N» и ссылки «is ticket 0N's» на сделанные тикеты заменены ссылкой на раздел с описанием. В «Return of the network» дописан предел: при отвечающем Next и недоступном backend перезагрузка по `online` остаётся на странице ошибки. `HANDOFF.md`: убраны битые ссылки `node_modules`, нестабильные тесты со старыми номерами строк и deadlock-строка; `.claude/worktrees/review-documents-02-design` ещё существует, поэтому пункт «Ждёт владельца» оставлен. `check-handoff.mjs` exit 0.
+2. Перенос: корень `CLAUDE.md` 5795 -> 271 строка (продукт, оглавление, стек, команды, правила тестовой базы, path aliases, TypeScript, lint, договорённости); 16 файлов `docs/features/*.md`. Построчная сверка кратностей (непустые строки до и после): потеряно 0, задвоено 0, новых 51 (строка про оглавление, таблица, 16 заголовков и 16 вводных строк файлов, строка про предел). Абзац «Driftless is a TypeScript pnpm monorepo…» разрезан по границам строк: две первые строки и описание `shared` с запуском тестов остались в корне, остальное (контроллеры и экран Documents) в `documents.md`; границы 2954/2955 и 3425/3426 исходного текста.
+3. `scripts/check-claude-md.mjs` (образец `check-handoff.mjs`): корень не больше 400 строк, каждый `docs/features/*.md` назван в оглавлении, каждая ссылка оглавления ведёт на файл; сообщение говорит, куда переносить. Подключён первым в корневом `lint`. Договорённость «Keep this file in sync» заменена на запись описания в `docs/features/<область>.md` с одной строкой оглавления.
+
+Три запуска на испорченных копиях (корень 411 строк; лишний файл без строки; строка без файла), каждый exit 1:
+
+```
+== a
+CLAUDE.md — не по форме:
+- CLAUDE.md: 411 строк при пределе 400. Описание возможности пишется в docs/features/<область>.md, в корень идут только стек, команды и договорённости
+EXIT=1
+== b
+CLAUDE.md — не по форме:
+- docs/features/extra.md не назван в оглавлении CLAUDE.md: добавьте строку таблицы «область → файл»
+EXIT=1
+== c
+CLAUDE.md — не по форме:
+- оглавление CLAUDE.md указывает на docs/features/styling.md, а файла нет: создайте его или уберите строку
+EXIT=1
+```
+
+Команды: `node scripts/check-claude-md.mjs` exit 0; `node scripts/check-handoff.mjs` exit 0; `gate fast` — green (lint, typecheck, test), с первого запуска красных не по файлам тикета не было: два красных прогона были `offline-documents.test.tsx` по таймауту при нагрузке ~70 и отсутствие `backend/.env` в новом worktree.
