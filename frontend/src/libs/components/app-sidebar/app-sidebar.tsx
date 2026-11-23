@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import Link from "next/link";
 import { type ComponentProps, type FC, type PropsWithChildren } from "react";
 import { Icon } from "../icon/icon";
@@ -47,7 +48,7 @@ const AppSidebar: FC<Properties> = ({
           <Icon name="logo" strokeWidth={2.2} className="size-[13px]" />
         </span>
         <span className="text-sm font-semibold tracking-[-0.01em]">
-          Syncpad
+          {PRODUCT_NAME}
         </span>
       </div>
 

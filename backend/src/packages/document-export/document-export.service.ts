@@ -425,7 +425,7 @@ class DocumentExportService {
 
       return {
         access: "readable",
-        fileName: `driftless-selection-${date}.zip`,
+        fileName: `larption-selection-${date}.zip`,
         documents: ids.flatMap((id) => {
           const row = byId.get(id);
 
@@ -478,7 +478,7 @@ class DocumentExportService {
 
     return {
       access: "owned",
-      fileName: `driftless-documents-${date}.zip`,
+      fileName: `larption-documents-${date}.zip`,
       documents: rows.map((row) => {
         if (row.trashedAt !== null) {
           return names.place("Trash/", row);

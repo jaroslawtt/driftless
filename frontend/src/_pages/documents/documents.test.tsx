@@ -1049,11 +1049,11 @@ describe("DocumentsPage", () => {
     });
 
     it.each([
-      ["без tab", {}, "Syncpad"],
-      ["tab=shared", { tab: "shared" }, "Syncpad"],
-      ["tab=archived", { tab: "archived" }, "Archive · Syncpad"],
-      ["неизвестный tab", { tab: "archive" }, "Syncpad"],
-      ["повтор tab", { tab: ["shared", "shared"] }, "Syncpad"],
+      ["без tab", {}, "Larption"],
+      ["tab=shared", { tab: "shared" }, "Larption"],
+      ["tab=archived", { tab: "archived" }, "Archive · Larption"],
+      ["неизвестный tab", { tab: "archive" }, "Larption"],
+      ["повтор tab", { tab: ["shared", "shared"] }, "Larption"],
     ])("заголовок вкладки: %s", async (_, searchParameters, title) => {
       await expect(
         generateDocumentsMetadata(pageProperties(searchParameters)),
@@ -1415,10 +1415,10 @@ describe("DocumentsPage", () => {
   });
 
   it.each([
-    ["tab=archived", { tab: "archived" }, "Archive · Syncpad"],
-    ["tab=trashed", { tab: "trashed" }, "Trash · Syncpad"],
-    ["повтор tab=trashed", { tab: ["trashed", "trashed"] }, "Syncpad"],
-    ["tab=trash", { tab: "trash" }, "Syncpad"],
+    ["tab=archived", { tab: "archived" }, "Archive · Larption"],
+    ["tab=trashed", { tab: "trashed" }, "Trash · Larption"],
+    ["повтор tab=trashed", { tab: ["trashed", "trashed"] }, "Larption"],
+    ["tab=trash", { tab: "trash" }, "Larption"],
   ])("заголовок вкладки: %s", async (_, searchParameters, title) => {
     await expect(
       generateDocumentsMetadata(pageProperties(searchParameters)),

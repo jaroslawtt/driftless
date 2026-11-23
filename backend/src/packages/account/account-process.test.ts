@@ -271,10 +271,10 @@ const waitMails = async (
 };
 
 const Subject = {
-  ACCOUNT_DELETED: "Your Driftless account was deleted",
-  EMAIL_CHANGED: "The email of your Driftless account was changed",
+  ACCOUNT_DELETED: "Your Larption account was deleted",
+  EMAIL_CHANGED: "The email of your Larption account was changed",
   PASSWORD_CHANGED: "Your password was changed",
-  PASSWORD_RESET: "Reset your Driftless password",
+  PASSWORD_RESET: "Reset your Larption password",
 } as const;
 
 // ----- the backend's API -----

@@ -880,7 +880,7 @@ describe("Set a password", () => {
 
     expect(built.box.sent).toHaveLength(1);
     expect(mail?.to).toBe(account.email);
-    expect(mail?.subject).toBe("Set a password for your Driftless account");
+    expect(mail?.subject).toBe("Set a password for your Larption account");
 
     const link = /(http:\/\/\S+#token=\S+)/.exec(mail?.text ?? "")?.[1] ?? "";
 

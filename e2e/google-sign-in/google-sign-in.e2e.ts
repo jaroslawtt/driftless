@@ -343,7 +343,7 @@ test("a Google address that an account with a password has asks for its password
 
   const mail = await waitMail(
     account.email,
-    "Google was connected to your Driftless account",
+    "Google was connected to your Larption account",
   );
 
   expect(mail.Text).not.toContain(account.email);
@@ -413,7 +413,7 @@ test("an account made by Google has no password: Settings says so, a link by mai
 
   const mail = await waitMail(
     user.email,
-    "Set a password for your Driftless account",
+    "Set a password for your Larption account",
   );
   const link = new RegExp(
     `${FRONTEND.replaceAll(".", "\\.")}/reset-password#token=[A-Za-z0-9_-]{43}`,
@@ -487,7 +487,7 @@ test("an account with a password connects Google from Settings (the flow, then t
   await shot(page, "12-settings-google-connected");
   await waitMail(
     account.email,
-    "Google was connected to your Driftless account",
+    "Google was connected to your Larption account",
   );
 
   await section.getByLabel("Current password").fill(PASSWORD);
@@ -496,7 +496,7 @@ test("an account with a password connects Google from Settings (the flow, then t
   await shot(page, "13-settings-google-disconnected");
   await waitMail(
     account.email,
-    "Google was disconnected from your Driftless account",
+    "Google was disconnected from your Larption account",
   );
 
   // The other browser's session ended with it.

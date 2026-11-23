@@ -9,7 +9,7 @@ describe("SignUpAside", () => {
     render(<SignUpAside />);
 
     expect(
-      screen.getByRole("complementary", { name: "Why Syncpad" }),
+      screen.getByRole("complementary", { name: "Why Larption" }),
     ).toBeInTheDocument();
   });
 

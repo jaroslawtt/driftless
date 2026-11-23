@@ -4,7 +4,7 @@ import { DEFAULT_ATTACHMENTS_DIR, parse } from "./config.package";
 const DATABASE_URL = "postgres://driftless:driftless@localhost:5432/driftless";
 const FRONTEND_ORIGIN = "http://localhost:3000";
 const DEFAULT_MAIL = {
-  from: "Driftless <no-reply@driftless.local>",
+  from: "Larption <no-reply@larption.local>",
   smtp: null,
 };
 

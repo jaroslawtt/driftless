@@ -1,4 +1,4 @@
-import { GoogleSignInRule } from "@shared/index";
+import { GoogleSignInRule, PRODUCT_NAME } from "@shared/index";
 import { z } from "zod";
 
 const DEFAULT_PORT = 3001;
@@ -7,7 +7,7 @@ const MAX_PORT = 65_535;
 const DEFAULT_FRONTEND_ORIGIN = "http://localhost:3000";
 
 const DEFAULT_SMTP_PORT = 1025;
-const DEFAULT_MAIL_FROM = "Driftless <no-reply@driftless.local>";
+const DEFAULT_MAIL_FROM = `${PRODUCT_NAME} <no-reply@larption.local>`;
 const MAIL_FROM_PATTERN = /^(?:[^<>\r\n]+ )?<([^<>\r\n]+)>$|^([^<>\s]+)$/;
 
 const isMailFrom = (value: string): boolean => {
@@ -97,8 +97,7 @@ const environmentValidationSchema = z
       z
         .string()
         .refine(isMailFrom, {
-          message:
-            "must be an address such as Driftless <no-reply@example.com>",
+          message: `must be an address such as ${PRODUCT_NAME} <no-reply@example.com>`,
         })
         .default(DEFAULT_MAIL_FROM),
     ),

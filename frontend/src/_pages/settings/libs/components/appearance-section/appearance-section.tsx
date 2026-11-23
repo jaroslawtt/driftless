@@ -1,4 +1,5 @@
 "use client";
+import { PRODUCT_NAME } from "@shared/index";
 import { type FC, useId } from "react";
 import { Label, RadioGroup, RadioGroupItem } from "~/libs/components/ui/ui";
 import {
@@ -30,7 +31,7 @@ const AppearanceSection: FC = () => {
           Appearance
         </h2>
         <p className="text-[13px] text-foreground-600">
-          Choose how Driftless looks on this device. System follows your
+          Choose how {PRODUCT_NAME} looks on this device. System follows your
           device&apos;s light or dark setting.
         </p>
       </div>

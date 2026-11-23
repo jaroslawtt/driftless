@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import {
   DocumentAccess,
   documentCreateValidationSchema,
@@ -339,7 +340,8 @@ const generateDocumentEditorMetadata = async ({
   const document = await getDocument(id);
 
   return {
-    title: document === null ? "Syncpad" : `${document.title} · Syncpad`,
+    title:
+      document === null ? PRODUCT_NAME : `${document.title} · ${PRODUCT_NAME}`,
   };
 };
 

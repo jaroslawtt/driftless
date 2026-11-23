@@ -1001,7 +1001,7 @@ describe("POST /account/email", () => {
 
     expect(mail?.to).toBe(user.email);
     expect(mail?.subject).toBe(
-      "The email of your Driftless account was changed",
+      "The email of your Larption account was changed",
     );
     expect(mail?.text).toContain(masked);
     expect(mail?.text).not.toContain(typed);

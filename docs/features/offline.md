@@ -144,7 +144,7 @@ answer is stored, and online nothing changes. `ServiceWorkerRegistration`
 production, and in development only with `NEXT_PUBLIC_SERVICE_WORKER=1`; not on
 `/sign-in` and `/sign-up`. `proxy.ts`'s matcher leaves out `sw.js` (the
 manifest and the PNG icons were already out). `app/manifest.ts` gives the
-installable app: `Syncpad`, `start_url` and `scope` `/`, `standalone`, white
+installable app: `Larption`, `start_url` and `scope` `/`, `standalone`, white
 theme and background, icons 192 and 512 (`any`) and a 512 `maskable`, with
 `apple-touch-icon.png` and the viewport's `themeColor` in the root layout.
 

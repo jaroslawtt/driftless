@@ -174,7 +174,7 @@ describe("SignInPage", () => {
     ],
     [
       "google-identity-taken",
-      "This Google account is connected to a different Driftless account. Sign in with that account instead.",
+      "This Google account is connected to a different Larption account. Sign in with that account instead.",
     ],
     [
       "google-link-expired",

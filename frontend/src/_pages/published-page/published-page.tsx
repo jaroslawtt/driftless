@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type Metadata } from "next";
 import { notFound } from "next/navigation";
 import { type FC } from "react";
@@ -93,7 +94,7 @@ const generatePublishedMetadata = async ({
   const result = await getPublishedPage(token);
 
   return {
-    title: result.status === "found" ? result.page.title : "Syncpad",
+    title: result.status === "found" ? result.page.title : PRODUCT_NAME,
     description: null,
     robots: { index: false, follow: false },
   };

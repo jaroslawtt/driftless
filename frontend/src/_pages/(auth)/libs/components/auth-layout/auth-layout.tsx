@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import Link from "next/link";
 import { type FC, type PropsWithChildren, type ReactNode } from "react";
 import { AppRoute } from "~/libs/enums/enums";
@@ -37,7 +38,9 @@ const AuthLayout: FC<Properties> = ({ aside, children }) => {
               <path d="M4 17h7" />
             </svg>
           </span>
-          <span className="text-sm font-semibold tracking-tight">Syncpad</span>
+          <span className="text-sm font-semibold tracking-tight">
+            {PRODUCT_NAME}
+          </span>
         </Link>
         <main className="flex flex-1 items-center justify-center py-10">
           <div className="w-90 max-w-full">{children}</div>

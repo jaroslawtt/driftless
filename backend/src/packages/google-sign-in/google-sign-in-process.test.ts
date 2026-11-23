@@ -280,11 +280,11 @@ const countMails = async (address: string, subject: string): Promise<number> =>
   (await mailsTo(address)).filter((mail) => mail.Subject === subject).length;
 
 const Subject = {
-  GOOGLE_LINKED: "Google was connected to your Driftless account",
-  GOOGLE_UNLINKED: "Google was disconnected from your Driftless account",
+  GOOGLE_LINKED: "Google was connected to your Larption account",
+  GOOGLE_UNLINKED: "Google was disconnected from your Larption account",
   PASSWORD_CHANGED: "Your password was changed",
-  PASSWORD_RESET: "Reset your Driftless password",
-  PASSWORD_SETUP: "Set a password for your Driftless account",
+  PASSWORD_RESET: "Reset your Larption password",
+  PASSWORD_SETUP: "Set a password for your Larption account",
 } as const;
 
 // The token of the link in a reset or setup mail. It is the mail's own, so

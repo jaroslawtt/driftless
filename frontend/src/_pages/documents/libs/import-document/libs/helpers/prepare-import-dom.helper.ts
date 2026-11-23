@@ -244,7 +244,7 @@ const prepareImportDom = (
     element.remove();
   }
 
-  // Blocks of Driftless's own export (div[data-attachment-id]).
+  // Blocks of Larption's own export (div[data-attachment-id]).
   for (const block of Array.from(
     body.querySelectorAll("div[data-attachment-id]"),
   )) {

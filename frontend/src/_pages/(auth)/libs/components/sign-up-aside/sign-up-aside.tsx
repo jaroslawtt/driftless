@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type FC } from "react";
 import { ASIDE_SHELL } from "../../constants/constants";
 import { cn } from "~/libs/helpers/helpers";
@@ -37,7 +38,7 @@ const AVATARS = [
 
 const SignUpAside: FC = () => {
   return (
-    <aside aria-label="Why Syncpad" className={ASIDE_SHELL}>
+    <aside aria-label={`Why ${PRODUCT_NAME}`} className={ASIDE_SHELL}>
       <div className="flex flex-1 flex-col justify-center gap-6">
         <h2 className="font-serif text-[26px] leading-[1.3] font-semibold tracking-[-0.015em]">
           Notes that stay in sync while your team types.

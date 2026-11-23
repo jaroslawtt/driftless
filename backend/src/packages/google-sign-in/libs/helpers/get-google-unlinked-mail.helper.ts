@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "@shared/index";
 import { type MailMessage } from "~/libs/packages/mailer/mailer";
 import { maskEmail } from "~/packages/account/libs/helpers/helpers";
 
@@ -12,9 +13,9 @@ const getGoogleUnlinkedMail = ({
 }): MailMessage => {
   return {
     kind: "google-unlinked",
-    subject: "Google was disconnected from your Driftless account",
+    subject: `Google was disconnected from your ${PRODUCT_NAME} account`,
     text: [
-      `The Google account ${maskEmail(googleEmail)} was disconnected from your Driftless account, and every other device that was signed in to it was signed out. Signing in with Google no longer works for this account; sign in with your password.`,
+      `The Google account ${maskEmail(googleEmail)} was disconnected from your ${PRODUCT_NAME} account, and every other device that was signed in to it was signed out. Signing in with Google no longer works for this account; sign in with your password.`,
       "",
       "If you didn't do this, reset your password from the sign-in page now.",
     ].join("\n"),
