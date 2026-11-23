@@ -14,3 +14,4 @@ export {
   canonicalJson,
   hashCanonicalJson,
 } from "./canonical-json/canonical-json.helper";
+export { withDeadlockRetry } from "./with-deadlock-retry/with-deadlock-retry.helper";
