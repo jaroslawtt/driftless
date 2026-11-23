@@ -435,6 +435,27 @@ const createAttachmentUploader = ({
     input.click();
   };
 
+  // The ids of image and file nodes the slice carries that a cut took out.
+  const getUsedCutIds = (slice: Slice): string[] => {
+    const used = new Set<string>();
+
+    slice.content.descendants((node) => {
+      const attachmentId: unknown = node.attrs["attachmentId"];
+
+      if (typeof attachmentId === "string" && cutIds.has(attachmentId)) {
+        used.add(attachmentId);
+      }
+    });
+
+    return [...used];
+  };
+
+  const forgetCutIds = (ids: readonly string[]): void => {
+    for (const attachmentId of ids) {
+      cutIds.delete(attachmentId);
+    }
+  };
+
   const applySlice = (
     slice: Slice,
     id: string,
@@ -445,6 +466,7 @@ const createAttachmentUploader = ({
     }
 
     const { state, view } = editor;
+    const used = getUsedCutIds(slice);
     const position = getUploadPlacePosition(state, id) ?? state.selection.to;
     const tr = state.tr.replaceRange(
       position,
@@ -453,12 +475,18 @@ const createAttachmentUploader = ({
     );
 
     view.dispatch(withoutUploadPlace(tr, id));
+    // The block was moved: the id is in the text again.
+    forgetCutIds(used);
   };
 
   const handleSlice = (slice: Slice, requested: null | number): boolean => {
     const ids = getForeignAttachmentIds(editor.state.doc, slice, cutIds);
 
     if (ids.length === 0) {
+      // Pasted back where it was cut: the block moves, and the id is in the
+      // text again, so it is no longer remembered as cut.
+      forgetCutIds(getUsedCutIds(slice));
+
       return false;
     }
 
@@ -552,7 +580,14 @@ const createAttachmentUploader = ({
   const storage = getAttachmentUploadStorage(editor);
 
   if (storage !== null) {
-    storage.controller = { pick, addFiles, handleSlice };
+    storage.controller = {
+      pick,
+      addFiles,
+      handleSlice,
+      forgetCutId: (attachmentId) => {
+        cutIds.delete(attachmentId);
+      },
+    };
   }
 
   return {

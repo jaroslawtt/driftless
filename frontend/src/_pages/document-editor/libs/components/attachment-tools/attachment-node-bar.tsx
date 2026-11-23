@@ -16,6 +16,7 @@ import {
   Input,
 } from "~/libs/components/ui/ui";
 import { attachmentDeleteAction } from "~/packages/attachments/attachments";
+import { getAttachmentUploadStorage } from "../../helpers/get-attachment-upload-storage.helper";
 
 type Selected = {
   position: number;
@@ -204,6 +205,11 @@ const AttachmentNodeBar: FC<Properties> = ({
     }
 
     setIsOpen(false);
+    // The file is gone: a cut block of it pasted later must go the way of a
+    // foreign attachment (a failed copy, the name), not come back broken.
+    getAttachmentUploadStorage(editor)?.controller?.forgetCutId(
+      selected.attachmentId,
+    );
 
     let removed = 0;
 

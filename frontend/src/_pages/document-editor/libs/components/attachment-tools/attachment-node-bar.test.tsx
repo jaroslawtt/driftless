@@ -6,9 +6,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { Fragment, Slice } from "@tiptap/pm/model";
 import { Editor, type JSONContent } from "@tiptap/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getDocumentExtensions } from "../../extensions/get-document-extensions";
+import { createAttachmentUploader } from "../../helpers/create-attachment-uploader.helper";
+import { getAttachmentUploadStorage } from "../../helpers/get-attachment-upload-storage.helper";
 import { AttachmentNodeBar } from "./attachment-node-bar";
 
 // The bar over a selected image or file (ADR-0022, decision 9): the alt
@@ -204,5 +207,85 @@ describe("AttachmentNodeBar", () => {
       expect(countImages(editor)).toBe(0);
     });
     expect(editor.state.doc.textContent).toContain("From a co-author");
+  });
+
+  it("makes a cut block of the deleted file a foreign one: the copy is asked for and the name is pasted", async () => {
+    // Two blocks share one file (a copy inside the document). One is cut,
+    // the other is deleted with its file, then the cut one is pasted back.
+    const content = {
+      type: "doc",
+      content: [
+        ...CONTENT.content.slice(0, 2),
+        { type: "image", attrs: { attachmentId: IMAGE_ID, alt: "A chart" } },
+        { type: "paragraph" },
+      ],
+    } satisfies JSONContent;
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: getDocumentExtensions("", {
+        isEditable: true,
+        attachmentSource: { kind: "document", documentId: DOCUMENT_ID },
+      }),
+      content,
+    });
+    const copy = vi.fn().mockResolvedValue({
+      status: "error",
+      reason: "not-found",
+      message: "x",
+    });
+    const uploader = createAttachmentUploader({
+      editor,
+      getContext: () => ({ documentId: DOCUMENT_ID, blockedReason: null }),
+      announce: vi.fn(),
+      alert: vi.fn(),
+      onUnauthorized: vi.fn(),
+      upload: vi.fn() as never,
+      copy,
+    });
+
+    editors.push(editor);
+    render(
+      <AttachmentNodeBar
+        editor={editor}
+        documentId={DOCUMENT_ID}
+        canDelete
+        announce={vi.fn()}
+      />,
+    );
+
+    const first = editor.state.doc.child(0).nodeSize;
+    const slice = new Slice(Fragment.from(editor.state.doc.child(1)), 0, 0);
+
+    // ProseMirror's own cut handler takes the selection out of the text.
+    await act(async () => {
+      editor.commands.setNodeSelection(first);
+      editor.view.dom.dispatchEvent(new Event("cut", { bubbles: true }));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
+    });
+
+    expect(countImages(editor)).toBe(1);
+    act(() => {
+      editor.commands.setNodeSelection(first);
+    });
+    mocks.deleteAction.mockResolvedValue({ status: "success", data: null });
+    fireEvent.click(screen.getByRole("button", { name: "Delete attachment" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Delete attachment",
+      }),
+    );
+    await waitFor(() => {
+      expect(countImages(editor)).toBe(0);
+    });
+
+    expect(
+      getAttachmentUploadStorage(editor)?.controller?.handleSlice(slice, null),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(copy).toHaveBeenCalledWith(DOCUMENT_ID, IMAGE_ID);
+    });
+    uploader.destroy();
   });
 });
