@@ -25,6 +25,7 @@ import { documentVersionService } from "~/packages/document-versions/document-ve
 import {
   DocumentRepository,
   documentService,
+  documentTrashPurger,
 } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { sessionService } from "~/packages/sessions/sessions";
@@ -56,6 +57,8 @@ documentVersionService.setLiveDocumentSource(collaborationRooms);
 documentVersionService.setRestoreCoordinator(collaborationRooms);
 // A document moved to Trash closes its room (ADR-0011, decision 6).
 documentService.setLifecycleListener(collaborationRooms);
+// The hourly Trash purge tells the registry what it deleted.
+documentTrashPurger.setLifecycleListener(collaborationRooms);
 // Role changes, removed members and revoked sessions close the connections
 // they end (ADR-0010, decision 10).
 // A changed comment thread is announced to its document's room (ADR-0019,

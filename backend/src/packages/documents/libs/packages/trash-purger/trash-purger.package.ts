@@ -1,6 +1,7 @@
 import { DOCUMENT_TRASH_RETENTION_DAYS } from "@shared/index";
 import { type DocumentRepository } from "../../../document.repository";
 import { deleteAttachmentFiles } from "../../helpers/delete-attachment-files/delete-attachment-files.helper";
+import { type IDocumentLifecycleListener } from "../../interfaces/interfaces";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 
 const DAY = 86_400_000;
@@ -28,9 +29,10 @@ type PreviousTrashPurger = Pick<
 // Deletes for good the documents in Trash for over
 // DOCUMENT_TRASH_RETENTION_DAYS (ADR-0011, decision 7), in batches of
 // `batchSize` until a batch comes back short. Their share link and members
-// go by cascade (ADR-0008, decision 6). Talks to no room: a document in
-// Trash has none, its room closed when it was trashed and no new one
-// opens (ADR-0011, decisions 3 and 6).
+// go by cascade (ADR-0008, decision 6). A document in Trash has no open
+// room, but a closed room may still keep its unsaved state and history
+// timer, so each batch's ids go to `onDocumentsPurged`, as an owner's
+// purge does.
 //
 // `start` runs it at once (or after `delay`) and then `interval` after
 // each run ends, on unref'd timers, so a timer alone keeps no process
@@ -50,6 +52,13 @@ class DocumentTrashPurger {
   private readonly documentRepository: Constructor["documentRepository"];
 
   private readonly interval: number;
+
+  // Told which documents a batch deleted, so the room registry forgets what
+  // a closed room kept for them. Set by the collaboration barrel.
+  private lifecycleListener: Pick<
+    IDocumentLifecycleListener,
+    "onDocumentsPurged"
+  > | null = null;
 
   private isStarted = false;
 
@@ -72,6 +81,12 @@ class DocumentTrashPurger {
     this.documentRepository = documentRepository;
     this.interval = interval;
     this.now = now;
+  }
+
+  public setLifecycleListener(
+    listener: Pick<IDocumentLifecycleListener, "onDocumentsPurged">,
+  ): void {
+    this.lifecycleListener = listener;
   }
 
   // Milliseconds until the next run while started, null once stopped. A
@@ -98,15 +113,30 @@ class DocumentTrashPurger {
     do {
       const storageKeys: string[] = [];
 
-      deleted = await this.documentRepository.deleteTrashedBefore({
+      const ids = await this.documentRepository.deleteTrashedBefore({
         cutoff,
         limit: this.batchSize,
         ...(this.deleteAttachmentFile === undefined ? {} : { storageKeys }),
       });
 
+      deleted = ids.length;
+
       if (this.deleteAttachmentFile !== undefined) {
         await deleteAttachmentFiles(this.deleteAttachmentFile, storageKeys);
       }
+
+      // A failing listener is logged and never cancels the batch or the run.
+      if (ids.length > 0 && this.lifecycleListener !== null) {
+        try {
+          await this.lifecycleListener.onDocumentsPurged(ids);
+        } catch (error: unknown) {
+          console.error(
+            "Telling the rooms about purged documents failed",
+            toSafeLogEntry(error),
+          );
+        }
+      }
+
       total += deleted;
     } while (deleted >= this.batchSize);
 

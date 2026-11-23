@@ -714,21 +714,72 @@ describe("document comments API", () => {
   test("429 past 30 writes a minute carries Retry-After", async () => {
     const { documentId, owner } = await setup();
     const thread = await startThread(owner, documentId);
-    const resolve = (): Promise<Response> =>
-      request(owner, `${path(documentId)}/${thread.id}/resolve`, {
-        method: "POST",
-      });
+    // Alternating keeps every call a real change: a repeat into the state
+    // reached writes nothing and costs no token.
+    const toggle = (index: number): Promise<Response> =>
+      request(
+        owner,
+        `${path(documentId)}/${thread.id}/${index % 2 === 0 ? "resolve" : "reopen"}`,
+        { method: "POST" },
+      );
 
     // The first write was the thread; 29 more fit.
     for (let index = 0; index < 29; index += 1) {
-      expect((await resolve()).status).toBe(200);
+      expect((await toggle(index)).status).toBe(200);
     }
 
-    const refused = await resolve();
+    const refused = await toggle(29);
 
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBe("2");
     expect(await refused.json()).toHaveProperty("message");
+  });
+
+  test("404 answers do not spend the write limit", async () => {
+    const { documentId, owner } = await setup();
+    const stranger = await signUp();
+
+    for (let index = 0; index < 31; index += 1) {
+      const response = await request(stranger, path(documentId), {
+        method: "POST",
+        body: await threadBody(documentId),
+      });
+
+      expect(response.status).toBe(404);
+    }
+
+    await startThread(stranger, await createDocument(stranger));
+    await startThread(owner, documentId);
+  });
+
+  test("a repeat of one requestId does not spend the write limit", async () => {
+    const { documentId, owner } = await setup();
+    const body = await threadBody(documentId);
+    const send = (): Promise<Response> =>
+      request(owner, path(documentId), { method: "POST", body });
+
+    expect((await send()).status).toBe(201);
+
+    for (let index = 0; index < 31; index += 1) {
+      expect((await send()).status).toBe(200);
+    }
+
+    await startThread(owner, documentId);
+  });
+
+  test("the 31st real write is 429", async () => {
+    const { documentId, owner } = await setup();
+
+    for (let index = 0; index < 30; index += 1) {
+      await startThread(owner, documentId);
+    }
+
+    const refused = await request(owner, path(documentId), {
+      method: "POST",
+      body: await threadBody(documentId),
+    });
+
+    expect(refused.status).toBe(429);
   });
 
   test("the bucket refills with time and is per user", async () => {
@@ -739,18 +790,24 @@ describe("document comments API", () => {
       repository: new DocumentCommentRepository(database.client),
     });
     const thread = await startThread(owner, documentId);
-    const resolve = (userId: string) =>
-      service.resolve({ documentId, threadId: thread.id, userId });
+    let turn = 0;
+    const toggle = (userId: string) => {
+      turn += 1;
 
-    for (let index = 0; index < 30; index += 1) await resolve(owner.id);
+      return turn % 2 === 1
+        ? service.resolve({ documentId, threadId: thread.id, userId })
+        : service.reopen({ documentId, threadId: thread.id, userId });
+    };
 
-    await expect(resolve(owner.id)).rejects.toMatchObject({
+    for (let index = 0; index < 30; index += 1) await toggle(owner.id);
+
+    await expect(toggle(owner.id)).rejects.toMatchObject({
       code: "rate-limited",
     });
-    await expect(resolve(editor.id)).resolves.toBeDefined();
+    await expect(toggle(editor.id)).resolves.toBeDefined();
     now += 2_000;
-    await expect(resolve(owner.id)).resolves.toBeDefined();
-    await expect(resolve(owner.id)).rejects.toMatchObject({
+    await expect(toggle(owner.id)).resolves.toBeDefined();
+    await expect(toggle(owner.id)).rejects.toMatchObject({
       code: "rate-limited",
     });
   });

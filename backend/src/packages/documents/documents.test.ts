@@ -3447,7 +3447,7 @@ describe("archive and Trash", () => {
           cutoff: new Date(Date.now() - 30 * DAY),
           limit: 2,
         }),
-      ).toBe(2);
+      ).toHaveLength(2);
 
       const deleteTrashedBefore = spyOn(repository, "deleteTrashedBefore");
 
@@ -3457,14 +3457,61 @@ describe("archive and Trash", () => {
       expect(rows).toHaveLength(250);
       // The 248 left: two full batches, then a short one ends the run.
       expect(
-        await Promise.all(
-          deleteTrashedBefore.mock.results.map(({ value }) => value),
-        ),
+        (
+          await Promise.all(
+            deleteTrashedBefore.mock.results.map(
+              async ({ value }) => (await value) as string[],
+            ),
+          )
+        ).map((ids) => ids.length),
       ).toEqual([100, 100, 48]);
 
       for (const [{ limit }] of deleteTrashedBefore.mock.calls) {
         expect(limit).toBe(100);
       }
+    });
+
+    test("each batch tells the listener exactly the ids it deleted; a failing listener does not stop the next batch", async () => {
+      const owner = await signUp();
+      const trashedAt = new Date(Date.now() - 31 * DAY);
+      const rows = await database.client
+        .insert(documentModel)
+        .values(
+          Array.from({ length: 150 }, () => ({
+            ownerId: owner.id,
+            title: "Untitled",
+            content: {
+              type: "doc",
+              content: [{ type: "paragraph" }],
+            } satisfies DocumentContent,
+            trashedAt,
+          })),
+        )
+        .returning({ id: documentModel.id });
+      const told: string[][] = [];
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+      const purger = purgerOver(new DocumentRepository(database.client));
+
+      purger.setLifecycleListener({
+        onDocumentsPurged: (ids) => {
+          told.push([...ids]);
+
+          return Promise.reject(new Error("registry is down"));
+        },
+      });
+
+      try {
+        await purger.purgeExpired(new Date());
+      } finally {
+        logged.mockRestore();
+      }
+
+      // Two batches (100, 50) both reached the listener despite its failure.
+      expect(told.map((ids) => ids.length)).toEqual([100, 50]);
+      expect(told.flat().toSorted()).toEqual(
+        rows.map(({ id }) => id).toSorted(),
+      );
+      expect(await ownedIds(owner)).toEqual([]);
     });
 
     test("a restored document is not purged: restored before the run, or while the run waits for its row", async () => {
@@ -3525,7 +3572,7 @@ describe("archive and Trash", () => {
           deleteTrashedBefore: (options) => {
             calls.push(options);
 
-            return Promise.resolve(0);
+            return Promise.resolve([]);
           },
         },
         { interval: 10, now: () => fixed },
@@ -3597,9 +3644,9 @@ describe("archive and Trash", () => {
         releases,
         repository: {
           deleteTrashedBefore: () => {
-            return new Promise<number>((resolve) => {
+            return new Promise<string[]>((resolve) => {
               releases.push(() => {
-                resolve(0);
+                resolve([]);
               });
             });
           },
@@ -3660,7 +3707,7 @@ describe("archive and Trash", () => {
           deleteTrashedBefore: () => {
             calls.push("previous");
 
-            return Promise.resolve(0);
+            return Promise.resolve([]);
           },
         },
         { interval: 60_000 },
@@ -3670,7 +3717,7 @@ describe("archive and Trash", () => {
           deleteTrashedBefore: () => {
             calls.push("next");
 
-            return Promise.resolve(0);
+            return Promise.resolve([]);
           },
         },
         { interval: 60_000 },
@@ -3724,7 +3771,7 @@ describe("archive and Trash", () => {
           cutoff: new Date(Date.now() - 30 * DAY),
           limit: 1,
         }),
-      ).toBe(1);
+      ).toEqual([older.id]);
 
       expect(await storedRow(older.id)).toBeUndefined();
       expect((await storedRow(newer.id))?.id).toBe(newer.id);
@@ -3767,7 +3814,7 @@ describe("archive and Trash", () => {
         ]);
 
         // Done without waiting, and with nothing deleted.
-        expect(answer).toBe(0);
+        expect(answer).toEqual([]);
         expect((await storedRow(held.id))?.id).toBe(held.id);
       } finally {
         release();
@@ -3780,7 +3827,7 @@ describe("archive and Trash", () => {
           cutoff: new Date(Date.now() - 30 * DAY),
           limit: 100,
         }),
-      ).toBe(1);
+      ).toEqual([held.id]);
       expect(await storedRow(held.id)).toBeUndefined();
     });
 
@@ -3792,7 +3839,7 @@ describe("archive and Trash", () => {
             deleteTrashedBefore: () => {
               calls.push(name);
 
-              return Promise.resolve(0);
+              return Promise.resolve([]);
             },
           },
           { interval: 60_000 },

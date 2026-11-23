@@ -1119,7 +1119,7 @@ class DocumentRepository implements Pick<
 
   // One batch of the purge (ADR-0011, decision 7): at most `limit` rows
   // trashed before `cutoff`, oldest first, through the partial index on
-  // trashed_at; returns how many went. One transaction of two statements:
+  // trashed_at; returns the ids that went. One transaction of two statements:
   // the SELECT locks the batch FOR UPDATE SKIP LOCKED, so a row a user's
   // restore or purge holds is left for the next run instead of waited for
   // and the purge never deadlocks with a request that locks in id order;
@@ -1138,7 +1138,7 @@ class DocumentRepository implements Pick<
     cutoff: Date;
     limit: number;
     storageKeys?: string[];
-  }): Promise<number> {
+  }): Promise<string[]> {
     const isExpired = lt(documentModel.trashedAt, cutoff);
 
     const collected: string[] = [];
@@ -1152,7 +1152,7 @@ class DocumentRepository implements Pick<
         .for("update", { skipLocked: true });
 
       if (batch.length === 0) {
-        return 0;
+        return [];
       }
 
       const keyRows =
@@ -1183,7 +1183,7 @@ class DocumentRepository implements Pick<
         if (removedIds.has(documentId)) collected.push(storageKey);
       }
 
-      return removed.length;
+      return removed.map(({ id }) => id);
     });
 
     storageKeys?.push(...collected);

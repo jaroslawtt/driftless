@@ -101,6 +101,11 @@ type RoomEntry = {
   // Messages that arrived while a restore held the room, per connection,
   // in order; replayed if the restore did not replace it, dropped if it did.
   held: Map<ICollaborationConnection, Pending>;
+  // The last comment notice per thread that arrived while a restore held the
+  // room, in order of arrival: sent after a release, dropped when the room
+  // closes or is replaced (the clients read the list again at their next
+  // sync).
+  heldNotices: Map<string, DocumentCommentChange>;
   // This room's identity: a restore token never survives a new instance.
   instanceId: string;
   // After a restore replaced the document: the room accepts and writes
@@ -348,9 +353,16 @@ class CollaborationRoomRegistry
       entry === undefined ||
       entry.room === null ||
       entry.isClosed ||
-      entry.isFrozen ||
       entry.isDetached
     ) {
+      return;
+    }
+
+    if (entry.isFrozen) {
+      // Re-inserted, so the map keeps the order of the latest arrivals.
+      entry.heldNotices.delete(change.threadId);
+      entry.heldNotices.set(change.threadId, change);
+
       return;
     }
 
@@ -960,6 +972,7 @@ class CollaborationRoomRegistry
 
     entry.isFrozen = false;
     entry.held.clear();
+    entry.heldNotices.clear();
     await this.close(
       entry,
       current === null
@@ -973,6 +986,7 @@ class CollaborationRoomRegistry
     entry.isDetached = true;
     entry.isFrozen = false;
     entry.held.clear();
+    entry.heldNotices.clear();
     await this.close(entry, CollaborationCloseCode.GENERATION_CHANGED, true);
   }
 
@@ -982,11 +996,21 @@ class CollaborationRoomRegistry
     entry.isFrozen = false;
 
     const held = [...entry.held];
+    const notices = [...entry.heldNotices.values()];
 
     entry.held.clear();
+    entry.heldNotices.clear();
 
     if (entry.isClosed || entry.room === null) {
       return;
+    }
+
+    for (const notice of notices) {
+      entry.room.announceComment({
+        threadId: notice.threadId,
+        version: notice.version,
+        deleted: notice.deleted,
+      });
     }
 
     for (const [connection, { messages }] of held) {
@@ -1185,6 +1209,7 @@ class CollaborationRoomRegistry
       firstUnsavedAt: null,
       generation: null,
       held: new Map(),
+      heldNotices: new Map(),
       initialVersion: null,
       instanceId: crypto.randomUUID(),
       isClosed: false,

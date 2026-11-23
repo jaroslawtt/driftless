@@ -26,7 +26,7 @@ import {
   getAccountDeletedMail,
   getEmailChangedMail,
 } from "./libs/helpers/helpers";
-import { notifyDetached } from "~/libs/helpers/helpers";
+import { notifyDetached, withDeadlockRetry } from "~/libs/helpers/helpers";
 import { type Database } from "~/libs/packages/database/database";
 import { type Encrypt } from "~/libs/packages/encrypt/encrypt";
 import { type IMailer } from "~/libs/packages/mailer/mailer";
@@ -451,32 +451,39 @@ class AccountService {
       throw new WrongPasswordError();
     }
 
-    const deleted = await this.database.transaction(async (executor) => {
-      const documentIds = await this.accountRepository.lockOwnedForDeletion(
-        userId,
-        executor,
-      );
-      const storageKeys =
-        await this.documentRepository.findAttachmentStorageKeys(
-          documentIds,
+    // The password and the email are checked above; inside there are only
+    // locks and deletes, so a run PostgreSQL cancelled as a deadlock victim
+    // (a notification write to this user takes the same rows in another
+    // order) is repeated. A repeat after another deletion committed finds
+    // no row and ends in the branch below.
+    const deleted = await withDeadlockRetry(() =>
+      this.database.transaction(async (executor) => {
+        const documentIds = await this.accountRepository.lockOwnedForDeletion(
+          userId,
           executor,
         );
-      const tokenHashes = await this.sessionService.revokeAllOfUser(
-        userId,
-        executor,
-      );
-      // Under the user's avatar lock, so an upload still running cannot
-      // leave a file the deletion did not see.
-      const avatarKey = await this.userAvatarService.lockStorageKey(
-        userId,
-        executor,
-      );
-      const address = await this.userRepository.delete(userId, executor);
+        const storageKeys =
+          await this.documentRepository.findAttachmentStorageKeys(
+            documentIds,
+            executor,
+          );
+        const tokenHashes = await this.sessionService.revokeAllOfUser(
+          userId,
+          executor,
+        );
+        // Under the user's avatar lock, so an upload still running cannot
+        // leave a file the deletion did not see.
+        const avatarKey = await this.userAvatarService.lockStorageKey(
+          userId,
+          executor,
+        );
+        const address = await this.userRepository.delete(userId, executor);
 
-      return address === null
-        ? null
-        : { address, avatarKey, documentIds, storageKeys, tokenHashes };
-    });
+        return address === null
+          ? null
+          : { address, avatarKey, documentIds, storageKeys, tokenHashes };
+      }),
+    );
 
     // Another deletion of the same account committed first and did the rest.
     if (deleted === null) {

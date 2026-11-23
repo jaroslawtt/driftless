@@ -207,7 +207,7 @@ class DocumentCommentService {
   }: Actor & {
     payload: DocumentCommentThreadCreateRequestDto;
   }): Promise<{ created: boolean; detail: DocumentCommentThreadDetailDto }> {
-    this.takeWriteToken(userId);
+    this.peekWriteToken(userId);
 
     const start = decodeAnchorPosition(payload.anchor.start);
     const end = decodeAnchorPosition(payload.anchor.end);
@@ -242,6 +242,10 @@ class DocumentCommentService {
 
           return { detail, created: false, change: null, comment: null };
         }
+
+        // Spent after the access check and the repeat lookup: a 404 or a
+        // repeat of the same request costs nothing.
+        this.takeWriteToken(userId);
 
         if (payload.generation !== access.generation) {
           throw new DocumentCommentError(
@@ -323,7 +327,7 @@ class DocumentCommentService {
     payload: DocumentCommentReplyRequestDto;
     threadId: string;
   }): Promise<{ created: boolean; detail: DocumentCommentThreadDetailDto }> {
-    this.takeWriteToken(userId);
+    this.peekWriteToken(userId);
 
     const written = await this.writeThread(
       { documentId, threadId, userId },
@@ -343,6 +347,8 @@ class DocumentCommentService {
 
           return { created: false, change: null, comment: null, thread };
         }
+
+        this.takeWriteToken(userId);
 
         if (thread.thread.status === DocumentCommentStatus.RESOLVED) {
           throw new DocumentCommentError(
@@ -405,7 +411,7 @@ class DocumentCommentService {
     payload: DocumentCommentEditRequestDto;
     threadId: string;
   }): Promise<DocumentCommentThreadDetailDto> {
-    this.takeWriteToken(userId);
+    this.peekWriteToken(userId);
 
     const written = await this.writeThread(
       { documentId, threadId, userId },
@@ -420,6 +426,7 @@ class DocumentCommentService {
           throw new DocumentCommentError("forbidden");
         }
 
+        this.takeWriteToken(userId);
         await this.checkMentions({
           access,
           mentions: payload.mentions,
@@ -458,7 +465,7 @@ class DocumentCommentService {
     threadId,
     userId,
   }: Actor & { commentId: string; threadId: string }): Promise<void> {
-    this.takeWriteToken(userId);
+    this.peekWriteToken(userId);
 
     const written = await this.writeThread(
       { documentId, threadId, userId },
@@ -471,6 +478,8 @@ class DocumentCommentService {
         if (comment === undefined) {
           throw new DocumentCommentError("comment-not-found");
         }
+
+        this.takeWriteToken(userId);
 
         const isOwner = access.access === DocumentAccess.OWNER;
 
@@ -529,7 +538,7 @@ class DocumentCommentService {
     { documentId, threadId, userId }: Actor & { threadId: string },
     status: "open" | "resolved",
   ): Promise<DocumentCommentThreadDetailDto> {
-    this.takeWriteToken(userId);
+    this.peekWriteToken(userId);
 
     const isReopen = status === DocumentCommentStatus.OPEN;
     const written = await this.writeThread(
@@ -547,6 +556,8 @@ class DocumentCommentService {
         if (thread.thread.status === status) {
           return { created: false, change: null, thread };
         }
+
+        this.takeWriteToken(userId);
 
         if (
           isReopen &&
@@ -728,7 +739,17 @@ class DocumentCommentService {
     }
   }
 
-  // 30 writes a minute per user, in this process (ADR-0019, decision 7).
+  // 30 writes a minute per user, in this process (ADR-0019, decision 7). The
+  // request only peeks first (an empty bucket is a 429 with no database); the
+  // token is spent inside the write, after access and the repeat check.
+  private peekWriteToken(userId: string): void {
+    const entry = this.buckets.get(userId);
+
+    if (entry !== undefined && !entry.bucket.peek(1)) {
+      throw new DocumentCommentError("rate-limited", RETRY_AFTER_SECONDS);
+    }
+  }
+
   private takeWriteToken(userId: string): void {
     if (
       !this.takeToken(

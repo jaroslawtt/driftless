@@ -31,7 +31,8 @@ const PAGE_HEADERS = {
 const PICTURE_HEADERS = {
   ...GUEST_HEADERS,
   "Cache-Control": "private, no-cache",
-  "Content-Security-Policy": "default-src 'none'; sandbox",
+  "Content-Security-Policy":
+    "default-src 'none'; sandbox; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
 } as const;
 
