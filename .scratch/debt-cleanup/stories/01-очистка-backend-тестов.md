@@ -107,6 +107,19 @@ global row counts and 5 s lock-wait hook timeouts in the tests; the same change 
 counts only its own rows, the six process tests wait up to 120 s for a peer's lock). Numbers are in the ticket's
 «Результат».
 
+## 7. What review found and what remains
+
+> VERIFIED
+> Act on: none
+> Consider: [low] the notifications process test may still start backends inside `test()` bodies under the default 5 s timeout; only the `beforeAll` hooks got `LOCK_WAIT_TIMEOUT_MS`. Not seen failing in the ten concurrent runs.
+> Noted: the 40P01 retry is tested with a mocked error; the helper imports the notifications barrel, and the full run (1110 pass) shows no test relied on its listeners being unwired.
+> Dismissed: none
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: 199495
+> Could not verify: the "23 deadlock lines before" figure (the Postgres container log had rotated); the reviewer's gate run came from the cache.
+
+What remains: the frontend test «drops a late answer once the selection changed» in `document-version-history.test.tsx` failed once in a full gate run and passed alone; it went to ticket 02.
+
 ## Check yourself
 
 1. Why does the helper wait for `settled()` before the first delete, and why is that not enough for a process test?

@@ -1,7 +1,8 @@
 # 01 — Очистка backend-тестов без взаимоблокировок на общей `driftless_test`
 
 Type: task
-Status: open
+Status: done 2026-11-23T00:08Z
+PR: #292
 Blocked by: —
 Source: ../spec.md (решение 1; «Зачем» — взаимоблокировки и таймаут `GET /documents`); docs/product/critic/debt-cleanup-2026-11-23.md (замечания 2 и 3)
 
