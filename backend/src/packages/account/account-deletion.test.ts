@@ -2,13 +2,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import postgres from "postgres";
 import { AccountController } from "./account.controller";
 import { AccountRepository } from "./account.repository";
 import { AccountService } from "./account.service";
 import { ApiPath } from "~/libs/enums/enums";
 import { LocalDiskAttachmentStorage } from "~/libs/packages/attachment-storage/attachment-storage";
+import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { encrypt } from "~/libs/packages/encrypt/encrypt";
 import { InMemoryMailer } from "~/libs/packages/mailer/mailer";
@@ -693,6 +695,73 @@ describe("POST /account/delete", () => {
   // delete and answers 204 with nothing more; after, the account (and the
   // session) is gone and it answers 401, as the session plugin would. Never
   // 403 `wrong-password`: the typed password was right. Either way one mail.
+  test("a deadlock with a notification write to the user is retried: 204 after the writer finishes", async () => {
+    const { app } = build();
+    const user = await signUp();
+    // The deletion locks the documents in id order, so the writer's row goes
+    // on the later one: the deletion holds the earlier and waits for the later.
+    const [first, second] = [
+      await makeDocument(user.id),
+      await makeDocument(user.id),
+    ].toSorted();
+
+    if (first === undefined || second === undefined) throw new Error("ids");
+
+    let deletion: Promise<Response> | undefined;
+    const holder = postgres(config.database.url, {
+      max: 1,
+      onnotice: () => {},
+    });
+
+    try {
+      await holder.begin(async (transaction) => {
+        // Postgres detects the deadlock in the deletion's connection first
+        // (its timeout is the default 1 s), so the deletion is the victim.
+        await transaction.unsafe("set local deadlock_timeout = '10s'");
+
+        const [{ pid }] = await transaction.unsafe<{ pid: number }[]>(
+          "select pg_backend_pid() as pid",
+        );
+
+        // The foreign key to the document takes FOR KEY SHARE on `second`.
+        await transaction.unsafe(
+          `insert into notifications (user_id, type, document_id)
+           values ($1, 'document-restored', $2)`,
+          [user.id, second],
+        );
+
+        deletion = deleteAccount(app, user.token, {
+          email: user.email,
+          password: PASSWORD,
+        });
+
+        // Wait until the deletion is blocked behind this transaction.
+        for (let tries = 0; tries < 200; tries += 1) {
+          const blocked = await database.client.execute<{ n: number }>(
+            sql`select count(*)::int as n from pg_stat_activity
+                where ${pid} = any(pg_blocking_pids(pid))`,
+          );
+
+          if ((blocked[0]?.n ?? 0) > 0) break;
+          await Bun.sleep(25);
+        }
+
+        // Closes the cycle: `first` is locked FOR UPDATE by the deletion.
+        await transaction.unsafe(
+          "select 1 from documents where id = $1 for key share",
+          [first],
+        );
+        // Let the cancelled deletion start its second run behind this lock.
+        await Bun.sleep(300);
+      });
+
+      expect((await deletion)?.status).toBe(204);
+      expect(await userExists(user.id)).toBe(false);
+    } finally {
+      await holder.end();
+    }
+  });
+
   test("of two deletions at once, a second that reads the account after the first committed is 401: one mail", async () => {
     const reads = { count: 0 };
     const firstCommitted = Promise.withResolvers<void>();
