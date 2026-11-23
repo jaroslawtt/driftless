@@ -1,7 +1,8 @@
 # 05 — Backend: частота комментариев, очистка Корзины, уведомления при восстановлении, встраивание картинок, удаление аккаунта
 
 Type: task
-Status: done
+Status: done 2026-11-23T11:28Z
+PR: #299
 Blocked by: 01, 02
 Source: ../spec.md (решение 5; «Зачем» — Backend); docs/product/critic/debt-cleanup-2026-11-23.md (решение владельца о взаимоблокировке удаления аккаунта)
 
@@ -99,17 +100,23 @@ Source: ../spec.md (решение 5; «Зачем» — Backend); docs/product/
 
 - [ ] Ответы 404 и повторы записи комментария не тратят лимит, 31-я настоящая запись — 429
       (`pnpm --filter @driftless/backend test src/packages/document-comments` exit 0).
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 - [ ] Почасовая очистка зовёт `onDocumentsPurged` с id удалённых документов (тест очистки
       зелёный).
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 - [ ] Уведомление `COMMENTS`, пришедшее во время удержания, рассылается после `release` и
       выбрасывается при закрытии (тест реестра зелёный).
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 - [ ] Гостевая картинка отдаёт `frame-ancestors 'none'` в CSP, мост его не меняет, ADR-0029
       получил «Уточнение» (`grep -n "frame-ancestors" docs/adr/0029-web-publishing.md`, тесты
       `published.test.ts` и `published-attachment-bridge.test.ts` зелёные).
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 - [ ] Тест взаимоблокировки удаления аккаунта красный без `withDeadlockRetry` и зелёный с ним
       (проверка мутацией, вывод в «Результат»).
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 - [ ] `CLAUDE.md` описывает порядок отказов записи комментариев, новый CSP и повтор удаления
       аккаунта.
+  - evidence: review pass · PR #299 · - - · 88ce4602f539e3c70cc1ca8ca04233141b04b3f5
 
 ## Проверка
 
