@@ -10,7 +10,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { eq, inArray, lt } from "drizzle-orm";
+import { eq, lt } from "drizzle-orm";
 import postgres from "postgres";
 import { documentAttachmentModel } from "./document-attachment.model";
 import { DocumentAttachmentRepository } from "./document-attachment.repository";
@@ -24,12 +24,12 @@ import { LocalDiskAttachmentStorage } from "~/libs/packages/attachment-storage/a
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentPublicationModel } from "~/packages/document-publications/document-publication.model";
 import { documentVersionModel } from "~/packages/document-versions/document-version.model";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
 import { DocumentTrashPurger } from "~/packages/documents/libs/packages/trash-purger/trash-purger";
-import { userModel } from "~/packages/users/user.model";
 
 const DAY = 86_400_000;
 
@@ -82,9 +82,7 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     if (userIds.length > 0) {
-      await database.client
-        .delete(userModel)
-        .where(inArray(userModel.id, userIds.splice(0)));
+      await deleteTestUsers(userIds.splice(0));
     }
 
     for (const directory of directories.splice(0)) {

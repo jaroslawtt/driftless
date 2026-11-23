@@ -10,7 +10,7 @@ import {
   getDocumentSchemaVersion,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentVersionReservationModel } from "./document-version-reservation.model";
@@ -20,17 +20,14 @@ import { DocumentVersionService } from "./document-version.service";
 import { prepareDocumentSnapshot } from "./libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 const ids: string[] = [];
 afterEach(async () => {
-  if (ids.length > 0)
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, ids.splice(0)));
+  if (ids.length > 0) await deleteTestUsers(ids.splice(0));
 });
 type Actor = { id: string; token: string };
 const signUp = async (): Promise<Actor> => {
@@ -970,7 +967,7 @@ describe("document version API and durable storage", () => {
     const doc = await createDocument(owner);
     await join({ owner, member: editor, id: doc.id, role: "editor" });
     const point = await named(editor, doc.id);
-    await database.client.delete(userModel).where(eq(userModel.id, editor.id));
+    await deleteTestUsers([editor.id]);
     const response = await request(
       owner,
       path(doc.id) + "/" + point.version.id,

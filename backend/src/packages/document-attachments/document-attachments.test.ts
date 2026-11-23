@@ -11,7 +11,7 @@ import {
   encodeCollaborationState,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentAttachmentModel } from "./document-attachment.model";
@@ -19,9 +19,9 @@ import { attachmentStorage } from "./document-attachments";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
-import { userModel } from "~/packages/users/user.model";
 
 const ids: string[] = [];
 
@@ -29,9 +29,7 @@ afterEach(async () => {
   if (ids.length > 0) {
     // Documents, and with them the rows, go by cascade; the files of the
     // rows stay in the run's own directory, removed by the preload.
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, ids.splice(0)));
+    await deleteTestUsers(ids.splice(0));
   }
 });
 

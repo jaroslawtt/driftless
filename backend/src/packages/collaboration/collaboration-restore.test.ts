@@ -13,7 +13,7 @@ import {
   yXmlFragmentToDocumentContent,
 } from "@shared/index";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import * as syncProtocol from "y-protocols/sync";
@@ -31,6 +31,7 @@ import { YjsProtocol } from "./libs/packages/yjs-protocol/yjs-protocol";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { token } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentVersionRestoreOperationModel } from "~/packages/document-versions/document-version-restore-operation.model";
@@ -43,7 +44,6 @@ import { documentModel } from "~/packages/documents/document.model";
 import { getSearchTextHash } from "~/packages/documents/documents";
 import { DocumentRepository } from "~/packages/documents/documents";
 import { SessionRepository } from "~/packages/sessions/session.repository";
-import { userModel } from "~/packages/users/user.model";
 import { userAvatarRepository } from "~/packages/users/users";
 
 // Restore against real rooms and the real database (ADR-0017, decisions
@@ -60,10 +60,7 @@ afterEach(async () => {
   for (const registry of registries.splice(0)) {
     await registry.closeAll();
   }
-  if (userIds.length > 0)
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, userIds.splice(0)));
+  if (userIds.length > 0) await deleteTestUsers(userIds.splice(0));
 });
 
 const settle = async (): Promise<void> => {

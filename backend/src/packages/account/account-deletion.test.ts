@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { AccountController } from "./account.controller";
 import { AccountRepository } from "./account.repository";
@@ -15,6 +15,7 @@ import { InMemoryMailer } from "~/libs/packages/mailer/mailer";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { documentCommentThreadModel } from "~/packages/document-comments/document-comment-thread.model";
@@ -60,7 +61,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 
@@ -782,9 +783,7 @@ describe("POST /account/delete", () => {
       // service does.
       const { app, box } = build({
         beforeUserRead: async () => {
-          await database.client
-            .delete(userModel)
-            .where(eq(userModel.id, user.id));
+          await deleteTestUsers([user.id]);
         },
       });
       const response = await app.request(path, {
@@ -813,9 +812,7 @@ describe("POST /account/delete", () => {
     const user = await signUp();
     const { app, box, revoked } = build({
       beforeUserWrite: async () => {
-        await database.client
-          .delete(userModel)
-          .where(eq(userModel.id, user.id));
+        await deleteTestUsers([user.id]);
       },
     });
     const response = await app.request(path, {

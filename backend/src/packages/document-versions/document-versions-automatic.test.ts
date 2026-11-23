@@ -9,7 +9,7 @@ import {
   getDocumentSchemaVersion,
 } from "@shared/index";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import * as Y from "yjs";
 import { z } from "zod";
 import { documentVersionReservationModel } from "./document-version-reservation.model";
@@ -19,16 +19,13 @@ import { DocumentVersionService } from "./document-version.service";
 import { prepareDocumentSnapshot } from "./libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/documents";
-import { userModel } from "~/packages/users/user.model";
 
 const userIds: string[] = [];
 afterEach(async () => {
-  if (userIds.length > 0)
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, userIds.splice(0)));
+  if (userIds.length > 0) await deleteTestUsers(userIds.splice(0));
 });
 
 const content = (text: string): DocumentContent => ({

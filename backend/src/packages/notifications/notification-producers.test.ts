@@ -18,6 +18,7 @@ import { notificationProducer, notificationService } from "./notifications";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { token } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { DocumentCommentRepository } from "~/packages/document-comments/document-comment.repository";
 import { DocumentCommentService } from "~/packages/document-comments/document-comment.service";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
@@ -27,7 +28,6 @@ import { DocumentVersionRepository } from "~/packages/document-versions/document
 import { DocumentVersionService } from "~/packages/document-versions/document-version.service";
 import { documentModel } from "~/packages/documents/document.model";
 import { DocumentRepository } from "~/packages/documents/document.repository";
-import { userModel } from "~/packages/users/user.model";
 
 // driftless_test is shared by every worktree: each test signs up random users
 // and afterEach deletes only those users by id. Their documents, spaces,
@@ -40,7 +40,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

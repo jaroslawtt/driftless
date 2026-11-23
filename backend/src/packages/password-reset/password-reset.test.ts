@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { PasswordResetLimit } from "./libs/constants/constants";
 import { InvalidResetTokenError } from "./libs/exceptions/exceptions";
@@ -18,13 +18,13 @@ import { RateLimitedError } from "~/libs/packages/rate-limiter/rate-limiter";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { AuthController } from "~/packages/auth/auth.controller";
 import { AuthService } from "~/packages/auth/auth.service";
 import { sessionModel } from "~/packages/sessions/session.model";
 import { SessionRepository } from "~/packages/sessions/session.repository";
 import { SessionService } from "~/packages/sessions/session.service";
-import { userModel } from "~/packages/users/user.model";
 import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
 // driftless_test is shared by every worktree: each test signs up a random
@@ -51,7 +51,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

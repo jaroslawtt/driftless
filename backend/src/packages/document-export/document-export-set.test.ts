@@ -12,7 +12,7 @@ import {
   ExportLimit,
 } from "@shared/index";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { strFromU8, unzipSync } from "fflate";
 import { Hono } from "hono";
 import * as Y from "yjs";
@@ -28,13 +28,13 @@ import { database } from "~/libs/packages/database/database";
 import { RateLimiter } from "~/libs/packages/rate-limiter/rate-limiter";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { attachmentStorage } from "~/packages/document-attachments/document-attachments";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
 import { documentService } from "~/packages/documents/documents";
 import { SpaceRepository } from "~/packages/spaces/space.repository";
-import { userModel } from "~/packages/users/user.model";
 
 // Export of a set of documents (ADR-0025, decisions 6 to 10; ticket
 // export-import/04) on `driftless_test` with the preload's temporary
@@ -46,9 +46,7 @@ const userIds: string[] = [];
 
 afterEach(async () => {
   if (userIds.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, userIds.splice(0)));
+    await deleteTestUsers(userIds.splice(0));
   }
 });
 

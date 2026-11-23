@@ -29,7 +29,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as decoding from "lib0/decoding";
 import { WebsocketProvider } from "y-websocket";
@@ -42,6 +42,7 @@ import { database } from "~/libs/packages/database/database";
 import { type InMemoryMailer, mailer } from "~/libs/packages/mailer/mailer";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentModel } from "~/packages/documents/document.model";
 import {
@@ -50,7 +51,6 @@ import {
   getSearchTextHash,
 } from "~/packages/documents/documents";
 import { sessionModel } from "~/packages/sessions/session.model";
-import { userModel } from "~/packages/users/user.model";
 import { userAvatarRepository } from "~/packages/users/users";
 
 // Real-time editing end to end (ADR-0010): a real Bun.serve with the
@@ -101,7 +101,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

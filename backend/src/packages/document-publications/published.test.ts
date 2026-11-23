@@ -10,7 +10,7 @@ import {
   publishedDocumentValidationSchema,
 } from "@shared/index";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import * as Y from "yjs";
 import { documentPublicationModel } from "./document-publication.model";
@@ -20,10 +20,10 @@ import { PublishedDocumentService } from "./published-document.service";
 import { ApiPath } from "~/libs/enums/enums";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { attachmentStorage } from "~/packages/document-attachments/document-attachments";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 const NOT_FOUND_BODY = { message: "Page not found" };
 const GUEST_ADDRESS = "x-driftless-client-address";
@@ -36,7 +36,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 
@@ -290,9 +290,7 @@ describe("published page (ADR-0029, decisions 4-7)", () => {
     await database.client
       .delete(documentModel)
       .where(eq(documentModel.id, purged.documentId));
-    await database.client
-      .delete(userModel)
-      .where(eq(userModel.id, accountGone.owner.id));
+    await deleteTestUsers([accountGone.owner.id]);
 
     const cases: [string, Response][] = [
       ["unknown token", await guest(`/${UNKNOWN_TOKEN}`)],

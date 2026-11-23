@@ -5,13 +5,13 @@ import {
   SpaceRule,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { spaceAccessService } from "./spaces";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // driftless_test is shared by every worktree: each test signs up random users
 // and afterEach deletes only those users by id. Their spaces, documents and
@@ -25,7 +25,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

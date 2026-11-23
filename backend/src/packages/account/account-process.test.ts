@@ -29,7 +29,7 @@ import {
   expect,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as decoding from "lib0/decoding";
 import postgres from "postgres";
 import { WebsocketProvider } from "y-websocket";
@@ -37,6 +37,10 @@ import * as Y from "yjs";
 import { z } from "zod";
 import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
+import {
+  deleteTestUsers,
+  LOCK_WAIT_TIMEOUT_MS,
+} from "~/libs/test-helpers/test-helpers";
 import { documentAttachmentModel } from "~/packages/document-attachments/document-attachment.model";
 import { documentModel } from "~/packages/documents/document.model";
 import { userAvatarModel } from "~/packages/users/user-avatar.model";
@@ -561,7 +565,7 @@ beforeAll(async () => {
   }
 
   await backend.start();
-});
+}, LOCK_WAIT_TIMEOUT_MS);
 
 afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();
@@ -569,7 +573,7 @@ afterEach(async () => {
   const ids = userIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

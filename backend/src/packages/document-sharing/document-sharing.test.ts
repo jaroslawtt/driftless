@@ -10,16 +10,17 @@ import {
   shareLinkResponseValidationSchema,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { DocumentSharingService } from "./document-sharing.service";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { documentShareLinkModel } from "~/packages/document-sharing/document-share-link.model";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
+import { notificationProducer } from "~/packages/notifications/notifications";
 
 // Response texts are a contract with the frontend: literals, so a silent
 // change of DocumentErrorMessage fails here.
@@ -70,7 +71,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 
@@ -254,6 +255,9 @@ describe("migration 0005: cascades", () => {
     const { document } = await sharedDocument();
     expect(await memberRows(document.id)).toHaveLength(2);
 
+    // The join by link wrote an access notification in the background; the
+    // delete below must not meet that write.
+    await notificationProducer.settled();
     await database.client
       .delete(documentModel)
       .where(eq(documentModel.id, document.id));
@@ -269,7 +273,7 @@ describe("migration 0005: cascades", () => {
   test("deleting a user deletes their membership only", async () => {
     const { document, editor, viewer } = await sharedDocument();
 
-    await database.client.delete(userModel).where(eq(userModel.id, editor.id));
+    await deleteTestUsers([editor.id]);
 
     const rows = await memberRows(document.id);
     expect(rows.map((row) => row.userId)).toEqual([viewer.id]);

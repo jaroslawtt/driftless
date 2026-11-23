@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { UserAvatarController } from "./user-avatar.controller";
 import { UserAvatarService } from "./user-avatar.service";
@@ -14,6 +14,7 @@ import { InMemoryMailer } from "~/libs/packages/mailer/mailer";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { AccountController } from "~/packages/account/account.controller";
 import { AccountRepository } from "~/packages/account/account.repository";
 import { AccountService } from "~/packages/account/account.service";
@@ -28,7 +29,6 @@ import { SessionService } from "~/packages/sessions/session.service";
 import { spaceMemberModel } from "~/packages/spaces/space-member.model";
 import { spaceModel } from "~/packages/spaces/space.model";
 import { userAvatarModel } from "~/packages/users/user-avatar.model";
-import { userModel } from "~/packages/users/user.model";
 import { userAvatarRepository, userRepository } from "~/packages/users/users";
 
 // driftless_test is shared by every worktree: each test signs up a random
@@ -41,7 +41,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

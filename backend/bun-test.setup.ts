@@ -77,6 +77,18 @@ const lockConnection = postgres(testDatabaseUrl, {
 
 try {
   await lockConnection`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`;
+
+  // First evidence for a lock wait that makes a request time out: Postgres
+  // logs every wait longer than deadlock_timeout, naming who is waited for.
+  // The database name is an identifier, so it is quoted, not bound. Idempotent,
+  // and under the migration lock so two starting runs do not update the row at once.
+  const databaseName = new URL(testDatabaseUrl).pathname.slice(1);
+
+  const quotedName = `"${databaseName.replace(/"/g, "$&$&")}"`;
+
+  await lockConnection.unsafe(
+    `ALTER DATABASE ${quotedName} SET log_lock_waits = on`,
+  );
   await database.migrate(join(import.meta.dir, "drizzle"));
 } finally {
   await lockConnection`SELECT pg_advisory_unlock(${MIGRATION_LOCK_KEY})`;

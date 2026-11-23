@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
 import { userModel } from "./user.model";
 import { UserEmailTakenError, UserEntity, userRepository } from "./users";
 import { database } from "~/libs/packages/database/database";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 
 const PASSWORD_HASH = "$argon2id$v=19$m=65536,t=2,p=1$salt$hash";
 
@@ -34,7 +34,7 @@ afterEach(async () => {
   const ids = createdIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 

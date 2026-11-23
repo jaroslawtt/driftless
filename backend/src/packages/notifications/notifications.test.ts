@@ -20,14 +20,14 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import postgres from "postgres";
 import * as Y from "yjs";
 import { z } from "zod";
 import { NotificationRetentionRule } from "./libs/constants/constants";
-import { NotificationPurger } from "./libs/packages/notification-purger/notification-purger";
 import { startNotificationPurger } from "./libs/packages/notification-purger/notification-purger";
+import { NotificationPurger } from "./libs/packages/notification-purger/notification-purger";
 import { type NotificationDraft } from "./libs/types/types";
 import { notificationPreferenceModel } from "./notification-preference.model";
 import { NotificationController } from "./notification.controller";
@@ -40,6 +40,7 @@ import { config } from "~/libs/packages/config/config";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentCommentThreadModel } from "~/packages/document-comments/document-comment-thread.model";
 import { documentCommentModel } from "~/packages/document-comments/document-comment.model";
@@ -47,7 +48,6 @@ import { documentMemberModel } from "~/packages/document-sharing/document-member
 import { documentModel } from "~/packages/documents/document.model";
 import { spaceMemberModel } from "~/packages/spaces/space-member.model";
 import { spaceModel } from "~/packages/spaces/space.model";
-import { userModel } from "~/packages/users/user.model";
 
 // driftless_test is shared by every worktree: each test signs up random users
 // and afterEach deletes only those users by id. Their documents, spaces,
@@ -58,7 +58,7 @@ afterEach(async () => {
   const ids = createdUserIds.splice(0);
 
   if (ids.length > 0) {
-    await database.client.delete(userModel).where(inArray(userModel.id, ids));
+    await deleteTestUsers(ids);
   }
 });
 
@@ -614,7 +614,7 @@ describe("access is checked again at every read", () => {
       draft: restored(documentId, owner),
       userId: member.id,
     });
-    await database.client.delete(userModel).where(eq(userModel.id, owner.id));
+    await deleteTestUsers([owner.id]);
     // The owner's documents went with them: use a second document.
     expect(await storedRows(member.id)).toEqual([]);
 
@@ -627,9 +627,7 @@ describe("access is checked again at every read", () => {
       draft: restored(otherDocument, survivor),
       userId: member.id,
     });
-    await database.client
-      .delete(userModel)
-      .where(eq(userModel.id, survivor.id));
+    await deleteTestUsers([survivor.id]);
 
     expect((await list(member)).items[0]?.actor).toBeNull();
   });
@@ -1343,9 +1341,7 @@ describe("NotificationPurger", () => {
       const ids = createdUserIds.splice(0);
 
       if (ids.length > 0) {
-        await database.client
-          .delete(userModel)
-          .where(inArray(userModel.id, ids));
+        await deleteTestUsers(ids);
       }
     } finally {
       await lockConnection`SELECT pg_advisory_unlock(${PURGE_TESTS_LOCK_KEY})`;
@@ -1535,7 +1531,7 @@ describe("the preferences table", () => {
       type: "mention",
       userId: user.id,
     });
-    await database.client.delete(userModel).where(eq(userModel.id, user.id));
+    await deleteTestUsers([user.id]);
 
     expect(
       await database.client

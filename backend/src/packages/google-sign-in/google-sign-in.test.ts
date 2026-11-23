@@ -28,6 +28,10 @@ import { OidcClient } from "~/libs/packages/oidc-client/oidc-client";
 import { serverApp } from "~/libs/packages/server-application/server-application";
 import { ServerApplication } from "~/libs/packages/server-application/server-application.package";
 import { token } from "~/libs/packages/token/token";
+import {
+  deleteTestUsers,
+  deleteTestUsersByEmail,
+} from "~/libs/test-helpers/test-helpers";
 import { AuthService } from "~/packages/auth/auth.service";
 import { DUMMY_PASSWORD_HASH } from "~/packages/auth/libs/constants/constants";
 import { createSignInLimiters } from "~/packages/auth/libs/helpers/helpers";
@@ -43,6 +47,8 @@ import { UserEntity, userRepository } from "~/packages/users/users";
 const REDIRECT_URI = "http://localhost:3000/api/auth/google/callback";
 const PASSWORD = "lovelace1";
 const createdEmails: string[] = [];
+// Every address this file ever made, for `countRows`.
+const allEmails = new Set<string>();
 
 let provider: FakeOidcProvider;
 let pendingLinkStore: PendingLinkStore;
@@ -129,9 +135,7 @@ afterEach(async () => {
   const emails = createdEmails.splice(0);
 
   if (emails.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.email, emails));
+    await deleteTestUsersByEmail(emails);
   }
 });
 
@@ -139,6 +143,7 @@ const uniqueEmail = (): string => {
   const email = `google-${crypto.randomUUID()}@example.com`;
 
   createdEmails.push(email);
+  allEmails.add(email.toLowerCase());
 
   return email;
 };
@@ -224,11 +229,22 @@ const signInWith = async (
   };
 };
 
+// Counts only the rows this file made (its own addresses):
+// other runs write to the shared driftless_test at the same moment.
 const countRows = async (): Promise<{ identities: number; users: number }> => {
-  const [users] = await database.client.select({ n: count() }).from(userModel);
+  const emails = [...allEmails];
+  const owners = database.client
+    .select({ id: userModel.id })
+    .from(userModel)
+    .where(inArray(userModel.email, emails));
+  const [users] = await database.client
+    .select({ n: count() })
+    .from(userModel)
+    .where(inArray(userModel.email, emails));
   const [identities] = await database.client
     .select({ n: count() })
-    .from(userIdentityModel);
+    .from(userIdentityModel)
+    .where(inArray(userIdentityModel.userId, owners));
 
   return { identities: identities?.n ?? 0, users: users?.n ?? 0 };
 };
@@ -298,6 +314,7 @@ describe("POST /auth/google, a new address", () => {
     const before = await countRows();
     const user = uniqueUser({ email: uniqueEmail().toUpperCase() });
     createdEmails.push(user.email.toLowerCase());
+    allEmails.add(user.email.toLowerCase());
     const { body, response } = await signInWith(user, {
       headers: { "X-Driftless-User-Agent": "Test Browser/1.0" },
     });
@@ -1014,7 +1031,7 @@ describe("POST /auth/google/link", () => {
   test("answers 409 account-changed when the account is gone", async () => {
     const { accountId, linkToken } = await startLink();
 
-    await database.client.delete(userModel).where(eq(userModel.id, accountId));
+    await deleteTestUsers([accountId]);
 
     const response = await link(linkToken, PASSWORD);
 

@@ -10,7 +10,7 @@ import {
   NotificationLimit,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -23,11 +23,11 @@ import { type DocumentCommentWrite } from "./libs/interfaces/interfaces";
 import { HttpError } from "~/libs/exceptions/exceptions";
 import { database } from "~/libs/packages/database/database";
 import { serverApp } from "~/libs/packages/server-application/server-application";
+import { deleteTestUsers } from "~/libs/test-helpers/test-helpers";
 import { sessionPlugin } from "~/packages/auth/auth";
 import { documentMemberModel } from "~/packages/document-sharing/document-member.model";
 import { DocumentSharingRepository } from "~/packages/document-sharing/document-sharing.repository";
 import { documentModel } from "~/packages/documents/document.model";
-import { userModel } from "~/packages/users/user.model";
 
 // driftless_test is shared by every worktree: every test signs up random
 // users and afterEach deletes only those; their documents, comments and
@@ -40,9 +40,7 @@ afterEach(async () => {
   await Bun.sleep(50);
 
   if (ids.length > 0) {
-    await database.client
-      .delete(userModel)
-      .where(inArray(userModel.id, ids.splice(0)));
+    await deleteTestUsers(ids.splice(0));
   }
 });
 
@@ -554,7 +552,7 @@ describe("mentions on a comment", () => {
       rangeEnd: 25,
     });
     expect(await mentionRows(firstId)).toHaveLength(3);
-    await database.client.delete(userModel).where(eq(userModel.id, gone.id));
+    await deleteTestUsers([gone.id]);
     expect(await mentionRows(firstId)).toHaveLength(2);
 
     const again = await startThread(owner, documentId, {
