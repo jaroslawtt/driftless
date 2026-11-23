@@ -38,8 +38,8 @@ vi.mock("~/_pages/document-editor/libs/helpers/reload-page.helper", () => ({
   reloadPage: vi.fn(),
 }));
 
-// Записи локальной копии можно придержать: пока тест не отпустит `gate`,
-// createLocalCopy и appendLocalUpdates не завершаются.
+// A test can hold the local copy's writes: until it releases `gate`,
+// createLocalCopy and appendLocalUpdates do not finish.
 const gate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
 
 vi.mock(
