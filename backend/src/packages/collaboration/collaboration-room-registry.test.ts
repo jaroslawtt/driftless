@@ -1304,7 +1304,37 @@ describe("CollaborationRoomRegistry: comment notices (ticket comments/03)", () =
     expect(yjs.notices).toEqual([]);
   });
 
-  test("a room held by a restore says nothing meanwhile, and again once it is released", async () => {
+  test("a notice during a restore hold is sent after the release, the last per thread, in order", async () => {
+    const yjs = createProtocol("yjs");
+    const { connect, registry } = setUp([yjs]);
+    const other = "00000000-0000-4000-8000-0000000000bb";
+    connect();
+    await Bun.sleep(30);
+
+    await registry.exclusive(DOCUMENT_ID, async (access) => {
+      await access.replace(access.state(), async () => {
+        registry.onCommentThreadChanged(change);
+        registry.onCommentThreadChanged({ ...change, threadId: other });
+        registry.onCommentThreadChanged({ ...change, version: 4 });
+
+        // Nothing goes out while the room is held.
+        expect(yjs.notices).toEqual([]);
+
+        return { replaced: false, value: null };
+      });
+    });
+
+    expect(yjs.notices).toEqual([
+      { deleted: false, threadId: other, version: 3 },
+      { deleted: false, threadId: THREAD_ID, version: 4 },
+    ]);
+
+    registry.onCommentThreadChanged(change);
+
+    expect(yjs.notices).toHaveLength(3);
+  });
+
+  test("a room a restore detached says nothing, and drops a notice held meanwhile", async () => {
     const yjs = createProtocol("yjs");
     const { connect, registry } = setUp([yjs]);
     connect();
@@ -1314,28 +1344,8 @@ describe("CollaborationRoomRegistry: comment notices (ticket comments/03)", () =
       await access.replace(access.state(), async () => {
         registry.onCommentThreadChanged(change);
 
-        return { replaced: false, value: null };
+        return { replaced: true, value: null };
       });
-    });
-
-    expect(yjs.notices).toEqual([]);
-
-    registry.onCommentThreadChanged(change);
-
-    expect(yjs.notices).toHaveLength(1);
-  });
-
-  test("a room a restore detached says nothing", async () => {
-    const yjs = createProtocol("yjs");
-    const { connect, registry } = setUp([yjs]);
-    connect();
-    await Bun.sleep(30);
-
-    await registry.exclusive(DOCUMENT_ID, async (access) => {
-      await access.replace(access.state(), async () => ({
-        replaced: true,
-        value: null,
-      }));
     });
     registry.onCommentThreadChanged(change);
 
