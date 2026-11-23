@@ -10,7 +10,7 @@ The root `CLAUDE.md` was 5795 lines that an agent read whole in every session. R
 
 ## 2. The root keeps rules and an index, the rest moved verbatim
 
-Code: `CLAUDE.md:254-258` · key lines: 254, 256
+Code: `CLAUDE.md:256-260` · key lines: 256, 258
 
 ```md
 - Keep the docs in sync in the same change. A feature's description is written in
@@ -52,6 +52,19 @@ Product description and name, old ADRs that tell to describe things in `CLAUDE.m
 
 `node scripts/check-claude-md.mjs` exit 0, three red runs on broken copies, `node scripts/check-handoff.mjs` exit 0, `gate fast` green.
 
+## 6. What review found and what remains
+
+> VERIFIED
+> Consider: the root's monorepo paragraph was cut on a line boundary ("the backend serves the `auth`" then "`shared`"), a broken sentence.
+> Noted: line multiset of the old CLAUDE.md against the root plus `docs/features/*.md`: 21 lines lost, all deliberate fixes of the first commit; 79 added, 51 of them index and title lines, the rest rewritten phrases and the offline "Limit" sentence; 16 files and 16 index rows; `check-claude-md.mjs` exit 0 on the tree, exit 1 on an orphan file and on a 471-line root; it runs first in the root `lint`; six "above"/"below" references now point into another file.
+> Dismissed: the index and title lines in the line count are expected.
+> Review depth: low — default: the profile has no review.depth.wave
+> Review tokens: unknown
+
+The orchestrator acted on both in c2ae51d: the root's sentence now names the three packages and points at the index, and four section references name the file they live in (`styling.md:58`, "above «Make available offline»", is a menu position, not a reference). Gate fast on c2ae51d green (exit 0, [gate] green (fast)).
+
+What remains: two ADRs (0009, 0026) still tell people to describe things in `CLAUDE.md`; the root's agreement overrides them.
+
 ## Check yourself
 
 1. Why does the check compare the index with the files in both directions?
@@ -59,4 +72,4 @@ Product description and name, old ADRs that tell to describe things in `CLAUDE.m
    - Lines: `scripts/check-claude-md.mjs:37-41`
 2. Where does a new feature's description go now?
    - Answer: Into `docs/features/<area>.md` in the same PR; the root only gets an index row for a new area.
-   - Lines: `CLAUDE.md:254-258`
+   - Lines: `CLAUDE.md:256-260`
