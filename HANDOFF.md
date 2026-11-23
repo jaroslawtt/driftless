@@ -126,11 +126,6 @@
   `POST /documents` строгая, старый backend отвергает `draftId`. Индекс миграции 0007
   создан без `CONCURRENTLY` (drizzle гонит миграции в транзакции). Имя курсора
   (collaboration-debt/03) на сенсорном экране недоступно: наведения там нет.
-- В основном checkout `node_modules` потерял три ссылки из `node_modules/.pnpm/node_modules`
-  (`@types/node`, `undici-types`, `@eslint/object-schema`), а `.modules.yaml` их всё ещё
-  перечисляет. Обычный и `--force` `pnpm install` отвечают «Already up to date» и не
-  восстанавливают их; backend typecheck падает: у `Response` нет `status` и `json`.
-  Лечится `rm -rf node_modules && pnpm install`.
 - `@tiptap/y-tiptap` 3.0.9 пропатчен (`patches/@tiptap__y-tiptap@3.0.9.patch`,
   `patchedDependencies` в `pnpm-workspace.yaml`): элемент, который ProseMirror не строит,
   не удаляется из Y.Doc. При любом обновлении y-tiptap патч проверить заново. Лог Next
@@ -155,11 +150,7 @@
   `backend/.env` (копия `backend/.env.example`). Рабочая база `driftless` мигрирована.
 - Archive, Trash и фильтры: deploy backend раньше frontend (схемы ответов требуют
   `archivedAt`, `trashedAt`, `unfilteredTotal`). Тесты очистки Trash идут под advisory lock
-  5005002 (tooling/02). Нестабильны под нагрузкой: `share.test.tsx:189` (1 с на текст) и
-  backend `collaboration-room-registry.test.ts:522` («a failed write is retried and
-  logged»), оба зелёные на повторе; frontend `documents.test.tsx` («Move to…», отказ
-  not-found оставляет выбор) изредка падает в полном прогоне и проходит отдельно (тикеты
-  account/05 и account/09). Фильтры: Enter в поиске в пределах 300 ms после ввода
+  5005002 (tooling/02). Фильтры: Enter в поиске в пределах 300 ms после ввода
   «Title contains» может потерять этот фильтр (нужна общая «последняя запрошенная адреса»
   для панели, сортировки и поиска; «Решения» тикета 04); `maxLength` полей считает UTF-16,
   схема — code points; cookie Columns общая для всех портов `localhost`. Уроки: jsdom не
@@ -174,9 +165,6 @@
   у react-hook-form, — в `CLAUDE.md`). Рабочие
   деревья тикетов лежат в `.claude/worktrees/*`; линт и vitest их исключают
   (`eslint.config.js`, `vitest.config.ts`) — сменится путь, править оба.
-- Backend-тесты на общей `driftless_test` под gate иногда падают по одному (deadlock в очистке
-  `document-sharing.test.ts`, таймаут `GET /documents`): gate на PR #271 красный трижды, зелёный
-  на четвёртый, backend отдельно 1060/0; подробности — в «Результате» `dark-theme/04`; так же один раз «migration 0005: cascades» на ветке `web-publishing/06`.
 
 ## Дальше
 

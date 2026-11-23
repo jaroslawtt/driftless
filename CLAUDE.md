@@ -861,8 +861,8 @@ confirms it goes to `/sign-in` with no `status` line, since its own session was
 ended by the confirmation and the proxy redirects it on first.
 
 Comparing two versions of a document (ADR-0027; ticket version-diff/02;
-`shared/src/packages/documents/libs/helpers/diff-document-content/`; no UI yet,
-the markup, the panel and the two new entries are tickets 03 and 04).
+`shared/src/packages/documents/libs/helpers/diff-document-content/`; the markup,
+the panel and the two entries are "Changes view of two versions" below).
 `diffDocumentContent(before, after, { limits? })` is pure TypeScript with no DOM
 and no dependency (an own Myers O(ND), not jsdiff), exported from `@shared/index`
 beside `contentToMarkdown`. It takes two validated `DocumentContent`s and answers
@@ -1381,7 +1381,7 @@ email is read), `PUT /spaces/:id/share-link`, `POST …/share-link/regenerate`
 43-character base64url shape is 404 with no query; the owner writes nothing
 and is told `owner`; a link never lowers a role; a join with the role already
 held writes nothing); the page `/space-invite/[token]` and its `Sec-Fetch-Site`
-rule are ticket 05's ("Space access in the interface" below). 50 members (`SpaceRule.MEMBERS_MAX`), counted under the
+rule are described in "Space access in the interface" below. 50 members (`SpaceRule.MEMBERS_MAX`), counted under the
 space row `FOR UPDATE`; a refusal is 409 `member-limit`. `GET /spaces` now
 also lists the spaces the user is a member of, each space with `access`
 (`owner` or the member's role) and `owner: { fullName }`, never the members
@@ -1598,8 +1598,9 @@ redirects to `/session-expired`.
 
 Attachments storage and API (ADR-0022; ticket attachments/02;
 `backend/src/packages/document-attachments/`, `shared/src/packages/attachments/`;
-migration `0019`). The backend side only: no node in the text (ticket 03), no
-Next bridge (ticket 04), no sweeper (ticket 06) yet; the sweeper, with the purge of files, is "Attachments lifecycle" below. Table `document_attachments`
+migration `0019`). The backend side; the node in the text is "Attachment nodes", the Next bridge
+"The Next bridge for attachments" and the sweeper, with the purge of files,
+"Attachments lifecycle", all below. Table `document_attachments`
 (`document_id` cascades, `uploader_id` `ON DELETE SET NULL`, `name`,
 `content_type`, `kind` `image` / `file` by a check, `size_bytes`, `sha256`,
 `width` / `height` nullable, `storage_key` unique, `created_at`; index
@@ -2053,8 +2054,8 @@ cases of `document-export-bridge.test.ts`, `export-documents-dialog.test.tsx`,
 `delete-account-section.test.tsx`.
 
 Import parsing (ADR-0025, decisions 2, 5, 12 and 14; ticket export-import/05;
-`frontend/src/_pages/documents/libs/import-document/`, no migration, no request,
-no UI: the dialog is ticket 06). `parseImportFile({ fileName, text, assets?,
+`frontend/src/_pages/documents/libs/import-document/`, no migration, no request;
+the dialog is "Importing text" below). `parseImportFile({ fileName, text, assets?,
 baseDirectory?, limits? })` turns the text of one `.md`, `.markdown`, `.html`
 or `.htm` file (by the name's extension) into an `ImportResult`: `{ status:
 "ok", state, title, document, attachments, report }` or `{ status: "refused",
@@ -2695,7 +2696,7 @@ avatar, and the offline snapshot's `owner` stays `{ email, fullName }` (the
 editor's Recent hands it only those), so earlier snapshots read as before.
 Comments, notifications and history draw no avatars (the spec's «Вне эпика»).
 
-Google sign-in on the backend (ADR-0026; ticket google-sign-in/02; no UI yet;
+Google sign-in on the backend (ADR-0026; ticket google-sign-in/02; the interface is "Google sign-in in the interface" below;
 `backend/src/packages/google-sign-in/`, `backend/src/libs/packages/oidc-client/`,
 `backend/src/libs/packages/fake-oidc-provider/`; migration `0023`). Table
 `user_identities` (`user_id` cascades on user delete, `provider` `google` by a
@@ -2750,7 +2751,7 @@ start and can be told to misbehave (`bad-signature`, `unknown-kid`, `wrong-aud`,
 and others); every test of the epic runs on it, never on the real Google, and
 `pnpm --filter @driftless/backend google:fake-provider` starts it alone for the
 e2e of ticket 07. **Link at sign-in** (ticket google-sign-in/03; the screen is
-ticket 05's): `POST /auth/google/link { linkToken, password }` (`AuthApiPath.GOOGLE_LINK`,
+"Google sign-in in the interface" below): `POST /auth/google/link { linkToken, password }` (`AuthApiPath.GOOGLE_LINK`,
 `googleLinkRequestValidationSchema`: `linkToken` 43 base64url characters, `password` read by length;
 `z.strictObject`, 4 KiB, 404 with Google off) links the Google identity of a pending link made by the 409
 `link-required` to that account, by its password. Order of refusals: 413, 422, 429 (the sign-in bucket of the
@@ -2769,7 +2770,7 @@ masked by `maskEmail`, no name. Logs hold `link-refused` and a reason. Tests: `g
 A real sign-in with Google is not tested (the owner's step).
 
 Google in the account settings and "Set a password" (ADR-0026, decisions 3 and 5-9; ticket
-google-sign-in/04; no migration, no UI: the screen is ticket 06). Routes of the `account` controller,
+google-sign-in/04; no migration; the screen is "Google in the settings' interface" below). Routes of the `account` controller,
 `AccountApiPath.GOOGLE` (`/google`), `GOOGLE_PENDING`, `GOOGLE_DISCONNECT` and `PASSWORD_SETUP`
 (`/password/setup`), all behind `sessionPlugin`, bodies `z.strictObject` up to 4 KiB (413 before the read, 422
 `{ message }` off the schema). The four `/account/google*` routes are 404 with Google off, **before** the
@@ -4683,8 +4684,8 @@ a "Download" link; the static render draws both through `renderHTML`, the
 same HTML as the node view (no shift at mount). `parseHTML` reads only the
 node's own `div[data-type][data-attachment-id]` and its `data-alt`,
 `data-name`, `data-size`: a pasted `<img src="https://…">` makes no node and
-no outside address. Nothing inserts the nodes yet (no `DOCUMENT_INSERT_ITEMS`
-entry: ticket 05). The schema version changed with them (the node list):
+no outside address. The "Image" and "File" entries of `DOCUMENT_INSERT_ITEMS` and the upload
+are "Inserting attachments" above. The schema version changed with them (the node list):
 `ACCEPTED_PREVIOUS_SCHEMA_VERSIONS` (`9bca6e84`, the list before `image` and
 `file`) and `isDocumentSchemaVersionAccepted` (shared) let history reads and
 restores (`DocumentVersionService`) and the local copies of the editor
@@ -4976,7 +4977,7 @@ both editor pages key their providers by the user too
 (`<id>:<access>:<userId>`; the draft's `<draft>:<userId>`), so a page drawn
 again for another user starts over with a new Y.Doc. Tests use
 `fake-indexeddb` (frontend dev dependency, pinned; `fake-indexeddb/auto`
-for `IDBKeyRange`). The Documents screen's mark is ticket 05 of the epic.
+for `IDBKeyRange`). The Documents screen's mark is "Unsent changes on the Documents screen" below.
 
 Working without a network (ADR-0023, epic `offline-first`; ticket
 offline-first/01 is the decision and its spike; ticket 02 builds the service
@@ -5033,7 +5034,7 @@ theme and background, icons 192 and 512 (`any`) and a 512 `maskable`, with
 Offline snapshots (ADR-0023, decisions 2, 3, 5 and 6; ticket
 offline-first/03; `frontend/src/libs/packages/offline-snapshots/`). The offline
 document view reads one ("A document with no network" below); the list is
-ticket 04's. IndexedDB
+"The Documents list with no network" below. IndexedDB
 `driftless-offline` v1, its own database beside `driftless-local-copies`: store
 `heads` (key `[userId, documentId]`, index `userId`: everything but the Y.Doc,
 `bytes`, `lastOpenedAt`, `savedAt`), `states` (the `Y.encodeStateAsUpdate` under
@@ -5162,7 +5163,7 @@ never a second one. The offline list enables "New document" (a plain `<a>` to
 drafts (`readPendingDrafts`) as tiles "Not created yet" under "Waiting to be created".
 A draft has no offline snapshot, so snapshot eviction cannot touch it. Sign out and
 `session-changed` behave as for a draft online. An open offline *document* page that
-gets the network back is ticket 07's.
+gets the network back is "Return of the network" below.
 
 Return of the network (ADR-0023, decision 10; ticket offline-first/07, the
 last of the epic). No new mechanism: every path ends in the ordinary online page
@@ -5186,7 +5187,7 @@ from another tab stops for good and reloads nothing. Several documents with a
 conflict at once each show their own choice (one page, one status, no shared
 window). Presence: an offline page has no connection and sends none, so its
 "You" name never reaches anyone; the online page after the reload sends the real
-name. Drafts (ticket 06) and the list (ticket 04) reload on `online` as before;
+name. Drafts ("Creating a document with no network") and the list ("The Documents list with no network") reload on `online` as before;
 the offline list also draws nothing of the user once `signed-out` arrives.
 Sign out erases, in the user's one transaction, the snapshots, the marker and the
 user's `offlineAvailable` / `persistAsked` flags (`eraseSession` with
@@ -5197,7 +5198,10 @@ snapshots. Cache Storage is not touched: the service worker caches only code
 only writer is the install precache), so no page, RSC answer or user datum is in
 it. On a shared computer the snapshots stay on the disk until Sign out or the
 session's end; Sign out is the way to remove them, and "Make available offline"
-in the user menu turns them off.
+in the user menu turns them off. **Limit**: the reload on `online` is the
+page's own, and it needs the shell or the server page to be served; when Next
+answers and only the backend does not, the user stays on the error page and
+the reload by `online` stays there (the page does not retry by itself).
 
 The Documents list with no network (ADR-0023, decision 6; ticket
 offline-first/04; `frontend/src/_pages/offline-documents/`). The same shell serves
@@ -5582,8 +5586,8 @@ the current item.
 Spaces on the Documents screen and in the editor (ADR-0020; ticket
 spaces/04; `frontend/src/packages/spaces/`, `libs/components/spaces-nav/`,
 `libs/components/move-documents-dialog/`, `get-documents-place.helper.ts`).
-The owner's part; a space the user was invited to and sharing are ticket 05
-("Space access in the interface" below).
+The owner's part; a space the user was invited to and sharing are "Space access in the interface"
+below.
 Server actions (`documentsMoveAction`, `spaceCreateAction`,
 `spaceRenameAction`, `spaceDeleteAction`, `spaceFolderCreateAction`,
 `…RenameAction`, `…DeleteAction`) go through `requestSpaces`: ids checked as
