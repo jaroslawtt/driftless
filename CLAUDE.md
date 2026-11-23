@@ -134,7 +134,8 @@ upload, is in the list. `If-None-Match` is a 304 only after all of that
 (`ETag` the quoted SHA-256), so a withdrawn page never answers 304. Headers:
 the page `Cache-Control: no-store`; a picture `private, no-cache`, `ETag`,
 `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src
-'none'; sandbox`, `Content-Disposition: inline; filename*=UTF-8''…`; both,
+'none'; sandbox; frame-ancestors 'none'` (the last since ticket
+debt-cleanup/05, ADR-0029 «Уточнение 2026-11-23»), `Content-Disposition: inline; filename*=UTF-8''…`; both,
 errors included, `X-Robots-Tag: noindex, nofollow, noarchive` and
 `Referrer-Policy: no-referrer`; never `public` or `max-age`. The guest code
 imports no comments, history, rooms, sessions or avatars (a test reads its
@@ -196,8 +197,9 @@ Next. **Headers** (`next.config.ts`): `/p/:path*` gets `Referrer-Policy:
 no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy:
 frame-ancestors 'none'`, `X-Robots-Tag: noindex, nofollow, noarchive` and
 `Cache-Control: no-store`; `/api/published/:path*` the first three without the
-CSP, which would replace the backend's `default-src 'none'; sandbox` (a picture
-is kept out of a frame by `X-Frame-Options`), and keeps the backend's
+CSP, which would replace the backend's `default-src 'none'; sandbox;
+frame-ancestors 'none'` (the backend's CSP, since ticket debt-cleanup/05,
+keeps a picture out of a frame beside `X-Frame-Options`), and keeps the backend's
 `Cache-Control: private, no-cache`. `metadata`: `title` is the snapshot's,
 `robots: { index: false, follow: false }`, no description, no Open Graph.
 `robots.txt` does not close `/p/` (a crawler must read the `noindex`). The
@@ -1026,7 +1028,13 @@ the same bytes and point into `"default"` or one of its elements, else 422.
 Writes are limited to 30 a minute per user by an in-process `TokenBucket`
 (`backend/src/libs/packages/token-bucket/`, moved from the collaboration
 websocket package, which re-exports it): 429 `{ message }` with `Retry-After:
-2`; idle buckets are swept after a minute. Each real write raises the thread's
+2`; idle buckets are swept after a minute. **Order of refusals for a write**
+(ticket debt-cleanup/05): the request only peeks at its bucket first (empty:
+429 at once, no database); the token is spent inside the write's transaction,
+after the access check (404, 403) and the lookup of a repeated `requestId`,
+so a 404 and a repeat (200 with the same result, also a resolve or reopen into
+the state already reached) cost no token, and the 31st real write in a minute
+is 429. Each real write raises the thread's
 `version` and `updated_at`; `DocumentCommentService` then calls the optional
 `IDocumentCommentListener.onCommentThreadChanged({ documentId, threadId,
 version, deleted })` after the commit (the collaboration barrel connects the
@@ -2518,7 +2526,12 @@ spaces with folders, links and members, the user's memberships, mentions,
 notifications and preferences; `SET NULL` keeps the user's threads and
 comments in others' documents with no author ("Deleted user"), and
 `resolved_by`, `actor_id`, `checkpoint_creator_id`, `initiator_id`,
-`uploader_id`. Of two deletions at the same moment, the one that read the
+`uploader_id`. The transaction runs through `withDeadlockRetry`
+(`backend/src/libs/helpers/`, three runs at most, only on SQLSTATE `40P01`;
+ticket debt-cleanup/05): a notification write to the user takes the same rows
+in another order and Postgres may cancel the deletion, which is then run
+again (the password and email were checked before it; a run after another
+deletion committed finds no row and ends as below). Of two deletions at the same moment, the one that read the
 account before the other committed finds no row to delete and answers 204 with
 nothing more; one that reads it after is **401** `{ message: "Authentication
 required" }` with `WWW-Authenticate: Bearer` (`AccountGoneError`, as the
