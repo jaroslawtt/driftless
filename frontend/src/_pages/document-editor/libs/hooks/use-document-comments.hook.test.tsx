@@ -191,6 +191,40 @@ describe("useDocumentComments: a list answer older than a change", () => {
     ]);
   });
 
+  it("keeps a deletion for an older read when a newer read answers first", async () => {
+    const { resolvers, hook, notify } = setup();
+
+    // Read 1 holds thread A.
+    act(() => hook.result.current.open());
+    await act(async () => {
+      resolvers[0]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+
+    // Read 2 is out; A is deleted; read 3 (a resync) starts after it.
+    act(() => hook.result.current.open());
+    act(() =>
+      notify({
+        type: "notice",
+        notice: { threadId: THREAD.id, version: 2, deleted: true },
+      }),
+    );
+    act(() => notify({ type: "resync" }));
+    expect(resolvers).toHaveLength(3);
+
+    // The newer read answers first, then the older one still lists A.
+    await act(async () => {
+      resolvers[2]?.(listOf([]));
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolvers[1]?.(listOf([THREAD]));
+      await Promise.resolve();
+    });
+
+    expect(hook.result.current.openThreads).toEqual([]);
+  });
+
   it("applies a read that started after the changes", async () => {
     const { resolvers, hook, notify } = setup();
 

@@ -144,6 +144,9 @@ const useDocumentComments = ({
   const changes = useRef(
     new Map<string, { number: number; isDeleted: boolean }>(),
   );
+  // The numbers the open list reads still out started at: a change is
+  // forgotten only once no read that started before it is out.
+  const listStarts = useRef<number[]>([]);
   const [isGone, setIsGone] = useState(false);
   const [threads, setThreads] = useState<ReadonlyMap<string, CommentThread>>(
     new Map(),
@@ -216,6 +219,7 @@ const useDocumentComments = ({
   const drop = useCallback((): void => {
     epoch.current += 1;
     changes.current.clear();
+    listStarts.current = [];
     inFlight.current = 0;
     isGoneRef.current = true;
     setThreads(new Map());
@@ -233,6 +237,7 @@ const useDocumentComments = ({
     const startedAt = changeCounter.current;
 
     inFlight.current += 1;
+    listStarts.current.push(startedAt);
     setOpenList((list) =>
       list.status === "ready" ? list : { status: "loading" },
     );
@@ -240,6 +245,14 @@ const useDocumentComments = ({
     const result = await documentCommentsListAction(documentId, "open");
 
     settle(current);
+
+    // Out of the reads still out, whatever its epoch (`drop` may have
+    // emptied the list meanwhile).
+    const startIndex = listStarts.current.indexOf(startedAt);
+
+    if (startIndex !== -1) {
+      listStarts.current.splice(startIndex, 1);
+    }
 
     if (current !== epoch.current) {
       return;
@@ -264,9 +277,12 @@ const useDocumentComments = ({
       [...changes.current].filter(([, change]) => change.number > startedAt),
     );
 
-    // A read that started after a change settles it for good.
+    // A read that started after a change settles it for good, unless an
+    // older read that started before it is still out and needs it.
+    const settledUpTo = Math.min(startedAt, ...listStarts.current);
+
     for (const [id, change] of changes.current) {
-      if (change.number <= startedAt) {
+      if (change.number <= settledUpTo) {
         changes.current.delete(id);
       }
     }
