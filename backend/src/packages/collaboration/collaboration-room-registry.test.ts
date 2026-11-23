@@ -4,7 +4,14 @@ import {
   type DocumentAccessValue,
   type DocumentContent,
 } from "@shared/index";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  spyOn,
+  test,
+} from "bun:test";
 import { CollaborationRoomUnreadableError } from "./libs/exceptions/exceptions";
 import {
   type CreateRoomParameters,
@@ -83,6 +90,11 @@ class FakeConnection implements ICollaborationConnection {
 // the event it needs (a room opened, a write landed, a connection closed), not
 // for a fixed time that a loaded machine can outrun.
 const WAIT_CEILING_MS = 5000;
+
+// A test may chain several waits, so its own timeout must exceed one ceiling:
+// otherwise Bun's default 5 s test timeout fires first and hides the message
+// that names the condition that was not met.
+setDefaultTimeout(20_000);
 
 const until = async (
   condition: () => boolean,
