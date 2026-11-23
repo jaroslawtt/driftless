@@ -251,17 +251,14 @@ describe("DocumentVersionHistory", () => {
     "access-revoked",
     "trashed",
     "generation-changed",
-  ])(
-    "has no entry once the connection ended with %s",
-    (status) => {
-      mockSave("owner", { status });
-      render(<DocumentVersionHistory />);
+  ])("has no entry once the connection ended with %s", (status) => {
+    mockSave("owner", { status });
+    render(<DocumentVersionHistory />);
 
-      expect(
-        screen.queryByRole("button", { name: "Version history" }),
-      ).toBeNull();
-    },
-  );
+    expect(
+      screen.queryByRole("button", { name: "Version history" }),
+    ).toBeNull();
+  });
 
   it("drops the loaded history when the connection ends for good", async () => {
     mockSave("owner");

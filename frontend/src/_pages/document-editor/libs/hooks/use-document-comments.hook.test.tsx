@@ -143,8 +143,12 @@ describe("useDocumentComments: a list answer older than a change", () => {
       });
     });
 
-    return { resolvers, hook, notify: (event: Parameters<DocumentCommentListener>[0]) =>
-        listener?.(event) };
+    return {
+      resolvers,
+      hook,
+      notify: (event: Parameters<DocumentCommentListener>[0]) =>
+        listener?.(event),
+    };
   };
 
   it("keeps a thread deleted by a notice and a thread made meanwhile", async () => {
