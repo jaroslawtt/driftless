@@ -719,9 +719,10 @@ describe("POST /account/delete", () => {
         // (its timeout is the default 1 s), so the deletion is the victim.
         await transaction.unsafe("set local deadlock_timeout = '10s'");
 
-        const [{ pid }] = await transaction.unsafe<{ pid: number }[]>(
+        const [backend] = await transaction.unsafe<{ pid: number }[]>(
           "select pg_backend_pid() as pid",
         );
+        const pid = backend?.pid ?? 0;
 
         // The foreign key to the document takes FOR KEY SHARE on `second`.
         await transaction.unsafe(

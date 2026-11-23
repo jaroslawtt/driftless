@@ -1,7 +1,7 @@
 import { DOCUMENT_TRASH_RETENTION_DAYS } from "@shared/index";
 import { type DocumentRepository } from "../../../document.repository";
-import { type IDocumentLifecycleListener } from "../../interfaces/interfaces";
 import { deleteAttachmentFiles } from "../../helpers/delete-attachment-files/delete-attachment-files.helper";
+import { type IDocumentLifecycleListener } from "../../interfaces/interfaces";
 import { toSafeLogEntry } from "~/libs/helpers/helpers";
 
 const DAY = 86_400_000;

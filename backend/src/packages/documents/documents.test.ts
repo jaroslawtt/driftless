@@ -3459,7 +3459,9 @@ describe("archive and Trash", () => {
       expect(
         (
           await Promise.all(
-            deleteTrashedBefore.mock.results.map(({ value }) => value),
+            deleteTrashedBefore.mock.results.map(
+              async ({ value }) => (await value) as string[],
+            ),
           )
         ).map((ids) => ids.length),
       ).toEqual([100, 100, 48]);
