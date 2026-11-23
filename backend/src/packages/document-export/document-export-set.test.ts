@@ -469,13 +469,17 @@ describe("selection", () => {
 
     await share(shared, member, "viewer");
 
-    const entries = await entriesOf(
-      await getFrom(
-        app,
-        member,
-        `scope=selection&format=markdown&ids=${own},${shared}`,
-      ),
+    const response = await getFrom(
+      app,
+      member,
+      `scope=selection&format=markdown&ids=${own},${shared}`,
     );
+
+    expect(response.headers.get("content-disposition")).toMatch(
+      /^attachment; filename\*=UTF-8''larption-selection-\d{4}-\d{2}-\d{2}\.zip$/,
+    );
+
+    const entries = await entriesOf(response);
 
     expect(Object.keys(entries).toSorted()).toEqual(["Mine.md", "Shared.md"]);
     expect(strFromU8(entries["Shared.md"] ?? new Uint8Array())).toBe(

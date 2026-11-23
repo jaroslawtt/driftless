@@ -22,7 +22,7 @@ export { PRODUCT_NAME };
 - Why here: The ticket asks for a constant in `shared`; the next rename is then one edit.
 - Without it: The name stays scattered over about twenty files.
 - Requirement: [Срез работ, item 1](../issues/08-видимое-название-larption.md#срез-работ)
-- Risks and test gaps: `DEFAULT_MAIL_FROM` and `.env.example` hold a literal, since the schema file is read by tools that do not import `shared`; not recorded beyond the ticket's allowance for a literal.
+- Risks and test gaps: `.env.example` holds the literal name, because an environment file cannot import a constant; `DEFAULT_MAIL_FROM` and the schema's error message build the name from `PRODUCT_NAME`. A visible "Driftless" coming back is not caught by the scan test, which looks only for "Syncpad".
 
 ## 3. A scan keeps the old name out
 

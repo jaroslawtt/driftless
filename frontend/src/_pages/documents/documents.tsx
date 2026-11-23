@@ -1,5 +1,4 @@
-import { PRODUCT_NAME } from "@shared/index";
-import { DocumentListScope } from "@shared/index";
+import { DocumentListScope, PRODUCT_NAME } from "@shared/index";
 import { type Metadata } from "next";
 import { cookies } from "next/headers";
 import { redirect, unstable_rethrow } from "next/navigation";

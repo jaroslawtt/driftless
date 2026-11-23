@@ -1,5 +1,5 @@
+"use client";
 import { PRODUCT_NAME } from "@shared/index";
-("use client");
 import { type FC, useId } from "react";
 import { Label, RadioGroup, RadioGroupItem } from "~/libs/components/ui/ui";
 import {
