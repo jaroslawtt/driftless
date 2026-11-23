@@ -251,8 +251,11 @@ Prettier: `printWidth: 80`, `trailingComma: "all"`, `arrowParens: "always"`,
 
 ## Working agreements for AI sessions
 
-- Keep this file in sync: when the stack, conventions, or structure change,
-  update `CLAUDE.md` in the same change.
+- Keep the docs in sync in the same change. A feature's description is written in
+  `docs/features/<area>.md`; a new area gets a new file and one row in the index
+  table above. The root `CLAUDE.md` holds only the stack, commands and
+  conventions, and `pnpm lint` fails when it passes 400 lines
+  (`scripts/check-claude-md.mjs`).
 - Put types/contracts shared between frontend and backend in
   `shared/src/index.ts` and import them via `@shared/*`.
 - Match existing style (double quotes, semicolons, arrow functions) — run

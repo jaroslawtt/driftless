@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "test": "vitest run && pnpm --filter @driftless/backend test",
-    "lint": "eslint \"**/*.{ts,tsx}\" --fix && pnpm --filter @driftless/frontend lint",
+    "lint": "node scripts/check-claude-md.mjs && eslint \"**/*.{ts,tsx}\" --fix && pnpm --filter @driftless/frontend lint",
     "prettify": "prettier --write \"**/*.{ts,js,json,md}\"",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck && tsc --noEmit -p e2e/tsconfig.json",
     "e2e:history": "playwright test -c e2e/history/playwright.config.ts",
