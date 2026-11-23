@@ -21,7 +21,10 @@ import {
   vi,
 } from "vitest";
 import { Doc } from "yjs";
-import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import {
+  type SavedChangesResult,
+  useDocumentSave,
+} from "../document-save-provider/document-save-provider";
 import { DocumentVersionHistory } from "./document-version-history";
 import {
   documentVersionCreateAction,
@@ -140,7 +143,9 @@ const listOf = (
 type Access = "editor" | "owner" | "viewer";
 
 const yDocument = new Doc();
-const waitForSavedChanges = vi.fn(() => Promise.resolve(true));
+const waitForSavedChanges = vi.fn(() =>
+  Promise.resolve<SavedChangesResult>({ status: "saved" }),
+);
 const reloadWithoutPrompt = vi.fn();
 
 const mockSave = (
@@ -149,7 +154,7 @@ const mockSave = (
     isArchived: boolean;
     document: null | { id: string; version: number };
     status: string;
-    waitForSavedChanges: () => Promise<boolean>;
+    waitForSavedChanges: () => Promise<SavedChangesResult>;
   }> = {},
 ): void => {
   vi.mocked(useDocumentSave).mockReturnValue({
@@ -240,17 +245,20 @@ describe("DocumentVersionHistory", () => {
     ).toBeNull();
   });
 
-  it.each(["signed-out", "session-changed", "access-revoked", "trashed"])(
-    "has no entry once the connection ended with %s",
-    (status) => {
-      mockSave("owner", { status });
-      render(<DocumentVersionHistory />);
+  it.each([
+    "signed-out",
+    "session-changed",
+    "access-revoked",
+    "trashed",
+    "generation-changed",
+  ])("has no entry once the connection ended with %s", (status) => {
+    mockSave("owner", { status });
+    render(<DocumentVersionHistory />);
 
-      expect(
-        screen.queryByRole("button", { name: "Version history" }),
-      ).toBeNull();
-    },
-  );
+    expect(
+      screen.queryByRole("button", { name: "Version history" }),
+    ).toBeNull();
+  });
 
   it("drops the loaded history when the connection ends for good", async () => {
     mockSave("owner");
@@ -1090,10 +1098,12 @@ describe("DocumentVersionHistory", () => {
       first.unmount();
       cleanup();
 
+      // A stopped page has no panel at all, so nothing to restore from.
       mockSave("owner", { status: "generation-changed" });
       render(<DocumentVersionHistory />);
-      await previewNamed();
-      expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Version history" }),
+      ).toBeNull();
     });
 
     it("is not offered for a version the editor can't show", async () => {
@@ -1149,7 +1159,7 @@ describe("DocumentVersionHistory", () => {
     });
 
     it("waits for this tab's changes before asking the server, and stops when they are not saved", async () => {
-      const saved = createDeferred<boolean>();
+      const saved = createDeferred<SavedChangesResult>();
 
       mockSave("owner", { waitForSavedChanges: () => saved.promise });
       render(<DocumentVersionHistory />);
@@ -1158,16 +1168,29 @@ describe("DocumentVersionHistory", () => {
 
       expect(documentVersionRestorePrepareAction).not.toHaveBeenCalled();
 
-      saved.resolve(true);
+      saved.resolve({ status: "saved" });
       await flush();
       expect(documentVersionRestorePrepareAction).toHaveBeenCalledTimes(1);
     });
 
+    it("the page ended while waiting: nothing is prepared and the dialog closes", async () => {
+      mockSave("owner", {
+        waitForSavedChanges: () => Promise.resolve({ status: "final" }),
+      });
+      render(<DocumentVersionHistory />);
+      await openRestore();
+
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      expect(documentVersionRestorePrepareAction).not.toHaveBeenCalled();
+    });
+
     it("unsaved changes: the server is not asked, the owner may check again", async () => {
       const wait = vi
-        .fn<() => Promise<boolean>>()
-        .mockResolvedValueOnce(false)
-        .mockResolvedValue(true);
+        .fn<() => Promise<SavedChangesResult>>()
+        .mockResolvedValueOnce({ status: "timeout" })
+        .mockResolvedValue({ status: "saved" });
 
       mockSave("owner", { waitForSavedChanges: wait });
       render(<DocumentVersionHistory />);
@@ -1184,6 +1207,29 @@ describe("DocumentVersionHistory", () => {
       await confirm(dialog);
       await waitFor(() => {
         expect(documentVersionRestoreAction).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("the replacement's own 4411 arriving before its answer does not take the dialog away: the page still starts over", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const { rerender } = render(<DocumentVersionHistory />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      mockSave("owner", { status: "generation-changed" });
+      rerender(<DocumentVersionHistory />);
+      expect(screen.queryByRole("alertdialog")).not.toBeNull();
+
+      result.resolve(RESTORED);
+      await waitFor(() => {
+        expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
       });
     });
 

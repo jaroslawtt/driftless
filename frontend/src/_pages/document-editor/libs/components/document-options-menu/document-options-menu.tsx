@@ -204,7 +204,7 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
     setIsPending(true);
     toast.loading("Moving to Trash…", { id: toastId });
 
-    const isSaved = await waitForSavedChanges();
+    const saved = await waitForSavedChanges();
 
     if (!isMounted.current) {
       toast.dismiss(toastId);
@@ -212,11 +212,20 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
       return;
     }
 
-    if (!isSaved) {
-      setIsPending(false);
-      toast.error(UNSAVED_CHANGES_MESSAGE, { id: toastId });
+    switch (saved.status) {
+      case "saved":
+      case "final":
+        break;
+      case "timeout":
+        setIsPending(false);
+        toast.error(UNSAVED_CHANGES_MESSAGE, { id: toastId });
 
-      return;
+        return;
+      default: {
+        const exhaustive: never = saved;
+
+        return exhaustive;
+      }
     }
 
     const result = await documentsTrashAction([id], path);

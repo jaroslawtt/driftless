@@ -132,9 +132,16 @@ type Properties = {
   // The server replaced the document: the page starts over on the new
   // generation (nothing of its old Y.Doc or Undo history is kept).
   onRestored: () => void;
+  // Told when a replacement is out or done (true) and when it was refused
+  // (false): the panel stays mounted meanwhile, since the replacement's own
+  // 4411 may arrive before its answer.
+  onLockedChange?: (isLocked: boolean) => void;
 };
 
-type ContentProperties = Omit<Properties, "onClose" | "version"> & {
+type ContentProperties = Omit<
+  Properties,
+  "onClose" | "onLockedChange" | "version"
+> & {
   version: DocumentVersionMetadataDto;
   // Told true while the replacement is out or done: the dialog may not
   // close then (Escape included), since that would hide its outcome.
@@ -184,6 +191,11 @@ const RestoreContent: FC<ContentProperties> = ({
         operationId: crypto.randomUUID(),
       });
 
+      return;
+    }
+
+    // The page ended while waiting: the panel closed this dialog.
+    if (result.reason === "final") {
       return;
     }
 
@@ -398,6 +410,7 @@ const RestoreContent: FC<ContentProperties> = ({
 const DocumentVersionRestoreDialog: FC<Properties> = ({
   version,
   onClose,
+  onLockedChange,
   ...rest
 }) => {
   const lockRef = useRef(false);
@@ -418,6 +431,7 @@ const DocumentVersionRestoreDialog: FC<Properties> = ({
             version={version}
             setLocked={(isLocked) => {
               lockRef.current = isLocked;
+              onLockedChange?.(isLocked);
             }}
             {...rest}
           />

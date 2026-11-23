@@ -609,6 +609,39 @@ describe("DocumentSaveProvider: уведомления о комментария
   });
 });
 
+describe("DocumentSaveProvider: waitForSavedChanges", () => {
+  it("saved: сразу без правок и после ack; final: окончательный статус раньше ack", async () => {
+    await renderSynced(createRoom());
+    await expect(getPage().waitForSavedChanges()).resolves.toEqual({
+      status: "saved",
+    });
+
+    // Правка без ack: ждём; ack даёт saved.
+    getLastConnection().options.pendingChanges.made = 1;
+
+    const waitingForAck = getPage().waitForSavedChanges();
+
+    act(() => {
+      getLastConnection().ack();
+    });
+    await expect(waitingForAck).resolves.toEqual({ status: "saved" });
+
+    // Ещё одна правка, но соединение кончилось насовсем: ничего не
+    // сохранится, это не «сохранено».
+    getLastConnection().options.pendingChanges.made = 2;
+
+    const waitingForEnd = getPage().waitForSavedChanges();
+
+    act(() => {
+      getLastConnection().fail("invalid-change");
+    });
+    await expect(waitingForEnd).resolves.toEqual({ status: "final" });
+    await expect(getPage().waitForSavedChanges()).resolves.toEqual({
+      status: "final",
+    });
+  });
+});
+
 describe("DocumentSaveProvider: текст комментария и поколение (ADR-0019, тикет comments/04)", () => {
   it("beforeunload спрашивает, пока в панели есть неотправленный текст, и не спрашивает без него", async () => {
     await renderSynced(createRoom());

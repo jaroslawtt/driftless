@@ -135,6 +135,18 @@ const useDocumentComments = ({
 }: Properties) => {
   const epoch = useRef(0);
   const inFlight = useRef(0);
+  // Thread changes are numbered (a notice, a write's answer, a single
+  // read, a deletion). A list read remembers the number it started at and
+  // leaves alone what changed after it: it must neither delete a thread
+  // made meanwhile nor bring back one deleted meanwhile (the version rule
+  // cannot help there: a deleted thread holds no version).
+  const changeCounter = useRef(0);
+  const changes = useRef(
+    new Map<string, { number: number; isDeleted: boolean }>(),
+  );
+  // The numbers the open list reads still out started at: a change is
+  // forgotten only once no read that started before it is out.
+  const listStarts = useRef<number[]>([]);
   const [isGone, setIsGone] = useState(false);
   const [threads, setThreads] = useState<ReadonlyMap<string, CommentThread>>(
     new Map(),
@@ -196,8 +208,18 @@ const useDocumentComments = ({
     }
   }, []);
 
+  const noteChange = useCallback((threadId: string, isDeleted: boolean) => {
+    changeCounter.current += 1;
+    changes.current.set(threadId, {
+      number: changeCounter.current,
+      isDeleted,
+    });
+  }, []);
+
   const drop = useCallback((): void => {
     epoch.current += 1;
+    changes.current.clear();
+    listStarts.current = [];
     inFlight.current = 0;
     isGoneRef.current = true;
     setThreads(new Map());
@@ -212,8 +234,10 @@ const useDocumentComments = ({
     }
 
     const current = epoch.current;
+    const startedAt = changeCounter.current;
 
     inFlight.current += 1;
+    listStarts.current.push(startedAt);
     setOpenList((list) =>
       list.status === "ready" ? list : { status: "loading" },
     );
@@ -221,6 +245,14 @@ const useDocumentComments = ({
     const result = await documentCommentsListAction(documentId, "open");
 
     settle(current);
+
+    // Out of the reads still out, whatever its epoch (`drop` may have
+    // emptied the list meanwhile).
+    const startIndex = listStarts.current.indexOf(startedAt);
+
+    if (startIndex !== -1) {
+      listStarts.current.splice(startIndex, 1);
+    }
 
     if (current !== epoch.current) {
       return;
@@ -240,23 +272,46 @@ const useDocumentComments = ({
 
     // Open threads the answer no longer holds were deleted or resolved
     // elsewhere; the rest follow the version rule.
+    // What changed after this read started is newer than its answer.
+    const changedLater = new Map(
+      [...changes.current].filter(([, change]) => change.number > startedAt),
+    );
+
+    // A read that started after a change settles it for good, unless an
+    // older read that started before it is still out and needs it.
+    const settledUpTo = Math.min(startedAt, ...listStarts.current);
+
+    for (const [id, change] of changes.current) {
+      if (change.number <= settledUpTo) {
+        changes.current.delete(id);
+      }
+    }
+
     setThreads((held) => {
       let next = new Map(held);
 
       for (const [id, thread] of held) {
-        if (thread.status === "open" && !answer.has(id)) {
+        if (
+          thread.status === "open" &&
+          !answer.has(id) &&
+          !changedLater.has(id)
+        ) {
           next.delete(id);
         }
       }
 
       for (const thread of answer.values()) {
+        if (changedLater.get(thread.id)?.isDeleted === true) {
+          continue;
+        }
+
         next = new Map(withThread(next, thread));
       }
 
       return next;
     });
     setOpenList({ status: "ready" });
-  }, [documentId, drop]);
+  }, [documentId, drop, settle]);
 
   const loadResolved = useCallback(
     async (before?: string): Promise<void> => {
@@ -355,18 +410,20 @@ const useDocumentComments = ({
       if (result.status === "success") {
         const isNew = !threadsRef.current.has(threadId);
 
+        noteChange(threadId, false);
         setThreads((held) => withThread(held, result.data));
 
         if (isNew) {
           onNew?.(result.data);
         }
       } else if (result.reason === "not-found") {
+        noteChange(threadId, true);
         setThreads((held) => withoutThread(held, threadId));
       } else if (result.reason === "forbidden") {
         drop();
       }
     },
-    [documentId, drop, settle],
+    [documentId, drop, noteChange, settle],
   );
 
   const reloadAll = useCallback((): void => {
@@ -393,6 +450,7 @@ const useDocumentComments = ({
       const { threadId, version, deleted } = event.notice;
 
       if (deleted) {
+        noteChange(threadId, true);
         setThreads((held) => withoutThread(held, threadId));
 
         return;
@@ -412,7 +470,7 @@ const useDocumentComments = ({
         });
       }
     });
-  }, [isEnabled, subscribeToComments, reloadAll, refreshThread]);
+  }, [isEnabled, subscribeToComments, reloadAll, refreshThread, noteChange]);
 
   // The panel opened: read everything again.
   const open = useCallback((): void => {
@@ -472,12 +530,13 @@ const useDocumentComments = ({
           void refreshThread(threadId);
         }
       } else {
+        noteChange(data.id, false);
         setThreads((held) => withThread(held, data));
       }
 
       return { status: "success", threadId: data?.id ?? null };
     },
-    [drop, refreshThread, settle],
+    [drop, noteChange, refreshThread, settle],
   );
 
   const createThread = useCallback(

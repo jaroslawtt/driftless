@@ -431,7 +431,9 @@ Version history panel (ADR-0017; ticket version-history/05;
 editor's top bar has a "Version history" button (`DocumentVersionHistory`, after
 Share) for a stored document: not on a draft, and not once the connection ended
 for good (`signed-out`, `session-changed`, `access-revoked`, `deleted`,
-`trashed`), which unmounts the panel and drops what it loaded. It opens a
+`trashed`, `generation-changed`), which unmounts the panel and drops what it loaded
+(except while this page's own restore is being confirmed: its 4411 may come
+before the answer, and the panel stays until the answer reloads the page). It opens a
 shadcn `Sheet` with the newest-first timeline (`useDocumentVersionHistory`;
 pages of the server's default size by `nextCursor`, "Load older versions"):
 name (a checkpoint's own, else "Starting version" / "Automatic version" /
@@ -471,9 +473,11 @@ Restore in the editor (ADR-0017, decisions 4–6; ticket version-history/06;
 preview of a version the editor can show has "Restore this version" only for
 the owner of an active document, while the server's strict mode is on and the
 page is live (no final status). It opens an `AlertDialog` that first waits for
-this tab's changes to be acknowledged (`waitForSavedChanges`: the replacement
-closes the room, so a change still on its way would be lost; "Your latest
-changes aren't saved yet" with "Check again" otherwise), then prepares
+this tab's changes to be acknowledged (`waitForSavedChanges`, which answers
+`saved`, `final` or `timeout`: the replacement closes the room, so a change
+still on its way would be lost; on `timeout` "Your latest changes aren't saved
+yet" with "Check again", on `final`, the page having ended, nothing is
+prepared and the dialog closes), then prepares
 (`POST …/restore-preparation`: token, current content, whose heading names the
 document). It names the version (name or kind, date) and the document, and
 warns that the current text is kept first as "Before restore", that everyone
@@ -1153,7 +1157,10 @@ a late answer or an old notice never undoes a newer state), a deleted
 notice or a 404 removes it, every sync (the first and after a reconnect)
 and the opening of the panel read the open threads whole (and the resolved
 ones if their tab was opened), and what the answer no longer holds is
-removed. The button's count therefore needs no open panel; closing the
+removed, except what changed (a notice, a write's answer, a single read)
+after that read started: such changes are numbered, so an older list answer
+neither deletes a thread made meanwhile nor brings back one deleted meanwhile.
+The button's count therefore needs no open panel; closing the
 panel drops answers still out and reads the open threads again. A 404 or 403
 of a read drops everything and the panel says "You no longer have access to
 this document's comments." The actions
@@ -5689,8 +5696,8 @@ Unarchive set the provider's `isArchived` (`setArchived`; a new
 created the document (still the `/documents/new` route) a refresh renders
 the `[id]` page in its place, with a new connection. Move to Trash asks nothing (the owner's decision): it
 first awaits the provider's `waitForSavedChanges()` — the room's ack of
-every change of this tab, or a final status, at most 10 s; past that it
-toasts "Your latest changes aren't saved yet…" and trashes nothing,
+every change of this tab (`saved`), or a final status (`final`), both of
+which trash it, at most 10 s; past that (`timeout`) it toasts "Your latest changes aren't saved yet…" and trashes nothing,
 since trashing closes the room with 4410 and a change still on its way
 would be lost; leaving the page releases the wait at once and nothing is
 trashed —, then trashes, `router.push("/")` (only while the page is still

@@ -20,7 +20,10 @@ import {
   type RestorePreparation,
   useDocumentVersionHistory,
 } from "../../hooks/use-document-version-history.hook";
-import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import {
+  type SavedChangesResult,
+  useDocumentSave,
+} from "../document-save-provider/document-save-provider";
 import { DocumentVersionPreview } from "../document-version-preview/document-version-preview";
 import { DocumentVersionRestoreDialog } from "../document-version-restore-dialog/document-version-restore-dialog";
 import { DocumentVersionCheckpointDialog } from "./document-version-checkpoint-dialog";
@@ -43,6 +46,7 @@ import {
 const UNAVAILABLE_STATUSES: ReadonlySet<string> = new Set([
   "access-revoked",
   "deleted",
+  "generation-changed",
   "session-changed",
   "signed-out",
   "trashed",
@@ -64,9 +68,10 @@ type Properties = {
   isStopped: boolean;
   // Resolves once the room has acknowledged every change of this tab, or
   // false when it did not in time (DocumentSaveProvider).
-  waitForSavedChanges: () => Promise<boolean>;
+  waitForSavedChanges: () => Promise<SavedChangesResult>;
   // Loads the page again, no "Leave site?" (DocumentSaveProvider).
   reloadWithoutPrompt: () => void;
+  onRestoreLockChange: (isLocked: boolean) => void;
 };
 
 const KIND_CLASS =
@@ -82,6 +87,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   isStopped,
   waitForSavedChanges,
   reloadWithoutPrompt,
+  onRestoreLockChange,
 }) => {
   const isOwner = access === DocumentAccess.OWNER;
   const history = useDocumentVersionHistory({ documentId, isOwner });
@@ -132,8 +138,23 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   // first, since the replacement closes the room and a change still on its
   // way would be lost; only then the server prepares the confirmation.
   const handlePrepare = async (): Promise<RestorePreparation> => {
-    if (!(await waitForSavedChanges())) {
-      return { status: "error", reason: "unsaved", message: "" };
+    const saved = await waitForSavedChanges();
+
+    switch (saved.status) {
+      case "saved":
+        break;
+      case "final":
+        // The page ended: nothing to prepare from it, the dialog closes.
+        setRestoring(null);
+
+        return { status: "error", reason: "final", message: "" };
+      case "timeout":
+        return { status: "error", reason: "unsaved", message: "" };
+      default: {
+        const exhaustive: never = saved;
+
+        return exhaustive;
+      }
     }
 
     return await history.prepareRestore();
@@ -411,6 +432,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
           onPrepare={handlePrepare}
           onRestore={history.restoreVersion}
           onRestored={reloadWithoutPrompt}
+          onLockedChange={onRestoreLockChange}
         />
         <DocumentVersionDeleteDialog
           version={deleting}
@@ -452,10 +474,18 @@ const DocumentVersionHistory: FC = () => {
     waitForSavedChanges,
     reloadWithoutPrompt,
   } = useDocumentSave();
+  // A restore that is being confirmed ends the page with its own 4411
+  // (`generation-changed`), maybe before its answer: the panel, with its
+  // dialog, stays until the answer reloads the page.
+  const [isRestoring, setIsRestoring] = useState(false);
+  const isKeptForRestore =
+    isRestoring && collaboration?.status === "generation-changed";
 
   if (
     document === null ||
-    (collaboration !== null && UNAVAILABLE_STATUSES.has(collaboration.status))
+    (collaboration !== null &&
+      UNAVAILABLE_STATUSES.has(collaboration.status) &&
+      !isKeptForRestore)
   ) {
     return null;
   }
@@ -474,6 +504,7 @@ const DocumentVersionHistory: FC = () => {
       }
       waitForSavedChanges={waitForSavedChanges}
       reloadWithoutPrompt={reloadWithoutPrompt}
+      onRestoreLockChange={setIsRestoring}
     />
   );
 };

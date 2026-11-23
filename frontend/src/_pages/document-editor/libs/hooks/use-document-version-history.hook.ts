@@ -70,7 +70,7 @@ type MutationResult =
 type RestorePreparation =
   | {
       status: "error";
-      reason: DocumentVersionsFailure | "unsaved";
+      reason: DocumentVersionsFailure | "final" | "unsaved";
       message: string;
     }
   | { status: "ready"; token: string; title: string };
