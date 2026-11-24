@@ -188,8 +188,7 @@ Acceptance comparison (`collaboration-acceptance-comparison.test.ts`, part
 of `bun test`, for the thesis's "before / after" table). The same
 concurrent edits — S1 a two-item list emptied by A and B while C appends
 an item, S2 the same in a table cell, S3 a callout emptied while C appends
-a list to it, S4 a document stored ending with a divider and two first
-edits at once — run under four ways of accepting changes: 1 a relay room
+a list to it — run under four ways of accepting changes: 1 a relay room
 and clients that delete what ProseMirror cannot build (the stock y-tiptap
 action our patch removes, reproduced with `checkYjsDocument`), 2 a room
 that refuses any change whose result breaks the schema, 3 a relay room and
@@ -199,11 +198,10 @@ one received update each in turn. Each cell asserts the measured lost
 characters, refusals, validity, convergence (a refused author's copy
 counts), extra empty fill nodes against the minimal valid result and
 deleted text that came back. Only strategy 4 loses nothing, refuses
-nothing, converges and writes no fill twice; 1 loses C's text in S1–S3, 2 refuses B
-and brings back what B deleted, 3 leaves two extra empty fills in S1–S3,
-1–3 leave a second trailing paragraph in S4. The room's add-only repair
-still leaves one empty item (cell paragraph) in S1 and S2, since B's
-emptying reaches it before C's item.
+nothing, converges and writes no fill twice: 1 loses C's text, 2 refuses B
+and brings back what B deleted, 3 leaves two extra empty fills. The room's
+add-only repair still leaves one empty item (cell paragraph) in S1 and S2,
+since B's emptying reaches it before C's item.
 
 Live editing (ADR-0010; ticket collaboration/02, its «Решения»).
 `/documents/[id]` has no autosave: the document is edited in its room on

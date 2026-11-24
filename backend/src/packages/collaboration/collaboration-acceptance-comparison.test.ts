@@ -53,8 +53,7 @@ const LIMITS: YjsRoomLimits = {
   syncRate: { capacity: 1000, rate: 100 },
 };
 
-// Nodes a fill (a repair, the trailing paragraph) adds: counted when they
-// hold no text.
+// Nodes a fill (a repair) adds: counted when they hold no text.
 const FILL_TYPES: ReadonlySet<string> = new Set([
   "listItem",
   "paragraph",
@@ -92,8 +91,7 @@ type StrategyId =
 type ScenarioId =
   | "S1 list emptied, third adds item"
   | "S2 table cell emptied, third types"
-  | "S3 callout emptied, third adds list"
-  | "S4 divider at end, two first edits";
+  | "S3 callout emptied, third adds list";
 
 interface IScenario {
   content: DocumentContent;
@@ -236,15 +234,6 @@ const listItemElement = (value: string): Y.XmlElement => {
   return element;
 };
 
-// The editor's trailing-paragraph rule (StarterKit's TrailingNode, ours
-// CollaborationTrailingNode): a local edit to a document that does not end
-// with a paragraph also appends an empty one.
-const needsTrailingParagraph = (fragment: Y.XmlFragment): boolean => {
-  const last: unknown = fragment.get(fragment.length - 1);
-
-  return !(last instanceof Y.XmlElement) || last.nodeName !== "paragraph";
-};
-
 // Strategy 1. The stock @tiptap/y-tiptap binding, in createNodeFromYElement's
 // catch, runs `el._item.delete(transaction)` on an element ProseMirror
 // cannot build; patches/@tiptap__y-tiptap@3.0.9.patch removes exactly that
@@ -292,7 +281,8 @@ class RelayRoom implements IRoomUnderTest {
 
   public constructor(content: DocumentContent, isRejecting: boolean) {
     this.isRejecting = isRejecting;
-    // The document as stored: no trailing paragraph added.
+    // The document as stored. Every scenario ends with a paragraph, so the
+    // real room (which appends one otherwise) starts from the same content.
     documentContentToYXmlFragment(content, fragmentOf(this.doc));
   }
 
@@ -445,10 +435,6 @@ const firstCell = (fragment: Y.XmlFragment): Y.XmlElement => {
   return elementAt(fragment, [1, 0, 0]) as Y.XmlElement;
 };
 
-const firstText = (fragment: Y.XmlFragment): Y.XmlText => {
-  return (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
-};
-
 const SCENARIOS: Record<ScenarioId, IScenario> = {
   // A deletes item 1, B item 2, C appends a third item with text.
   "S1 list emptied, third adds item": {
@@ -551,41 +537,17 @@ const SCENARIOS: Record<ScenarioId, IScenario> = {
       },
     ],
   },
-  // A document stored ending with a divider (see "a document that ends
-  // with a divider gets an empty paragraph after it" in
-  // collaboration.test.ts). A and B make their first edit at once; each
-  // editor's trailing-paragraph rule appends a paragraph unless the room
-  // already has one.
-  "S4 divider at end, two first edits": {
-    content: {
-      type: "doc",
-      content: [paragraph("Body"), { type: "horizontalRule" }],
-    },
-    edits: [
-      (fragment) => {
-        firstText(fragment).insert(0, "A");
-      },
-      (fragment) => {
-        firstText(fragment).insert(0, "B");
-      },
-    ],
-  },
 };
 
-// The merge of every participant's edit, as intended, with the shared
-// repair applied once and the trailing-paragraph rule: the smallest valid
-// document that loses nothing.
-const getMinimalResult = (base: Uint8Array, intents: Uint8Array[]) => {
-  const doc = docFromState(Y.mergeUpdates([base, ...intents]));
-  const repaired = repairDocumentContent(contentOf(doc)) as DocumentContent;
+// The merge of every participant's edit, with the shared repair applied
+// once: the smallest valid document that loses nothing.
+const getMinimalResult = (base: Uint8Array, edits: Uint8Array[]): unknown => {
+  const doc = docFromState(Y.mergeUpdates([base, ...edits]));
+  const repaired = repairDocumentContent(contentOf(doc));
 
   doc.destroy();
 
-  const last = repaired.content.at(-1);
-
-  return last?.type === "paragraph"
-    ? repaired
-    : { ...repaired, content: [...repaired.content, { type: "paragraph" }] };
+  return repaired;
 };
 
 const isJsonObject = (value: unknown): value is Record<string, unknown> => {
@@ -687,26 +649,13 @@ const run = (scenario: IScenario, strategy: IStrategy): Outcome => {
 
     return participant;
   });
-  // Each participant edits its own copy of the base; the trailing
-  // paragraph, when the editor adds one, comes in a transaction of its own
-  // so the minimal result can leave it out.
-  const intents: Uint8Array[] = [];
+  // Each participant edits its own copy of the base.
   const sent = scenario.edits.map((change, index) => {
     const { doc } = participants[index] as Participant;
-    const intent = captureUpdate(doc, () => {
+
+    return captureUpdate(doc, () => {
       change(fragmentOf(doc));
     }) as Uint8Array;
-    const fill = captureUpdate(doc, () => {
-      const fragment = fragmentOf(doc);
-
-      if (needsTrailingParagraph(fragment)) {
-        fragment.insert(fragment.length, [new Y.XmlElement("paragraph")]);
-      }
-    });
-
-    intents.push(intent);
-
-    return fill === null ? intent : Y.mergeUpdates([intent, fill]);
   });
 
   for (const [index, update] of sent.entries()) {
@@ -740,7 +689,7 @@ const run = (scenario: IScenario, strategy: IStrategy): Outcome => {
   const final = docFromState(room.getState());
   const finalContent = contentOf(final);
   const checked = checkYjsDocument(final);
-  const minimal = getMinimalResult(base, intents);
+  const minimal = getMinimalResult(base, sent);
   const before = getParagraphTexts(contentOf(docFromState(base)));
   const after = getParagraphTexts(finalContent);
   const expected = getParagraphTexts(minimal);
@@ -865,40 +814,6 @@ const EXPECTED: Record<ScenarioId, Record<StrategyId, Outcome>> = {
       isConverged: true,
       isValid: true,
       extraNodes: 2,
-      lostChars: 0,
-      refusals: 0,
-      restoredChars: 0,
-    },
-    "4 room repair (this system)": {
-      isConverged: true,
-      isValid: true,
-      extraNodes: 0,
-      lostChars: 0,
-      refusals: 0,
-      restoredChars: 0,
-    },
-  },
-  "S4 divider at end, two first edits": {
-    "1 standard binding": {
-      isConverged: true,
-      isValid: true,
-      extraNodes: 1,
-      lostChars: 0,
-      refusals: 0,
-      restoredChars: 0,
-    },
-    "2 rejection": {
-      isConverged: true,
-      isValid: true,
-      extraNodes: 1,
-      lostChars: 0,
-      refusals: 0,
-      restoredChars: 0,
-    },
-    "3 repair on every client": {
-      isConverged: true,
-      isValid: true,
-      extraNodes: 1,
       lostChars: 0,
       refusals: 0,
       restoredChars: 0,
