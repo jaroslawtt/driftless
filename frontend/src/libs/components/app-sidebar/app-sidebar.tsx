@@ -52,8 +52,8 @@ const AppSidebar: FC<Properties> = ({
         </span>
       </div>
 
-      {/* The ring token (2.6:1) is under the 3:1 a focus indicator needs
-          against the sidebar; foreground-600 with an offset clears it. */}
+      {/* foreground-600 with an offset keeps the focus indicator well above
+          the 3:1 it needs against the sidebar. */}
       <Button
         asChild
         className="mb-2.5 h-9 w-full gap-[7px] text-[13.5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600"

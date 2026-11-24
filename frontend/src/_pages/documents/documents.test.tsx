@@ -4681,7 +4681,7 @@ describe("плитки карточного вида (ADR-0015, тикет docum
       "text-foreground-600",
     );
     for (const element of Array.from(tile?.querySelectorAll("*") ?? [])) {
-      // foreground-400 — цвет иконок (2.6:1 на белом), не текста.
+      // foreground-400 — цвет иконок (3.5:1 на белом), не текста.
       if (element.classList.contains("text-foreground-400")) {
         expect(element.tagName.toLowerCase()).toBe("svg");
       }

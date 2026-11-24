@@ -303,7 +303,7 @@
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.63 0 0);
 }
 
 /* The dark theme (ADR-0028; ticket dark-theme/02). The class `dark` on <html>
@@ -1514,7 +1514,7 @@
     --sidebar-accent: oklch(0.97 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar-ring: oklch(0.63 0 0);
     --table-border: oklch(0.63 0 0);
     --highlight-yellow: oklch(0.945 0.129 101.54);
     --highlight-green: oklch(0.925 0.084 156);
