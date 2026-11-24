@@ -275,14 +275,6 @@ const PAIRS: Pair[] = [
   ...DOCUMENT_PAIRS,
 ];
 
-// Known misses of the light palette that the epic does not change (spec,
-// "Вне эпика"; ADR-0028, decision 13): the dark theme has none of them.
-const KNOWN_LIGHT = new Set([
-  "table-border on muted",
-  ...SURFACES.map((surface) => `foreground-400 on ${surface}`),
-  "ring on background",
-]);
-
 const DOCUMENT_LETTER_FIGURES = {
   orange: 4.52,
   green: 4.57,
@@ -308,12 +300,6 @@ describe.each([
     (_label, pair) => {
       const [foreground, background, threshold] = pair;
       const contrast = getContrast(merged, foreground, background);
-
-      if (theme === "light" && KNOWN_LIGHT.has(name(pair))) {
-        expect(contrast).toBeGreaterThan(2);
-
-        return;
-      }
 
       expect(contrast).toBeGreaterThanOrEqual(threshold);
     },

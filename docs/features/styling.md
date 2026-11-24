@@ -12,7 +12,8 @@ block, wired to the shadcn token set (neutral base, `--radius: 0.5rem`) and to
 `next/font` (`--font-serif` is Source Serif 4, `--font-mono` Geist Mono, for
 code in documents). Beyond the shadcn set it adds
 `foreground-700`, `foreground-600` (text) and
-`foreground-400` (icons only: 2.6:1 on white is too faint for text) and
+`foreground-400` (icons only: 3.5:1 on white meets the 3:1 of graphics, not
+the 4.5:1 of text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
@@ -76,7 +77,10 @@ destructive fills. The light `--muted-foreground` is oklch(0.545) (4.54:1 on
 `muted`). `frontend/src/app/theme-contrast.test.ts` is the one contrast test
 of both themes (one parser of `:root` and `.dark`, one WCAG 2 luminance, one
 list of pairs with thresholds; it replaced `access-contrast.test.ts` and
-`document-colors.test.ts`).
+`document-colors.test.ts`). Every pair of both themes meets its threshold:
+the light `foreground-400`, `ring` and `table-border` are oklch(0.63) (3.2:1
+on `muted`, 3.5:1 on white), which ended the light theme's known misses of
+ADR-0028, decision 13.
 
 Colours outside tokens (ticket dark-theme/04). The sign-up strip's avatars are
 `bg-primary`, `bg-avatar-medium` and `bg-avatar-mid` with `text-primary-foreground`

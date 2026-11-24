@@ -327,7 +327,7 @@ checklist item; `sanitizeDocumentContent` runs each cell's paragraphs
 through `sanitizeParagraph`; the excerpt reads the cells row by row, left
 to right; `getDocumentTitle` finds no heading in a table. Styles in
 `globals.css`: the wrapper scrolls a table wider than the column
-sideways, cells framed with `table-border` (3.1:1 on white), the header
+sideways, cells framed with `table-border` (3.5:1 on white), the header
 row `muted` and semibold, `.selectedCell` tinted with a 2px
 `foreground-600` frame inside, `.column-resize-handle` in
 `foreground-600`; `isDocumentBlank` treats an empty table as written.
