@@ -118,12 +118,13 @@
   --muted-foreground: oklch(0.545 0 0);
   /* Greys from the Documents design with no shadcn token, named by their
      neutral-scale step. 700 and 600 are text (nav links, outline buttons,
-     badges); 400 is 2.6:1 on white, so it is for icons only, never text;
+     badges); 400 is 3.5:1 on white and 3.2:1 on muted, enough for icons
+     (3:1) but not for text, so it is for icons only;
      300 is fainter still, a fill for the table's space markers. Avatar
      fills get their own tokens. Their dark values are in `.dark` below. */
   --foreground-700: oklch(0.371 0 0);
   --foreground-600: oklch(0.439 0 0);
-  --foreground-400: oklch(0.708 0 0);
+  --foreground-400: oklch(0.63 0 0);
   --foreground-300: oklch(0.87 0 0);
   --avatar-medium: oklch(0.439 0 0);
   --avatar-light: oklch(0.922 0 0);
@@ -141,11 +142,11 @@
      muted/50 over white comes to. Opaque, so the 2px ring around an avatar
      in that row can take the same colour and still hide what it overlaps. */
   --row-selected: oklch(0.985 0 0);
-  /* The grid lines of a document table (ticket rich-text/05): 3.1:1 on
-     white and 2.9:1 on the header row's muted fill (an achromatic OKLCH
+  /* The grid lines of a document table (ticket rich-text/05): 3.5:1 on
+     white and 3.2:1 on the header row's muted fill (an achromatic OKLCH
      lightness L has luminance L³), where --border (1.26:1) let the cells
      run together. */
-  --table-border: oklch(0.66 0 0);
+  --table-border: oklch(0.63 0 0);
   /* Behind a document's picture (ADR-0028, decision 7): white in both
      themes, so a transparent PNG made for a light page does not vanish on
      the dark one; an opaque photo hides it. */
@@ -288,7 +289,7 @@
   --code-deletion: oklch(0.387 0.151 20.77);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.63 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -302,7 +303,7 @@
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: oklch(0.63 0 0);
 }
 
 /* The dark theme (ADR-0028; ticket dark-theme/02). The class `dark` on <html>
@@ -1486,7 +1487,7 @@
     --muted-foreground: oklch(0.545 0 0);
     --foreground-700: oklch(0.371 0 0);
     --foreground-600: oklch(0.439 0 0);
-    --foreground-400: oklch(0.708 0 0);
+    --foreground-400: oklch(0.63 0 0);
     --foreground-300: oklch(0.87 0 0);
     --avatar-medium: oklch(0.439 0 0);
     --avatar-light: oklch(0.922 0 0);
@@ -1500,7 +1501,7 @@
     --destructive: oklch(0.52 0.21 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --ring: oklch(0.63 0 0);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -1513,8 +1514,8 @@
     --sidebar-accent: oklch(0.97 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-    --table-border: oklch(0.66 0 0);
+    --sidebar-ring: oklch(0.63 0 0);
+    --table-border: oklch(0.63 0 0);
     --highlight-yellow: oklch(0.945 0.129 101.54);
     --highlight-green: oklch(0.925 0.084 156);
     --highlight-blue: oklch(0.9 0.05 250);

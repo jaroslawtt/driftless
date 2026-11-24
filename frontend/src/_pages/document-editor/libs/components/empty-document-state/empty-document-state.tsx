@@ -10,8 +10,8 @@ type Properties = {
   editor: Editor | null;
 };
 
-// foreground-600 is 7.5:1 on white; the ring token (2.6:1) is under the 3:1
-// a focus indicator needs.
+// foreground-600 is 7.5:1 on white, well above the 3:1 a focus indicator
+// needs.
 const CARD_CLASS =
   "block h-[88px] rounded-lg border bg-background p-3 text-left outline-none hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600 aria-disabled:cursor-default aria-disabled:hover:bg-background";
 
