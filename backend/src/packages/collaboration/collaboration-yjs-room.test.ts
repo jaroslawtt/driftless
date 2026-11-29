@@ -2,6 +2,7 @@ import {
   COLLABORATION_FRAGMENT_NAME,
   CollaborationCloseCode,
   CollaborationYjsMessageType,
+  checkYjsDocument,
   type DocumentAccessValue,
   type DocumentContent,
   getPresenceColor,
@@ -707,6 +708,124 @@ describe("YjsRoom: merges that break the structure are repaired", () => {
 
     expect(roomContent).toEqual(expected);
     expect(changes).toHaveLength(2);
+  });
+
+  test("a long offline copy merged on reconnect: the emptied list is repaired, both texts kept, nobody is closed, all converge", () => {
+    const { room } = createRoom(
+      {},
+      {
+        type: "doc",
+        content: [...LIST_CONTENT.content, paragraph("Below")],
+      },
+    );
+    const a = join(room);
+    const b = join(room);
+    const blockOf = (client: Client, index: number): Y.XmlElement => {
+      return client.doc
+        .getXmlFragment(COLLABORATION_FRAGMENT_NAME)
+        .get(index) as Y.XmlElement;
+    };
+    const typeInto = (client: Client, index: number, value: string): void => {
+      const run = blockOf(client, index).get(0) as Y.XmlText;
+
+      run.insert(run.length, value);
+    };
+
+    // B loses the network: nothing it does reaches the room, each edit is a
+    // separate update kept only in B's Y.Doc.
+    room.leave(b);
+    edit(b, () => {
+      blockOf(b, 1).delete(1, 1);
+    });
+    edit(b, () => {
+      typeInto(b, 2, " typed offline");
+    });
+    edit(b, (fragment) => {
+      appendParagraph(fragment, "Offline note");
+    });
+    edit(b, () => {
+      typeInto(b, 2, " and more");
+    });
+
+    // A stays online: it empties the list from its side and types elsewhere.
+    room.message(
+      a,
+      updateMessage(
+        edit(a, () => {
+          blockOf(a, 1).delete(0, 1);
+        }),
+      ),
+    );
+    room.message(
+      a,
+      updateMessage(
+        edit(a, () => {
+          typeInto(a, 0, " typed online");
+        }),
+      ),
+    );
+    deliver(a);
+
+    // B reconnects as a y-websocket client does: the room's sync step 1
+    // (its state vector) is answered with a sync step 2 carrying only what
+    // the room lacks, and B's own step 1 brings back what B lacks. The
+    // offline updates are never replayed one by one.
+    room.join(b);
+
+    const replies: Uint8Array[] = [];
+
+    for (const message of b.inbox.splice(0)) {
+      const decoder = decoding.createDecoder(message);
+
+      if (decoding.readVarUint(decoder) !== CollaborationYjsMessageType.SYNC) {
+        continue;
+      }
+
+      const reply = encoding.createEncoder();
+
+      encoding.writeVarUint(reply, CollaborationYjsMessageType.SYNC);
+      syncProtocol.readSyncMessage(decoder, reply, b.doc, "room");
+
+      if (encoding.length(reply) > 1) {
+        replies.push(encoding.toUint8Array(reply));
+      }
+    }
+
+    expect(replies).toHaveLength(1);
+    room.message(
+      b,
+      syncMessage((encoder) => {
+        syncProtocol.writeSyncStep1(encoder, b.doc);
+      }),
+    );
+
+    for (const reply of replies) {
+      room.message(b, reply);
+    }
+
+    deliver(a);
+    deliver(b);
+
+    const expected = {
+      type: "doc",
+      content: [
+        paragraph("Above typed online"),
+        {
+          type: "bulletList",
+          content: [{ type: "listItem", content: [{ type: "paragraph" }] }],
+        },
+        paragraph("Below typed offline and more"),
+        paragraph("Offline note"),
+      ],
+    };
+    const merged = reread(room);
+    const checked = checkYjsDocument(merged);
+
+    expect([a.closes, b.closes]).toEqual([[], []]);
+    expect(checked?.repairs).toEqual([]);
+    expect(contentOf(merged)).toEqual(expected);
+    expect(contentOf(a.doc)).toEqual(expected);
+    expect(contentOf(b.doc)).toEqual(expected);
   });
 });
 
