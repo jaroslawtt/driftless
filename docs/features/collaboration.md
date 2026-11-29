@@ -182,7 +182,12 @@ documents never import collaboration). Tests run a real `Bun.serve` on port 0
 with y-websocket 3.1.0 clients (`collaboration.test.ts`), one room with
 clients carried by hand (`collaboration-yjs-room.test.ts`) and the
 registry with fake rooms (`collaboration-room-registry.test.ts`);
-`afterEach` calls `collaborationRooms.closeAll()`.
+`afterEach` calls `collaborationRooms.closeAll()`. One room test merges a
+long offline copy: B leaves, deletes a list item and types in several
+updates while A empties the list from its side and types online, then B
+reconnects by state-vector sync (sync steps 1 and 2 both ways, no replay of
+single updates); the room repairs the emptied list to one empty item, keeps
+both texts, closes nobody, and room, A and B converge.
 
 Acceptance comparison (`collaboration-acceptance-comparison.test.ts`, part
 of `bun test`, for the thesis's "before / after" table). The same
