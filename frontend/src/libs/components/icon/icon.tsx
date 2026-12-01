@@ -3,14 +3,18 @@ import { type FC, type ReactNode } from "react";
 // The design's own line icons, copied path for path: lucide has close
 // relatives, but their shapes differ enough to show beside the design.
 const ICON_PATHS = {
+  // Three lines of text with another participant's caret after the last
+  // one. frontend/design/logo.svg draws the same paths; the favicon and the
+  // PWA icons in frontend/public are rendered from it.
   logo: (
     <>
-      <path d="M4 7h16" />
-      <path d="M4 12h10" />
+      <path d="M4 5h16" />
+      <path d="M4 11h12" />
       <path d="M4 17h7" />
+      <path d="M14 14v6" />
     </>
   ),
-  // The logo's three lines, spaced a little wider: the Meeting notes template.
+  // Three lines of text of falling length: the Meeting notes template.
   lines: (
     <>
       <path d="M4 6h16" />
