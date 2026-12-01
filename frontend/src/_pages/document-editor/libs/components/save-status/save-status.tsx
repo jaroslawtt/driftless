@@ -408,31 +408,52 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
 // Reloads the page RESTORED_DOCUMENT_RELOAD_DELAY after `isDue` turns true,
 // unless it turns false first (a local copy appeared, the page's own
 // restore is confirming) or the status goes away; the timer goes with it.
-// `reloadNow` is the notice's Reload now: it drops the timer first, so the
-// page is reloaded once.
-const useRestoredDocumentReload = (
-  isDue: boolean,
-  reload: () => void,
-): (() => void) => {
+// Right before reloading it asks `hasUnsentWork` once more: work that came
+// in after the last render (comment text typed in the last moment) holds
+// the page for good — `isUpdating` turns false and the message with Reload
+// stands, as it did before. `reloadNow` is the notice's Reload now: it
+// drops the timer first, so the page is reloaded once.
+const useRestoredDocumentReload = ({
+  isDue,
+  reload,
+  hasUnsentWork,
+}: {
+  isDue: boolean;
+  reload: () => void;
+  hasUnsentWork: () => boolean;
+}): { isUpdating: boolean; reloadNow: () => void } => {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [isHeld, setIsHeld] = useState(false);
+  const isUpdating = isDue && !isHeld;
 
   useEffect(() => {
-    if (!isDue) {
+    if (!isUpdating) {
       return;
     }
 
-    const scheduled = setTimeout(reload, RESTORED_DOCUMENT_RELOAD_DELAY);
+    const scheduled = setTimeout(() => {
+      if (hasUnsentWork()) {
+        setIsHeld(true);
+
+        return;
+      }
+
+      reload();
+    }, RESTORED_DOCUMENT_RELOAD_DELAY);
 
     timer.current = scheduled;
 
     return (): void => {
       clearTimeout(scheduled);
     };
-  }, [isDue, reload]);
+  }, [isUpdating, reload, hasUnsentWork]);
 
-  return (): void => {
-    clearTimeout(timer.current);
-    reload();
+  return {
+    isUpdating,
+    reloadNow: (): void => {
+      clearTimeout(timer.current);
+      reload();
+    },
   };
 };
 
@@ -484,6 +505,7 @@ const DocumentStatus: FC = () => {
     copyStatus,
     isRestoreConfirming,
     hasUnsentCommentText,
+    hasUnsentWork,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
   const connectionStatus =
@@ -507,13 +529,17 @@ const DocumentStatus: FC = () => {
   // not acknowledged (its copy is on its way), no comment text being typed
   // (it lives in no copy), and the restore is not this page's own, whose
   // answer reloads it. Otherwise the message and Reload stay as they were.
-  const isUpdating =
+  const isReloadDue =
     connectionStatus === "generation-changed" &&
     !hasLocalCopy &&
     collaboration?.hasUnconfirmedChanges !== true &&
     !hasUnsentCommentText &&
     !isRestoreConfirming;
-  const reloadNow = useRestoredDocumentReload(isUpdating, reloadWithoutPrompt);
+  const { isUpdating, reloadNow } = useRestoredDocumentReload({
+    isDue: isReloadDue,
+    reload: reloadWithoutPrompt,
+    hasUnsentWork,
+  });
 
   if (connectionStatus !== null) {
     return (

@@ -1592,6 +1592,52 @@ describe("DocumentSaveProvider: generation of the document (ADR-0017, decision 6
     expect(reloadPage).toHaveBeenCalledTimes(1);
   });
 
+  it("generation-changed with an unacknowledged edit and no IndexedDB (no copy): the message and Reload as before, no reload by itself", async () => {
+    useFakeTimeouts();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("indexedDB", undefined);
+    renderPage();
+    act(() => {
+      getLastConnection().sync(createRoom());
+    });
+    typeInPage(" mine");
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(getPage().hasLocalCopy).toBe(false);
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload now" })).toBeNull();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it("generation-changed: comment text typed just before the timer fires (not yet rendered) stops the reload; the message and Reload stay", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+    expect(screen.getByRole("button", { name: "Reload now" })).toBeVisible();
+
+    // Within one act the text's state is not rendered yet when the timer
+    // fires: only the check made right before the reload sees it.
+    await act(async () => {
+      getPage().setHasUnsentCommentText(true);
+      await vi.advanceTimersByTimeAsync(RESTORED_DOCUMENT_RELOAD_DELAY);
+    });
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+  });
+
   it("deleted without a copy: Reload only, as before; no reload by itself", async () => {
     useFakeTimeouts();
     await renderSynced(createRoom());

@@ -106,6 +106,12 @@ type DocumentSave = {
   // That text is there now: a restored document's page does not reload by
   // itself over it (SaveStatus).
   hasUnsentCommentText: boolean;
+  // Read when called, not from a render: the page has something of its own
+  // a reload would drop — comment text being typed, a change the room has
+  // not acknowledged, a local copy. SaveStatus asks right before a restored
+  // document's page reloads by itself, so what came in the last moment,
+  // before a render could say so, is not lost.
+  hasUnsentWork: () => boolean;
   // Where creating the new document stands (/documents/new); idle on a
   // stored document and once the new one exists.
   draftStatus: DraftSaveStatus;
@@ -1911,6 +1917,16 @@ const DocumentSaveProvider: FC<Properties> = ({
     [],
   );
 
+  const hasUnsentWork = useCallback((): boolean => {
+    const pendingChanges = pendingChangesRef.current;
+
+    return (
+      hasUnsentCommentText.current ||
+      pendingChanges.made > pendingChanges.confirmed ||
+      localCopyWriter.current?.writer.hasCopy() === true
+    );
+  }, []);
+
   const setHasUnsentCommentText = useCallback((hasText: boolean): void => {
     hasUnsentCommentText.current = hasText;
     setIsCommentTextGuarded(hasText);
@@ -1931,6 +1947,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       getGeneration,
       setHasUnsentCommentText,
       hasUnsentCommentText: isCommentTextGuarded,
+      hasUnsentWork,
       draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
@@ -2076,6 +2093,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       subscribeToComments,
       getGeneration,
       setHasUnsentCommentText,
+      hasUnsentWork,
       localCopy.hasCopy,
       hasOutdatedCopy,
       saveAsCopy,

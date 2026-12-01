@@ -264,7 +264,10 @@ version. Updating…", the editor stays read-only, and the page reloads by
 itself (`reloadWithoutPrompt`) after `RESTORED_DOCUMENT_RELOAD_DELAY`
 (1.5 s), with "Reload now" for not waiting. The timer is dropped when the
 status goes away or a copy appears first; "Reload now" drops it too, so the
-page reloads once. With a copy the choice above stands and nothing reloads
+page reloads once. Right before reloading it asks the provider's
+`hasUnsentWork()` (refs, not a render: comment text, an unacknowledged
+change, a local copy); work that came in the last moment holds the page,
+and the message with Reload stands. With a copy the choice above stands and nothing reloads
 by itself; every other final status keeps its message and Reload. The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
 `provider.messageHandlers`) goes to the change's author only, once per

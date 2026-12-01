@@ -219,7 +219,9 @@ dialog's attempt counter and the hook's epoch), so a late result reloads
 nothing. The dialog's lock (a call out, or `restored` being reloaded) is the
 provider's `isRestoreConfirming`, which keeps the panel through the
 restorer's own 4411 and keeps that tab from reloading by itself: its one
-reload is the answer's. Every other open tab of the document gets 4411 (or a
+reload is the answer's. A dialog that unmounts while its confirmation is out
+(the panel went with another final status) lets go of the lock, except
+after `restored`. Every other open tab of the document gets 4411 (or a
 409 `generation-changed` ticket) and, with no local copy and no
 unacknowledged change and no comment text being typed, shows "This document was restored to an earlier
 version. Updating…" and reloads by itself after 1.5 s ("Reload now" to skip

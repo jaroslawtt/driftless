@@ -1245,6 +1245,32 @@ describe("DocumentVersionHistory", () => {
       });
     });
 
+    it("a panel that goes while its restore is being confirmed drops the provider's restore lock", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const { rerender } = render(<DocumentVersionHistory />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(true);
+
+      // The document went away (another final status): the panel unmounts.
+      mockSave("owner", { status: "trashed" });
+      rerender(<DocumentVersionHistory />);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(false);
+
+      result.resolve(RESTORED);
+      await Promise.resolve();
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
+    });
+
     it("confirming sends the token and a fresh operation id for that version; success only after the result, then the page starts over", async () => {
       const result =
         createDeferred<
