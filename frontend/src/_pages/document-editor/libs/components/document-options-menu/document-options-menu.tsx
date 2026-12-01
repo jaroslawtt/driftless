@@ -43,6 +43,9 @@ import { documentsMoveAction } from "~/packages/spaces/spaces";
 // owner's, while a request is out, fades.
 const TRIGGER_CLASS = "size-[30px] text-foreground-600";
 const PENDING_TRIGGER_CLASS = `${TRIGGER_CLASS} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`;
+// An export option is a label over a hint: aligned to the top, with a
+// little more room than a one-line item.
+const EXPORT_ITEM_CLASS = "items-start gap-2.5 py-1.5";
 
 // How long "Moved to Trash" stays with its Undo.
 const TRASH_TOAST_DURATION = 8000;
@@ -354,9 +357,17 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
             const hintId = `${idPrefix}-${option.id}-hint`;
             const content = (
               <>
-                <Icon name={option.icon} className="size-4" />
+                {/* mt-0.5 centres the 16 px icon on the label's 20 px line:
+                    the icon heads its option instead of floating beside
+                    the middle of a two-line hint. */}
+                <Icon
+                  name={option.icon}
+                  className="mt-0.5 size-4 text-foreground-600"
+                />
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span id={labelId}>{option.label}</span>
+                  <span id={labelId} className="font-medium">
+                    {option.label}
+                  </span>
                   <span
                     id={hintId}
                     className="text-xs whitespace-normal text-foreground-600"
@@ -371,6 +382,7 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
               <DropdownMenuItem
                 key={option.id}
                 asChild
+                className={EXPORT_ITEM_CLASS}
                 aria-labelledby={labelId}
                 aria-describedby={hintId}
               >
@@ -386,6 +398,7 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
               <DropdownMenuItem
                 key={option.id}
                 disabled={isExporting}
+                className={EXPORT_ITEM_CLASS}
                 aria-labelledby={labelId}
                 aria-describedby={hintId}
                 onSelect={(event) => {
