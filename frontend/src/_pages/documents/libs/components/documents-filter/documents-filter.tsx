@@ -38,8 +38,15 @@ type PanelProperties = {
   query: DocumentsQuery;
   onApply: (filters: DocumentsFilters) => void;
   onType: (filters: DocumentsFilters) => void;
+  // Puts a text still waiting for the pause into the URL at once.
+  onFlush: () => void;
   onClear: () => void;
 };
+
+// The key code a browser sends for a keydown that belongs to an input method
+// (IME); Safari sends the Enter ending a composition with it and with
+// `isComposing` false.
+const IME_KEY_CODE = 229;
 
 const KEY_HINT_CLASS =
   "rounded-[4px] border border-border bg-muted px-1 font-sans text-[11px] leading-4 font-normal text-muted-foreground";
@@ -108,23 +115,37 @@ const getOptionIndex = (edited: DocumentsFilters["edited"]): number => {
 // closed content), so it starts from the URL then; while it is open its
 // state is its own and the URL follows it, never the other way: the URL
 // holds the text trimmed, and writing it back would eat a space being typed.
+// The period is the exception: a chip's × or Back may change it while the
+// panel is open, and the panel takes the URL's then, so its next keystroke
+// does not send the removed period back.
 // The field is a combobox controlling the "Edited" listbox: focus stays in
-// the field, ArrowUp / ArrowDown move the highlighted row
-// (`aria-activedescendant`), Enter or a click applies it. The selected
-// period (`aria-selected`, the filled radio) is the one applied, which the
-// highlight need not be.
+// the field. There is no highlighted row on opening and after each typed
+// character (no `aria-activedescendant`, so a screen reader reads the
+// field); ArrowUp / ArrowDown move one from the applied period, and Enter
+// applies it. With no row highlighted Enter applies the typed text at once
+// instead, so a pointer resting on a row never picks a period: hovering
+// only paints the row. A click applies its row. The selected period
+// (`aria-selected`, the filled radio) is the one applied.
 const DocumentsFilterPanel: FC<PanelProperties> = ({
   query,
   onApply,
   onType,
+  onFlush,
   onClear,
 }) => {
   const id = useId();
   const fieldReference = useRef<HTMLInputElement>(null);
   const [filters, setFilters] = useState(() => toDocumentsFilters(query));
-  const [highlightedIndex, setHighlightedIndex] = useState(() =>
-    getOptionIndex(query.edited),
-  );
+  const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null);
+  const [shownEdited, setShownEdited] = useState(query.edited);
+
+  // Another period in the URL replaces the panel's; adjusting state while
+  // rendering keeps the field, and its focus, mounted.
+  if (query.edited !== shownEdited) {
+    setShownEdited(query.edited);
+    setFilters({ ...filters, edited: query.edited });
+  }
+
   const listboxId = `${id}-edited`;
   const labelId = `${id}-edited-label`;
   const getOptionId = (index: number): string =>
@@ -148,30 +169,44 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
         option.value === DOCUMENTS_EDITED_ANY_TIME ? undefined : option.value,
     };
 
-    setHighlightedIndex(index);
     setFilters(next);
     onApply(next);
   };
 
+  const moveHighlight = (step: number): void => {
+    const start = highlightedIndex ?? getOptionIndex(filters.edited);
+
+    setHighlightedIndex((start + step + optionCount) % optionCount);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.nativeEvent.isComposing) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === IME_KEY_CODE
+    ) {
       return;
     }
 
     switch (event.key) {
       case "ArrowDown": {
         event.preventDefault();
-        setHighlightedIndex((index) => (index + 1) % optionCount);
+        moveHighlight(1);
         break;
       }
       case "ArrowUp": {
         event.preventDefault();
-        setHighlightedIndex((index) => (index - 1 + optionCount) % optionCount);
+        moveHighlight(-1);
         break;
       }
       case "Enter": {
         event.preventDefault();
-        selectPeriod(highlightedIndex);
+
+        if (highlightedIndex === null) {
+          onFlush();
+        } else {
+          selectPeriod(highlightedIndex);
+        }
+
         break;
       }
     }
@@ -189,7 +224,11 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
           aria-expanded="true"
           aria-controls={listboxId}
           aria-autocomplete="none"
-          aria-activedescendant={getOptionId(highlightedIndex)}
+          aria-activedescendant={
+            highlightedIndex === null
+              ? undefined
+              : getOptionId(highlightedIndex)
+          }
           autoComplete="off"
           spellCheck={false}
           placeholder="Filter by title…"
@@ -199,6 +238,7 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
             const next = { ...filters, title: event.target.value };
 
             setFilters(next);
+            setHighlightedIndex(null);
             onType(next);
           }}
           onKeyDown={handleKeyDown}
@@ -231,14 +271,11 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
                 onMouseDown={(event) => {
                   event.preventDefault();
                 }}
-                onMouseMove={() => {
-                  setHighlightedIndex(index);
-                }}
                 onClick={() => {
                   selectPeriod(index);
                   fieldReference.current?.focus();
                 }}
-                className="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground-700 select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                className="flex h-8 cursor-default items-center gap-2.5 rounded-md px-2 text-[13px] text-foreground-700 select-none hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground"
               >
                 <span
                   aria-hidden="true"
@@ -271,7 +308,7 @@ const DocumentsFilterPanel: FC<PanelProperties> = ({
           className="h-7 px-2 text-[12.5px] font-normal"
           onClick={() => {
             setFilters({ edited: undefined, title: "" });
-            setHighlightedIndex(0);
+            setHighlightedIndex(null);
             onClear();
             // The button turns disabled under the pointer: focus goes
             // back to the field instead of to the page.
@@ -354,6 +391,7 @@ const DocumentsFilter: FC<Properties> = ({ className }) => {
           query={query}
           onApply={applyFilters}
           onType={typeFilters}
+          onFlush={flushFilters}
           onClear={clearFilters}
         />
       </PopoverContent>

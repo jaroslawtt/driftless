@@ -129,9 +129,18 @@ last edit) as a single-choice list with a radio mark, and a footer "↑↓ to
 move · Enter to apply" with "Clear" (which also clears `q` and keeps
 `sort`; disabled while neither a filter nor `q` is set, and focus goes
 back to the field after it). The field is a `combobox` controlling the
-`listbox` "Edited": focus stays in the field, ArrowUp / ArrowDown move the
-highlighted row (`aria-activedescendant`, wrapping round), Enter or a
-click applies it; the applied period is the option with `aria-selected`.
+`listbox` "Edited": focus stays in the field. No row is highlighted on
+opening and after each typed character (no `aria-activedescendant`, so a
+screen reader reads the empty field); ArrowUp / ArrowDown move a highlight
+from the applied period (`aria-activedescendant`, wrapping round) and
+Enter applies it; with no row highlighted Enter applies the typed text at
+once, so a pointer resting on a row (hover only paints it) never picks a
+period. A click applies its row; the applied period is the option with
+`aria-selected`. Enter and other keys of an input method's composition
+(`isComposing`, or `keyCode` 229, which Safari sends for the Enter that
+ends one) do nothing. A period changed in the URL while the panel is open
+(a chip's ×, Back) replaces the panel's, so its next keystroke does not
+send the removed period back.
 F (no modifier; by the key's letter, or by its place, `KeyF`, when the
 layout gives a letter outside A–Z) opens the panel too, unless the key
 comes from a field, an editable element, a dialog, a menu or a listbox,

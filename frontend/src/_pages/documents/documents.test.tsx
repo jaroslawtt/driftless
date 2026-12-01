@@ -3284,10 +3284,9 @@ describe("фильтры в адресе и панель Filter (document-filter
       expect(
         within(edited).getByRole("option", { name: "Any time" }),
       ).toHaveAttribute("aria-selected", "true");
-      expect(field).toHaveAttribute(
-        "aria-activedescendant",
-        within(edited).getByRole("option", { name: "Any time" }).id,
-      );
+      // Пока стрелками не двигали, выделенной строки нет: читалка
+      // объявляет пустое поле, а не «Any time, 1 of 4».
+      expect(field).not.toHaveAttribute("aria-activedescendant");
       expect(within(panel).queryByRole("textbox", { name: "Owner" })).toBe(
         null,
       );
@@ -3751,9 +3750,11 @@ describe("фильтры в адресе и панель Filter (document-filter
       const panel = await openFilter();
       const field = getField(panel);
 
-      expect(getActiveOption(panel)).toBe("Any time");
+      expect(field).not.toHaveAttribute("aria-activedescendant");
 
+      // Первая стрелка уходит от выбранного периода (Any time).
       fireEvent.keyDown(field, { key: "ArrowDown" });
+      expect(getActiveOption(panel)).toBe("Today");
       fireEvent.keyDown(field, { key: "ArrowDown" });
       expect(getActiveOption(panel)).toBe("Last 7 days");
 
@@ -3776,6 +3777,102 @@ describe("фильтры в адресе и панель Filter (document-filter
       expect(
         within(panel).getByRole("option", { name: "Last 7 days" }),
       ).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("Enter без стрелок применяет набранный текст сразу, без периода; наведение мыши периода не выбирает", async () => {
+      await renderFiltered({ sort: "title-asc" });
+
+      const panel = await openFilter();
+      const field = getField(panel);
+
+      vi.useFakeTimers();
+
+      try {
+        fireEvent.mouseMove(
+          within(panel).getByRole("option", { name: "Today" }),
+        );
+        expect(field).not.toHaveAttribute("aria-activedescendant");
+
+        typeAndWait(field, "plan", 100);
+        fireEvent.keyDown(field, { key: "Enter" });
+
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+          "/?title=plan&sort=title-asc",
+          { scroll: false },
+        );
+
+        act(() => {
+          vi.advanceTimersByTime(300);
+        });
+        expect(router.replace).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("набор после стрелок снимает выделение: Enter снова применяет только текст", async () => {
+      await renderFiltered({});
+
+      const panel = await openFilter();
+      const field = getField(panel);
+
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      expect(getActiveOption(panel)).toBe("Today");
+
+      fireEvent.change(field, { target: { value: "plan" } });
+      expect(field).not.toHaveAttribute("aria-activedescendant");
+
+      fireEvent.keyDown(field, { key: "Enter" });
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?title=plan", {
+        scroll: false,
+      });
+    });
+
+    it("Enter, завершающий набор IME (keyCode 229), ничего не применяет", async () => {
+      await renderFiltered({});
+
+      const panel = await openFilter();
+      const field = getField(panel);
+
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+      fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    it("× чипа при открытой панели — следующая буква не возвращает убранный период", async () => {
+      stubFilteredBackend({ total: 3, unfilteredTotal: 12 });
+
+      const { rerender } = render(
+        await DocumentsPage(pageProperties({ edited: "today" })),
+      );
+      const panel = await openFilter();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove Edited filter" }),
+      );
+      expect(router.replace).toHaveBeenLastCalledWith("/", { scroll: false });
+
+      // Адрес догнал запрос: edited в нём больше нет.
+      rerender(await DocumentsPage(pageProperties({})));
+
+      expect(
+        within(panel).getByRole("option", { name: "Any time" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+      try {
+        typeAndWait(getField(panel), "p", 300);
+
+        expect(router.replace).toHaveBeenLastCalledWith("/?title=p", {
+          scroll: false,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("Clear в панели переводит фокус в поле и становится недоступен", async () => {
