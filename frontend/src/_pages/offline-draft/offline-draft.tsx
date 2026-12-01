@@ -8,13 +8,20 @@ import {
   EditorTopBar,
   NewDocumentWorkspace,
 } from "../document-editor/libs/components/components";
+import { getDraftPlace } from "../document-editor/libs/helpers/helpers";
 import { readOfflineSessionUser } from "~/libs/packages/offline-snapshots/offline-snapshots";
+import { type NewDocumentPlace } from "~/libs/types/types";
 
 type OfflineDraftState =
   | { status: "loading" }
   | { status: "expired" }
   | { status: "none" }
-  | { status: "found"; userId: string; draftId: string };
+  | {
+      status: "found";
+      userId: string;
+      draftId: string;
+      place: NewDocumentPlace | null;
+    };
 
 const Message: FC<{ title: string; children: ReactNode }> = ({
   title,
@@ -49,6 +56,17 @@ const getDraftId = (): string => {
     : crypto.randomUUID();
 };
 
+// The space (and folder) of the address (`?space=&folder=`, ADR-0020): kept
+// in the waiting copy, so the Offline screen links the draft back into it.
+const getDraftPlaceFromAddress = (): NewDocumentPlace | null => {
+  const search = new URLSearchParams(window.location.search);
+
+  return getDraftPlace({
+    space: search.get("space") ?? undefined,
+    folder: search.get("folder") ?? undefined,
+  });
+};
+
 // A new document with no network (ADR-0023, decision 9; ticket
 // offline-first/06). The service worker serves the offline shell on
 // `/documents/new`; the shell hands this view over after mount, so the first
@@ -78,6 +96,7 @@ const OfflineDraft: FC = () => {
           status: "found",
           userId: session.userId,
           draftId: getDraftId(),
+          place: getDraftPlaceFromAddress(),
         });
       }
     });
@@ -115,6 +134,7 @@ const OfflineDraft: FC = () => {
         access={DocumentAccess.OWNER}
         user={{ id: state.userId, name: "You" }}
         draftId={state.draftId}
+        place={state.place}
         offlineDraft
       >
         <div className="flex h-svh overflow-hidden bg-background">

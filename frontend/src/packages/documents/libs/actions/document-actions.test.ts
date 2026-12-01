@@ -168,6 +168,7 @@ describe("documentCreateAction", () => {
     );
 
     expect(result).toMatchObject({ status: "success", created: true });
+    expect(result).not.toHaveProperty("placeRefused");
     expect(JSON.parse(getRequest(fetchMock).init.body as string)).toEqual({
       state: STATE,
       draftId,
@@ -192,11 +193,11 @@ describe("documentCreateAction", () => {
   // пространство полно: отказ backend ничего не создал, и текст не должен
   // застрять в черновике — тот же черновик создаётся вне пространств.
   it.each([
-    [404, { message: "Folder not found" }],
-    [409, { code: "document-limit", message: "Space is full" }],
+    [404, { message: "Folder not found" }, "place-unavailable"],
+    [409, { code: "document-limit", message: "Space is full" }, "space-full"],
   ])(
-    "место отказано (%i) — второй POST того же черновика без места",
-    async (statusCode, refusal) => {
+    "место отказано (%i) — второй POST того же черновика без места, с причиной для уведомления",
+    async (statusCode, refusal, placeRefused) => {
       const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
       const spaceId = "11111111-1111-4111-8111-111111111111";
       const bodies: unknown[] = [];
@@ -232,7 +233,11 @@ describe("documentCreateAction", () => {
         USER_ID,
       );
 
-      expect(result).toMatchObject({ status: "success", created: true });
+      expect(result).toMatchObject({
+        status: "success",
+        created: true,
+        placeRefused,
+      });
       expect(bodies).toEqual([
         { state: STATE, draftId, spaceId, folderId: null },
         { state: STATE, draftId },

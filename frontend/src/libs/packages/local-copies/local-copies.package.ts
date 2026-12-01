@@ -465,7 +465,9 @@ const createLocalCopyWriter = ({
         draft?.draftKey !== next.draftKey ||
         draft.hasUncertainCreate !== next.hasUncertainCreate ||
         draft.draftClientId !== next.draftClientId ||
-        draft.pendingCreate !== next.pendingCreate;
+        draft.pendingCreate !== next.pendingCreate ||
+        draft.place?.spaceId !== next.place?.spaceId ||
+        draft.place?.folderId !== next.place?.folderId;
 
       draft = next;
 

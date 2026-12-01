@@ -246,10 +246,22 @@ create schema's fields (`getDraftPlace`: a `space` that is no UUID is no
 place, a `folder` that is no UUID the root), `DocumentSaveProvider` keeps the
 first value for its life (`place`, `draftPlace` in the context) and sends it
 with every create, and `NewDocumentWorkspace`'s rewrite of a bare address
-keeps it. `documentCreateAction` sends a draft whose place is refused (404 or 409) once more without the place, so a space or folder deleted while the
-draft was open, or a full space, creates the document in no space instead of
-leaving the text stuck in an unsaved draft. Import (`ImportDocumentsDialog`)
-still creates and then moves.
+keeps it. The draft's local copy (`draft:<id>`) keeps the place too
+(`draft.place` in the record's head, absent on a draft of no place and on an
+older record): the offline draft page (`OfflineDraft`) reads it from its
+address like the online page, and the Offline screen's "Not created yet"
+tile (`OfflineDraftTile`, `PendingDraft.place`) links the draft back with
+`&space=&folder=`, so a draft typed with no network in a space and reopened
+from there is still created in that space. `documentCreateAction` sends a
+draft whose place is refused (404 or 409) once more without the place, so a
+space or folder deleted while the draft was open, or a full space, creates
+the document in no space instead of leaving the text stuck in an unsaved
+draft. The answer then carries `placeRefused` (`place-unavailable` for 404,
+`space-full` for 409), and the editor shows a toast
+(`PLACE_REFUSED_MESSAGES`, sonner, not blocking): "This space is full, so the
+document was created in Documents." or "The space or folder is no longer
+available, so the document was created in Documents.". Import
+(`ImportDocumentsDialog`) still creates and then moves.
 
 Space access in the interface (ADR-0020, decision 4; ticket spaces/05;
 `frontend/src/libs/components/space-share-dialog/`, `frontend/src/_pages/space-invite/`,

@@ -25,11 +25,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { Awareness } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import {
   LOCAL_COPIES_READ_TIMEOUT,
   NEW_DOCUMENT,
+  PLACE_REFUSED_MESSAGES,
 } from "../../constants/constants";
 import {
   type CollaborationConnection,
@@ -557,6 +559,11 @@ const DocumentSaveProvider: FC<Properties> = ({
   // `?draft=`), whatever key its create carries later.
   const [firstDraftId] = useState(initialDraftId ?? null);
   const [draftPlace] = useState(initialPlace);
+  // The place as the draft's local copy keeps it, so the Offline screen can
+  // link the draft back into its space (ADR-0020).
+  const [draftPlaceField] = useState(() =>
+    initialPlace === null ? {} : { place: initialPlace },
+  );
   const draftDocumentKey =
     firstDraftId === null ? null : (`draft:${firstDraftId}` as const);
   // The draft's local copy writer, one for the page's life; once the
@@ -781,6 +788,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           draftKey: draftId,
           hasUncertainCreate: hasUncertainCreate.current,
           draftClientId: draftClientId.current,
+          ...draftPlaceField,
           pendingCreate: true,
         });
       }
@@ -816,6 +824,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             draftKey: draftId,
             hasUncertainCreate: true,
             draftClientId: draftClientId.current,
+            ...draftPlaceField,
           }),
           LOCAL_COPIES_READ_TIMEOUT,
         );
@@ -877,6 +886,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           draftKey: draftId,
           hasUncertainCreate: hasUncertainCreate.current,
           draftClientId: draftClientId.current,
+          ...draftPlaceField,
         });
       }
     }
@@ -920,6 +930,13 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
+
+    // The draft's space or folder refused it (deleted, or the space is
+    // full), so the action created the document in no space (ADR-0020): a
+    // toast says where it went, without stopping the editing.
+    if (result.placeRefused !== undefined) {
+      toast(PLACE_REFUSED_MESSAGES[result.placeRefused]);
+    }
     // The document was made from a Y.Doc holding this tab's client: its
     // blank title and paragraph (createDocument) are in every create this
     // page sends. A room without that client was built from another Y.Doc —
@@ -996,7 +1013,14 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument, userId, getDraftWriter, offlineDraft, draftPlace]);
+  }, [
+    yDocument,
+    userId,
+    getDraftWriter,
+    offlineDraft,
+    draftPlace,
+    draftPlaceField,
+  ]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -1161,6 +1185,7 @@ const DocumentSaveProvider: FC<Properties> = ({
                 draftKey: draftId,
                 hasUncertainCreate: hasUncertainCreate.current,
                 draftClientId: draftClientId.current,
+                ...draftPlaceField,
                 pendingCreate: true,
               })
             : Promise.resolve();
@@ -1246,6 +1271,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     draftDocumentKey,
     userId,
     offlineDraft,
+    draftPlaceField,
   ]);
 
   const documentId = document?.id ?? null;

@@ -316,6 +316,45 @@ describe("OfflineDocuments", () => {
     expect(screen.getByText("Not created yet")).toBeTruthy();
   });
 
+  // The draft was opened from the user's own space screen (ADR-0020): its
+  // copy keeps the place, and the tile's link carries it back, so the draft
+  // is created in that space. A copy made before it has no place.
+  it("links a waiting draft with its space and folder", async () => {
+    await seedSession();
+
+    const draftId = "44444444-4444-4444-8444-444444444444";
+    const spaceId = "22222222-2222-4222-8222-222222222222";
+    const folderId = "33333333-3333-4333-8333-333333333333";
+    const draft = new Y.Doc();
+    const writer = createLocalCopyWriter({
+      key: { userId: USER, documentKey: `draft:${draftId}`, pageId: "page" },
+      document: draft,
+      knownClientIds: new Set([draft.clientID]),
+      schemaVersion: getDocumentSchemaVersion(),
+      onStateChange: (): void => undefined,
+    });
+
+    writer.attach();
+    writer.save(null);
+    void writer.setDraft({
+      draftKey: draftId,
+      hasUncertainCreate: false,
+      draftClientId: draft.clientID,
+      pendingCreate: true,
+      place: { spaceId, folderId },
+    });
+    await vi.waitFor(() => {
+      expect(writer.isWritten()).toBe(true);
+    });
+    render(<OfflineDocuments />);
+
+    const tile = await screen.findByRole("link", { name: "Untitled" });
+
+    expect(tile.getAttribute("href")).toBe(
+      `/documents/new?draft=${draftId}&space=${spaceId}&folder=${folderId}`,
+    );
+  });
+
   it("does not list a draft that is not waiting for creation", async () => {
     await seedSession();
     await seedDocument(1);

@@ -11,7 +11,10 @@ import {
   toDocumentSaveResponse,
   toRejectedPayloadFailure,
 } from "../helpers/helpers";
-import { type DocumentCreateActionResult } from "../types/types";
+import {
+  type DocumentCreateActionResult,
+  type DocumentPlaceRefusal,
+} from "../types/types";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import { requestApiWithSession } from "~/libs/packages/session/session";
 
@@ -44,10 +47,14 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // full space (409 `document-limit`), and such a refusal writes nothing. The
 // draft's text must not be stuck behind it: the action sends the same draft
 // once more without the place, and the document is created in no space, from
-// where "Move to…" can still take it.
+// where "Move to…" can still take it; the answer's `placeRefused` says why,
+// and the editor tells the user.
 const CREATED_STATUS_CODE = 201;
 
-const PLACE_REFUSED_STATUS_CODES = new Set<null | number>([404, 409]);
+const PLACE_REFUSALS = new Map<null | number, DocumentPlaceRefusal>([
+  [404, "place-unavailable"],
+  [409, "space-full"],
+]);
 
 const expectedUserIdValidationSchema = z.string().min(1);
 
@@ -86,10 +93,12 @@ const documentCreateAction = async (
     method: "POST",
     body: request.data,
   });
+  const placeRefused =
+    spaceId !== undefined && placed.status === "error"
+      ? PLACE_REFUSALS.get(placed.statusCode)
+      : undefined;
   const result =
-    spaceId !== undefined &&
-    placed.status === "error" &&
-    PLACE_REFUSED_STATUS_CODES.has(placed.statusCode)
+    placeRefused !== undefined
       ? await requestApiWithSession(ApiPath.DOCUMENTS, {
           method: "POST",
           body: { state, ...(draftId === undefined ? {} : { draftId }) },
@@ -110,6 +119,7 @@ const documentCreateAction = async (
         status: "success",
         data: response,
         created: result.statusCode === CREATED_STATUS_CODE,
+        ...(placeRefused === undefined ? {} : { placeRefused }),
       };
 };
 
