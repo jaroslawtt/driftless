@@ -1,6 +1,7 @@
 "use client";
 import { DocumentAccess, type DocumentAccessValue } from "@shared/index";
-import { type FC, useState } from "react";
+import { type FC, useEffect, useRef, useState } from "react";
+import { RESTORED_DOCUMENT_RELOAD_DELAY } from "../../constants/constants";
 import { isCollaborationFinal } from "../../helpers/helpers";
 import {
   type CollaborationFinalStatus,
@@ -50,6 +51,13 @@ const COLLABORATION_LABEL = {
   "reloaded-elsewhere": "This document was reloaded elsewhere.",
   closed: "The connection to this document was closed.",
 } as const satisfies Record<CollaborationStatus, string>;
+
+// generation-changed on a page with nothing of its own to lose (no local
+// copy, no unacknowledged change, not the page whose restore is being
+// confirmed): it reloads by itself after RESTORED_DOCUMENT_RELOAD_DELAY,
+// and says so.
+const RESTORED_UPDATING_LABEL =
+  "This document was restored to an earlier version. Updating…";
 
 // What a final status offers while the page keeps a local copy (ADR-0014,
 // decision 6, its table, and «Уточнение 2026-10-27»). Discard changes
@@ -213,6 +221,8 @@ type StatusViewProperties = {
   announcement: string;
   onRetry: (() => void) | null;
   onReload: (() => void) | null;
+  // The Reload button's text: "Reload now" while the page reloads by itself.
+  reloadLabel?: string;
   // While the page keeps a local copy (ADR-0014).
   onSaveCopy?: (() => void) | null;
   onDiscard?: (() => void) | null;
@@ -224,6 +234,7 @@ const StatusView: FC<StatusViewProperties> = ({
   announcement,
   onRetry,
   onReload,
+  reloadLabel = "Reload",
   onSaveCopy = null,
   onDiscard = null,
 }) => {
@@ -273,7 +284,7 @@ const StatusView: FC<StatusViewProperties> = ({
           className={ACTION_CLASS}
           onClick={onReload}
         >
-          Reload
+          {reloadLabel}
         </Button>
       )}
       {onDiscard !== null && (
@@ -296,6 +307,9 @@ type ConnectionStatusProperties = {
   // "Saved" once after a problem (useRecoveryAnnouncement in SaveStatus).
   announcement: string;
   onReload: () => void;
+  // The document was restored and the page reloads by itself
+  // (useRestoredDocumentReload): the notice says so, with Reload now.
+  isUpdating: boolean;
   // The page keeps a local copy of changes the room has not acknowledged,
   // or holds one it does not apply (ADR-0014): on a refusal for good, and
   // on a page that holds it, the status offers what COPY_ACTIONS says.
@@ -324,11 +338,15 @@ type ConnectionStatusProperties = {
 // copy…" with no buttons, "Couldn't save the copy" with the same choice
 // (the button tries again), "This copy can't be saved." with Discard
 // changes only, and the session's change with Reload only.
+// generation-changed with nothing of the page's own to lose (isUpdating)
+// says the page is updating and offers Reload now: the page reloads by
+// itself (useRestoredDocumentReload).
 const ConnectionStatus: FC<ConnectionStatusProperties> = ({
   status,
   access,
   announcement,
   onReload,
+  isUpdating,
   copy,
 }) => {
   const isViewer = access === DocumentAccess.VIEWER;
@@ -354,7 +372,9 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
       ? COPY_LABEL[copyStatus]
       : isHeld
         ? HELD_COPY_LABEL[copy.isOutdated ? "outdated" : "viewer"]
-        : COLLABORATION_LABEL[status];
+        : isUpdating
+          ? RESTORED_UPDATING_LABEL
+          : COLLABORATION_LABEL[status];
   // What the copy's own status leaves of the choice.
   const canSaveCopy =
     actions?.saveCopy === true &&
@@ -378,10 +398,42 @@ const ConnectionStatus: FC<ConnectionStatusProperties> = ({
       announcement={isViewer ? "" : announcement}
       onRetry={null}
       onReload={canReload ? onReload : null}
+      reloadLabel={isUpdating ? "Reload now" : "Reload"}
       onSaveCopy={canSaveCopy && copy !== null ? copy.onSave : null}
       onDiscard={canDiscard && copy !== null ? copy.onDiscard : null}
     />
   );
+};
+
+// Reloads the page RESTORED_DOCUMENT_RELOAD_DELAY after `isDue` turns true,
+// unless it turns false first (a local copy appeared, the page's own
+// restore is confirming) or the status goes away; the timer goes with it.
+// `reloadNow` is the notice's Reload now: it drops the timer first, so the
+// page is reloaded once.
+const useRestoredDocumentReload = (
+  isDue: boolean,
+  reload: () => void,
+): (() => void) => {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => {
+    if (!isDue) {
+      return;
+    }
+
+    const scheduled = setTimeout(reload, RESTORED_DOCUMENT_RELOAD_DELAY);
+
+    timer.current = scheduled;
+
+    return (): void => {
+      clearTimeout(scheduled);
+    };
+  }, [isDue, reload]);
+
+  return (): void => {
+    clearTimeout(timer.current);
+    reload();
+  };
 };
 
 // Where saving stands, in the top bar. On a stored document, and on the
@@ -430,6 +482,7 @@ const DocumentStatus: FC = () => {
     discardLocalChanges,
     saveAsCopy,
     copyStatus,
+    isRestoreConfirming,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
   const connectionStatus =
@@ -447,6 +500,17 @@ const DocumentStatus: FC = () => {
       connectionStatus === null ? hasProblem : connectionStatus === "offline",
     isSaved: connectionStatus === "saved",
   });
+  // The owner restored an earlier version (generation-changed) and this
+  // page has nothing of its own to lose: no local copy (with one the
+  // choice of ADR-0014, decision 6 stands instead), no change the room has
+  // not acknowledged (its copy is on its way), and the restore is not this
+  // page's own, whose answer reloads it.
+  const isUpdating =
+    connectionStatus === "generation-changed" &&
+    !hasLocalCopy &&
+    collaboration?.hasUnconfirmedChanges !== true &&
+    !isRestoreConfirming;
+  const reloadNow = useRestoredDocumentReload(isUpdating, reloadWithoutPrompt);
 
   if (connectionStatus !== null) {
     return (
@@ -454,7 +518,8 @@ const DocumentStatus: FC = () => {
         status={connectionStatus}
         access={access}
         announcement={announcement}
-        onReload={reloadWithoutPrompt}
+        onReload={isUpdating ? reloadNow : reloadWithoutPrompt}
+        isUpdating={isUpdating}
         copy={
           hasLocalCopy
             ? {

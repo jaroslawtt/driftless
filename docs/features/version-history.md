@@ -216,7 +216,17 @@ only, `not-found` closes the preview and reads the list again (a document that
 is gone then drops the panel; a 403 drops it at once). Answers that return
 after the dialog, the panel or the document went away are dropped (the
 dialog's attempt counter and the hook's epoch), so a late result reloads
-nothing.
+nothing. The dialog's lock (a call out, or `restored` being reloaded) is the
+provider's `isRestoreConfirming`, which keeps the panel through the
+restorer's own 4411 and keeps that tab from reloading by itself: its one
+reload is the answer's. Every other open tab of the document gets 4411 (or a
+409 `generation-changed` ticket) and, with no local copy and no
+unacknowledged change, shows "This document was restored to an earlier
+version. Updating…" and reloads by itself after 1.5 s ("Reload now" to skip
+the wait); a tab with unsent changes keeps the choice of ADR-0014,
+decision 6 ("Save as a copy", "Discard changes") and never reloads by
+itself. A restorer's tab whose confirmation ends without `restored` drops
+the lock, and the panel with it, and then reloads by itself like the others.
 
 Verification of history and restore (ticket version-history/07). Backend tests
 run with `HISTORY_RESTORE_ENABLED` pinned to `false` by the preload

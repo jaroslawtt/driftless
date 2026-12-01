@@ -10,6 +10,7 @@ export { HIGHLIGHT_OPTIONS } from "./highlight-options.constant";
 export { LOCAL_COPIES_READ_TIMEOUT } from "./local-copies-read-timeout.constant";
 export { NEW_DOCUMENT } from "./new-document.constant";
 export { RECENT_DOCUMENTS_LIMIT } from "./recent-documents-limit.constant";
+export { RESTORED_DOCUMENT_RELOAD_DELAY } from "./restored-document-reload-delay.constant";
 export { SHARE_ROLE_OPTIONS } from "./share-role-options.constant";
 export { TABLE_COLUMN_WIDTH } from "./table-column-width.constant";
 export { TOOLBAR_TOOL_CLASS } from "./toolbar-tool-class.constant";

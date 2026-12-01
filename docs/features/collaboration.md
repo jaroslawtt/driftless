@@ -253,7 +253,18 @@ reaches it, such as `code` with another mark) are final: a message and Reload
 (`reloadWithoutPrompt`), the editor read-only, no new attempt; with a local
 copy of this tab's changes the message offers the choice of ADR-0014,
 decision 6 instead — "Save as a copy", Reload, "Discard changes" by status
-(see "Local copies" and "Save as a copy"). The ack
+(see "Local copies" and "Save as a copy"). `generation-changed` alone does not wait
+for the click when the tab has nothing of its own to lose — no local copy,
+no change the room has not acknowledged (`hasUnconfirmedChanges`), and not
+the tab whose own restore is being confirmed (`isRestoreConfirming` in the
+provider, set by the restore dialog's lock; the restore's answer reloads
+that tab): the status says "This document was restored to an earlier
+version. Updating…", the editor stays read-only, and the page reloads by
+itself (`reloadWithoutPrompt`) after `RESTORED_DOCUMENT_RELOAD_DELAY`
+(1.5 s), with "Reload now" for not waiting. The timer is dropped when the
+status goes away or a copy appears first; "Reload now" drops it too, so the
+page reloads once. With a copy the choice above stands and nothing reloads
+by itself; every other final status keeps its message and Reload. The ack
 (`CollaborationYjsMessageType.ACK`, a handler in
 `provider.messageHandlers`) goes to the change's author only, once per
 accepted message. The `COMMENTS` notice (type 5, ticket comments/03) has its

@@ -473,13 +473,15 @@ const DocumentVersionHistory: FC = () => {
     collaboration,
     waitForSavedChanges,
     reloadWithoutPrompt,
+    isRestoreConfirming,
+    setRestoreConfirming,
   } = useDocumentSave();
   // A restore that is being confirmed ends the page with its own 4411
   // (`generation-changed`), maybe before its answer: the panel, with its
-  // dialog, stays until the answer reloads the page.
-  const [isRestoring, setIsRestoring] = useState(false);
+  // dialog, stays until the answer reloads the page. The flag lives in the
+  // provider, so the status does not reload the page by itself meanwhile.
   const isKeptForRestore =
-    isRestoring && collaboration?.status === "generation-changed";
+    isRestoreConfirming && collaboration?.status === "generation-changed";
 
   if (
     document === null ||
@@ -504,7 +506,7 @@ const DocumentVersionHistory: FC = () => {
       }
       waitForSavedChanges={waitForSavedChanges}
       reloadWithoutPrompt={reloadWithoutPrompt}
-      onRestoreLockChange={setIsRestoring}
+      onRestoreLockChange={setRestoreConfirming}
     />
   );
 };

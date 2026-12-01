@@ -147,6 +147,12 @@ const waitForSavedChanges = vi.fn(() =>
   Promise.resolve<SavedChangesResult>({ status: "saved" }),
 );
 const reloadWithoutPrompt = vi.fn();
+// The provider's restore flag (`isRestoreConfirming`): the dialog's lock
+// sets it, and the next mockSave reads it, as a provider render would.
+const restore = { isConfirming: false };
+const setRestoreConfirming = vi.fn((isConfirming: boolean): void => {
+  restore.isConfirming = isConfirming;
+});
 
 const mockSave = (
   access: Access,
@@ -169,6 +175,8 @@ const mockSave = (
     collaboration: extra.status === undefined ? null : { status: extra.status },
     waitForSavedChanges: extra.waitForSavedChanges ?? waitForSavedChanges,
     reloadWithoutPrompt,
+    isRestoreConfirming: restore.isConfirming,
+    setRestoreConfirming,
   } as unknown as ReturnType<typeof useDocumentSave>);
 };
 
@@ -206,6 +214,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  restore.isConfirming = false;
 });
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
@@ -1223,6 +1232,9 @@ describe("DocumentVersionHistory", () => {
       const dialog = await openRestore();
 
       await confirm(dialog);
+      // The dialog's lock tells the provider, so the status does not
+      // reload the page by itself before the answer.
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(true);
       mockSave("owner", { status: "generation-changed" });
       rerender(<DocumentVersionHistory />);
       expect(screen.queryByRole("alertdialog")).not.toBeNull();

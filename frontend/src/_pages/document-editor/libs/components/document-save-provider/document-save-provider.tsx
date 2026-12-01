@@ -204,6 +204,12 @@ type DocumentSave = {
   // away, so the editor that mounts after the first sync takes it.
   isTextFocusRequested: boolean;
   requestTextFocus: () => void;
+  // This page's own restore of an earlier version is being confirmed
+  // (DocumentVersionRestoreDialog's lock, ADR-0017, decision 5): its own
+  // 4411 may come before the answer, and the answer reloads the page. The
+  // history panel stays for it, and the status does not reload by itself.
+  isRestoreConfirming: boolean;
+  setRestoreConfirming: (isConfirming: boolean) => void;
 };
 
 type Properties = PropsWithChildren<{
@@ -500,6 +506,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Whether the document is archived: what the page last read, until this
   // page archives or unarchives it. A new reading of the page wins again.
   const [isTextFocusRequested, setIsTextFocusRequested] = useState(false);
+  const [isRestoreConfirming, setRestoreConfirming] = useState(false);
   const [archived, setArchivedState] = useState({
     read: isArchived,
     value: isArchived,
@@ -1996,6 +2003,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       requestTextFocus: (): void => {
         setIsTextFocusRequested(true);
       },
+      isRestoreConfirming,
+      setRestoreConfirming,
       isArchived: archived.value,
       setArchived: (value): void => {
         setArchivedState((current) => ({ ...current, value }));
@@ -2050,6 +2059,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       firstDraftId,
       isDraftReady,
       isTextFocusRequested,
+      isRestoreConfirming,
       archived.value,
       access,
       yDocument,
