@@ -3252,36 +3252,48 @@ describe("фильтры в адресе и панель Filter (document-filter
     ["карточный вид", {}],
     ["таблица", { view: "table" }],
   ])(
-    "%s: Filter открывает панель — Edited, Title contains, без Owner; Escape возвращает фокус",
+    "%s: Filter открывает панель — поле Filter by title, Edited, без Owner; Escape возвращает фокус",
     async (_, searchParameters) => {
       await renderFiltered(searchParameters);
 
       const trigger = screen.getByRole("button", { name: "Filter" });
 
       expect(trigger).toHaveAttribute("aria-expanded", "false");
+      // Подсказка клавиши видна, но в имя кнопки не входит.
+      expect(trigger).toHaveAttribute("aria-keyshortcuts", "F");
 
       const panel = await openFilter();
 
       expect(trigger).toHaveAttribute("aria-expanded", "true");
 
-      const edited = within(panel).getByRole("radiogroup", { name: "Edited" });
+      const field = within(panel).getByRole("combobox", {
+        name: "Filter by title",
+      });
+      const edited = within(panel).getByRole("listbox", { name: "Edited" });
 
-      // Радио подписаны через <label>: имя — из подписи, порядок — как в
-      // панели.
-      expect(within(edited).getAllByRole("radio")).toEqual(
+      // Поле управляет списком периодов: фокус остаётся в поле, строка
+      // под стрелками — aria-activedescendant.
+      expect(field).toHaveAttribute("aria-controls", edited.id);
+      expect(field).toHaveAttribute("aria-expanded", "true");
+      expect(field).toHaveValue("");
+      expect(within(edited).getAllByRole("option")).toEqual(
         ["Any time", "Today", "Last 7 days", "Last 30 days"].map((name) =>
-          within(edited).getByRole("radio", { name }),
+          within(edited).getByRole("option", { name }),
         ),
       );
       expect(
-        within(edited).getByRole("radio", { name: "Any time" }),
-      ).toBeChecked();
-      expect(
-        within(panel).getByRole("textbox", { name: "Title contains" }),
-      ).toHaveValue("");
+        within(edited).getByRole("option", { name: "Any time" }),
+      ).toHaveAttribute("aria-selected", "true");
+      expect(field).toHaveAttribute(
+        "aria-activedescendant",
+        within(edited).getByRole("option", { name: "Any time" }).id,
+      );
       expect(within(panel).queryByRole("textbox", { name: "Owner" })).toBe(
         null,
       );
+      expect(
+        within(panel).getByRole("button", { name: "Clear" }),
+      ).toBeDisabled();
 
       fireEvent.keyDown(panel, { key: "Escape" });
 
@@ -3310,13 +3322,14 @@ describe("фильтры в адресе и панель Filter (document-filter
     const panel = await openFilter();
 
     expect(
-      within(panel).getByRole("radio", { name: "Last 30 days" }),
-    ).toBeChecked();
+      within(panel).getByRole("option", { name: "Last 30 days" }),
+    ).toHaveAttribute("aria-selected", "true");
     expect(
-      within(panel).getByRole("textbox", { name: "Title contains" }),
+      within(panel).getByRole("combobox", { name: "Filter by title" }),
     ).toHaveValue("plan");
     expect(within(panel).queryByRole("textbox", { name: "Owner" })).toBeNull();
-    expect(within(panel).getAllByRole("textbox")).toHaveLength(1);
+    expect(within(panel).queryAllByRole("textbox")).toHaveLength(0);
+    expect(within(panel).getAllByRole("combobox")).toHaveLength(1);
   });
 
   it("смена периода — сразу router.replace на адрес без page", async () => {
@@ -3327,7 +3340,7 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     const panel = await openFilter();
 
-    fireEvent.click(within(panel).getByRole("radio", { name: "Last 7 days" }));
+    fireEvent.click(within(panel).getByRole("option", { name: "Last 7 days" }));
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(
       "/?view=table&edited=7d&title=plan&sort=title-asc",
@@ -3335,12 +3348,12 @@ describe("фильтры в адресе и панель Filter (document-filter
     );
   });
 
-  it("ввод в Title contains — один router.replace через 300 ms после последней буквы", async () => {
+  it("ввод в Filter by title — один router.replace через 300 ms после последней буквы", async () => {
     await renderFiltered({ edited: "today" });
 
     const panel = await openFilter();
-    const title = within(panel).getByRole("textbox", {
-      name: "Title contains",
+    const title = within(panel).getByRole("combobox", {
+      name: "Filter by title",
     });
 
     act(() => {
@@ -3385,7 +3398,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     const panel = await openFilter();
 
     fireEvent.change(
-      within(panel).getByRole("textbox", { name: "Title contains" }),
+      within(panel).getByRole("combobox", { name: "Filter by title" }),
       { target: { value: "plan" } },
     );
     expect(router.replace).not.toHaveBeenCalled();
@@ -3398,7 +3411,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     );
   });
 
-  it("Clear filters в панели — адрес без фильтров и q, sort и view остаются", async () => {
+  it("Clear в панели — адрес без фильтров и q, sort и view остаются", async () => {
     await renderFiltered({
       view: "table",
       q: "draft",
@@ -3409,24 +3422,22 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     const panel = await openFilter();
 
-    fireEvent.click(
-      within(panel).getByRole("button", { name: "Clear filters" }),
-    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Clear" }));
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(
       "/?view=table&sort=created-asc",
       { scroll: false },
     );
     expect(
-      within(panel).getByRole("textbox", { name: "Title contains" }),
+      within(panel).getByRole("combobox", { name: "Filter by title" }),
     ).toHaveValue("");
     expect(
-      within(panel).getByRole("radio", { name: "Any time" }),
-    ).toBeChecked();
+      within(panel).getByRole("option", { name: "Any time" }),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   const getTitleField = (panel: HTMLElement): HTMLElement => {
-    return within(panel).getByRole("textbox", { name: "Title contains" });
+    return within(panel).getByRole("combobox", { name: "Filter by title" });
   };
 
   const typeAndWait = (field: HTMLElement, value: string, ms: number): void => {
@@ -3436,7 +3447,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     });
   };
 
-  it("Clear filters после набора — ждущий текст не возвращается", async () => {
+  it("Clear после набора — ждущий текст не возвращается", async () => {
     await renderFiltered({ title: "plan" });
 
     const panel = await openFilter();
@@ -3445,9 +3456,7 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     try {
       typeAndWait(getTitleField(panel), "planning", 100);
-      fireEvent.click(
-        within(panel).getByRole("button", { name: "Clear filters" }),
-      );
+      fireEvent.click(within(panel).getByRole("button", { name: "Clear" }));
       act(() => {
         vi.advanceTimersByTime(300);
       });
@@ -3489,7 +3498,7 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     try {
       typeAndWait(getTitleField(panel), "plan", 100);
-      fireEvent.click(within(panel).getByRole("radio", { name: "Today" }));
+      fireEvent.click(within(panel).getByRole("option", { name: "Today" }));
       act(() => {
         vi.advanceTimersByTime(300);
       });
@@ -3508,7 +3517,7 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     const panel = await openFilter();
 
-    fireEvent.click(within(panel).getByRole("radio", { name: "Last 7 days" }));
+    fireEvent.click(within(panel).getByRole("option", { name: "Last 7 days" }));
     expect(router.replace).toHaveBeenLastCalledWith("/?q=draft&edited=7d", {
       scroll: false,
     });
@@ -3532,7 +3541,7 @@ describe("фильтры в адресе и панель Filter (document-filter
 
     const panel = await openFilter();
 
-    fireEvent.click(within(panel).getByRole("radio", { name: "Any time" }));
+    fireEvent.click(within(panel).getByRole("option", { name: "Any time" }));
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?title=plan", {
       scroll: false,
@@ -3585,7 +3594,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     const { rerender } = render(await DocumentsPage(pageProperties({})));
     const panel = await openFilter();
 
-    fireEvent.click(within(panel).getByRole("radio", { name: "Today" }));
+    fireEvent.click(within(panel).getByRole("option", { name: "Today" }));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     try {
@@ -3642,17 +3651,241 @@ describe("фильтры в адресе и панель Filter (document-filter
     ).toHaveAccessibleName("Filter");
   });
 
-  it("поле Title contains — не длиннее 200 символов", async () => {
+  it("поле Filter by title — не длиннее 200 символов", async () => {
     await renderFiltered({});
 
     const panel = await openFilter();
 
     expect(
-      within(panel).getByRole("textbox", { name: "Title contains" }),
+      within(panel).getByRole("combobox", { name: "Filter by title" }),
     ).toHaveAttribute(
       "maxLength",
       String(DocumentValidationRule.LIST_TEXT_MAX_LENGTH),
     );
+  });
+
+  describe("командная панель: клавиатура и чипы", () => {
+    const getField = (panel: HTMLElement): HTMLElement => {
+      return within(panel).getByRole("combobox", { name: "Filter by title" });
+    };
+
+    const getActiveOption = (panel: HTMLElement): string => {
+      const id = getField(panel).getAttribute("aria-activedescendant") ?? "";
+
+      return globalThis.document.getElementById(id)?.textContent ?? "";
+    };
+
+    it("F открывает панель, фокус в поле; F с модификатором — нет", async () => {
+      await renderFiltered({});
+
+      fireEvent.keyDown(globalThis.document.body, {
+        key: "f",
+        code: "KeyF",
+        ctrlKey: true,
+      });
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.keyDown(globalThis.document.body, { key: "f", code: "KeyF" });
+
+      const panel = await screen.findByRole("dialog", {
+        name: "Filter documents",
+      });
+
+      await waitFor(() => {
+        expect(getField(panel)).toHaveFocus();
+      });
+      // Буква не попала в поле.
+      expect(getField(panel)).toHaveValue("");
+    });
+
+    it("F при раскладке, где клавиша F даёт другую букву, тоже открывает", async () => {
+      await renderFiltered({});
+
+      fireEvent.keyDown(globalThis.document.body, { key: "а", code: "KeyF" });
+
+      expect(
+        await screen.findByRole("dialog", { name: "Filter documents" }),
+      ).toBeInTheDocument();
+    });
+
+    it("F во время набора в поле поиска панель не открывает", async () => {
+      await renderFiltered({});
+
+      const search = screen.getByRole("searchbox", {
+        name: "Search documents",
+      });
+
+      act(() => {
+        search.focus();
+      });
+      fireEvent.keyDown(search, { key: "f", code: "KeyF" });
+
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("F при открытом меню панель не открывает", async () => {
+      await renderFiltered({});
+
+      const sort = screen.getByRole("button", { name: /^Sort by/ });
+
+      act(() => {
+        sort.focus();
+      });
+      fireEvent.keyDown(sort, { key: "Enter" });
+
+      const menu = await screen.findByRole("menu");
+
+      fireEvent.keyDown(menu, { key: "f", code: "KeyF" });
+
+      expect(
+        screen.queryByRole("dialog", { name: "Filter documents" }),
+      ).toBeNull();
+    });
+
+    it("стрелки двигают выделенную строку, Enter применяет период — адрес без page", async () => {
+      await renderFiltered(
+        { view: "table", page: "2", q: "draft", sort: "title-asc" },
+        { total: 20, unfilteredTotal: 30 },
+      );
+
+      const panel = await openFilter();
+      const field = getField(panel);
+
+      expect(getActiveOption(panel)).toBe("Any time");
+
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      expect(getActiveOption(panel)).toBe("Last 7 days");
+
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      expect(getActiveOption(panel)).toBe("Any time");
+
+      fireEvent.keyDown(field, { key: "ArrowUp" });
+      expect(getActiveOption(panel)).toBe("Last 30 days");
+      fireEvent.keyDown(field, { key: "ArrowUp" });
+      expect(getActiveOption(panel)).toBe("Last 7 days");
+      expect(router.replace).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(field, { key: "Enter" });
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?view=table&q=draft&edited=7d&sort=title-asc",
+        { scroll: false },
+      );
+      expect(
+        within(panel).getByRole("option", { name: "Last 7 days" }),
+      ).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("Clear в панели переводит фокус в поле и становится недоступен", async () => {
+      await renderFiltered({ edited: "today" });
+
+      const panel = await openFilter();
+      const clear = within(panel).getByRole("button", { name: "Clear" });
+
+      expect(clear).toBeEnabled();
+
+      fireEvent.click(clear);
+
+      expect(clear).toBeDisabled();
+      expect(getField(panel)).toHaveFocus();
+    });
+
+    it("без фильтров чипов нет; поиск q — не чип", async () => {
+      await renderFiltered({ q: "draft", sort: "title-asc" });
+
+      expect(screen.queryByRole("list", { name: "Active filters" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+    });
+
+    it("чипы под заголовком: «Edited · Today» и «Title · “offsite”», × убирает один фильтр", async () => {
+      await renderFiltered({
+        view: "table",
+        q: "draft",
+        edited: "today",
+        title: "offsite",
+        sort: "title-asc",
+      });
+
+      const chips = screen.getByRole("list", { name: "Active filters" });
+
+      expect(
+        within(chips)
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["Edited · Today", "Title · “offsite”"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(
+        within(chips).getByRole("button", { name: "Remove Title filter" }),
+      );
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?view=table&q=draft&edited=today&sort=title-asc",
+        { scroll: false },
+      );
+      // Чип уйдёт вместе с адресом: фокус уже на кнопке Filter.
+      expect(screen.getByRole("button", { name: /^Filter/ })).toHaveFocus();
+
+      fireEvent.click(
+        within(chips).getByRole("button", { name: "Remove Edited filter" }),
+      );
+
+      // Адрес ещё не сменился: второй × берёт за основу адрес, который
+      // экран уже запросил, и не возвращает убранный Title.
+      expect(router.replace).toHaveBeenLastCalledWith(
+        "/?view=table&q=draft&sort=title-asc",
+        { scroll: false },
+      );
+    });
+
+    it("Clear all — адрес без фильтров и q, sort и вид остаются", async () => {
+      await renderFiltered({
+        view: "table",
+        q: "draft",
+        edited: "30d",
+        sort: "created-asc",
+      });
+
+      expect(
+        within(screen.getByRole("list", { name: "Active filters" }))
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["Edited · Last 30 days"]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+        "/?view=table&sort=created-asc",
+        { scroll: false },
+      );
+      expect(screen.getByRole("button", { name: /^Filter/ })).toHaveFocus();
+    });
+
+    it("× чипа при ждущем тексте панели — текст не теряется", async () => {
+      await renderFiltered({ edited: "today" });
+
+      const panel = await openFilter();
+
+      vi.useFakeTimers();
+
+      try {
+        typeAndWait(getField(panel), "plan", 100);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Remove Edited filter" }),
+        );
+        act(() => {
+          vi.advanceTimersByTime(300);
+        });
+
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?title=plan", {
+          scroll: false,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
 
@@ -3812,9 +4045,7 @@ describe("сортировка: меню и заголовки колонок (d
       name: "Filter documents",
     });
 
-    fireEvent.click(
-      within(panel).getByRole("button", { name: "Clear filters" }),
-    );
+    fireEvent.click(within(panel).getByRole("button", { name: "Clear" }));
     expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?sort=title-asc", {
       scroll: false,
     });
