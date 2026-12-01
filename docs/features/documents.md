@@ -66,7 +66,9 @@ unified-documents-list/04, below) —
 the card view (a grid of tiles in groups, below), the user's first 24
 documents by default, a table with row selection at `/?view=table`, paged
 by
-`&page=N` (links; a page past the last one redirects to the last), an empty
+`&page=N` (links; a page past the last one redirects to the last; the bar
+with "Showing …" and the page buttons stays at the bottom of the screen,
+pushed down under a short page and stuck there over a long one), an empty
 state with "New document" when there are none ("Documents you create or
 that others share with you show up here, the most recently edited
 first."); at
