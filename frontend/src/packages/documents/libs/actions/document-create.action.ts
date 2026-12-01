@@ -11,7 +11,10 @@ import {
   toDocumentSaveResponse,
   toRejectedPayloadFailure,
 } from "../helpers/helpers";
-import { type DocumentCreateActionResult } from "../types/types";
+import {
+  type DocumentCreateActionResult,
+  type DocumentPlaceRefusal,
+} from "../types/types";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import { requestApiWithSession } from "~/libs/packages/session/session";
 
@@ -37,7 +40,21 @@ import { requestApiWithSession } from "~/libs/packages/session/session";
 // check that fails (the backend down, a 500, an answer off the schema)
 // answers not-sent: no POST left, so unlike an error after the POST the
 // page knows this request created nothing.
+//
+// `spaceId` and `folderId` create the document in that space or folder
+// (ADR-0020). The backend refuses a place that is not the caller's own any
+// more (404: the space or folder was deleted while the draft was open) or a
+// full space (409 `document-limit`), and such a refusal writes nothing. The
+// draft's text must not be stuck behind it: the action sends the same draft
+// once more without the place, and the document is created in no space, from
+// where "Move to…" can still take it; the answer's `placeRefused` says why,
+// and the editor tells the user.
 const CREATED_STATUS_CODE = 201;
+
+const PLACE_REFUSALS = new Map<null | number, DocumentPlaceRefusal>([
+  [404, "place-unavailable"],
+  [409, "space-full"],
+]);
 
 const expectedUserIdValidationSchema = z.string().min(1);
 
@@ -71,10 +88,22 @@ const documentCreateAction = async (
     return { status: "session-changed" };
   }
 
-  const result = await requestApiWithSession(ApiPath.DOCUMENTS, {
+  const { draftId, spaceId, state } = request.data;
+  const placed = await requestApiWithSession(ApiPath.DOCUMENTS, {
     method: "POST",
     body: request.data,
   });
+  const placeRefused =
+    spaceId !== undefined && placed.status === "error"
+      ? PLACE_REFUSALS.get(placed.statusCode)
+      : undefined;
+  const result =
+    placeRefused !== undefined
+      ? await requestApiWithSession(ApiPath.DOCUMENTS, {
+          method: "POST",
+          body: { state, ...(draftId === undefined ? {} : { draftId }) },
+        })
+      : placed;
 
   if (result.status === "error") {
     return toDocumentSaveFailure(result.statusCode, result.message);
@@ -90,6 +119,7 @@ const documentCreateAction = async (
         status: "success",
         data: response,
         created: result.statusCode === CREATED_STATUS_CODE,
+        ...(placeRefused === undefined ? {} : { placeRefused }),
       };
 };
 

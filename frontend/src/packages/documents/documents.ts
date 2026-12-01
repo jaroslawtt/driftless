@@ -24,6 +24,7 @@ export {
   type CollaborationTicketActionResult,
   type CollaborationTicketAfterLeavingActionResult,
   type DocumentCreateActionResult,
+  type DocumentPlaceRefusal,
   type DocumentLifecycleActionResult,
   type DocumentMemberActionResult,
   type DocumentSaveResponse,

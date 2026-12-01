@@ -41,6 +41,12 @@ const localCopyHeadValidationSchema = z.object({
       // decision 9; ticket offline-first/06). Absent means false, so a record
       // made before it reads as before.
       pendingCreate: z.boolean().optional(),
+      // The space (and folder) the draft is created in (ADR-0020), from its
+      // address: the Offline screen's tile links the draft back with it.
+      // Absent on a draft of no place and on a record made before it.
+      place: z
+        .object({ spaceId: z.uuid(), folderId: z.uuid().nullable() })
+        .optional(),
     })
     .optional(),
 });

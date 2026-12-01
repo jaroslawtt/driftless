@@ -18,6 +18,7 @@ export { getDocumentsSearchParameters } from "./get-documents-search-parameters.
 export { getDocumentsTab } from "./get-documents-tab.helper";
 export { getDocumentsView } from "./get-documents-view.helper";
 export { getHiddenDocumentColumns } from "./get-hidden-document-columns.helper";
+export { getNewDocumentPlace } from "./get-new-document-place.helper";
 export { getPageNumber } from "./get-page-number.helper";
 export { setHiddenDocumentColumnsCookie } from "./set-hidden-document-columns-cookie.helper";
 export { isRecentStripShown } from "./is-recent-strip-shown.helper";

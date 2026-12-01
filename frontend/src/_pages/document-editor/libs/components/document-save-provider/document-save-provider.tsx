@@ -25,11 +25,13 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { Awareness } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import {
   LOCAL_COPIES_READ_TIMEOUT,
   NEW_DOCUMENT,
+  PLACE_REFUSED_MESSAGES,
 } from "../../constants/constants";
 import {
   type CollaborationConnection,
@@ -68,6 +70,7 @@ import {
   type LocalCopyWriter,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
+import { type NewDocumentPlace } from "~/libs/types/types";
 import {
   collaborationTicketAction,
   collaborationTicketAfterLeavingAction,
@@ -122,6 +125,10 @@ type DocumentSave = {
   // The draft's id, the `?draft=` its address carries from the mount on
   // (NewDocumentWorkspace); null on a stored document.
   draftId: null | string;
+  // The space or folder the draft is created in (`?space=&folder=`), kept
+  // in the address with the draft's id; null for none and on a stored
+  // document.
+  draftPlace: NewDocumentPlace | null;
   // The draft's Y.Doc is filled — from its local copy after a reload, else
   // as the blank document — and the editor may bind to it. Until then the
   // page shows the blank draft without an editor, so no change lands in a
@@ -236,6 +243,10 @@ type Properties = PropsWithChildren<{
   // gets the document the first one made (ticket collaboration-debt/02).
   // The first value is kept for the page's life.
   draftId?: string;
+  // The space or folder the new document is created in (ADR-0020), sent
+  // with every create of this draft; the first value is kept for the
+  // page's life, as the draft id.
+  place?: NewDocumentPlace | null;
   // The document is in Trash (ADR-0011): the owner reads it, nobody edits
   // it, and its ticket would be a 404, so the page opens no connection.
   isTrashed?: boolean;
@@ -502,6 +513,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   access,
   user: { avatarVersion: userAvatarVersion = null, id: userId, name: userName },
   draftId: initialDraftId,
+  place: initialPlace = null,
   isTrashed = false,
   isArchived = false,
   offlineInfo,
@@ -546,6 +558,12 @@ const DocumentSaveProvider: FC<Properties> = ({
   // The draft's copy is keyed by the id the page opened with (its
   // `?draft=`), whatever key its create carries later.
   const [firstDraftId] = useState(initialDraftId ?? null);
+  const [draftPlace] = useState(initialPlace);
+  // The place as the draft's local copy keeps it, so the Offline screen can
+  // link the draft back into its space (ADR-0020).
+  const [draftPlaceField] = useState(() =>
+    initialPlace === null ? {} : { place: initialPlace },
+  );
   const draftDocumentKey =
     firstDraftId === null ? null : (`draft:${firstDraftId}` as const);
   // The draft's local copy writer, one for the page's life; once the
@@ -770,6 +788,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           draftKey: draftId,
           hasUncertainCreate: hasUncertainCreate.current,
           draftClientId: draftClientId.current,
+          ...draftPlaceField,
           pendingCreate: true,
         });
       }
@@ -805,6 +824,7 @@ const DocumentSaveProvider: FC<Properties> = ({
             draftKey: draftId,
             hasUncertainCreate: true,
             draftClientId: draftClientId.current,
+            ...draftPlaceField,
           }),
           LOCAL_COPIES_READ_TIMEOUT,
         );
@@ -817,6 +837,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           {
             state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
             ...(draftId === undefined ? {} : { draftId }),
+            ...(draftPlace ?? {}),
           },
           userId,
         );
@@ -865,6 +886,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           draftKey: draftId,
           hasUncertainCreate: hasUncertainCreate.current,
           draftClientId: draftClientId.current,
+          ...draftPlaceField,
         });
       }
     }
@@ -908,6 +930,13 @@ const DocumentSaveProvider: FC<Properties> = ({
 
     createdId.current = result.data.id;
     pendingChanges.confirmed = Math.max(pendingChanges.confirmed, carried);
+
+    // The draft's space or folder refused it (deleted, or the space is
+    // full), so the action created the document in no space (ADR-0020): a
+    // toast says where it went, without stopping the editing.
+    if (result.placeRefused !== undefined) {
+      toast(PLACE_REFUSED_MESSAGES[result.placeRefused]);
+    }
     // The document was made from a Y.Doc holding this tab's client: its
     // blank title and paragraph (createDocument) are in every create this
     // page sends. A room without that client was built from another Y.Doc —
@@ -984,7 +1013,14 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument, userId, getDraftWriter, offlineDraft]);
+  }, [
+    yDocument,
+    userId,
+    getDraftWriter,
+    offlineDraft,
+    draftPlace,
+    draftPlaceField,
+  ]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -1149,6 +1185,7 @@ const DocumentSaveProvider: FC<Properties> = ({
                 draftKey: draftId,
                 hasUncertainCreate: hasUncertainCreate.current,
                 draftClientId: draftClientId.current,
+                ...draftPlaceField,
                 pendingCreate: true,
               })
             : Promise.resolve();
@@ -1234,6 +1271,7 @@ const DocumentSaveProvider: FC<Properties> = ({
     draftDocumentKey,
     userId,
     offlineDraft,
+    draftPlaceField,
   ]);
 
   const documentId = document?.id ?? null;
@@ -1952,6 +1990,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       document,
       isNew,
       draftId: firstDraftId,
+      draftPlace,
       isDraftReady,
       access,
       yDocument,
@@ -2078,6 +2117,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       document,
       isNew,
       firstDraftId,
+      draftPlace,
       isDraftReady,
       isTextFocusRequested,
       isRestoreConfirming,

@@ -5,6 +5,7 @@
 export { addTrailingParagraph } from "./add-trailing-paragraph.helper";
 export { countWords } from "./count-words.helper";
 export { createDraftKey } from "./create-draft-key.helper";
+export { getDraftPlace } from "./get-draft-place.helper";
 export {
   getAttachmentUrl,
   getDocumentSource,

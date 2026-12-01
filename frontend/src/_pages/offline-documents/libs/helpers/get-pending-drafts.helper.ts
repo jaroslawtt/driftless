@@ -8,11 +8,15 @@ import {
 } from "@shared/index";
 import { Doc, applyUpdate } from "yjs";
 import { type LocalCopy } from "~/libs/packages/local-copies/local-copies";
+import { type NewDocumentPlace } from "~/libs/types/types";
 
 type PendingDraft = {
   draftId: string;
   title: string;
   updatedAt: number;
+  // The space (and folder) the draft is created in, as its copy keeps it
+  // (ADR-0020); null for none and for a copy made before it.
+  place: NewDocumentPlace | null;
 };
 
 // The title a draft record's text gives, "Untitled" when the record cannot
@@ -56,6 +60,7 @@ const getPendingDrafts = (
       draftId,
       title: getDraftTitle(copy),
       updatedAt: copy.updatedAt,
+      place: copy.draft?.place ?? null,
     }))
     .toSorted((first, second) => second.updatedAt - first.updatedAt);
 };

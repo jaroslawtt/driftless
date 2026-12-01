@@ -8,4 +8,5 @@ export { type ValueOf } from "./value-of.type";
 export {
   type DocumentPlace,
   type MoveDocumentTarget,
+  type NewDocumentPlace,
 } from "./document-place.type";

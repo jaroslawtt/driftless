@@ -129,6 +129,41 @@ describe("OfflineDraft", () => {
     expect(actions.documentCreateAction).not.toHaveBeenCalled();
   });
 
+  // A new document from the user's own space screen with no network
+  // (ADR-0020): the place in the address goes into the waiting copy, so
+  // the Offline screen's tile can bring the draft back into that place.
+  it("keeps the address's space and folder in the waiting copy", async () => {
+    const space = "22222222-2222-4222-8222-222222222222";
+    const folder = "33333333-3333-4333-8333-333333333333";
+
+    await seedSession();
+    window.history.replaceState(
+      null,
+      "",
+      `/documents/new?draft=${DRAFT}&space=${space}&folder=${folder}`,
+    );
+    render(<OfflineDraft />);
+
+    const editor = await findEditor();
+
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "paragraph",
+      content: [{ type: "text", text: "Typed offline" }],
+    });
+
+    await waitFor(async () => {
+      const copies = await readLocalCopies({
+        userId: USER,
+        documentKey: `draft:${DRAFT}`,
+      });
+
+      expect(copies[0]?.draft).toMatchObject({
+        pendingCreate: true,
+        place: { spaceId: space, folderId: folder },
+      });
+    });
+  });
+
   it("puts a draft id into a bare address", async () => {
     await seedSession();
     window.history.replaceState(null, "", "/documents/new");

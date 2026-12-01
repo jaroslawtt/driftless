@@ -199,7 +199,8 @@ heading is the space's or folder's name (a folder shows its space as a
 link). `space` / `folder` are the list's baseline, not a filter: the count
 reads "N documents" and `hasDocumentsFilters` ignores them, and an empty
 place has its own empty state ("This space is empty" / "This folder is empty",
-with "New document"). A place the user does not own any more is redirected
+with "New document", which creates the document in that place; see
+"Creating a document in a space or folder"). A place the user does not own any more is redirected
 to the screen without it (`getDocumentsPlace`). "Move to…" (selection
 bar, row and tile "…" menus, the editor's options menu on a stored
 document) opens `MoveDocumentsDialog` (places with a search: "No space",
@@ -213,6 +214,54 @@ locked as for archive actions and the dialog does not close. A 404, 403 or
 it reads as before with the column shown), the place with a link to its
 screen, empty for a document in no space. The editor's breadcrumbs read
 "Documents › Space › Folder ›" with links to those screens.
+
+Creating a document in a space or folder (ADR-0020, decision 3). `POST
+/documents` takes an optional `spaceId` and `folderId` beside `state` and
+`draftId` (`documentCreateValidationSchema`: UUIDs, lowercased, `folderId`
+`null` or left out for the space's root and only with a `spaceId`, else 422).
+With a `spaceId`, `DocumentService.create` inserts the document and runs the
+move's own `moveOnce` on it in one transaction (the INSERT and its history
+baseline are a savepoint of it): the same lookup of the target among the
+caller's own spaces, the same locks, the same `document-limit` count and the
+same `recomputeDocuments`, so the document ends exactly as one created and
+then moved, the space members' `document_members` rows and
+`history_floor` included, and `announce` runs after the commit. The refusals
+are the move's: a space or folder the caller does not own (a space they are
+only a member of, even as an editor, someone else's, a missing one, a folder
+of another space) is the same 404 body as `POST /documents/move` gives, and a
+full space is 409 `document-limit`; nothing is written then, the draft id
+stays free. A repeat of a draft that already has a document (200) places
+nothing: the first request placed it, and the owner may have moved it since.
+The 201 answer carries the place in `space` (read as `GET /documents/:id`
+reads it). On the Documents screen of the user's own space or folder every
+"New document" — the sidebar's (`AppSidebar`'s `newDocumentPlace`), the
+table's row and the empty state's — leads to `getNewDocumentPath(draftId,
+place)`, `/documents/new?draft=<id>&space=<id>[&folder=<id>]`
+(`getNewDocumentPlace`: the place on screen when its `access` is `owner`,
+else `null`); the empty state then reads "Documents you create here or move
+here with “Move to…”". A space the user was invited to, and every screen
+with no place, give the bare draft path as before: the backend would refuse
+a member's create. `NewDocumentEditorPage` reads `space` / `folder` with the
+create schema's fields (`getDraftPlace`: a `space` that is no UUID is no
+place, a `folder` that is no UUID the root), `DocumentSaveProvider` keeps the
+first value for its life (`place`, `draftPlace` in the context) and sends it
+with every create, and `NewDocumentWorkspace`'s rewrite of a bare address
+keeps it. The draft's local copy (`draft:<id>`) keeps the place too
+(`draft.place` in the record's head, absent on a draft of no place and on an
+older record): the offline draft page (`OfflineDraft`) reads it from its
+address like the online page, and the Offline screen's "Not created yet"
+tile (`OfflineDraftTile`, `PendingDraft.place`) links the draft back with
+`&space=&folder=`, so a draft typed with no network in a space and reopened
+from there is still created in that space. `documentCreateAction` sends a
+draft whose place is refused (404 or 409) once more without the place, so a
+space or folder deleted while the draft was open, or a full space, creates
+the document in no space instead of leaving the text stuck in an unsaved
+draft. The answer then carries `placeRefused` (`place-unavailable` for 404,
+`space-full` for 409), and the editor shows a toast
+(`PLACE_REFUSED_MESSAGES`, sonner, not blocking): "This space is full, so the
+document was created in Documents." or "The space or folder is no longer
+available, so the document was created in Documents.". Import
+(`ImportDocumentsDialog`) still creates and then moves.
 
 Space access in the interface (ADR-0020, decision 4; ticket spaces/05;
 `frontend/src/libs/components/space-share-dialog/`, `frontend/src/_pages/space-invite/`,

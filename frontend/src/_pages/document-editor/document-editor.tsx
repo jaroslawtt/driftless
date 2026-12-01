@@ -25,6 +25,7 @@ import {
 import { RECENT_DOCUMENTS_LIMIT } from "./libs/constants/constants";
 import {
   getDocumentLabels,
+  getDraftPlace,
   getTrashDeletionLabel,
 } from "./libs/helpers/helpers";
 import { type EditorRecentDocument } from "./libs/types/types";
@@ -266,12 +267,17 @@ type NewDocumentProperties = {
 // The bare route, or a `?draft=` that is not a UUID (which the backend
 // refuses), gets a UUID made here. The provider keeps the first one it
 // gets: a later render of the same draft makes another, which it ignores.
+//
+// `?space=` and `?folder=` (getNewDocumentPath, from "New document" on the
+// screen of the user's own space or folder) name the place the document is
+// created in (ADR-0020): every create of this draft carries it, and the
+// backend places the document in the same transaction that creates it.
 const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
   searchParams,
 }) => {
   const [
     { id: userId, fullName, email, avatarVersion = null },
-    { draft },
+    { draft, space, folder },
     recentDocuments,
     spaces,
   ] = await Promise.all([
@@ -281,8 +287,9 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
     getSpacesOrEmpty(),
   ]);
   const draftId = typeof draft === "string" ? draft : "";
+  const place = getDraftPlace({ space, folder });
   const draftPath =
-    draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId);
+    draftId === "" ? AppRoute.NEW_DOCUMENT : getNewDocumentPath(draftId, place);
   const createKey = documentCreateValidationSchema.shape.draftId.safeParse(
     draftId,
   ).success
@@ -296,6 +303,7 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
         access={DocumentAccess.OWNER}
         user={{ id: userId, name: fullName, avatarVersion }}
         draftId={createKey}
+        place={place}
         offlineInfo={{
           title: "Untitled",
           owner: { email, fullName },

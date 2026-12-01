@@ -8,6 +8,7 @@ import {
 import {
   getDocumentsPath,
   getDocumentsSearchParameters,
+  getNewDocumentPlace,
 } from "../../helpers/helpers";
 import {
   type DocumentsPlace,
@@ -79,6 +80,7 @@ const DocumentsSidebar: FC<Properties> = ({
         parameters: getDocumentsSearchParameters({ tab, view, query }),
         placeholder: DOCUMENTS_SEARCH_PLACEHOLDERS[tab],
       }}
+      newDocumentPlace={getNewDocumentPlace(place)}
     >
       <nav aria-label="Documents">
         <ul className="flex flex-col gap-px">

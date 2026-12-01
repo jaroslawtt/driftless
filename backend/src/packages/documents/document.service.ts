@@ -521,6 +521,15 @@ class DocumentService {
     );
   }
 
+  // A new document from its Y.Doc state (ADR-0010, decision 6). With
+  // `spaceId` (and `folderId`) it is created in that place: the INSERT and
+  // the move of the new document (`moveOnce`, the move's checks, locks and
+  // recompute of the space members' roles) run in one transaction, so a
+  // refusal — the move's 404 for a space or folder that is not the caller's
+  // own, its 409 `document-limit` — leaves no document behind, and the
+  // document ends exactly as one created and then moved. A repeat of a
+  // draft that already has a document places nothing: the first request
+  // placed it, and the owner may have moved it since.
   public async create({
     ownerId,
     payload,
@@ -532,33 +541,70 @@ class DocumentService {
     // refuse is refused whether or not its draft has a document.
     const { collaborationState, search, ...stored } = toStored(payload);
     const document = DocumentEntity.initializeNew({ ...stored, ownerId });
-
-    if (payload.draftId === undefined) {
-      return {
-        document: toDocumentResponse(
-          await this.documentRepository.create(
+    const { draftId, folderId = null, spaceId } = payload;
+    const insert = async (
+      executor?: DatabaseExecutor,
+    ): Promise<{ document: DocumentEntity; isCreated: boolean }> => {
+      if (draftId === undefined) {
+        return {
+          document: await this.documentRepository.create(
             document,
             collaborationState,
             search,
+            executor,
           ),
-          DocumentAccess.OWNER,
-        ),
-        isCreated: true,
+          isCreated: true,
+        };
+      }
+
+      // A repeat gets the document as stored; its own state is not written.
+      // The draft's changes since the first request reach the room when the
+      // draft connects (sync step 2 of the same Y.Doc).
+      return await this.documentRepository.createForDraft(
+        { collaborationState, document, draftId, search },
+        executor,
+      );
+    };
+
+    if (spaceId === undefined) {
+      const created = await insert();
+
+      return {
+        document: toDocumentResponse(created.document, DocumentAccess.OWNER),
+        isCreated: created.isCreated,
       };
     }
 
-    // A repeat gets the document as stored; its own state is not written.
-    // The draft's changes since the first request reach the room when the
-    // draft connects (sync step 2 of the same Y.Doc).
-    const created = await this.documentRepository.createForDraft({
-      collaborationState,
-      document,
-      draftId: payload.draftId,
-      search,
-    });
+    const { changes, created } = await this.database.transaction(
+      async (executor) => {
+        const created = await insert(executor);
 
+        if (!created.isCreated) {
+          return { changes: [], created };
+        }
+
+        const changes = await this.moveOnce(
+          {
+            folderId,
+            ids: [created.document.toObject().id],
+            spaceId,
+            userId: ownerId,
+          },
+          executor,
+        );
+
+        return { changes, created };
+      },
+    );
+
+    this.spaceAccessService.announce(changes);
+
+    // Read again for the answer's place, as GET /documents/:id has it.
     return {
-      document: toDocumentResponse(created.document, DocumentAccess.OWNER),
+      document: await this.find({
+        id: created.document.toObject().id,
+        userId: ownerId,
+      }),
       isCreated: created.isCreated,
     };
   }

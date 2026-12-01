@@ -30,6 +30,7 @@ import {
   getDocumentsTab,
   getDocumentsView,
   getHiddenDocumentColumns,
+  getNewDocumentPlace,
   isRecentStripShown,
   getPageNumber,
   removeDocumentsFilters,
@@ -186,7 +187,10 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
             owner={owner}
             query={query}
             page={page}
-            newDocumentPath={getNewDocumentPath(crypto.randomUUID())}
+            newDocumentPath={getNewDocumentPath(
+              crypto.randomUUID(),
+              getNewDocumentPlace(place),
+            )}
           />
           <DocumentsTablePagination
             tab={tab}

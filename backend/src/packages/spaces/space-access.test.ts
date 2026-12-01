@@ -5,7 +5,7 @@ import {
   SpaceRule,
 } from "@shared/index";
 import { afterEach, describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as Y from "yjs";
 import { spaceAccessService } from "./spaces";
 import { database } from "~/libs/packages/database/database";
@@ -241,6 +241,63 @@ describe("space link and members (ADR-0020, decision 4)", () => {
       }),
     );
     expect(opened.access).toBe("editor");
+  });
+
+  test("a document created in the space gives its members the same rows as one moved in", async () => {
+    const { member, owner, spaceId } = await joinedSpace("editor", 0);
+    const moved = await createDocument(owner);
+    expect((await move(owner, { ids: [moved], spaceId })).status).toBe(204);
+
+    const response = await request({
+      method: "POST",
+      path: "/documents",
+      token: owner.token,
+      body: { state: stateOf("Plan"), spaceId },
+    });
+    const { id: created } = await json<{ id: string }>(response);
+
+    expect(response.status).toBe(201);
+
+    const createdRow = await memberRow(created, member.id);
+    const movedRow = await memberRow(moved, member.id);
+
+    expect(createdRow).toMatchObject({
+      direct_role: null,
+      role: "editor",
+      space_role: "editor",
+    });
+    expect(createdRow?.history_floor).toBe(movedRow?.history_floor ?? -1);
+
+    const opened = await json<{ access: string }>(
+      await request({
+        method: "GET",
+        path: `/documents/${created}`,
+        token: member.token,
+      }),
+    );
+    expect(opened.access).toBe("editor");
+  });
+
+  test("a member of the space, even an editor, cannot create in it: the move's 404, nothing made", async () => {
+    const { member, spaceId } = await joinedSpace("editor", 0);
+
+    const created = await request({
+      method: "POST",
+      path: "/documents",
+      token: member.token,
+      body: { state: stateOf("Plan"), spaceId, draftId: crypto.randomUUID() },
+    });
+    const own = await createDocument(member);
+    const moved = await move(member, { ids: [own], spaceId });
+
+    expect(created.status).toBe(404);
+    expect(await json(created)).toEqual(await json(moved));
+    expect(
+      await database.client.$count(
+        documentModel,
+        eq(documentModel.ownerId, member.id),
+      ),
+    ).toBe(1);
   });
 
   test("the join answer, the owner's own link and a bad token", async () => {

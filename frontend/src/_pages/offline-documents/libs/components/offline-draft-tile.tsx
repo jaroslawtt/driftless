@@ -9,6 +9,7 @@ type Properties = {
 
 // A draft that waits for the network to be created (ADR-0023, decision 9):
 // a tile with a plain `<a>` to its offline page, marked "Not created yet".
+// The link keeps the draft's place, so it is still created in its space.
 const OfflineDraftTile: FC<Properties> = ({ draft }) => {
   return (
     <li
@@ -22,7 +23,7 @@ const OfflineDraftTile: FC<Properties> = ({ draft }) => {
           className="size-4 shrink-0 text-foreground-400"
         />
         <a
-          href={getNewDocumentPath(draft.draftId)}
+          href={getNewDocumentPath(draft.draftId, draft.place)}
           className="min-w-0 truncate text-[13.5px] font-medium outline-none after:absolute after:inset-0"
         >
           {draft.title}
