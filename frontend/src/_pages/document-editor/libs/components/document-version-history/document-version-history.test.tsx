@@ -147,6 +147,12 @@ const waitForSavedChanges = vi.fn(() =>
   Promise.resolve<SavedChangesResult>({ status: "saved" }),
 );
 const reloadWithoutPrompt = vi.fn();
+// The provider's restore flag (`isRestoreConfirming`): the dialog's lock
+// sets it, and the next mockSave reads it, as a provider render would.
+const restore = { isConfirming: false };
+const setRestoreConfirming = vi.fn((isConfirming: boolean): void => {
+  restore.isConfirming = isConfirming;
+});
 
 const mockSave = (
   access: Access,
@@ -169,6 +175,8 @@ const mockSave = (
     collaboration: extra.status === undefined ? null : { status: extra.status },
     waitForSavedChanges: extra.waitForSavedChanges ?? waitForSavedChanges,
     reloadWithoutPrompt,
+    isRestoreConfirming: restore.isConfirming,
+    setRestoreConfirming,
   } as unknown as ReturnType<typeof useDocumentSave>);
 };
 
@@ -206,6 +214,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  restore.isConfirming = false;
 });
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
@@ -1223,6 +1232,9 @@ describe("DocumentVersionHistory", () => {
       const dialog = await openRestore();
 
       await confirm(dialog);
+      // The dialog's lock tells the provider, so the status does not
+      // reload the page by itself before the answer.
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(true);
       mockSave("owner", { status: "generation-changed" });
       rerender(<DocumentVersionHistory />);
       expect(screen.queryByRole("alertdialog")).not.toBeNull();
@@ -1231,6 +1243,32 @@ describe("DocumentVersionHistory", () => {
       await waitFor(() => {
         expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
       });
+    });
+
+    it("a panel that goes while its restore is being confirmed drops the provider's restore lock", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const { rerender } = render(<DocumentVersionHistory />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(true);
+
+      // The document went away (another final status): the panel unmounts.
+      mockSave("owner", { status: "trashed" });
+      rerender(<DocumentVersionHistory />);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(setRestoreConfirming).toHaveBeenLastCalledWith(false);
+
+      result.resolve(RESTORED);
+      await Promise.resolve();
+      expect(reloadWithoutPrompt).not.toHaveBeenCalled();
     });
 
     it("confirming sends the token and a fresh operation id for that version; success only after the result, then the page starts over", async () => {

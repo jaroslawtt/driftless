@@ -108,7 +108,9 @@ type StoredDocument = {
 // owner restored an earlier version (ADR-0017, decisions 5 and 6): the
 // room of the old generation closed this page (4411), or the ticket was
 // refused with a 409 because the document is in another generation than
-// the page's Y.Doc — none of that Y.Doc may reach the new one.
+// the page's Y.Doc — none of that Y.Doc may reach the new one. A page
+// with no local copy and no unacknowledged change, whose own restore is
+// not being confirmed, reloads by itself 1.5 s later (SaveStatus).
 // update-required: the server runs the strict protocol and this page is
 // older than it (4427, or a 426 at the ticket): only a reload brings the
 // updated app. None reconnects by itself.

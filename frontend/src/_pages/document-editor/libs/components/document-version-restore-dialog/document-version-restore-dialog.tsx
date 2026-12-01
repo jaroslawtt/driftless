@@ -170,6 +170,26 @@ const RestoreContent: FC<ContentProperties> = ({
     latestPrepare.current = onPrepare;
   });
 
+  // A dialog that goes while its confirmation is out (the panel unmounted:
+  // the page ended, the document went away) lets go of the lock, so the
+  // provider's isRestoreConfirming does not outlive it. Not after
+  // `restored`: the answer's reload is under way and the page must not
+  // reload by itself on top of it.
+  const latestSetLocked = useRef(setLocked);
+  const isRestored = useRef(false);
+
+  useEffect(() => {
+    latestSetLocked.current = setLocked;
+  });
+
+  useEffect(() => {
+    return (): void => {
+      if (!isRestored.current) {
+        latestSetLocked.current(false);
+      }
+    };
+  }, []);
+
   const prepare = useCallback(async (): Promise<void> => {
     attempt.current += 1;
     isPending.current = true;
@@ -267,6 +287,7 @@ const RestoreContent: FC<ContentProperties> = ({
 
     if (result.status === "restored") {
       isPending.current = true;
+      isRestored.current = true;
       setStep({ status: "restored" });
       onRestored();
     } else if (result.status === "already-current") {

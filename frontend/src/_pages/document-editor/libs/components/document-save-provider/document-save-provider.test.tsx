@@ -22,6 +22,7 @@ import { type FC, type ReactElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { RESTORED_DOCUMENT_RELOAD_DELAY } from "../../constants/constants";
 import { type CollaborationConnection } from "../../helpers/create-collaboration-connection.helper";
 import { reloadPage } from "../../helpers/reload-page.helper";
 import {
@@ -1457,25 +1458,199 @@ describe("DocumentSaveProvider: generation of the document (ADR-0017, decision 6
     vi.mocked(documentCreateAction).mockReset();
   });
 
-  it("generation-changed without a copy: its own message and Reload only; no Saved", async () => {
-    renderPage();
-    await waitFor(() => {
-      expect(getConnections()).toHaveLength(1);
-    });
+  it("generation-changed without a copy: says the page is updating, Reload now, and reloads by itself 1.5 s later; no Saved", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
     act(() => {
-      getLastConnection().sync(createRoom());
       getLastConnection().fail("generation-changed");
     });
+    await settle();
 
     expect(
-      screen.getByText("This document was restored to an earlier version."),
+      screen.getByText(
+        "This document was restored to an earlier version. Updating…",
+      ),
     ).toBeVisible();
     expect(screen.queryByText("Saved")).toBeNull();
-    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload now" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Save as a copy" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Discard changes" }),
     ).toBeNull();
+
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY - 1);
+    expect(reloadPage).not.toHaveBeenCalled();
+    await advance(1);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("generation-changed without a copy: Reload now reloads at once, and the timer does not reload a second time", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    act(() => {
+      screen.getByRole("button", { name: "Reload now" }).click();
+    });
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 2);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("generation-changed without a copy: a page that goes before the delay reloads nothing", async () => {
+    useFakeTimeouts();
+
+    await renderSynced(createRoom());
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+    cleanup();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 2);
+    expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it("generation-changed in the tab whose own restore is being confirmed: no reload of its own, the restore's answer reloads once", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom(), "owner");
+    act(() => {
+      getPage().setRestoreConfirming(true);
+    });
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.queryByText(/Updating…/)).toBeNull();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 2);
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    // The restore's answer (`restored`) reloads; nothing else does.
+    act(() => {
+      getPage().reloadWithoutPrompt();
+    });
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 2);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("generation-changed in the restoring tab whose confirmation then failed: the page reloads by itself after the delay", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom(), "owner");
+    act(() => {
+      getPage().setRestoreConfirming(true);
+    });
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 2);
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    act(() => {
+      getPage().setRestoreConfirming(false);
+    });
+    await settle();
+    expect(
+      screen.getByText(
+        "This document was restored to an earlier version. Updating…",
+      ),
+    ).toBeVisible();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("generation-changed while comment text is being typed: the message and Reload as before, no reload by itself until the text is gone", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getPage().setHasUnsentCommentText(true);
+    });
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    act(() => {
+      getPage().setHasUnsentCommentText(false);
+    });
+    await settle();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("generation-changed with an unacknowledged edit and no IndexedDB (no copy): the message and Reload as before, no reload by itself", async () => {
+    useFakeTimeouts();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.stubGlobal("indexedDB", undefined);
+    renderPage();
+    act(() => {
+      getLastConnection().sync(createRoom());
+    });
+    typeInPage(" mine");
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(getPage().hasLocalCopy).toBe(false);
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload now" })).toBeNull();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
+  });
+
+  it("generation-changed: comment text typed just before the timer fires (not yet rendered) stops the reload; the message and Reload stay", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+    expect(screen.getByRole("button", { name: "Reload now" })).toBeVisible();
+
+    // Within one act the text's state is not rendered yet when the timer
+    // fires: only the check made right before the reload sees it.
+    await act(async () => {
+      getPage().setHasUnsentCommentText(true);
+      await vi.advanceTimersByTimeAsync(RESTORED_DOCUMENT_RELOAD_DELAY);
+    });
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+  });
+
+  it("deleted without a copy: Reload only, as before; no reload by itself", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getLastConnection().fail("deleted");
+    });
+    await settle();
+
+    expect(screen.getByText("This document was deleted.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reload now" })).toBeNull();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
   });
 
   it("generation-changed with unconfirmed edits: Save as a copy and Discard changes, never a Reload that would send the Y.Doc on", async () => {
@@ -1501,8 +1676,12 @@ describe("DocumentSaveProvider: generation of the document (ADR-0017, decision 6
       screen.getByRole("button", { name: "Discard changes" }),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reload now" })).toBeNull();
     // The record is tagged with the generation the edits were made in.
     expect((await readCopies())[0]?.generation).toBe(fake.generation);
+    // The choice is the user's: the page never reloads by itself.
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
   });
 
   it("update-required: Reload, and Discard changes beside a copy; no Save as a copy", async () => {

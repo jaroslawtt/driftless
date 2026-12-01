@@ -103,6 +103,15 @@ type DocumentSave = {
   // The comments panel has text no request carried yet (a reply being
   // typed, a thread not sent): closing the tab asks while it does.
   setHasUnsentCommentText: (hasText: boolean) => void;
+  // That text is there now: a restored document's page does not reload by
+  // itself over it (SaveStatus).
+  hasUnsentCommentText: boolean;
+  // Read when called, not from a render: the page has something of its own
+  // a reload would drop — comment text being typed, a change the room has
+  // not acknowledged, a local copy. SaveStatus asks right before a restored
+  // document's page reloads by itself, so what came in the last moment,
+  // before a render could say so, is not lost.
+  hasUnsentWork: () => boolean;
   // Where creating the new document stands (/documents/new); idle on a
   // stored document and once the new one exists.
   draftStatus: DraftSaveStatus;
@@ -204,6 +213,12 @@ type DocumentSave = {
   // away, so the editor that mounts after the first sync takes it.
   isTextFocusRequested: boolean;
   requestTextFocus: () => void;
+  // This page's own restore of an earlier version is being confirmed
+  // (DocumentVersionRestoreDialog's lock, ADR-0017, decision 5): its own
+  // 4411 may come before the answer, and the answer reloads the page. The
+  // history panel stays for it, and the status does not reload by itself.
+  isRestoreConfirming: boolean;
+  setRestoreConfirming: (isConfirming: boolean) => void;
 };
 
 type Properties = PropsWithChildren<{
@@ -500,6 +515,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   // Whether the document is archived: what the page last read, until this
   // page archives or unarchives it. A new reading of the page wins again.
   const [isTextFocusRequested, setIsTextFocusRequested] = useState(false);
+  const [isRestoreConfirming, setRestoreConfirming] = useState(false);
   const [archived, setArchivedState] = useState({
     read: isArchived,
     value: isArchived,
@@ -1901,6 +1917,16 @@ const DocumentSaveProvider: FC<Properties> = ({
     [],
   );
 
+  const hasUnsentWork = useCallback((): boolean => {
+    const pendingChanges = pendingChangesRef.current;
+
+    return (
+      hasUnsentCommentText.current ||
+      pendingChanges.made > pendingChanges.confirmed ||
+      localCopyWriter.current?.writer.hasCopy() === true
+    );
+  }, []);
+
   const setHasUnsentCommentText = useCallback((hasText: boolean): void => {
     hasUnsentCommentText.current = hasText;
     setIsCommentTextGuarded(hasText);
@@ -1920,6 +1946,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       subscribeToComments,
       getGeneration,
       setHasUnsentCommentText,
+      hasUnsentCommentText: isCommentTextGuarded,
+      hasUnsentWork,
       draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
@@ -1996,6 +2024,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       requestTextFocus: (): void => {
         setIsTextFocusRequested(true);
       },
+      isRestoreConfirming,
+      setRestoreConfirming,
       isArchived: archived.value,
       setArchived: (value): void => {
         setArchivedState((current) => ({ ...current, value }));
@@ -2050,6 +2080,8 @@ const DocumentSaveProvider: FC<Properties> = ({
       firstDraftId,
       isDraftReady,
       isTextFocusRequested,
+      isRestoreConfirming,
+      isCommentTextGuarded,
       archived.value,
       access,
       yDocument,
@@ -2061,6 +2093,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       subscribeToComments,
       getGeneration,
       setHasUnsentCommentText,
+      hasUnsentWork,
       localCopy.hasCopy,
       hasOutdatedCopy,
       saveAsCopy,
