@@ -46,8 +46,15 @@ const DocumentsTablePagination: FC<Properties> = ({
     { label: "Last page", icon: "lastPage", target: pageCount },
   ] as const;
 
+  // The bar sits at the bottom of the screen whatever the page holds: with
+  // a few rows `mt-auto` pushes it down the main column (a flex column as
+  // tall as the screen), and with many rows it stays stuck at the bottom
+  // while the rows scroll under it. The main column has `py-7`, and a
+  // sticky box stops at the edge of that padding: `-bottom-7 -mb-7 pb-7`
+  // take the padding over, so the bar reaches the screen's edge in both
+  // cases, no row shows below it, and it never moves between them.
   return (
-    <div className="flex items-center justify-between pt-3.5">
+    <div className="sticky -bottom-7 mt-auto -mb-7 flex items-center justify-between border-t border-border bg-background pt-3 pb-7">
       <p className="text-[12.5px] text-muted-foreground">
         Showing {first}&ndash;{last} of {total} documents
       </p>
