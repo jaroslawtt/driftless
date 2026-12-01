@@ -1529,6 +1529,79 @@ describe("создание нового документа", () => {
     );
   });
 
+  // Новый документ из пространства или папки (ADR-0020): `?space=` и
+  // `?folder=` черновика уходят в создание, и адрес, который страница
+  // переписывает до первой правки, их не теряет.
+  it("?space= и ?folder= черновика уходят в создание как spaceId и folderId", async () => {
+    const draft = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+    const spaceId = "11111111-1111-4111-8111-111111111111";
+    const folderId = "21111111-1111-4111-8111-111111111111";
+
+    window.history.replaceState(
+      null,
+      "",
+      `/documents/new?draft=${draft}&space=${spaceId}&folder=${folderId}`,
+    );
+    stubFetch((url) =>
+      url.includes("/documents?")
+        ? Response.json(getRecentList())
+        : Response.json({ user: USER }),
+    );
+    render(
+      await NewDocumentEditorPage({
+        searchParams: Promise.resolve({
+          draft,
+          space: spaceId,
+          folder: folderId,
+        }),
+      }),
+    );
+
+    const { editor } = await findEditor();
+
+    type(editor, "Q4 planning");
+    await settle();
+
+    expect(vi.mocked(documentCreateAction).mock.calls).toEqual([
+      [expect.objectContaining({ draftId: draft, spaceId, folderId }), USER.id],
+    ]);
+  });
+
+  it("голый /documents/new?space=: адрес черновика сохраняет space, неверная папка не уходит", async () => {
+    const spaceId = "11111111-1111-4111-8111-111111111111";
+
+    window.history.replaceState(
+      null,
+      "",
+      `/documents/new?space=${spaceId}&folder=nope`,
+    );
+    stubFetch((url) =>
+      url.includes("/documents?")
+        ? Response.json(getRecentList())
+        : Response.json({ user: USER }),
+    );
+    render(
+      await NewDocumentEditorPage({
+        searchParams: Promise.resolve({ space: spaceId, folder: "nope" }),
+      }),
+    );
+
+    const { editor } = await findEditor();
+    const draft = new URLSearchParams(window.location.search).get("draft");
+
+    expect(window.location.search).toBe(
+      `?draft=${draft ?? ""}&space=${spaceId}`,
+    );
+
+    type(editor, "Q4 planning");
+    await settle();
+
+    const [payload] = vi.mocked(documentCreateAction).mock.calls[0] ?? [];
+
+    expect(payload).toMatchObject({ draftId: draft, spaceId });
+    expect(payload).not.toHaveProperty("folderId", "nope");
+  });
+
   it("?draft= с UUID в адресе остаётся как есть", async () => {
     const draft = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
 

@@ -32,7 +32,7 @@ const NEW_DOCUMENT_COLUMN_CLASS = "pt-14 [&_.document-content>h1]:mb-2.5";
 // The address names the draft from the mount on (ADR-0014, decision 5): a
 // bare /documents/new (or a `?draft=` that is no UUID) gets the page's
 // draft id with history.replaceState, before any change, so a reload finds
-// the draft's local copy. Not later, from the first create: a replaceState
+// the draft's local copy; the place the draft is created in stays in it. Not later, from the first create: a replaceState
 // while that server action is out is what Next 16 undoes (the comment in
 // DocumentSaveProvider's create). Only the address changes: Next's router
 // takes the new URL without rendering the page again. Until the draft's
@@ -43,6 +43,7 @@ const NewDocumentWorkspace: FC = () => {
   const {
     document,
     draftId,
+    draftPlace,
     draftStatus,
     isDraftReady,
     yDocument,
@@ -66,9 +67,13 @@ const NewDocumentWorkspace: FC = () => {
       pathname === AppRoute.NEW_DOCUMENT &&
       new URLSearchParams(search).get("draft") !== draftId
     ) {
-      window.history.replaceState(null, "", getNewDocumentPath(draftId));
+      window.history.replaceState(
+        null,
+        "",
+        getNewDocumentPath(draftId, draftPlace),
+      );
     }
-  }, [draftId]);
+  }, [draftId, draftPlace]);
 
   if (!isDraftReady) {
     return (

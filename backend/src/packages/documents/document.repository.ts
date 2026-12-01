@@ -467,13 +467,17 @@ class DocumentRepository implements Pick<
   // written in the same INSERT; null leaves the room to build it from the
   // content when it first opens the document. `search`: the text, hash and
   // vector for full-text search (ADR-0018); POST /documents always passes
-  // it, without it the row waits for `db:backfill-search-text`.
+  // it, without it the row waits for `db:backfill-search-text`. `client`: a
+  // caller's transaction to create the document in (a create into a space
+  // places it in the same one); the INSERT and the baseline then form a
+  // savepoint of it.
   public async create(
     document: DocumentEntity,
     collaborationState: null | Uint8Array = null,
     search?: DocumentSearchFields,
+    client: DatabaseExecutor = this.client,
   ): Promise<DocumentEntity> {
-    return await this.client.transaction(async (executor) => {
+    return await client.transaction(async (executor) => {
       const { title } = document.toNewObject();
       const [row] = await executor
         .insert(documentModel)
@@ -502,19 +506,22 @@ class DocumentRepository implements Pick<
   // that draft is read instead. `isCreated` says which. ON CONFLICT names
   // the partial unique index's columns and predicate; a concurrent INSERT
   // of the same pair waits for the other to commit and then skips, so the
-  // read that follows finds that row.
-  public async createForDraft({
-    collaborationState,
-    document,
-    draftId,
-    search,
-  }: {
-    collaborationState: Uint8Array;
-    document: DocumentEntity;
-    draftId: string;
-    search: DocumentSearchFields;
-  }): Promise<{ document: DocumentEntity; isCreated: boolean }> {
-    return await this.client.transaction(async (executor) => {
+  // read that follows finds that row. `client` as in `create`.
+  public async createForDraft(
+    {
+      collaborationState,
+      document,
+      draftId,
+      search,
+    }: {
+      collaborationState: Uint8Array;
+      document: DocumentEntity;
+      draftId: string;
+      search: DocumentSearchFields;
+    },
+    client: DatabaseExecutor = this.client,
+  ): Promise<{ document: DocumentEntity; isCreated: boolean }> {
+    return await client.transaction(async (executor) => {
       const { title } = document.toNewObject();
       const [inserted] = await executor
         .insert(documentModel)

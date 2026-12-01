@@ -6135,6 +6135,61 @@ describe("пространства: раздел, экран места, «Move 
     expect(screen.queryByText("No documents yet")).toBeNull();
   });
 
+  // Новый документ из пространства или папки (ADR-0020): каждая «New
+  // document» экрана своего места ведёт на черновик с этим местом в адресе.
+  const getNewDocumentHrefs = (): string[] => {
+    return screen
+      .getAllByRole("link", { name: "New document" })
+      .map((link) => link.getAttribute("href") ?? "");
+  };
+
+  const draftPath = (place = ""): RegExp => {
+    return new RegExp(`^/documents/new\\?draft=[\\da-f-]{36}${place}$`);
+  };
+
+  it("экран своей папки: «New document» сайдбара и строки таблицы несут space и folder", async () => {
+    await render_({ space: SPACE_ID, folder: FOLDER_ID, view: "table" });
+
+    const hrefs = getNewDocumentHrefs();
+
+    expect(hrefs).toHaveLength(2);
+
+    for (const href of hrefs) {
+      expect(href).toMatch(draftPath(`&space=${SPACE_ID}&folder=${FOLDER_ID}`));
+    }
+  });
+
+  it("пустое своё пространство: «New document» сайдбара и пустого состояния несут space", async () => {
+    await render_({ space: SPACE_ID }, { total: 0, unfilteredTotal: 0 });
+
+    const hrefs = getNewDocumentHrefs();
+
+    expect(hrefs).toHaveLength(2);
+
+    for (const href of hrefs) {
+      expect(href).toMatch(draftPath(`&space=${SPACE_ID}`));
+    }
+  });
+
+  it("чужое пространство и обычный список: «New document» без места", async () => {
+    await render_({ space: INVITED_SPACE_ID, view: "table" });
+
+    for (const href of getNewDocumentHrefs()) {
+      expect(href).toMatch(draftPath());
+    }
+
+    cleanup();
+    await render_({ view: "table" });
+
+    const hrefs = getNewDocumentHrefs();
+
+    expect(hrefs).toHaveLength(2);
+
+    for (const href of hrefs) {
+      expect(href).toMatch(draftPath());
+    }
+  });
+
   it("пустая папка — «This folder is empty»", async () => {
     await render_(
       { space: SPACE_ID, folder: FOLDER_ID },

@@ -4,6 +4,10 @@ import { type DocumentSpaceDto } from "@shared/index";
 // a space (`null`: in none) and a folder of it (`null`: the space's root).
 type DocumentPlace = { spaceId: string | null; folderId: string | null };
 
+// The place a new document is created in (POST /documents' `spaceId` and
+// `folderId`): always a space, its root when `folderId` is null.
+type NewDocumentPlace = DocumentPlace & { spaceId: string };
+
 // A document as "Move to…" and Undo of a move need it: its id, its title for
 // the dialog and where it lies now (`null`: in no space, or not the user's).
 type MoveDocumentTarget = {
@@ -12,4 +16,4 @@ type MoveDocumentTarget = {
   space: DocumentSpaceDto | null;
 };
 
-export { type DocumentPlace, type MoveDocumentTarget };
+export { type DocumentPlace, type MoveDocumentTarget, type NewDocumentPlace };

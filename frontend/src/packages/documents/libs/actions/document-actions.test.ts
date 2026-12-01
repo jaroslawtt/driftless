@@ -154,6 +154,92 @@ describe("documentCreateAction", () => {
     });
   });
 
+  // Новый документ из пространства или папки (ADR-0020): место уходит в
+  // теле POST /documents, backend кладёт документ туда при создании.
+  it("место нового документа уходит в теле: spaceId и folderId", async () => {
+    const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+    const spaceId = "11111111-1111-4111-8111-111111111111";
+    const folderId = "21111111-1111-4111-8111-111111111111";
+    const fetchMock = stubFetch(201, { ...BACKEND_DOCUMENT, version: 1 });
+
+    const result = await documentCreateAction(
+      { state: STATE, draftId, spaceId, folderId },
+      USER_ID,
+    );
+
+    expect(result).toMatchObject({ status: "success", created: true });
+    expect(JSON.parse(getRequest(fetchMock).init.body as string)).toEqual({
+      state: STATE,
+      draftId,
+      spaceId,
+      folderId,
+    });
+  });
+
+  it("папка без пространства — invalid без запроса", async () => {
+    const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
+
+    expect(
+      await documentCreateAction(
+        { state: STATE, folderId: "21111111-1111-4111-8111-111111111111" },
+        USER_ID,
+      ),
+    ).toEqual({ status: "invalid" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // Пространство или папку удалили, пока черновик был открыт, или
+  // пространство полно: отказ backend ничего не создал, и текст не должен
+  // застрять в черновике — тот же черновик создаётся вне пространств.
+  it.each([
+    [404, { message: "Folder not found" }],
+    [409, { code: "document-limit", message: "Space is full" }],
+  ])(
+    "место отказано (%i) — второй POST того же черновика без места",
+    async (statusCode, refusal) => {
+      const draftId = "0b5c3f7e-8d1a-4c2b-9e6f-1a2b3c4d5e6f";
+      const spaceId = "11111111-1111-4111-8111-111111111111";
+      const bodies: unknown[] = [];
+      const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+        if (url.endsWith(ME_PATH)) {
+          return Promise.resolve(
+            Response.json({
+              user: {
+                id: USER_ID,
+                email: "ada@example.com",
+                fullName: "Ada Lovelace",
+              },
+            }),
+          );
+        }
+
+        bodies.push(JSON.parse(String(init?.body)));
+
+        return Promise.resolve(
+          bodies.length === 1
+            ? Response.json(refusal, { status: statusCode })
+            : Response.json(
+                { ...BACKEND_DOCUMENT, version: 1 },
+                { status: 201 },
+              ),
+        );
+      });
+
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await documentCreateAction(
+        { state: STATE, draftId, spaceId, folderId: null },
+        USER_ID,
+      );
+
+      expect(result).toMatchObject({ status: "success", created: true });
+      expect(bodies).toEqual([
+        { state: STATE, draftId, spaceId, folderId: null },
+        { state: STATE, draftId },
+      ]);
+    },
+  );
+
   it("ключ черновика не UUID — invalid без запроса", async () => {
     const fetchMock = stubFetch(201, BACKEND_DOCUMENT);
 

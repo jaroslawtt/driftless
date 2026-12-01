@@ -68,6 +68,7 @@ import {
   type LocalCopyWriter,
   readLocalCopies,
 } from "~/libs/packages/local-copies/local-copies";
+import { type NewDocumentPlace } from "~/libs/types/types";
 import {
   collaborationTicketAction,
   collaborationTicketAfterLeavingAction,
@@ -122,6 +123,10 @@ type DocumentSave = {
   // The draft's id, the `?draft=` its address carries from the mount on
   // (NewDocumentWorkspace); null on a stored document.
   draftId: null | string;
+  // The space or folder the draft is created in (`?space=&folder=`), kept
+  // in the address with the draft's id; null for none and on a stored
+  // document.
+  draftPlace: NewDocumentPlace | null;
   // The draft's Y.Doc is filled — from its local copy after a reload, else
   // as the blank document — and the editor may bind to it. Until then the
   // page shows the blank draft without an editor, so no change lands in a
@@ -236,6 +241,10 @@ type Properties = PropsWithChildren<{
   // gets the document the first one made (ticket collaboration-debt/02).
   // The first value is kept for the page's life.
   draftId?: string;
+  // The space or folder the new document is created in (ADR-0020), sent
+  // with every create of this draft; the first value is kept for the
+  // page's life, as the draft id.
+  place?: NewDocumentPlace | null;
   // The document is in Trash (ADR-0011): the owner reads it, nobody edits
   // it, and its ticket would be a 404, so the page opens no connection.
   isTrashed?: boolean;
@@ -502,6 +511,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   access,
   user: { avatarVersion: userAvatarVersion = null, id: userId, name: userName },
   draftId: initialDraftId,
+  place: initialPlace = null,
   isTrashed = false,
   isArchived = false,
   offlineInfo,
@@ -546,6 +556,7 @@ const DocumentSaveProvider: FC<Properties> = ({
   // The draft's copy is keyed by the id the page opened with (its
   // `?draft=`), whatever key its create carries later.
   const [firstDraftId] = useState(initialDraftId ?? null);
+  const [draftPlace] = useState(initialPlace);
   const draftDocumentKey =
     firstDraftId === null ? null : (`draft:${firstDraftId}` as const);
   // The draft's local copy writer, one for the page's life; once the
@@ -817,6 +828,7 @@ const DocumentSaveProvider: FC<Properties> = ({
           {
             state: encodeCollaborationState(encodeStateAsUpdate(yDocument)),
             ...(draftId === undefined ? {} : { draftId }),
+            ...(draftPlace ?? {}),
           },
           userId,
         );
@@ -984,7 +996,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       });
       setDraftStatus("idle");
     }, 0);
-  }, [yDocument, userId, getDraftWriter, offlineDraft]);
+  }, [yDocument, userId, getDraftWriter, offlineDraft, draftPlace]);
 
   // The presence ends with the page. Destroyed a task later, not in the
   // cleanup itself: React runs a cleanup and the effect again in
@@ -1952,6 +1964,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       document,
       isNew,
       draftId: firstDraftId,
+      draftPlace,
       isDraftReady,
       access,
       yDocument,
@@ -2078,6 +2091,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       document,
       isNew,
       firstDraftId,
+      draftPlace,
       isDraftReady,
       isTextFocusRequested,
       isRestoreConfirming,

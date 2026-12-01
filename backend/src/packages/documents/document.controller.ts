@@ -251,7 +251,8 @@ class DocumentController {
             payload: result.data,
           })
           .catch((error: unknown) => {
-            throw toHttpError(error);
+            // A create into a space refuses as the move does (ADR-0020).
+            throw toHttpError(toSpaceHttpError(error));
           });
 
         // 201 when this request made the document; 200 when its draft id

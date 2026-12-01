@@ -425,7 +425,9 @@ too). The first change of the Y.Doc, a template included, calls the
 server action `documentCreateAction({ state, draftId }, userId)` at once, no
 pause: `encodeCollaborationState(Y.encodeStateAsUpdate(doc))` and the
 draft's key — `?draft=` when it is a UUID, else a UUID the page makes
-(`NewDocumentEditorPage`); the provider keeps the first one for its life,
+(`NewDocumentEditorPage`), and the draft's place when its address has
+`?space=` (see `spaces.md`, "Creating a document in a space or folder");
+the provider keeps the first one for its life,
 so a repeat after a lost answer (Retry, the next change, the unmount's
 send) gets the same document back (200) instead of a second one. The
 action returns `created` (201 → `true`, 200 → `false`). A 200 while no

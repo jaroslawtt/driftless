@@ -828,6 +828,178 @@ describe("POST /documents/move", () => {
   });
 });
 
+describe("POST /documents into a space or a folder", () => {
+  const createIn = async (
+    author: Author,
+    place: unknown,
+    draftId?: string,
+  ): Promise<Response> => {
+    return await request({
+      method: "POST",
+      path: "/documents",
+      token: author.token,
+      body: {
+        state: stateOf("Plan"),
+        ...(draftId === undefined ? {} : { draftId }),
+        ...(place as object),
+      },
+    });
+  };
+
+  const countOwned = async (author: Author): Promise<number> => {
+    return await database.client.$count(
+      documentModel,
+      eq(documentModel.ownerId, author.id),
+    );
+  };
+
+  test("a new document lands in the space's root or a folder, and the space's list shows it", async () => {
+    const owner = await signUp();
+    const space = await createSpace(owner);
+    const folder = await createFolder(owner, space);
+
+    const inRoot = await createIn(owner, { spaceId: space.id });
+    const inFolder = await createIn(owner, {
+      spaceId: space.id.toUpperCase(),
+      folderId: folder.id,
+    });
+    const rootBody = (await inRoot.json()) as DocumentBody & {
+      version: number;
+    };
+    const folderBody = (await inFolder.json()) as DocumentBody;
+
+    expect(inRoot.status).toBe(201);
+    expect(inFolder.status).toBe(201);
+    documentResponseValidationSchema.parse(rootBody);
+    expect(rootBody.version).toBe(1);
+    expect(rootBody.space).toEqual({
+      id: space.id,
+      name: "Work",
+      folder: null,
+    });
+    expect(folderBody.space).toEqual({
+      id: space.id,
+      name: "Work",
+      folder: { id: folder.id, name: "Plans" },
+    });
+    expect(await placementOf(rootBody.id)).toMatchObject({
+      spaceId: space.id,
+      folderId: null,
+    });
+    expect(await placementOf(folderBody.id)).toMatchObject({
+      spaceId: space.id,
+      folderId: folder.id,
+    });
+
+    const list = await listBody(owner, `?space=${space.id}`);
+
+    expect(list.items.map(({ id }) => id).toSorted()).toEqual(
+      [rootBody.id, folderBody.id].toSorted(),
+    );
+    expect(
+      (await listBody(owner, `?space=${space.id}&folder=${folder.id}`)).items,
+    ).toEqual([expect.objectContaining({ id: folderBody.id })]);
+  });
+
+  test("a target the caller does not own is the move's 404, and no document is made", async () => {
+    const owner = await signUp();
+    const stranger = await signUp();
+    const mine = await createSpace(owner, "Mine");
+    const mineToo = await createSpace(owner, "Mine too");
+    const theirs = await createSpace(stranger, "Theirs");
+    const theirFolder = await createFolder(stranger, theirs);
+    const mineFolder = await createFolder(owner, mine);
+    const existing = await createDocument(owner);
+
+    for (const place of [
+      // Someone else's space, a missing one, someone else's folder.
+      { spaceId: theirs.id },
+      { spaceId: crypto.randomUUID() },
+      { spaceId: theirs.id, folderId: theirFolder.id },
+      // A folder of the caller's other space, a missing folder.
+      { spaceId: mineToo.id, folderId: mineFolder.id },
+      { spaceId: mine.id, folderId: crypto.randomUUID() },
+    ]) {
+      const created = await createIn(owner, place, crypto.randomUUID());
+      const moved = await move(owner, { ids: [existing.id], ...place });
+
+      expect(created.status).toBe(404);
+      // The same answer as the move's: it tells no more about the space.
+      expect(await created.json()).toEqual(await moved.json());
+    }
+
+    expect(await countOwned(owner)).toBe(1);
+    expect((await listBody(stranger, `?space=${theirs.id}`)).total).toBe(0);
+  });
+
+  test("422 for a place the schema refuses, before anything is written", async () => {
+    const owner = await signUp();
+    const space = await createSpace(owner);
+    const folderId = crypto.randomUUID();
+
+    for (const place of [
+      // A folder needs a space.
+      { folderId },
+      { spaceId: null },
+      { spaceId: null, folderId },
+      { spaceId: "nope" },
+      { spaceId: space.id, folderId: "nope" },
+      { spaceId: space.id, folderId: null, extra: true },
+    ]) {
+      expect((await createIn(owner, place)).status).toBe(422);
+    }
+
+    expect(await countOwned(owner)).toBe(0);
+  });
+
+  test("a full space is 409 document-limit and no document is made", async () => {
+    const owner = await signUp();
+    const space = await createSpace(owner);
+    await database.client.insert(documentModel).values(
+      Array.from({ length: SpaceRule.DOCUMENTS_MAX }, (_, index) => ({
+        ownerId: owner.id,
+        title: `Seed ${index}`,
+        content: { type: "doc" as const, content: [] },
+        spaceId: space.id,
+      })),
+    );
+
+    const refused = await createIn(
+      owner,
+      { spaceId: space.id },
+      crypto.randomUUID(),
+    );
+
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe(
+      "document-limit",
+    );
+    expect(await countOwned(owner)).toBe(SpaceRule.DOCUMENTS_MAX);
+  });
+
+  test("a repeat of the draft is 200 with the same document and does not move it back", async () => {
+    const owner = await signUp();
+    const space = await createSpace(owner);
+    const draftId = crypto.randomUUID();
+
+    const first = await createIn(owner, { spaceId: space.id }, draftId);
+    const { id } = (await first.json()) as DocumentBody;
+
+    expect(first.status).toBe(201);
+    expect((await move(owner, { ids: [id], spaceId: null })).status).toBe(204);
+
+    const repeat = await createIn(owner, { spaceId: space.id }, draftId);
+
+    expect(repeat.status).toBe(200);
+    expect(((await repeat.json()) as DocumentBody).id).toBe(id);
+    expect(await placementOf(id)).toMatchObject({
+      spaceId: null,
+      folderId: null,
+    });
+    expect(await countOwned(owner)).toBe(1);
+  });
+});
+
 describe("the database keeps a document in one place", () => {
   test("a document cannot name a folder of another space, or a folder without a space", async () => {
     const owner = await signUp();

@@ -249,7 +249,9 @@ empty selection cell and a cell over the other columns (`colSpan` from the
 visible columns) holding a `Link` with the `plus` icon (`aria-hidden`) to a
 new draft. It is no row of the list: "Select all", the row count of `tbody`
 and the selection never see it. The server builds its path
-(`getNewDocumentPath(crypto.randomUUID())` in `documents.tsx`) and hands it
+(`getNewDocumentPath(crypto.randomUUID(), getNewDocumentPlace(place))` in
+`documents.tsx`: on the screen of the user's own space or folder the draft is
+created there, see `spaces.md`) and hands it
 to the table as `newDocumentPath`: `DocumentsTable` is a client component,
 and a `crypto.randomUUID()` in its render would give the server's HTML and
 the browser two hrefs (a hydration error); a test holds that the table never
@@ -618,7 +620,9 @@ one-off Bun script on `DATABASE_URL`, batches by id, safe to rerun, leaves
 6; `documentCreateValidationSchema`: `state` is the new document's
 `Y.encodeStateAsUpdate` in standard base64, 1 to
 `DocumentValidationRule.STATE_MAX_LENGTH` = 1.5 MiB characters, and an
-optional `draftId`, a UUID, nothing else in the body) answers 201 with the
+optional `draftId`, a UUID, and an optional place, `spaceId` and `folderId`,
+described in `spaces.md`, "Creating a document in a space or folder";
+nothing else in the body) answers 201 with the
 document at version 1. `draftId` (ticket collaboration-debt/02) is the
 draft's `?draft=` id, stored in `documents.draft_id` (uuid, nullable,
 migration 0007) under a partial unique index `(owner_id, draft_id) where

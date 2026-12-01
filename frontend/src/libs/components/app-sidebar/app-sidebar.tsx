@@ -7,6 +7,7 @@ import { SidebarSearch } from "../sidebar-search/sidebar-search";
 import { Button } from "../ui/ui";
 import { UserMenu } from "../user-menu/user-menu";
 import { getNewDocumentPath } from "~/libs/helpers/helpers";
+import { type NewDocumentPlace } from "~/libs/types/types";
 
 type Properties = PropsWithChildren<{
   // The signed-in user's id: Sign out deletes their local copies, and the
@@ -23,6 +24,9 @@ type Properties = PropsWithChildren<{
   // (SidebarSearch); without it the search starts on the user's own
   // documents.
   search?: ComponentProps<typeof SidebarSearch>;
+  // The space or folder on screen that "New document" creates the document
+  // in (ADR-0020); without it the document is in no space.
+  newDocumentPlace?: NewDocumentPlace | null;
 }>;
 
 // The sidebar every signed-in screen shares: logo, "New document", search,
@@ -39,6 +43,7 @@ const AppSidebar: FC<Properties> = ({
   signOutAction,
   sessionUserAction,
   search,
+  newDocumentPlace = null,
   children,
 }) => {
   return (
@@ -60,7 +65,7 @@ const AppSidebar: FC<Properties> = ({
       >
         {/* A fresh draft id on every render of the sidebar, so the link on
             a draft's own page leads to another draft (getNewDocumentPath). */}
-        <Link href={getNewDocumentPath(crypto.randomUUID())}>
+        <Link href={getNewDocumentPath(crypto.randomUUID(), newDocumentPlace)}>
           <Icon name="plus" strokeWidth={2.2} className="size-3.5" />
           New document
         </Link>

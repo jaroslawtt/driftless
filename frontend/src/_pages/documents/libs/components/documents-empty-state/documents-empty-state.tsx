@@ -4,6 +4,7 @@ import {
 } from "@shared/index";
 import Link from "next/link";
 import { type FC } from "react";
+import { getNewDocumentPlace } from "../../helpers/helpers";
 import { type DocumentsPlace, type DocumentsTab } from "../../types/types";
 import { Icon, type IconName } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
@@ -41,8 +42,9 @@ const EMPTY_STATES = {
 >;
 
 // What an empty space or folder says (ADR-0020, decision 7): it offers "New
-// document" like the empty list does. A document made from here is not put
-// into the place; "Move to…" does that.
+// document" like the empty list does. In the user's own space the document
+// made from here is created in the place (getNewDocumentPlace); in a space
+// the user was invited to it is created in no space, as before.
 const getPlaceEmptyState = (
   place: NonNullable<DocumentsPlace>,
 ): {
@@ -56,7 +58,9 @@ const getPlaceEmptyState = (
   return {
     icon: isFolder ? "folder" : "layers",
     heading: isFolder ? "This folder is empty" : "This space is empty",
-    text: `Documents you move here with “Move to…” show up in ${
+    text: `Documents you ${
+      getNewDocumentPlace(place) === null ? "" : "create here or "
+    }move here with “Move to…” show up in ${
       place.folder?.name ?? place.space.name
     }.`,
     offersNewDocument: true,
@@ -70,9 +74,9 @@ type Properties = {
 };
 
 // In place of the lists while the tab has no documents. "All documents"
-// offers the sidebar's "New document", with its own fresh draft id; the
-// others offer nothing: a new document would not show up in the archive or
-// in Trash.
+// offers the sidebar's "New document", with its own fresh draft id (and the
+// place on screen, as the sidebar's); the others offer nothing: a new
+// document would not show up in the archive or in Trash.
 const DocumentsEmptyState: FC<Properties> = ({ tab, place = null }) => {
   const { icon, heading, text, offersNewDocument } =
     place === null ? EMPTY_STATES[tab] : getPlaceEmptyState(place);
@@ -98,7 +102,12 @@ const DocumentsEmptyState: FC<Properties> = ({ tab, place = null }) => {
           asChild
           className="mt-5 h-9 gap-[7px] px-4 text-[13.5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-600"
         >
-          <Link href={getNewDocumentPath(crypto.randomUUID())}>
+          <Link
+            href={getNewDocumentPath(
+              crypto.randomUUID(),
+              getNewDocumentPlace(place),
+            )}
+          >
             <Icon name="plus" strokeWidth={2.2} className="size-3.5" />
             New document
           </Link>
