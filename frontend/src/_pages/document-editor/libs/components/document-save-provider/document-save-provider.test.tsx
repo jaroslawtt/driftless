@@ -1566,6 +1566,32 @@ describe("DocumentSaveProvider: generation of the document (ADR-0017, decision 6
     expect(reloadPage).toHaveBeenCalledTimes(1);
   });
 
+  it("generation-changed while comment text is being typed: the message and Reload as before, no reload by itself until the text is gone", async () => {
+    useFakeTimeouts();
+    await renderSynced(createRoom());
+    act(() => {
+      getPage().setHasUnsentCommentText(true);
+    });
+    act(() => {
+      getLastConnection().fail("generation-changed");
+    });
+    await settle();
+
+    expect(
+      screen.getByText("This document was restored to an earlier version."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY * 4);
+    expect(reloadPage).not.toHaveBeenCalled();
+
+    act(() => {
+      getPage().setHasUnsentCommentText(false);
+    });
+    await settle();
+    await advance(RESTORED_DOCUMENT_RELOAD_DELAY);
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
   it("deleted without a copy: Reload only, as before; no reload by itself", async () => {
     useFakeTimeouts();
     await renderSynced(createRoom());

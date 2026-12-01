@@ -255,7 +255,8 @@ copy of this tab's changes the message offers the choice of ADR-0014,
 decision 6 instead — "Save as a copy", Reload, "Discard changes" by status
 (see "Local copies" and "Save as a copy"). `generation-changed` alone does not wait
 for the click when the tab has nothing of its own to lose — no local copy,
-no change the room has not acknowledged (`hasUnconfirmedChanges`), and not
+no change the room has not acknowledged (`hasUnconfirmedChanges`), no
+comment text being typed (`hasUnsentCommentText`, kept in no copy), and not
 the tab whose own restore is being confirmed (`isRestoreConfirming` in the
 provider, set by the restore dialog's lock; the restore's answer reloads
 that tab): the status says "This document was restored to an earlier

@@ -221,7 +221,7 @@ provider's `isRestoreConfirming`, which keeps the panel through the
 restorer's own 4411 and keeps that tab from reloading by itself: its one
 reload is the answer's. Every other open tab of the document gets 4411 (or a
 409 `generation-changed` ticket) and, with no local copy and no
-unacknowledged change, shows "This document was restored to an earlier
+unacknowledged change and no comment text being typed, shows "This document was restored to an earlier
 version. Updating…" and reloads by itself after 1.5 s ("Reload now" to skip
 the wait); a tab with unsent changes keeps the choice of ADR-0014,
 decision 6 ("Save as a copy", "Discard changes") and never reloads by

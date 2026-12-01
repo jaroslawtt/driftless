@@ -483,6 +483,7 @@ const DocumentStatus: FC = () => {
     saveAsCopy,
     copyStatus,
     isRestoreConfirming,
+    hasUnsentCommentText,
   } = useDocumentSave();
   const hasProblem = isDraftProblem(draftStatus);
   const connectionStatus =
@@ -503,12 +504,14 @@ const DocumentStatus: FC = () => {
   // The owner restored an earlier version (generation-changed) and this
   // page has nothing of its own to lose: no local copy (with one the
   // choice of ADR-0014, decision 6 stands instead), no change the room has
-  // not acknowledged (its copy is on its way), and the restore is not this
-  // page's own, whose answer reloads it.
+  // not acknowledged (its copy is on its way), no comment text being typed
+  // (it lives in no copy), and the restore is not this page's own, whose
+  // answer reloads it. Otherwise the message and Reload stay as they were.
   const isUpdating =
     connectionStatus === "generation-changed" &&
     !hasLocalCopy &&
     collaboration?.hasUnconfirmedChanges !== true &&
+    !hasUnsentCommentText &&
     !isRestoreConfirming;
   const reloadNow = useRestoredDocumentReload(isUpdating, reloadWithoutPrompt);
 

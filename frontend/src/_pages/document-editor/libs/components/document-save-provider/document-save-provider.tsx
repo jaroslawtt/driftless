@@ -103,6 +103,9 @@ type DocumentSave = {
   // The comments panel has text no request carried yet (a reply being
   // typed, a thread not sent): closing the tab asks while it does.
   setHasUnsentCommentText: (hasText: boolean) => void;
+  // That text is there now: a restored document's page does not reload by
+  // itself over it (SaveStatus).
+  hasUnsentCommentText: boolean;
   // Where creating the new document stands (/documents/new); idle on a
   // stored document and once the new one exists.
   draftStatus: DraftSaveStatus;
@@ -1927,6 +1930,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       subscribeToComments,
       getGeneration,
       setHasUnsentCommentText,
+      hasUnsentCommentText: isCommentTextGuarded,
       draftStatus: isSignedOut ? "signed-out" : draftStatus,
       document,
       isNew,
@@ -2060,6 +2064,7 @@ const DocumentSaveProvider: FC<Properties> = ({
       isDraftReady,
       isTextFocusRequested,
       isRestoreConfirming,
+      isCommentTextGuarded,
       archived.value,
       access,
       yDocument,
