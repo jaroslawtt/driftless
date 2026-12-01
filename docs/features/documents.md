@@ -119,15 +119,44 @@ page passes them to
 page past the last one keeps them, and so do the view switch, the page
 links and the row actions' return path; the sidebar's tab links drop
 them (and `view`, as before). The header's Filter button
-(`DocumentsFilter`, a client component: shadcn `Popover`, `RadioGroup`,
-`Input`; in both views, "Filter · N" with N active filters, named
-"Filter, N active") opens "Filter documents": "Edited" (Any time, Today,
-Last 7 days, Last 30 days; on Trash too the last edit), "Title contains"
-and "Clear filters" (which also clears `q`
-and keeps `sort`). A change is `router.replace(path, { scroll: false })`
+(`DocumentsFilter`, a client component on a shadcn `Popover`; in both
+views, "Filter · N" with N active filters, named "Filter, N active",
+with a key hint `F` hidden from its name and `aria-keyshortcuts="F"`)
+opens "Filter documents", a command panel (12 px corners, 13 px text): a
+field "Filter by title…" with a magnifier and an `Esc` hint, the group
+"Edited" (Any time, Today, Last 7 days, Last 30 days; on Trash too the
+last edit) as a single-choice list with a radio mark, and a footer "↑↓ to
+move · Enter to apply" with "Clear" (which also clears `q` and keeps
+`sort`; disabled while neither a filter nor `q` is set, and focus goes
+back to the field after it). The field is a `combobox` controlling the
+`listbox` "Edited": focus stays in the field. No row is highlighted on
+opening and after each typed character (no `aria-activedescendant`, so a
+screen reader reads the empty field); ArrowUp / ArrowDown move a highlight
+from the applied period (`aria-activedescendant`, wrapping round) and
+Enter applies it; with no row highlighted Enter applies the typed text at
+once, so a pointer resting on a row (hover only paints it) never picks a
+period. A click applies its row; the applied period is the option with
+`aria-selected`. Enter and other keys of an input method's composition
+(`isComposing`, or `keyCode` 229, which Safari sends for the Enter that
+ends one) do nothing. A period changed in the URL while the panel is open
+(a chip's ×, Back) replaces the panel's, so its next keystroke does not
+send the removed period back.
+F (no modifier; by the key's letter, or by its place, `KeyF`, when the
+layout gives a letter outside A–Z) opens the panel too, unless the key
+comes from a field, an editable element, a dialog, a menu or a listbox,
+or a dialog or menu is open. Under the header row, `DocumentsFilterChips`
+shows the filters in the URL as chips, "Edited · Today" and "Title ·
+“offsite”", each with × ("Remove Edited filter", "Remove Title filter")
+removing that one, and "Clear all" (as "Clear"); nothing without a filter
+(the search keeps its own chip). A chip moves focus to the Filter button
+first (`DOCUMENTS_FILTER_BUTTON_ID`), since it leaves with the URL. The
+panel and the chips write the URL through one
+`DocumentsFilterProvider`. A change is `router.replace(path, { scroll: false })`
 with page 1: the period at once, a text 300 ms after the last keystroke
 (`DOCUMENTS_FILTER_DELAY`), and what is still waiting at once when the
-panel closes. The panel's fields are its own while it is open (the URL
+panel closes; a change starts from the text still waiting, else the URL
+last asked for, so a chip's × keeps a text being typed and two quick ×
+do not bring the first filter back. The panel's fields are its own while it is open (the URL
 follows them, never back, so a trailing space survives; the text takes at
 most 200 characters; a URL change the panel did not ask for, such as
 Back, cancels a text still waiting); Next keeps the
@@ -284,7 +313,8 @@ field. The header shows the search before Filter as "Search: <q>"
 (`DocumentsSearchChip`, cut with an ellipsis at 240px, the whole text in
 `title`) with a "Clear search" link to the same URL without `q`, which
 puts focus in the sidebar's field (`SIDEBAR_SEARCH_INPUT_ID`) as it goes;
-"Clear filters" and the tab links drop it too.
+"Clear filters" of the empty result, the Filter panel's "Clear", "Clear
+all" under the heading and the tab links drop it too.
 Results (ADR-0018, decisions 5 and 7; ticket full-text-search/04): with a
 `q` the default order is `relevance-desc` on every tab, so the screen sends
 no `sort` and the backend reads the same default

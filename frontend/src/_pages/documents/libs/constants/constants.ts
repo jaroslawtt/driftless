@@ -25,6 +25,7 @@ export {
   DOCUMENT_EDITED_GROUPS,
   type DocumentEditedGroup,
 } from "./documents-edited-groups.constant";
+export { DOCUMENTS_FILTER_BUTTON_ID } from "./documents-filter-button-id.constant";
 export { DOCUMENTS_FILTER_DELAY } from "./documents-filter-delay.constant";
 export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
 export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";
