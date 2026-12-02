@@ -12,6 +12,7 @@ export { NEW_DOCUMENT } from "./new-document.constant";
 export { PLACE_REFUSED_MESSAGES } from "./place-refused-messages.constant";
 export { RECENT_DOCUMENTS_LIMIT } from "./recent-documents-limit.constant";
 export { RESTORED_DOCUMENT_RELOAD_DELAY } from "./restored-document-reload-delay.constant";
+export { SHARE_DIALOG_TEXT } from "./share-dialog-text.constant";
 export { SHARE_ROLE_OPTIONS } from "./share-role-options.constant";
 export { TABLE_COLUMN_WIDTH } from "./table-column-width.constant";
 export { TOOLBAR_TOOL_CLASS } from "./toolbar-tool-class.constant";

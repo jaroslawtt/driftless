@@ -14,9 +14,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { SHARE_ROLE_OPTIONS } from "../../constants/constants";
+import {
+  SHARE_DIALOG_TEXT,
+  SHARE_ROLE_OPTIONS,
+} from "../../constants/constants";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { PublishToWebSection } from "./publish-to-web-section";
+import {
+  DEFAULT_SHARE_DIALOG_SHAPE,
+  getShareDialogShape,
+  ShareDialogSkeleton,
+  type ShareDialogShape,
+} from "./share-dialog-skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,7 +50,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Spinner,
   Switch,
 } from "~/libs/components/ui/ui";
 import { getSharePath } from "~/libs/helpers/helpers";
@@ -71,9 +79,11 @@ const INERT_CLASS = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 const SMALL_BUTTON_CLASS = `h-[30px] px-2.5 text-[12.5px] text-foreground-700 ${INERT_CLASS}`;
 const ROLE_TRIGGER_CLASS = `h-[30px] w-[108px] text-[12.5px] ${INERT_CLASS}`;
 
+// While loading, and after a failed load, `shape` is what the skeleton draws
+// (the last load's, or the common case before any).
 type Sharing =
-  | { status: "error"; message: string }
-  | { status: "loading" }
+  | { status: "error"; message: string; shape: ShareDialogShape }
+  | { status: "loading"; shape: ShareDialogShape }
   | {
       status: "ready";
       sharing: DocumentSharing;
@@ -107,6 +117,18 @@ type Run = <T>(operation: Operation<T>) => void;
 type UpdateSharing = (
   update: (sharing: DocumentSharing) => DocumentSharing,
 ) => void;
+
+// What the skeleton draws on the next load: the shape of the sharing state
+// on screen, or the one the skeleton already draws.
+const getShape = (sharing: Sharing): ShareDialogShape => {
+  return sharing.status === "ready"
+    ? getShareDialogShape(
+        sharing.sharing,
+        sharing.publication,
+        sharing.isPublicationUnreadable,
+      )
+    : sharing.shape;
+};
 
 const isDocumentRole = (value: string): value is DocumentRoleValue => {
   return SHARE_ROLE_OPTIONS.some((option) => option.value === value);
@@ -359,7 +381,11 @@ const SharingPanel: FC<PanelProperties> = ({
 
   return (
     <div className="flex min-w-0 flex-col gap-5 text-[13px]">
-      <section className="flex flex-col gap-3" aria-label="Link">
+      <section
+        data-share-section="link"
+        className="flex flex-col gap-3"
+        aria-label="Link"
+      >
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-1">
             <Label htmlFor={ids.linkSwitch} className="text-[13px]">
@@ -370,8 +396,8 @@ const SharingPanel: FC<PanelProperties> = ({
               className="text-[12.5px] text-muted-foreground"
             >
               {link === null
-                ? "Off. Only you and the people below can open it."
-                : "Can join after signing in."}
+                ? SHARE_DIALOG_TEXT.linkOff
+                : SHARE_DIALOG_TEXT.linkOn}
             </p>
           </div>
           <Switch
@@ -497,6 +523,7 @@ const SharingPanel: FC<PanelProperties> = ({
 
       {isPublicationUnreadable && (
         <section
+          data-share-section="publication"
           className="flex flex-col items-start gap-2 border-t pt-4"
           aria-label="Publish to web"
         >
@@ -531,6 +558,7 @@ const SharingPanel: FC<PanelProperties> = ({
       )}
 
       <section
+        data-share-section="members"
         className="flex flex-col gap-2 border-t pt-4"
         aria-labelledby={ids.membersHeading}
       >
@@ -585,8 +613,8 @@ const SharingPanel: FC<PanelProperties> = ({
                       Via {member.space.name}
                     </span>
                     {member.directRole === null
-                      ? ". Access comes from the space; remove them there."
-                      : ". Remove takes away only the role given here; they keep the space's."}
+                      ? SHARE_DIALOG_TEXT.spaceOnly
+                      : SHARE_DIALOG_TEXT.spaceAndDirect}
                   </p>
                 )}
               </li>
@@ -603,33 +631,35 @@ type LoadStateProperties = {
   onRetry: () => void;
 };
 
-// The dialog before the sharing state is in: loading, or why it failed.
+// The dialog before the sharing state is in. Loading: the skeleton of the
+// loaded dialog, and a status line for a screen reader. Failed: the error
+// and Try again over the same skeleton, unseen, so the dialog keeps its size.
 const LoadState: FC<LoadStateProperties> = ({ sharing, onRetry }) => {
-  if (sharing.status === "loading") {
-    return (
-      <p
-        role="status"
-        className="flex items-center gap-2 text-[13px] text-muted-foreground"
-      >
-        <Spinner className="size-3.5" />
-        Loading sharing settings…
-      </p>
-    );
-  }
-
   return (
-    <div className="flex flex-col items-start gap-3">
-      <p role="alert" className="text-[13px] text-destructive">
-        {`Couldn't load sharing settings. ${sharing.message}`}
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        className={SMALL_BUTTON_CLASS}
-        onClick={onRetry}
-      >
-        Try again
-      </Button>
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
+      <ShareDialogSkeleton
+        shape={sharing.shape}
+        isHidden={sharing.status === "error"}
+      />
+      {sharing.status === "loading" ? (
+        <p role="status" className="sr-only">
+          Loading sharing settings…
+        </p>
+      ) : (
+        <div className="col-start-1 row-start-1 flex flex-col items-start gap-3">
+          <p role="alert" className="text-[13px] text-destructive">
+            {`Couldn't load sharing settings. ${sharing.message}`}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className={SMALL_BUTTON_CLASS}
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
@@ -644,7 +674,10 @@ type ShareDialogRootProperties = {
 // back while the dialog was closed shows on the next opening.
 const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [sharing, setSharing] = useState<Sharing>({ status: "loading" });
+  const [sharing, setSharing] = useState<Sharing>({
+    status: "loading",
+    shape: DEFAULT_SHARE_DIALOG_SHAPE,
+  });
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<Message | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
@@ -770,7 +803,10 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
       }
 
       focusOnMountRef.current = true;
-      setSharing({ status: "loading" });
+      setSharing((previous) => ({
+        status: "loading",
+        shape: getShape(previous),
+      }));
 
       try {
         const [result, published] = await Promise.all([
@@ -783,7 +819,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
           // section. Any other failure draws a line with "Try again" in its
           // place, since a switch that cannot say whether the page is
           // published would lie.
-          setSharing(
+          setSharing((previous) =>
             result.status === "success"
               ? {
                   status: "ready",
@@ -796,12 +832,20 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
                     published.status === "error" &&
                     published.reason !== "not-found",
                 }
-              : { status: "error", message: result.message },
+              : {
+                  status: "error",
+                  message: result.message,
+                  shape: getShape(previous),
+                },
           );
         }
       } catch {
         if (current === loadCount.current) {
-          setSharing({ status: "error", message: GENERIC_ERROR_MESSAGE });
+          setSharing((previous) => ({
+            status: "error",
+            message: GENERIC_ERROR_MESSAGE,
+            shape: getShape(previous),
+          }));
         }
       }
     };

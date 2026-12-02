@@ -1213,3 +1213,180 @@ describe("ShareDialog: Publish to web", () => {
     expect(getPublishSwitch(dialog)).not.toBeChecked();
   });
 });
+
+// The skeleton the dialog draws while it loads, and the sections the loaded
+// dialog has, in order. jsdom lays nothing out: the heights are measured in a
+// browser; here the skeleton has to draw the same sections and rows.
+const getSkeleton = (dialog: HTMLElement): HTMLElement | null => {
+  return dialog.querySelector<HTMLElement>("[data-share-skeleton]");
+};
+
+const getSkeletonSections = (dialog: HTMLElement): string[] => {
+  return [
+    ...(getSkeleton(dialog)?.querySelectorAll<HTMLElement>(
+      "[data-share-section]",
+    ) ?? []),
+  ].map((section) => section.dataset["shareSection"] ?? "");
+};
+
+const getLoadedSections = (dialog: HTMLElement): string[] => {
+  return [
+    ...dialog.querySelectorAll<HTMLElement>(
+      "[data-share-section]:not([data-share-skeleton] *)",
+    ),
+  ].map((section) => section.dataset["shareSection"] ?? "");
+};
+
+const getSkeletonRows = (dialog: HTMLElement): string[] => {
+  return [
+    ...(getSkeleton(dialog)?.querySelectorAll<HTMLElement>(
+      "[data-skeleton-row]",
+    ) ?? []),
+  ].map((row) => row.dataset["skeletonRow"] ?? "");
+};
+
+const closeDialog = async (dialog: HTMLElement): Promise<void> => {
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+};
+
+describe("ShareDialog: loading", () => {
+  it("draws a skeleton of the loaded sections, says it is loading, and has no spinner", async () => {
+    const answer = createDeferred<DocumentSharingActionResult>();
+
+    vi.mocked(documentSharingGetAction).mockReturnValueOnce(answer.promise);
+    answerPublication(null);
+    renderDialog();
+    fireEvent.click(getShareButton());
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Loading sharing settings…",
+    );
+    expect(dialog.querySelector("[data-slot='spinner'], .animate-spin")).toBe(
+      null,
+    );
+    // The skeleton is drawing only: a screen reader hears the status.
+    expect(getSkeleton(dialog)).toHaveAttribute("aria-hidden", "true");
+    // First opening: the common case, the link off, Publish to web off, no
+    // members yet.
+    expect(getSkeletonSections(dialog)).toEqual([
+      "link",
+      "publication",
+      "members",
+    ]);
+    expect(getSkeletonRows(dialog)).toEqual([
+      "link-switch",
+      "publication-switch",
+      "members-heading",
+      "members-empty",
+    ]);
+
+    answer.resolve({ status: "success", data: { link: null, members: [] } });
+
+    await within(dialog).findByRole("heading", { name: "People with access" });
+
+    expect(getSkeleton(dialog)).toBeNull();
+    expect(within(dialog).queryByRole("status")).toBeNull();
+    expect(getLoadedSections(dialog)).toEqual([
+      "link",
+      "publication",
+      "members",
+    ]);
+  });
+
+  it("on the next opening draws the rows the last load had: the link on, the published page, every member", async () => {
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+    renderDialog();
+
+    const dialog = await openDialog();
+    const loaded = getLoadedSections(dialog);
+
+    await closeDialog(dialog);
+
+    const answer = createDeferred<DocumentSharingActionResult>();
+
+    vi.mocked(documentSharingGetAction).mockReturnValueOnce(answer.promise);
+    fireEvent.click(getShareButton());
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    expect(getSkeletonSections(reopened)).toEqual(loaded);
+    expect(getSkeletonRows(reopened)).toEqual([
+      "link-switch",
+      "link-role",
+      "link-field",
+      "link-reset",
+      "publication-switch",
+      "publication-field",
+      "publication-time",
+      "publication-update",
+      "members-heading",
+      "member",
+      "member",
+    ]);
+
+    answer.resolve({ status: "success", data: SHARED });
+
+    await within(reopened).findByRole("heading", {
+      name: "People with access",
+    });
+
+    expect(getSkeleton(reopened)).toBeNull();
+  });
+
+  it("draws no Publish to web section when the last load learnt that publishing is off", async () => {
+    renderDialog();
+
+    const dialog = await openDialog();
+
+    expect(getLoadedSections(dialog)).toEqual(["link", "members"]);
+
+    await closeDialog(dialog);
+    vi.mocked(documentSharingGetAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    fireEvent.click(getShareButton());
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    expect(getSkeletonSections(reopened)).toEqual(["link", "members"]);
+  });
+
+  it("a failed load keeps the skeleton's room: the skeleton stays, hidden, under the error", async () => {
+    vi.mocked(documentSharingGetAction).mockResolvedValueOnce({
+      status: "error",
+      message: FORBIDDEN,
+    });
+    renderDialog();
+    fireEvent.click(getShareButton());
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    await within(dialog).findByText(
+      `Couldn't load sharing settings. ${FORBIDDEN}`,
+    );
+
+    expect(getSkeleton(dialog)).toHaveClass("invisible");
+    expect(getSkeletonSections(dialog)).toEqual([
+      "link",
+      "publication",
+      "members",
+    ]);
+    expect(within(dialog).queryByRole("status")).toBeNull();
+    expect(
+      within(dialog).getByRole("button", { name: "Try again" }),
+    ).toBeVisible();
+  });
+});

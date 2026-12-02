@@ -1,6 +1,7 @@
 "use client";
 import { type DocumentPublicationDto } from "@shared/index";
 import { type FC, useId, useRef, useState } from "react";
+import { SHARE_DIALOG_TEXT } from "../../constants/constants";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -143,6 +144,7 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
 
   return (
     <section
+      data-share-section="publication"
       className="flex flex-col gap-3 border-t pt-4"
       aria-label="Publish to web"
     >
@@ -156,8 +158,8 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
             className="text-[12.5px] text-muted-foreground"
           >
             {publication === null
-              ? "Off. Anyone with the link can read a published copy, without signing in."
-              : "Anyone with the link can read the published copy."}
+              ? SHARE_DIALOG_TEXT.publicationOff
+              : SHARE_DIALOG_TEXT.publicationOn}
           </p>
         </div>
         <Switch
@@ -208,7 +210,7 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
           {!publication.isCurrent && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[12.5px] text-foreground-600">
-                The document has changed since it was published
+                {SHARE_DIALOG_TEXT.publicationOutdated}
               </p>
               <Button
                 type="button"
