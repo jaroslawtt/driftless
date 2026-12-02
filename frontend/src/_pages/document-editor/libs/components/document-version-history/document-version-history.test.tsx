@@ -1943,15 +1943,22 @@ describe("DocumentVersionHistory", () => {
         expect(
           within(panel).queryByText("Looking for the earlier version…"),
         ).toBeNull();
-        expect(
-          (
-            await within(panel).findByRole(
-              "region",
-              { name: "Changes between versions" },
-              { timeout: 5000 },
-            )
-          ).textContent,
-        ).toContain("Current document");
+
+        const changes = await within(panel).findByRole(
+          "region",
+          { name: "Changes between versions" },
+          { timeout: 5000 },
+        );
+
+        // The region shows "Comparing…" until the diff runs, a frame and a
+        // task after the choice; flush() waits for one task only.
+        await waitFor(
+          () => {
+            expect(changes).toHaveTextContent("Current document");
+          },
+          { timeout: 5000 },
+        );
+        expect(documentVersionGetAction).not.toHaveBeenCalled();
       });
 
       it("drops everything when the lookup answers 404", async () => {

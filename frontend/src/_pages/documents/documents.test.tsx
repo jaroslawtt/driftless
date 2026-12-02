@@ -1761,6 +1761,22 @@ describe("действия архива и корзины", () => {
     return options;
   };
 
+  // Presses the toast's Undo once the screen is free. The toast appears
+  // inside the request, before its refresh transition commits; Undo pressed
+  // until then is refused on purpose (preventDefault, the toast stays), so
+  // the test waits, as a user would, for the "…" of a row still on screen
+  // to stop being aria-disabled: that commit is the one that frees Undo.
+  const pressUndo = async (title: string): Promise<void> => {
+    await waitFor(() => {
+      expect(getRowMenuButton(title)).not.toHaveAttribute("aria-disabled");
+    });
+
+    const click = { preventDefault: vi.fn() };
+
+    getUndoToastOptions().action.onClick(click);
+    expect(click.preventDefault).not.toHaveBeenCalled();
+  };
+
   // Ответ action, который ещё не пришёл.
   const deferResult = (): {
     promise: Promise<DocumentLifecycleActionResult>;
@@ -2072,7 +2088,7 @@ describe("действия архива и корзины", () => {
     expect(options.action.label).toBe("Undo");
     expect(router.refresh).toHaveBeenCalledOnce();
 
-    options.action.onClick();
+    await pressUndo("Document 3");
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledExactlyOnceWith(
@@ -2098,7 +2114,7 @@ describe("действия архива и корзины", () => {
     await waitFor(() => {
       expect(toast).toHaveBeenCalledOnce();
     });
-    getUndoToastOptions().action.onClick();
+    await pressUndo("Document 1");
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledExactlyOnceWith("Document not found");
@@ -2398,14 +2414,7 @@ describe("действия архива и корзины", () => {
       "/?tab=archived&view=table",
     );
     expect(toast.mock.calls[0]?.[0]).toBe("3 documents moved to Trash");
-    // Undo ждёт, пока экран свободен: запрос и его refresh кончились.
-    await waitFor(() => {
-      expect(getRowMenuButton("Archived document 4")).not.toHaveAttribute(
-        "aria-disabled",
-      );
-    });
-
-    getUndoToastOptions().action.onClick();
+    await pressUndo("Archived document 4");
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledExactlyOnceWith(
