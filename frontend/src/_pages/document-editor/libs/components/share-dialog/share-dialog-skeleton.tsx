@@ -1,6 +1,6 @@
 "use client";
 import { type DocumentPublicationDto } from "@shared/index";
-import { type FC, type ReactNode } from "react";
+import { type FC } from "react";
 import { SHARE_DIALOG_TEXT } from "../../constants/constants";
 import { Skeleton } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
@@ -14,8 +14,9 @@ type ShareDialogShape = {
   publication: "current" | "none" | "off" | "outdated";
   members: {
     canRemove: boolean;
-    // The "Via <space>" line under the row, if the member has one.
-    note: null | string;
+    // The "Via <space>" line under the row, if the member has one: the
+    // length of each of its words, never the words (see Words).
+    noteWords: null | number[];
   }[];
 };
 
@@ -26,6 +27,23 @@ const DEFAULT_SHARE_DIALOG_SHAPE: ShareDialogShape = {
   publication: "off",
   members: [],
 };
+
+const getWordLengths = (text: string): number[] => {
+  return text
+    .split(/\s+/)
+    .filter((word) => word !== "")
+    .map((word) => word.length);
+};
+
+// The descriptions under the two switches and the "changed since published"
+// line, as word lengths: the skeleton draws them with filler.
+const DESCRIPTION_WORDS = {
+  linkOff: getWordLengths(SHARE_DIALOG_TEXT.linkOff),
+  linkOn: getWordLengths(SHARE_DIALOG_TEXT.linkOn),
+  publicationOff: getWordLengths(SHARE_DIALOG_TEXT.publicationOff),
+  publicationOn: getWordLengths(SHARE_DIALOG_TEXT.publicationOn),
+  publicationOutdated: getWordLengths(SHARE_DIALOG_TEXT.publicationOutdated),
+} as const;
 
 // A list of hundreds of members would only make a skeleton longer than the
 // dialog's own scroll; past this many rows the dialog grows once loaded.
@@ -57,56 +75,76 @@ const getShareDialogShape = (
       .slice(0, MAX_MEMBER_ROWS)
       .map(({ directRole, space }) => ({
         canRemove: directRole !== null,
-        note:
+        noteWords:
           space === null
             ? null
-            : `Via ${space.name}${
-                directRole === null
-                  ? SHARE_DIALOG_TEXT.spaceOnly
-                  : SHARE_DIALOG_TEXT.spaceAndDirect
-              }`,
+            : getWordLengths(
+                `Via ${space.name}${
+                  directRole === null
+                    ? SHARE_DIALOG_TEXT.spaceOnly
+                    : SHARE_DIALOG_TEXT.spaceAndDirect
+                }`,
+              ),
       })),
   };
 };
 
 const PULSE_CLASS = "motion-reduce:animate-none";
 
-// A bar one line of the surrounding text high.
+// Neutral filler for the skeleton's text placeholders: the skeleton holds
+// no real words, neither data from the last load nor the dialog's texts (a
+// forced-colors mode would show them, find in page would match them). The
+// filler has the words' lengths, so a line wraps about where the loaded one
+// does; forced-color-adjust-none keeps it transparent there too.
+const getFiller = (wordLengths: readonly number[]): string => {
+  return wordLengths.map((length) => "x".repeat(length)).join(" ");
+};
+
+const FILLER_CLASS = "text-transparent select-none forced-color-adjust-none";
+
+// A bar one line of the surrounding text high. Inline elements only: a Line
+// may stand in a paragraph-like row.
 const Line: FC<{ className: string }> = ({ className }) => {
   return (
     <span className="flex h-[1lh] items-center">
-      <Skeleton
-        className={cn("h-[0.8em] rounded-sm", PULSE_CLASS, className)}
+      <span
+        className={cn(
+          "block h-[0.8em] animate-pulse rounded-sm bg-muted",
+          PULSE_CLASS,
+          className,
+        )}
       />
     </span>
   );
 };
 
-// Words laid out unseen on a placeholder background: the line wraps where
-// the loaded one does.
-const Words: FC<{ children: ReactNode }> = ({ children }) => {
+// Filler words on a placeholder background, one bar per line.
+const Words: FC<{ wordLengths: readonly number[] }> = ({ wordLengths }) => {
   return (
     <span
       className={cn(
-        "animate-pulse rounded-sm bg-muted box-decoration-clone text-transparent select-none",
+        "animate-pulse rounded-sm bg-muted box-decoration-clone",
+        FILLER_CLASS,
         PULSE_CLASS,
       )}
     >
-      {children}
+      {getFiller(wordLengths)}
     </span>
   );
 };
 
-// A placeholder as wide as the button with this label.
-const ButtonBone: FC<{ label: string }> = ({ label }) => {
+// A placeholder about as wide as a button whose label has this many
+// characters.
+const ButtonBone: FC<{ characters: number }> = ({ characters }) => {
   return (
     <Skeleton
       className={cn(
-        "inline-flex h-[30px] shrink-0 items-center rounded-lg px-2.5 text-[12.5px] whitespace-nowrap text-transparent select-none",
+        "inline-flex h-[30px] shrink-0 items-center rounded-lg px-2.5 text-[12.5px] whitespace-nowrap",
+        FILLER_CLASS,
         PULSE_CLASS,
       )}
     >
-      {label}
+      {getFiller([characters])}
     </Skeleton>
   );
 };
@@ -126,8 +164,8 @@ const RoleBone: FC = () => {
 const SwitchRow: FC<{
   row: string;
   labelWidth: string;
-  description: string;
-}> = ({ row, labelWidth, description }) => {
+  descriptionWords: readonly number[];
+}> = ({ row, labelWidth, descriptionWords }) => {
   return (
     <div
       data-skeleton-row={row}
@@ -140,7 +178,7 @@ const SwitchRow: FC<{
           <Line className={labelWidth} />
         </span>
         <p className="text-[12.5px]">
-          <Words>{description}</Words>
+          <Words wordLengths={descriptionWords} />
         </p>
       </div>
       <Bone className="h-[18.4px] w-[32px] shrink-0 rounded-full" />
@@ -160,7 +198,7 @@ const FieldRow: FC<{ row: string; labelWidth: string }> = ({
       </span>
       <div className="flex min-w-0 items-center gap-2">
         <Bone className="h-[30px] min-w-0 flex-1 rounded-lg" />
-        <ButtonBone label="Copy link" />
+        <ButtonBone characters={"Copy link".length} />
       </div>
     </div>
   );
@@ -197,8 +235,8 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
         <SwitchRow
           row="link-switch"
           labelWidth="w-36"
-          description={
-            isLinkOn ? SHARE_DIALOG_TEXT.linkOn : SHARE_DIALOG_TEXT.linkOff
+          descriptionWords={
+            isLinkOn ? DESCRIPTION_WORDS.linkOn : DESCRIPTION_WORDS.linkOff
           }
         />
         {isLinkOn && (
@@ -214,7 +252,7 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
             </div>
             <FieldRow row="link-field" labelWidth="w-16" />
             <div data-skeleton-row="link-reset" className="flex justify-end">
-              <ButtonBone label="Reset link" />
+              <ButtonBone characters={"Reset link".length} />
             </div>
           </>
         )}
@@ -228,18 +266,21 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
           <SwitchRow
             row="publication-switch"
             labelWidth="w-24"
-            description={
+            descriptionWords={
               publication === "off"
-                ? SHARE_DIALOG_TEXT.publicationOff
-                : SHARE_DIALOG_TEXT.publicationOn
+                ? DESCRIPTION_WORDS.publicationOff
+                : DESCRIPTION_WORDS.publicationOn
             }
           />
           {publication !== "off" && (
             <>
               <FieldRow row="publication-field" labelWidth="w-16" />
-              <p data-skeleton-row="publication-time" className="text-[12.5px]">
+              <div
+                data-skeleton-row="publication-time"
+                className="text-[12.5px]"
+              >
                 <Line className="w-60" />
-              </p>
+              </div>
             </>
           )}
           {publication === "outdated" && (
@@ -248,9 +289,9 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
               className="flex flex-wrap items-center justify-between gap-2"
             >
               <p className="text-[12.5px]">
-                <Words>{SHARE_DIALOG_TEXT.publicationOutdated}</Words>
+                <Words wordLengths={DESCRIPTION_WORDS.publicationOutdated} />
               </p>
-              <ButtonBone label="Update published version" />
+              <ButtonBone characters={"Update published version".length} />
             </div>
           )}
         </div>
@@ -264,9 +305,9 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
           <Line className="w-28" />
         </div>
         {members.length === 0 ? (
-          <p data-skeleton-row="members-empty" className="text-[12.5px]">
+          <div data-skeleton-row="members-empty" className="text-[12.5px]">
             <Line className="w-32" />
-          </p>
+          </div>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {members.map((member, index) => (
@@ -282,12 +323,14 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
                   />
                   <div className="flex shrink-0 items-center gap-1.5">
                     <RoleBone />
-                    {member.canRemove && <ButtonBone label="Remove" />}
+                    {member.canRemove && (
+                      <ButtonBone characters={"Remove".length} />
+                    )}
                   </div>
                 </div>
-                {member.note !== null && (
+                {member.noteWords !== null && (
                   <p className="text-[12px] wrap-break-word">
-                    <Words>{member.note}</Words>
+                    <Words wordLengths={member.noteWords} />
                   </p>
                 )}
               </li>

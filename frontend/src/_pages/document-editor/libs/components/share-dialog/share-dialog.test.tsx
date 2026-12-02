@@ -1390,3 +1390,81 @@ describe("ShareDialog: loading", () => {
     ).toBeVisible();
   });
 });
+
+describe("ShareDialog: loading skeleton holds no words", () => {
+  it("after a load with a space member and a published copy, the next skeleton has only filler", async () => {
+    vi.mocked(documentSharingGetAction).mockResolvedValue({
+      status: "success",
+      data: {
+        link: { token: TOKEN, role: "viewer" },
+        members: [
+          {
+            ...ADA,
+            space: {
+              id: "bbbbbbbb-1111-4111-8111-111111111111",
+              name: "Plans",
+            },
+          },
+        ],
+      },
+    });
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+    renderDialog();
+
+    const dialog = await openDialog();
+
+    await closeDialog(dialog);
+    vi.mocked(documentSharingGetAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    fireEvent.click(getShareButton());
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+    const text = getSkeleton(reopened)?.textContent ?? "";
+
+    expect(getSkeletonRows(reopened)).toContain("publication-update");
+    expect(text).not.toContain("Plans");
+    expect(text).not.toContain("ada@example.com");
+    expect(text).not.toMatch(/Anyone|published|space|Copy|Reset|Remove/);
+    // Filler only: x's and spaces.
+    expect(text).toMatch(/^[x ]*$/);
+  });
+
+  // React warns about a <div> inside a <p> once per test run, and an earlier
+  // test may have drawn the skeleton already: the nesting is checked in the
+  // DOM as well as on the console.
+  it("renders without a console error and with no block element inside a paragraph", async () => {
+    vi.mocked(documentSharingGetAction).mockResolvedValue({
+      status: "success",
+      data: { link: null, members: [] },
+    });
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+    renderDialog();
+
+    const dialog = await openDialog();
+
+    await closeDialog(dialog);
+
+    const consoleError = vi.spyOn(console, "error");
+
+    vi.mocked(documentSharingGetAction).mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    fireEvent.click(getShareButton());
+
+    const reopened = await screen.findByRole("dialog", {
+      name: "Share document",
+    });
+
+    expect(getSkeletonRows(reopened)).toEqual(
+      expect.arrayContaining(["publication-time", "members-empty"]),
+    );
+    expect(
+      getSkeleton(reopened)?.querySelector("p div, p p, p ul, p li, p section"),
+    ).toBeNull();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
