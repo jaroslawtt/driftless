@@ -89,7 +89,7 @@ const SettingsPage: FC<Properties> = async ({ searchParams }) => {
       >
         <SettingsNav />
       </AppSidebar>
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
         <div className="flex w-full max-w-[904px] flex-col gap-7">
           <header className="flex max-w-[680px] flex-col gap-1">
             <h1 className="text-[22px] font-semibold tracking-[-0.01em]">

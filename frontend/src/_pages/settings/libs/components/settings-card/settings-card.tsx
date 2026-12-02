@@ -43,7 +43,7 @@ const SettingsCard: FC<Properties> = ({
       aria-labelledby={headingId}
       tabIndex={-1}
       className={cn(
-        "@container scroll-mt-7 rounded-[12px] border bg-card text-card-foreground outline-none",
+        "@container relative scroll-mt-7 rounded-[12px] border bg-card text-card-foreground outline-none",
         // The first row draws no top line under a header that is not shown.
         isDanger
           ? "border-destructive/30 [&>h2+*]:border-t-0"

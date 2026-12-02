@@ -31,4 +31,18 @@ describe("SettingsCard", () => {
     );
     expect(screen.queryByText("Danger zone")).not.toBeInTheDocument();
   });
+
+  it("danger: holds its hidden h2, so the heading can't stretch the page", () => {
+    // An sr-only h2 is absolutely positioned; without a positioned card it
+    // escaped the scrolling pane and made the whole window scroll.
+    render(
+      <SettingsCard id="card" title="Delete account" tone="danger">
+        <div>row</div>
+      </SettingsCard>,
+    );
+
+    expect(screen.getByRole("region", { name: "Delete account" })).toHaveClass(
+      "relative",
+    );
+  });
 });
