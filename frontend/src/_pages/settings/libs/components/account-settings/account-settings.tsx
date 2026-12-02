@@ -46,7 +46,7 @@ type Properties = {
 // ticket 07), Sign-in (Email, Password or "Set a password" for an account
 // with none, and Google: ADR-0026, only with Google on), Sessions, Published
 // pages (ADR-0029, only with web publishing on), Appearance, Data (Export
-// all documents) and Danger zone (Delete account). A
+// all documents) and Delete account (a red-framed card with no header). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
@@ -81,7 +81,7 @@ const AccountSettings: FC<Properties> = ({
         : []),
       { id: SettingsCardId.APPEARANCE, label: "Appearance" },
       { id: SettingsCardId.DATA, label: "Data" },
-      { id: SettingsCardId.DANGER_ZONE, label: "Danger zone" },
+      { id: SettingsCardId.DANGER_ZONE, label: "Delete account" },
     ],
     [isPublishingOn],
   );
@@ -179,8 +179,7 @@ const AccountSettings: FC<Properties> = ({
         </SettingsCard>
         <SettingsCard
           id={SettingsCardId.DANGER_ZONE}
-          title="Danger zone"
-          description="What you do here can't be undone."
+          title="Account deletion"
           tone="danger"
         >
           <DeleteAccountSection

@@ -132,7 +132,7 @@ type Properties = {
   userId: string;
 };
 
-// The "Delete account" row of the Danger zone card of /settings (ADR-0024,
+// The "Delete account" row of the red-framed Delete account card of /settings (ADR-0024,
 // decisions 11 and 12). The dialog first names what goes: the server's summary (documents in
 // any state and how many are shared, the people who lose access, spaces)
 // and this browser's count of documents with unsent changes. The deletion
