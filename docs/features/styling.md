@@ -58,9 +58,9 @@ OS's `change` in System and the `storage` event of other tabs. The switch is
 the card's heading, three preview tiles Light / Dark / System, each a label
 around a miniature page and its `RadioGroupItem`, arrow keys from Radix; the
 miniatures use `--theme-preview-light-*` / `--theme-preview-dark-*`, set in
-`:root` only so the Light tile stays light in the dark theme) and the user menu's "Theme"
-submenu (above "Make available offline"); before hydration no option is
-checked. `next-themes` is not a dependency. `.dark` in `globals.css` holds the
+`:root` only so the Light tile stays light in the dark theme), the only place
+to choose it (the user menu's "Theme" submenu was removed); before hydration no
+option is checked. `next-themes` is not a dependency. `.dark` in `globals.css` holds the
 dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and
 `row-selected` on a ground of oklch(0.2) (the document palettes have dark values
 under `.dark` with the same keys, ticket dark-theme/03: muted fills under

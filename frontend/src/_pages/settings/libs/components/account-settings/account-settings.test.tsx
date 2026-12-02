@@ -722,3 +722,48 @@ describe("Email", () => {
     }
   });
 });
+
+// The Offline card ("Make available offline", moved from the user menu)
+// sits between Appearance and Data, on the page and in its table of contents.
+describe("Table of contents", () => {
+  it("lists the cards in page order, Offline between Appearance and Data", () => {
+    renderSettings();
+
+    const navigation = screen.getByRole("navigation", { name: "On this page" });
+
+    expect(
+      within(navigation)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual([
+      "Profile",
+      "Sign-in",
+      "Sessions",
+      "Appearance",
+      "Offline",
+      "Data",
+      "Delete account",
+    ]);
+    expect(
+      within(navigation).getByRole("link", { name: "Offline" }),
+    ).toHaveAttribute("href", "#settings-offline");
+
+    const cardIds = screen
+      .getAllByRole("region")
+      .map((region) => region.id)
+      .filter((id) => id.startsWith("settings-"));
+
+    expect(cardIds.slice(cardIds.indexOf("settings-appearance"))).toEqual([
+      "settings-appearance",
+      "settings-offline",
+      "settings-data",
+      "settings-danger-zone",
+    ]);
+    expect(
+      within(screen.getByRole("region", { name: "Offline" })).getByRole(
+        "switch",
+        { name: "Make available offline" },
+      ),
+    ).toBeInTheDocument();
+  });
+});

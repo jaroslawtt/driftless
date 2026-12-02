@@ -6,6 +6,7 @@ const SettingsCardId = {
   SESSIONS: "settings-sessions",
   PUBLISHED_PAGES: "settings-published-pages",
   APPEARANCE: "settings-appearance",
+  OFFLINE: "settings-offline",
   DATA: "settings-data",
   DANGER_ZONE: "settings-danger-zone",
 } as const;

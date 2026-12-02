@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 // IDBKeyRange и прочие глобали IndexedDB; база — новая IDBFactory на тест.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -16,7 +16,6 @@ import {
 } from "~/libs/packages/local-copies/local-copies";
 import {
   listOfflineSnapshots,
-  readOfflineAvailable,
   saveOfflineSnapshot,
 } from "~/libs/packages/offline-snapshots/offline-snapshots";
 
@@ -595,9 +594,10 @@ describe("UserMenu: Sign out и локальные копии", () => {
   });
 });
 
-// Offline snapshots (ADR-0023, decision 3; ticket offline-first/03): the
-// switch in the menu and what Sign out erases beside the local copies.
-describe("UserMenu: Make available offline", () => {
+// Offline snapshots (ADR-0023, decision 3; ticket offline-first/03): what
+// Sign out erases beside the local copies. The "Make available offline"
+// switch itself is on /settings now (OfflineSection's tests).
+describe("UserMenu: offline snapshots", () => {
   const snapshot = (userId: string, documentId: string) => ({
     userId,
     documentId,
@@ -618,28 +618,6 @@ describe("UserMenu: Make available offline", () => {
   });
   const read = (userId: string) =>
     listOfflineSnapshots(userId, { cookieHeader: "" });
-
-  it("is checked by default; unchecking it erases this user's snapshots only", async () => {
-    await saveOfflineSnapshot(snapshot(USER.id, "d1"));
-    await saveOfflineSnapshot(snapshot(OTHER_USER_ID, "d2"));
-    await renderMenu();
-
-    const item = screen.getByRole("menuitemcheckbox", {
-      name: "Make available offline",
-    });
-
-    expect(item).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(item);
-
-    await vi.waitFor(async () => {
-      expect(await readOfflineAvailable(USER.id)).toBe(false);
-    });
-    expect(await read(USER.id)).toEqual([]);
-    expect(await read(OTHER_USER_ID)).toHaveLength(1);
-    expect(
-      screen.getByRole("menuitemcheckbox", { name: "Make available offline" }),
-    ).toHaveAttribute("aria-checked", "false");
-  });
 
   it("Sign out erases the snapshots of the session's user, not another's", async () => {
     await saveOfflineSnapshot(snapshot(USER.id, "d1"));
@@ -668,34 +646,25 @@ describe("UserMenu: Settings", () => {
   });
 });
 
-// Theme (ADR-0028; ticket dark-theme/05): the submenu writes the same key as
-// /settings and changes the class at once.
-describe("UserMenu: Theme", () => {
-  it("has a Theme submenu whose choice writes the key and the class", async () => {
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }));
-    localStorage.clear();
+// Theme (ADR-0028) and "Make available offline" (ADR-0023, decision 3) are
+// on /settings (the Appearance and Offline cards), not in the menu.
+describe("UserMenu: no Theme or offline items", () => {
+  it("shows neither Theme nor Make available offline", async () => {
     await renderMenu();
 
-    const trigger = screen.getByRole("menuitem", { name: "Theme" });
-
-    act(() => {
-      trigger.focus();
-    });
-    fireEvent.keyDown(trigger, { key: "ArrowRight" });
+    const menu = screen.getByRole("menu");
 
     expect(
-      await screen.findByRole("menuitemradio", { name: "System" }),
-    ).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
-
-    expect(localStorage.getItem("driftless-theme")).toBe("dark");
-    expect(document.documentElement).toHaveClass("dark");
-    localStorage.clear();
-    document.documentElement.classList.remove("dark");
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Settings", "Sign out"]);
+    expect(within(menu).queryAllByRole("menuitemcheckbox")).toEqual([]);
+    expect(within(menu).queryAllByRole("menuitemradio")).toEqual([]);
+    expect(within(menu).queryByText("Theme")).not.toBeInTheDocument();
+    expect(
+      within(menu).queryByText("Make available offline"),
+    ).not.toBeInTheDocument();
   });
 });
 
