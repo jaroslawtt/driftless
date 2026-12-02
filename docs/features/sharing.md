@@ -66,7 +66,23 @@ and "Remove" (no confirmation; "Only you have access" when there are
 none). The dialog's grid column is `minmax(0,1fr)` and it hides horizontal
 overflow, so a long email truncates (whole address in `title`) instead of
 pushing the controls out; the role list and the `AlertDialog`s share its
-`z-50` and sit above it by portal order in `body`. One change at a time: while a request is in flight every control
+`z-50` and sit above it by portal order in `body`. While the sharing
+state loads, the dialog draws a skeleton of the loaded one
+(`ShareDialogSkeleton`: the same sections, rows and heights, with
+placeholders where the answer goes; `aria-hidden`, next to a `role="status"`
+line "Loading sharing settings…" for a screen reader; no spinner; the pulse
+stops under `prefers-reduced-motion`), so the dialog opens at the size it
+keeps. The first opening draws the common case (the link off, Publish to web
+off, no members); later ones draw the shape of the last load, which
+`ShareDialogRoot` keeps (up to 12 member rows; a longer list grows the dialog
+once loaded). The skeleton holds no real words: the shape keeps only the
+word lengths of the lines that may wrap (the descriptions in
+`SHARE_DIALOG_TEXT`, a member's "Via <space>" line), and the skeleton draws
+transparent "xxxx" filler of those lengths (`forced-color-adjust-none`), so
+a line wraps about where the loaded one does while forced colors and find in
+page show nothing from the last load. A failed load
+shows its error and "Try again" over the same skeleton, hidden, so the dialog
+does not shrink. One change at a time: while a request is in flight every control
 that changes the sharing, and "Copy link" (the link may be about to stop
 working), is `aria-disabled` and ignored, the notice line says "Saving…"
 (no other notice replaces it until the request is back), and the dialog
