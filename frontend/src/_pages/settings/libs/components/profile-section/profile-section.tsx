@@ -33,6 +33,8 @@ type FormValues = z.infer<typeof formSchema>;
 
 const SAVED_MESSAGE = "Name saved.";
 
+const FULL_NAME_INPUT_ID = "profile-full-name";
+
 const getRefusalMessage = (reason: AccountFailure): string => {
   switch (reason) {
     case "rate-limited": {
@@ -107,6 +109,12 @@ const ProfileSection: FC<Properties> = ({
     resolver: zodResolver(formSchema),
   });
 
+  // By the element, not `setFocus`: `reset` empties react-hook-form's field
+  // list until the next render.
+  const focusField = (): void => {
+    document.getElementById(FULL_NAME_INPUT_ID)?.focus();
+  };
+
   const save = async (values: FormValues): Promise<void> => {
     if (isPendingRef.current) {
       return;
@@ -122,6 +130,9 @@ const ProfileSection: FC<Properties> = ({
 
       if (result.status === "success") {
         reset({ fullName: result.data.user.fullName });
+        // The bar goes with the button that had focus: focus goes back to
+        // the field rather than to the page's body.
+        focusField();
         setNotice(SAVED_MESSAGE);
         onChanged(result.data.user);
 
@@ -143,6 +154,7 @@ const ProfileSection: FC<Properties> = ({
     }
 
     reset();
+    focusField();
     setRefusal(null);
     setNotice("");
   };
@@ -168,7 +180,7 @@ const ProfileSection: FC<Properties> = ({
         }}
       >
         <SettingsRow
-          label={<label htmlFor="profile-full-name">Full name</label>}
+          label={<label htmlFor={FULL_NAME_INPUT_ID}>Full name</label>}
           hint="2 to 100 characters."
           control={
             <Field
@@ -177,7 +189,7 @@ const ProfileSection: FC<Properties> = ({
             >
               <Input
                 {...register("fullName")}
-                id="profile-full-name"
+                id={FULL_NAME_INPUT_ID}
                 autoComplete="name"
                 readOnly={isPending}
                 aria-invalid={Boolean(errors.fullName)}

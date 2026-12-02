@@ -164,9 +164,11 @@ hint on the left, the control on the right, a 1 px line above; below the
 card's `@md` width the control goes under the label) and an optional
 `SettingsCardFooter` (`settings-card-footer/`, muted ground). The cards, with
 their anchors in `SettingsCardId` (`libs/constants/`): **Profile** (Photo,
-Full name, the unsaved-changes bar), **Sign-in** (Email, Password or the
-no-password "Set a password", Google with Google on; each a region named by
-its h3, so "Go to Password" still reaches `#password-section`; Email and
+Full name, the unsaved-changes bar; after Save or Discard focus goes back to
+the field), **Sign-in** (Email, Password or the no-password "Set a password",
+Google with Google on; each a region named by its h3; "Go to Password", a
+page opened at `#password-section` or a hash changed to it opens the
+no-password row and focuses "Email me a link"; Email and
 Password open their forms in the row with "Change" / "Cancel", Google's
 Disconnect with "Disconnect" / "Cancel"), **Sessions** (a row per session with
 a laptop or a phone icon by `getSessionDeviceKind`, `libs/helpers/`: iPhone,
@@ -181,7 +183,9 @@ viewport a sticky table of contents (`SettingsToc`, `settings-toc/`,
 focuses it (the card has `tabIndex=-1`) and puts its anchor in the address;
 the entry of the card in view has `aria-current="location"`, chosen by an
 IntersectionObserver over the top 35% of the viewport (the first card crossing
-it), and the last card when its scroll container is at the bottom. Every
+it), and the last card when the cards' own scroll container (the page's
+`<main>`) is at the bottom; another container scrolling (the notifications
+panel, a dialog) changes nothing. Every
 action, check, dialog, status and alert line of the sections is unchanged.
 Tests: `settings-toc.test.tsx`, `profile-section.test.tsx` (the bar),
 `sessions-section.test.tsx` (icon, badge, footer),

@@ -78,10 +78,12 @@ describe("ProfileSection: the bar of unsaved changes", () => {
     renderProfile();
 
     fireEvent.input(field(), { target: { value: "Grace Hopper" } });
+    screen.getByRole("button", { name: "Discard" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
 
     expect(field()).toHaveValue("Ada Lovelace");
     expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(field());
     expect(accountProfileUpdateAction).not.toHaveBeenCalled();
   });
 
@@ -94,6 +96,7 @@ describe("ProfileSection: the bar of unsaved changes", () => {
 
     fireEvent.input(field(), { target: { value: " Grace Hopper " } });
     await act(async () => {
+      screen.getByRole("button", { name: "Save" }).focus();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     });
 
@@ -106,6 +109,7 @@ describe("ProfileSection: the bar of unsaved changes", () => {
     );
     expect(field()).toHaveValue("Grace Hopper");
     expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(field());
     expect(onChanged).toHaveBeenCalledWith({
       ...USER,
       fullName: "Grace Hopper",

@@ -1,6 +1,6 @@
 "use client";
 import { AccountMessage } from "@shared/index";
-import { type FC, useId, useRef, useState } from "react";
+import { type FC, useEffect, useId, useRef, useState } from "react";
 import { PASSWORD_SECTION_ID } from "../../constants/constants";
 import { SettingsRow } from "../settings-row/settings-row";
 import { Button, Spinner } from "~/libs/components/ui/ui";
@@ -59,7 +59,53 @@ const PasswordSetupSection: FC<Properties> = ({ onAlreadySet }) => {
   const panelId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const sendRef = useRef<HTMLButtonElement>(null);
   const isPendingRef = useRef(false);
+
+  // "Go to Password" in the Email, Google and Delete account rows, and any
+  // arrival at #password-section (a page opened there, a hash changed to it),
+  // open the row and put focus on "Email me a link". A click on such a link
+  // counts too: when the hash is already #password-section it changes
+  // nothing and no hashchange comes.
+  useEffect(() => {
+    const anchor = `#${PASSWORD_SECTION_ID}`;
+    const reveal = (): void => {
+      setIsOpen(true);
+      setFocusRequest((count) => count + 1);
+    };
+    const onHashChange = (): void => {
+      if (window.location.hash === anchor) {
+        reveal();
+      }
+    };
+    const onClick = (event: MouseEvent): void => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(`a[href="${anchor}"]`) !== null
+      ) {
+        reveal();
+      }
+    };
+    // After the first paint, so the server's HTML and the first client
+    // render stay the same.
+    const frame = requestAnimationFrame(onHashChange);
+
+    window.addEventListener("hashchange", onHashChange);
+    document.addEventListener("click", onClick);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", onHashChange);
+      document.removeEventListener("click", onClick);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (focusRequest > 0) {
+      sendRef.current?.focus();
+    }
+  }, [focusRequest]);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
@@ -149,6 +195,7 @@ const PasswordSetupSection: FC<Properties> = ({ onAlreadySet }) => {
             {notice}
           </p>
           <Button
+            ref={sendRef}
             type="button"
             aria-disabled={isPending}
             aria-busy={isPending}

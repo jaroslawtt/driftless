@@ -161,4 +161,30 @@ describe("SettingsToc", () => {
     expect(link("Danger zone")).toHaveAttribute("aria-current", "location");
     expect(link("Sessions")).not.toHaveAttribute("aria-current");
   });
+
+  it("marks the last card when the cards' container reaches its bottom, not when another container does", () => {
+    renderPage();
+
+    const scrolledToBottom = (element: HTMLElement): void => {
+      Object.defineProperty(element, "scrollHeight", { value: 2000 });
+      Object.defineProperty(element, "clientHeight", { value: 800 });
+      element.scrollTop = 1200;
+    };
+    const panel = document.createElement("div");
+
+    document.body.append(panel);
+    scrolledToBottom(panel);
+    fireEvent.scroll(panel);
+
+    expect(link("Profile")).toHaveAttribute("aria-current", "location");
+    expect(link("Danger zone")).not.toHaveAttribute("aria-current");
+
+    const main = document.querySelector("main") as HTMLElement;
+
+    scrolledToBottom(main);
+    fireEvent.scroll(main);
+
+    expect(link("Danger zone")).toHaveAttribute("aria-current", "location");
+    panel.remove();
+  });
 });

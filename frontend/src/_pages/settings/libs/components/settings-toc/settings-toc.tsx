@@ -25,11 +25,8 @@ const isReducedMotion = (): boolean => {
   );
 };
 
-const isScrolledToBottom = (target: EventTarget | null): boolean => {
-  const element = target instanceof Document ? target.scrollingElement : target;
-
+const isScrolledToBottom = (element: Element): boolean => {
   return (
-    element instanceof Element &&
     element.scrollHeight > element.clientHeight &&
     element.scrollTop + element.clientHeight >=
       element.scrollHeight - BOTTOM_SLACK
@@ -84,8 +81,24 @@ const SettingsToc: FC<Properties> = ({ entries }) => {
       },
       { rootMargin: BAND_MARGIN },
     );
+    // The cards' own scroll container: the page's <main>, or the document
+    // when the cards are not in one.
+    const container =
+      document.getElementById(ids[0] ?? "")?.closest("main") ??
+      document.scrollingElement;
     const onScroll = (event: Event): void => {
-      const isAtBottom = isScrolledToBottom(event.target);
+      const target =
+        event.target instanceof Document
+          ? event.target.scrollingElement
+          : event.target;
+
+      // Another container (the notifications panel, a dialog) scrolling to
+      // its end says nothing about the cards.
+      if (container === null || target !== container) {
+        return;
+      }
+
+      const isAtBottom = isScrolledToBottom(container);
 
       if (isAtBottom !== isAtBottomRef.current) {
         isAtBottomRef.current = isAtBottom;
@@ -102,7 +115,8 @@ const SettingsToc: FC<Properties> = ({ entries }) => {
     }
 
     // The cards scroll inside the page's <main>, not the window: a capturing
-    // listener on the document hears the scroll of any container.
+    // listener on the document hears it (and the scroll of any other
+    // container, which `onScroll` ignores).
     document.addEventListener("scroll", onScroll, {
       capture: true,
       passive: true,

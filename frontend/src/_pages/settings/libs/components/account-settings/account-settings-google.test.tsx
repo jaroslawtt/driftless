@@ -101,6 +101,7 @@ const typePassword = (container: HTMLElement, value: string): void => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, "", window.location.pathname);
 });
 
 describe("Google row, an account with a password", () => {
@@ -392,6 +393,63 @@ describe("An account with no password", () => {
     hasPassword: false,
     identity: IDENTITY,
   };
+
+  it.each(["Email", "Delete account", "Google"])(
+    "Go to Password in %s opens the Password row and focuses Email me a link",
+    async (name) => {
+      renderSettings({ google: noPassword });
+
+      expect(
+        within(section("Password")).queryByRole("button", {
+          name: "Email me a link",
+        }),
+      ).toBe(null);
+
+      fireEvent.click(
+        within(section(name)).getByRole("link", { name: "Go to Password" }),
+      );
+
+      const send = await within(section("Password")).findByRole("button", {
+        name: "Email me a link",
+      });
+
+      await waitFor(() => {
+        expect(send).toHaveFocus();
+      });
+    },
+  );
+
+  it("a page opened at #password-section, or a hash changed to it, opens the Password row", async () => {
+    window.history.replaceState(null, "", "#password-section");
+    renderSettings({ google: noPassword });
+
+    expect(
+      await within(section("Password")).findByRole("button", {
+        name: "Email me a link",
+      }),
+    ).toHaveFocus();
+
+    fireEvent.click(
+      within(section("Password")).getByRole("button", { name: "Cancel" }),
+    );
+    expect(
+      within(section("Password")).queryByRole("button", {
+        name: "Email me a link",
+      }),
+    ).toBe(null);
+
+    window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState(null, "", "#password-section");
+    act(() => {
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+
+    expect(
+      await within(section("Password")).findByRole("button", {
+        name: "Email me a link",
+      }),
+    ).toHaveFocus();
+  });
 
   it("Password offers Set a password and Email me a link", async () => {
     vi.mocked(accountPasswordSetupAction).mockResolvedValue({
