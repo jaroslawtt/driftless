@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 // IDBKeyRange and the other IndexedDB globals; a new IDBFactory per test.
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
@@ -82,10 +88,35 @@ describe("OfflineSection", () => {
       "Keep the documents you open in this browser so you can read them without a connection.",
     );
     await waitFor(() => {
-      expect(readOfflineAvailable).toHaveBeenCalledWith(USER_ID);
+      expect(getSwitch()).toBeEnabled();
     });
+    expect(readOfflineAvailable).toHaveBeenCalledWith(USER_ID);
     expect(getSwitch()).toBeChecked();
-    expect(getSwitch()).toBeEnabled();
+  });
+
+  it("is off and disabled until the stored answer is read", async () => {
+    let answer: (isAvailable: boolean) => void = () => undefined;
+
+    vi.mocked(readOfflineAvailable).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<OfflineSection userId={USER_ID} />);
+
+    expect(getSwitch()).toBeDisabled();
+    expect(getSwitch()).not.toBeChecked();
+    fireEvent.click(getSwitch());
+    expect(writeOfflineAvailable).not.toHaveBeenCalled();
+
+    act(() => {
+      answer(false);
+    });
+
+    await waitFor(() => {
+      expect(getSwitch()).toBeEnabled();
+    });
+    expect(getSwitch()).not.toBeChecked();
   });
 
   it("turning it off writes the flag and erases this user's snapshots only", async () => {
@@ -93,7 +124,7 @@ describe("OfflineSection", () => {
     await saveOfflineSnapshot(snapshot(OTHER_USER_ID, "d2"));
     render(<OfflineSection userId={USER_ID} />);
     await waitFor(() => {
-      expect(readOfflineAvailable).toHaveBeenCalledOnce();
+      expect(getSwitch()).toBeEnabled();
     });
 
     fireEvent.click(getSwitch());
@@ -113,8 +144,9 @@ describe("OfflineSection", () => {
     render(<OfflineSection userId={USER_ID} />);
 
     await waitFor(() => {
-      expect(getSwitch()).not.toBeChecked();
+      expect(getSwitch()).toBeEnabled();
     });
+    expect(getSwitch()).not.toBeChecked();
     fireEvent.click(getSwitch());
 
     expect(writeOfflineAvailable).toHaveBeenCalledWith(USER_ID, true);
@@ -127,7 +159,7 @@ describe("OfflineSection", () => {
   it("a write that is not stored leaves the switch as it was", async () => {
     render(<OfflineSection userId={USER_ID} />);
     await waitFor(() => {
-      expect(readOfflineAvailable).toHaveBeenCalledOnce();
+      expect(getSwitch()).toBeEnabled();
     });
     vi.mocked(writeOfflineAvailable).mockResolvedValueOnce(false);
 

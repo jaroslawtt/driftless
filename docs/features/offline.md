@@ -199,8 +199,8 @@ ADR-0023, decision 7). **Deleting**: a 404 of the document page
 it was a checkbox item of the user menu until the menu dropped it; on unless
 turned off, per user in this browser's `meta`, read with `readOfflineAvailable`
 and written with `writeOfflineAvailable`, the switch moving once the write is
-stored; off and disabled, with a hint saying so, when the browser has no
-IndexedDB) erases the user's snapshots in the same transaction when turned off,
+stored; off and disabled until the flag is read, and with a hint saying so
+when the browser has no IndexedDB) erases the user's snapshots in the same transaction when turned off,
 asks for persistent storage when turned on, and makes later writes answer
 `disabled`; Sign out (`SignOutForm`) and the end
 of the session erase them too (local copies stay on expiry, Sign out's own

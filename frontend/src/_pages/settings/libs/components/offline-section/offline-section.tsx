@@ -36,8 +36,9 @@ const getServerSnapshot = (): boolean => true;
 
 // The Offline card of /settings: "Make available offline" (ADR-0023, decision
 // 3), moved here from the user menu. A flag of this browser, per user, kept
-// in the offline database's `meta`: on unless the user turned it off here; the
-// stored answer replaces the default once read. Off erases the user's
+// in the offline database's `meta`: on unless the user turned it off here.
+// Until the stored answer is read (`null`, also on the server) the switch is
+// off and disabled, so a user who turned it off never sees it on. Off erases the user's
 // snapshots in the same transaction and later snapshot writes answer
 // `disabled`; on asks the browser for persistent storage. The switch moves
 // only once the write is stored. Without IndexedDB nothing can be kept: the
@@ -45,7 +46,9 @@ const getServerSnapshot = (): boolean => true;
 const OfflineSection: FC<Properties> = ({ userId }) => {
   const switchId = useId();
   const hintId = useId();
-  const [isOfflineAvailable, setIsOfflineAvailable] = useState(true);
+  const [isOfflineAvailable, setIsOfflineAvailable] = useState<boolean | null>(
+    null,
+  );
   const isStorageAvailable = useSyncExternalStore(
     subscribe,
     isOfflineStorageAvailable,
@@ -91,8 +94,8 @@ const OfflineSection: FC<Properties> = ({ userId }) => {
           <Switch
             id={switchId}
             aria-describedby={hintId}
-            checked={isStorageAvailable && isOfflineAvailable}
-            disabled={!isStorageAvailable}
+            checked={isStorageAvailable && isOfflineAvailable === true}
+            disabled={!isStorageAvailable || isOfflineAvailable === null}
             onCheckedChange={changeOfflineAvailable}
           />
         }
