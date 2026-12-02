@@ -232,7 +232,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
         spaces={spaces}
         place={place}
       />
-      <main className="flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto px-8 py-7">
         {/* The rows' "…" menus and the selection bar run their archive and
             Trash actions through it, one at a time; `path` is this URL,
             where a rejected session returns after sign-in. */}
