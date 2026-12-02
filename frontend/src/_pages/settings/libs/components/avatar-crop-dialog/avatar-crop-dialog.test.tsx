@@ -121,6 +121,25 @@ describe("AvatarCropDialog", () => {
     expect(slider).toHaveValue("1.1");
   });
 
+  it("keeps a small zoom step of the wheel or a pinch as it is", () => {
+    const { onSave, dialog } = renderDialog();
+    const container = dialog.querySelector(".reactEasyCrop_Container");
+
+    if (container === null) {
+      throw new Error("The cropper's container is missing");
+    }
+
+    // A trackpad's small scroll: 8 px is a zoom of 1.04, under the slider's
+    // 0.1 step.
+    fireEvent.wheel(container, { deltaY: -8, clientX: 150, clientY: 150 });
+
+    expect(screen.getByRole("slider", { name: "Zoom" })).toHaveAttribute(
+      "aria-valuetext",
+      "104%",
+    );
+    expect(save(onSave)?.area.side).toBe(Math.round(300 / 1.04));
+  });
+
   it("zooms with the slider, never past its ends", () => {
     renderDialog();
 
@@ -142,7 +161,12 @@ describe("AvatarCropDialog", () => {
     const { onSave } = renderDialog();
 
     fireEvent.click(screen.getByRole("button", { name: "Rotate 90°" }));
-    expect(save(onSave)?.rotation).toBe(90);
+    // Turned, the 400 by 300 picture is a 300 by 400 box: its centre square
+    // starts 50 px down.
+    expect(save(onSave)).toEqual({
+      area: { x: 0, y: 50, side: 300 },
+      rotation: 90,
+    });
 
     fireEvent.keyDown(screen.getByRole("application", { name: "Crop area" }), {
       key: "+",

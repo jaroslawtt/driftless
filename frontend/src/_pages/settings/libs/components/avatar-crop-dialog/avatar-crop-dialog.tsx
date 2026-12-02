@@ -32,10 +32,17 @@ type Properties = {
   onSave: (crop: AvatarCrop) => void;
 };
 
+// A zoom kept as it comes: the wheel and a pinch move it by a few hundredths,
+// and the cropper places the picture for that exact value.
 const clampZoom = (zoom: number): number => {
-  const rounded = Math.round(zoom / ZOOM_STEP) * ZOOM_STEP;
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+};
 
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(rounded.toFixed(2))));
+// One + or − step from a zoom, landing on the slider's 0.1 grid.
+const stepZoom = (zoom: number, delta: number): number => {
+  const rounded = Math.round((zoom + delta) / ZOOM_STEP) * ZOOM_STEP;
+
+  return clampZoom(Number(rounded.toFixed(2)));
 };
 
 const getZoomDelta = (key: string): number => {
@@ -93,7 +100,7 @@ const AvatarCropDialog: FC<Properties> = ({
 
     if (delta !== 0) {
       event.preventDefault();
-      setZoom((current) => clampZoom(current + delta));
+      setZoom((current) => stepZoom(current, delta));
     }
   };
 

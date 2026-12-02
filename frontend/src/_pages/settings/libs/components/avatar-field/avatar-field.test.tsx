@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -172,6 +173,75 @@ describe("AvatarField (ADR-0024, decision 9)", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(accountAvatarUploadAction).not.toHaveBeenCalled();
+  });
+
+  it("shows only the last chosen picture and lets an earlier, later-read one go", async () => {
+    const first = makePicture();
+    const second = makePicture();
+    const finish: ((value: null) => void)[] = [];
+    const deferred = (picture: ReturnType<typeof makePicture>) =>
+      new Promise<Awaited<ReturnType<typeof readAvatarPicture>>>((resolve) => {
+        finish.push(() => {
+          resolve({
+            bitmap: picture.bitmap as unknown as ImageBitmap,
+            url: picture.url,
+          });
+        });
+      });
+
+    first.url = "blob:first";
+    second.url = "blob:second";
+    vi.mocked(readAvatarPicture)
+      .mockReturnValueOnce(deferred(first))
+      .mockReturnValueOnce(deferred(second));
+
+    renderField();
+    choose(new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    choose(new File(["b"], "b.jpg", { type: "image/jpeg" }));
+
+    // The second picture is read first, the first one after it.
+    await act(async () => {
+      finish[1]?.(null);
+    });
+    await act(async () => {
+      finish[0]?.(null);
+    });
+
+    const dialog = screen.getByRole("dialog", { name: "Crop photo" });
+
+    expect(dialog.querySelector("img[src='blob:second']")).not.toBeNull();
+    expect(dialog.querySelector("img[src='blob:first']")).toBeNull();
+    expect(first.bitmap.close).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:first");
+    expect(second.bitmap.close).not.toHaveBeenCalled();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:second");
+  });
+
+  it("lets a picture read after the field is gone go", async () => {
+    const picture = makePicture();
+    let finish: () => void = () => {};
+
+    vi.mocked(readAvatarPicture).mockReturnValue(
+      new Promise((resolve) => {
+        finish = () => {
+          resolve({
+            bitmap: picture.bitmap as unknown as ImageBitmap,
+            url: picture.url,
+          });
+        };
+      }),
+    );
+
+    renderField();
+    choose(new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    cleanup();
+
+    await act(async () => {
+      finish();
+    });
+
+    expect(picture.bitmap.close).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:editor");
   });
 
   it("refuses a picture the browser cannot read without opening the dialog or sending anything", async () => {

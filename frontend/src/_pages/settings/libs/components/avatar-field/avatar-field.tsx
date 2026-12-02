@@ -29,6 +29,11 @@ type Properties = {
   onChanged: (avatarVersion: null | number) => void;
 };
 
+const releasePicture = (picture: AvatarPicture): void => {
+  picture.bitmap.close();
+  URL.revokeObjectURL(picture.url);
+};
+
 const getRefusalMessage = (
   result: Extract<AccountActionResult<unknown>, { status: "error" }>,
 ): string => {
@@ -52,6 +57,10 @@ const AvatarField: FC<Properties> = ({
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingRef = useRef<null | Pending>(null);
+  // Counts the files read for the dialog: a read whose number is no longer
+  // the last (another file was chosen, or the field is gone) lets its picture
+  // go instead of showing it.
+  const readRef = useRef(0);
   const [pending, setPending] = useState<null | Pending>(null);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
@@ -66,10 +75,17 @@ const AvatarField: FC<Properties> = ({
     }
 
     return () => {
-      picture.bitmap.close();
-      URL.revokeObjectURL(picture.url);
+      releasePicture(picture);
     };
   }, [picture]);
+
+  useEffect(() => {
+    const reads = readRef;
+
+    return () => {
+      reads.current += 1;
+    };
+  }, []);
 
   const run = async (
     kind: Pending,
@@ -112,7 +128,18 @@ const AvatarField: FC<Properties> = ({
     setRefusal(null);
     setNotice("");
 
+    readRef.current += 1;
+
+    const readNumber = readRef.current;
     const read = await readAvatarPicture(file);
+
+    if (readNumber !== readRef.current) {
+      if (read !== null) {
+        releasePicture(read);
+      }
+
+      return;
+    }
 
     if (read === null) {
       setRefusal(UNREADABLE_MESSAGE);
