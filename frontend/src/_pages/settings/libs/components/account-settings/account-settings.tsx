@@ -12,6 +12,7 @@ import { ConnectedAccountsSection } from "../connected-accounts-section/connecte
 import { DeleteAccountSection } from "../delete-account-section/delete-account-section";
 import { EmailSection } from "../email-section/email-section";
 import { ExportSection } from "../export-section/export-section";
+import { OfflineSection } from "../offline-section/offline-section";
 import { PasswordSection } from "../password-section/password-section";
 import { PasswordSetupSection } from "../password-setup-section/password-setup-section";
 import { ProfileSection } from "../profile-section/profile-section";
@@ -37,7 +38,8 @@ type Properties = {
   // The published pages as the server read them (ADR-0029); `off` draws no
   // section.
   publications: PublicationsSettings;
-  // The account's id: what this browser erases after a deletion.
+  // The account's id: what this browser erases after a deletion, and whose
+  // "Make available offline" flag the Offline card reads and writes.
   userId: string;
 };
 
@@ -45,8 +47,8 @@ type Properties = {
 // table of contents beside them (wide screens only): Profile (photo and name,
 // ticket 07), Sign-in (Email, Password or "Set a password" for an account
 // with none, and Google: ADR-0026, only with Google on), Sessions, Published
-// pages (ADR-0029, only with web publishing on), Appearance, Data (Export
-// all documents) and Delete account (a red-framed card with no header). A
+// pages (ADR-0029, only with web publishing on), Appearance, Offline ("Make
+// available offline", ADR-0023), Data (Export all documents) and Delete account (a red-framed card with no header). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
@@ -80,6 +82,7 @@ const AccountSettings: FC<Properties> = ({
         ? [{ id: SettingsCardId.PUBLISHED_PAGES, label: "Published pages" }]
         : []),
       { id: SettingsCardId.APPEARANCE, label: "Appearance" },
+      { id: SettingsCardId.OFFLINE, label: "Offline" },
       { id: SettingsCardId.DATA, label: "Data" },
       { id: SettingsCardId.DANGER_ZONE, label: "Delete account" },
     ],
@@ -170,6 +173,7 @@ const AccountSettings: FC<Properties> = ({
           <PublishedPagesSection initial={publications} />
         )}
         <AppearanceSection />
+        <OfflineSection userId={userId} />
         <SettingsCard
           id={SettingsCardId.DATA}
           title="Data"

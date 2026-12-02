@@ -103,7 +103,7 @@ tickets 03-05).
 It lifts ADR-0014's refusals of a service worker, of opening the app and the
 Documents list offline, and of storing every opened document (owner's
 decisions of 2026-11-08: on by default, "Make available offline" in the user
-menu, installable PWA). Pages and RSC answers are never cached: a service
+menu, since moved to the Offline card of `/settings`, installable PWA). Pages and RSC answers are never cached: a service
 worker keeps only `/_next/static` and one prerendered client route, the
 offline shell, which it serves for any address when the network fails, and the
 shell draws from IndexedDB (database `driftless-offline`, one snapshot per
@@ -194,9 +194,15 @@ another user's snapshot is never found, and a snapshot of another
 ADR-0023, decision 7). **Deleting**: a 404 of the document page
 (`AbandonedLocalCopy` on `not-found.tsx`) and the final statuses `access-revoked`,
 `deleted` and `unavailable` (a ticket refused with 404) delete that snapshot;
-"Make available offline" in the user menu (`DropdownMenuCheckboxItem`, on unless
-turned off, `meta`) erases the user's snapshots in the same transaction when turned
-off and makes later writes answer `disabled`; Sign out (`SignOutForm`) and the end
+"Make available offline", a row with a `Switch` in the Offline card of
+`/settings` (`OfflineSection`, `_pages/settings/libs/components/offline-section/`;
+it was a checkbox item of the user menu until the menu dropped it; on unless
+turned off, per user in this browser's `meta`, read with `readOfflineAvailable`
+and written with `writeOfflineAvailable`, the switch moving once the write is
+stored; off and disabled until the flag is read, and with a hint saying so
+when the browser has no IndexedDB) erases the user's snapshots in the same transaction when turned off,
+asks for persistent storage when turned on, and makes later writes answer
+`disabled`; Sign out (`SignOutForm`) and the end
 of the session erase them too (local copies stay on expiry, Sign out's own
 deletion of them is as before). **The session marker** (decision 5): the
 non-httpOnly cookie `session-expires` (the end in milliseconds, nothing else,
@@ -320,7 +326,7 @@ snapshots. Cache Storage is not touched: the service worker caches only code
 only writer is the install precache), so no page, RSC answer or user datum is in
 it. On a shared computer the snapshots stay on the disk until Sign out or the
 session's end; Sign out is the way to remove them, and "Make available offline"
-in the user menu turns them off. **Limit**: the reload on `online` is the
+in `/settings` (the Offline card) turns them off. **Limit**: the reload on `online` is the
 page's own, and it needs the shell or the server page to be served; when Next
 answers and only the backend does not, the user stays on the error page and
 the reload by `online` stays there (the page does not retry by itself).

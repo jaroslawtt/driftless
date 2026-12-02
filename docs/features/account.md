@@ -118,8 +118,8 @@ ending sessions 20 per 15 minutes (`Retry-After: 45`) in the `PROFILE` bucket
 that the name and avatar of tickets 05 and 07 share; both DELETE and
 revoke-others spend it; 429 `{ message: "Too many attempts. Try again
 later." }`. **`/settings`** (`AppRoute.SETTINGS`, signed-in in
-`APP_ROUTE_ACCESS`), reached from "Settings" in `UserMenu` (a link item above
-"Make available offline"): `AppSidebar` with `SettingsNav` ("All documents",
+`APP_ROUTE_ACCESS`), reached from "Settings" in `UserMenu` (a link item, the
+menu's only one besides Sign out): `AppSidebar` with `SettingsNav` ("All documents",
 "Settings" current) and the cards of `AccountSettings` (the layout is
 "Settings page: cards with rows" below). The server reads
 the sessions (`accountSessionsListAction`) for the HTML; the "… ago" labels
@@ -175,7 +175,9 @@ a laptop or a phone icon by `getSessionDeviceKind`, `libs/helpers/`: iPhone,
 iPod, iPad, Android or "Mobile" is a phone; "This device" a `Badge`; the footer
 "N active sessions" and "Sign out of all other sessions"), **Published pages**
 (web publishing on only), **Appearance** (the theme tiles, `styling.md`),
-**Data** ("Export all documents", its button "Export…") and **Delete account**
+**Offline** ("On this device."; `OfflineSection`, `offline-section/`: the row
+"Make available offline" with a `Switch`, moved from the user menu,
+`offline.md`), **Data** ("Export all documents", its button "Export…") and **Delete account**
 (a `border-destructive/30` frame around the one "Delete account" row and no
 header: its h2 "Account deletion" is `sr-only`, as the row is a region named
 "Delete account" of its own; the table of contents names it "Delete account"). From 1100 px of
@@ -191,8 +193,9 @@ panel, a dialog) changes nothing. Every
 action, check, dialog, status and alert line of the sections is unchanged.
 Tests: `settings-toc.test.tsx`, `profile-section.test.tsx` (the bar),
 `sessions-section.test.tsx` (icon, badge, footer),
-`get-session-device-kind.helper.test.ts` and the tiles in
-`appearance-section.test.tsx`.
+`get-session-device-kind.helper.test.ts`, the tiles in
+`appearance-section.test.tsx`, the Offline row in `offline-section.test.tsx`
+and the cards' order in the table of contents in `account-settings.test.tsx`.
 
 Account settings: name and email (ADR-0024, decisions 3-5, 7, 8, 14, 15;
 ticket account/05; no migration). Two more routes of the `account`
