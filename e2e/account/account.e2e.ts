@@ -292,8 +292,8 @@ test("an owner resets the password from the mail, renames themself, uploads a ph
   await expect(presenceOf(editorPage)).not.toContainText(owner.fullName);
   await shot(editorPage, "06-editor-presence-new-name");
 
-  // 4. The owner uploads a photo (any picture: the browser crops it to a
-  // square and encodes it again).
+  // 4. The owner uploads a photo (any picture: the "Crop photo" dialog opens
+  // on its centre square, and Save sends that square encoded again).
   const picture = await editorPage.screenshot({
     clip: { x: 0, y: 0, width: 320, height: 240 },
   });
@@ -301,6 +301,14 @@ test("an owner resets the password from the mail, renames themself, uploads a ph
   await settings
     .locator("input[type=file][accept^=image]")
     .setInputFiles({ name: "me.png", mimeType: "image/png", buffer: picture });
+
+  const crop = settings.getByRole("dialog", { name: "Crop photo" });
+
+  await expect(
+    crop.getByRole("application", { name: "Crop area" }),
+  ).toBeVisible();
+  await crop.getByRole("button", { name: "Save photo" }).click();
+  await expect(crop).toBeHidden();
   await expect(settings.getByText("Photo updated.")).toBeVisible();
   await shot(settings, "07-owner-photo-uploaded");
 

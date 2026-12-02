@@ -390,10 +390,29 @@ it too); `proxy.ts`'s matcher leaves out `api/users/[^/]+/avatar$`. `UserAvatar`
 avatar, no network or a failed load; `UserMenu` and the settings' Profile
 section use it, the pages pass `avatarVersion` from `getCurrentUser()` through
 `AppSidebar`. In the Profile card the "Photo" row `AvatarField` ("Upload photo", "Remove
-photo" only with an avatar): the browser crops the centre square to 256×256 and
-encodes it again as WebP, or PNG where it has no WebP encoder (`cropAvatar`,
-`_pages/settings/libs/helpers/`; a picture it cannot read is refused with no
-request), and sends it through `accountAvatarUploadAction` (a server action,
+photo" only with an avatar). A chosen file is read first (`readAvatarPicture`,
+`_pages/settings/libs/helpers/`): `createImageBitmap` with `imageOrientation:
+"from-image"` turns it by its EXIF orientation, a picture past 2048 px a side
+is shrunk to it once (so a camera photo does not slow the editor), and its
+pixels are encoded again for the dialog's `<img>` behind an object URL; a file
+the browser cannot read gets the same refusal as before ("This picture can't be
+used…") and no dialog. Then "Crop photo" (`AvatarCropDialog`, shadcn `Dialog`
+around `react-easy-crop`, chosen for its round crop area, drag, wheel and
+pinch zoom, arrow-key moves and rotation at about 9 KB gzipped with one
+dependency):
+the picture under a round crop area with the outside dimmed, moved by dragging
+or the arrow keys (10 px, Shift a fifth), zoomed 1×–3× by the labelled "Zoom"
+slider (a native range input: the vendored shadcn `Slider` cannot name its
+thumb), the wheel, a pinch or + and −, "Rotate 90°", "Reset", and a live
+preview at 48 and 32 px (`AvatarCropPreview`, placed by the same
+`getAvatarCropLayout` as the canvas). The crop area is focusable, named "Crop
+area" and described by the hint under it. Cancel, the close button and Esc
+send nothing; "Save photo" draws the chosen square, turned as chosen, into
+256×256 and encodes it as WebP, or PNG where the browser has no WebP encoder
+(`cropAvatar`; a result past 512 KiB is refused with no request), the dialog
+closes, and the picture's bitmap is closed and its URL revoked (also on Cancel
+and when the page goes). The server's centre crop of that square changes
+nothing. The picture is sent through `accountAvatarUploadAction` (a server action,
 the bytes as the body of the PUT through `requestApiStreamWithSession`); one
 request at a time, "Photo updated." / "Photo removed." in a polite status line,
 a refusal in an alert, then `router.refresh()` so the user menu draws it.
