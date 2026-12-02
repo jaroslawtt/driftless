@@ -1,6 +1,8 @@
 "use client";
-import { type FC, useId, useRef, useState } from "react";
-import { cropAvatar } from "../../helpers/helpers";
+import { type FC, useEffect, useId, useRef, useState } from "react";
+import { cropAvatar, readAvatarPicture } from "../../helpers/helpers";
+import { type AvatarCrop, type AvatarPicture } from "../../types/types";
+import { AvatarCropDialog } from "../avatar-crop-dialog/avatar-crop-dialog";
 import { SettingsRow } from "../settings-row/settings-row";
 import { Button, Spinner } from "~/libs/components/ui/ui";
 import { UserAvatar } from "~/libs/components/user-avatar/user-avatar";
@@ -33,13 +35,14 @@ const getRefusalMessage = (
   return result.reason === "unreachable" ? UNREACHABLE_MESSAGE : result.message;
 };
 
-// The photo row of the Profile card of /settings (ADR-0024, decision 9). The
-// browser crops the chosen picture to its centre square and encodes it again
-// at 256×256 (`cropAvatar`), so the server gets a small picture with no
-// metadata; a picture the browser cannot read is refused here and nothing is
-// sent. One request at a time (the buttons are `aria-disabled` meanwhile);
-// what shows comes only from the server's answer, and a refusal leaves the
-// avatar as it was.
+// The photo row of the Profile card of /settings (ADR-0024, decision 9). A
+// chosen picture is read first (`readAvatarPicture`); one the browser cannot
+// read is refused here and the crop dialog does not open. In "Crop photo" the
+// user picks the square; "Save photo" draws it at 256×256 and encodes it
+// again (`cropAvatar`), so the server gets a small picture with no metadata,
+// and Cancel sends nothing. One request at a time (the buttons are
+// `aria-disabled` meanwhile); what shows comes only from the server's answer,
+// and a refusal leaves the avatar as it was.
 const AvatarField: FC<Properties> = ({
   userId,
   initials,
@@ -52,6 +55,21 @@ const AvatarField: FC<Properties> = ({
   const [pending, setPending] = useState<null | Pending>(null);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
+  // The picture in the crop dialog, null while it is closed.
+  const [picture, setPicture] = useState<AvatarPicture | null>(null);
+
+  // A picture leaves the dialog by Cancel, by Save once it is cropped, or
+  // with the page: its bitmap is closed and its URL revoked each time.
+  useEffect(() => {
+    if (picture === null) {
+      return;
+    }
+
+    return () => {
+      picture.bitmap.close();
+      URL.revokeObjectURL(picture.url);
+    };
+  }, [picture]);
 
   const run = async (
     kind: Pending,
@@ -86,17 +104,40 @@ const AvatarField: FC<Properties> = ({
     }
   };
 
-  const upload = (file: File): void => {
-    void run("upload", async () => {
-      const picture = await cropAvatar(file);
+  const choose = async (file: File): Promise<void> => {
+    if (pendingRef.current !== null) {
+      return;
+    }
 
-      if (picture === null) {
+    setRefusal(null);
+    setNotice("");
+
+    const read = await readAvatarPicture(file);
+
+    if (read === null) {
+      setRefusal(UNREADABLE_MESSAGE);
+    } else {
+      setPicture(read);
+    }
+  };
+
+  const save = (source: AvatarPicture, crop: AvatarCrop): void => {
+    void run("upload", async () => {
+      let cropped: Blob | null;
+
+      try {
+        cropped = await cropAvatar({ bitmap: source.bitmap, crop });
+      } finally {
+        setPicture(null);
+      }
+
+      if (cropped === null) {
         return { status: "refused", message: UNREADABLE_MESSAGE };
       }
 
       const formData = new FormData();
 
-      formData.append("avatar", picture, "avatar");
+      formData.append("avatar", cropped, "avatar");
 
       const result = await accountAvatarUploadAction(formData);
 
@@ -125,7 +166,7 @@ const AvatarField: FC<Properties> = ({
   return (
     <SettingsRow
       label="Photo"
-      hint="A PNG, JPEG or WebP picture, cropped to a square around its centre."
+      hint="A PNG, JPEG or WebP picture; you choose which part shows."
       leading={
         <UserAvatar
           userId={userId}
@@ -154,7 +195,7 @@ const AvatarField: FC<Properties> = ({
               event.currentTarget.value = "";
 
               if (file !== undefined) {
-                upload(file);
+                void choose(file);
               }
             }}
           />
@@ -207,6 +248,18 @@ const AvatarField: FC<Properties> = ({
       <p role="status" className="text-sm empty:hidden">
         {notice}
       </p>
+      {picture !== null && (
+        <AvatarCropDialog
+          picture={picture}
+          isSaving={pending === "upload"}
+          onCancel={() => {
+            setPicture(null);
+          }}
+          onSave={(crop) => {
+            save(picture, crop);
+          }}
+        />
+      )}
     </SettingsRow>
   );
 };

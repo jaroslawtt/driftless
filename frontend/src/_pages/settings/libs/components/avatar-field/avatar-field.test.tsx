@@ -5,8 +5,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cropAvatar } from "../../helpers/helpers";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readAvatarPicture } from "../../helpers/helpers";
 import { AvatarField } from "./avatar-field";
 import {
   accountAvatarRemoveAction,
@@ -18,7 +18,46 @@ vi.mock("~/packages/users/users", () => ({
   accountAvatarUploadAction: vi.fn(),
 }));
 
-vi.mock("../../helpers/helpers", () => ({ cropAvatar: vi.fn() }));
+// The real crop on a recorded canvas; only the reading of the file, which
+// needs a browser's decoder, is faked.
+vi.mock("../../helpers/helpers", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readAvatarPicture: vi.fn(),
+}));
+
+type Drawn = { canvas: HTMLCanvasElement; args: unknown[] };
+
+let drawn: Drawn[] = [];
+// What the canvas encodes to: a WebP of `encodedSize` bytes.
+let encodedSize = 3;
+
+const makePicture = () => {
+  const bitmap = { width: 400, height: 300, close: vi.fn() };
+
+  return { bitmap, url: "blob:editor" };
+};
+
+beforeEach(() => {
+  drawn = [];
+  encodedSize = 3;
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    function (this: HTMLCanvasElement) {
+      return {
+        translate: () => {},
+        rotate: () => {},
+        drawImage: (...args: unknown[]) => {
+          drawn.push({ canvas: this, args });
+        },
+      } as unknown as CanvasRenderingContext2D;
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
+    (callback) => {
+      callback(new Blob([new Uint8Array(encodedSize)], { type: "image/webp" }));
+    },
+  );
+});
 
 const USER_ID = "8c2b0a3e-1f4d-4b6a-9e2c-7d5f3a1b0c9e";
 
@@ -45,40 +84,98 @@ const choose = (file: File): void => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
-describe("AvatarField (ADR-0024, decision 9)", () => {
-  it("sends the cropped picture, not the chosen file, and reports the new version", async () => {
-    const cropped = new Blob([new Uint8Array([1, 2, 3])], {
-      type: "image/webp",
-    });
+const openCrop = async (file: File) => {
+  const picture = makePicture();
 
-    vi.mocked(cropAvatar).mockResolvedValue(cropped);
+  vi.mocked(readAvatarPicture).mockResolvedValue({
+    bitmap: picture.bitmap as unknown as ImageBitmap,
+    url: picture.url,
+  });
+  choose(file);
+
+  const dialog = await screen.findByRole("dialog", { name: "Crop photo" });
+
+  return { picture, dialog };
+};
+
+describe("AvatarField (ADR-0024, decision 9)", () => {
+  it("opens Crop photo on a chosen file and sends nothing yet", async () => {
+    renderField();
+
+    const file = new File(["big"], "me.jpg", { type: "image/jpeg" });
+    const { picture } = await openCrop(file);
+
+    expect(readAvatarPicture).toHaveBeenCalledWith(file);
+    expect(accountAvatarUploadAction).not.toHaveBeenCalled();
+    expect(picture.bitmap.close).not.toHaveBeenCalled();
+  });
+
+  it("Save sends one square picture cut from the crop and reports the new version", async () => {
     vi.mocked(accountAvatarUploadAction).mockResolvedValue({
       status: "success",
       data: { avatarVersion: 7 },
     });
 
     const { onChanged } = renderField();
-    const file = new File(["big"], "me.jpg", { type: "image/jpeg" });
+    const { picture } = await openCrop(
+      new File(["big"], "me.jpg", { type: "image/jpeg" }),
+    );
 
-    choose(file);
+    fireEvent.click(screen.getByRole("button", { name: "Save photo" }));
 
     await waitFor(() => {
       expect(onChanged).toHaveBeenCalledWith(7);
     });
 
-    expect(cropAvatar).toHaveBeenCalledWith(file);
+    // The picture was drawn once, into a 256 by 256 square.
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]?.canvas.width).toBe(256);
+    expect(drawn[0]?.canvas.height).toBe(256);
+    expect(drawn[0]?.args[0]).toBe(picture.bitmap);
+    expect(accountAvatarUploadAction).toHaveBeenCalledTimes(1);
 
     const form = vi.mocked(accountAvatarUploadAction).mock.calls[0]?.[0];
+    const sent = form?.get("avatar");
 
-    expect(form?.get("avatar")).toBeInstanceOf(Blob);
-    expect((form?.get("avatar") as Blob).size).toBe(3);
+    expect(sent).toBeInstanceOf(Blob);
+    expect((sent as Blob).type).toBe("image/webp");
+    expect((sent as Blob).size).toBe(3);
     expect(screen.getByRole("status")).toHaveTextContent("Photo updated.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(picture.bitmap.close).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:editor");
   });
 
-  it("refuses a picture the browser cannot read without sending anything", async () => {
-    vi.mocked(cropAvatar).mockResolvedValue(null);
+  it("Cancel closes the dialog, sends nothing and lets the picture go", async () => {
+    const { onChanged } = renderField();
+    const { picture } = await openCrop(
+      new File(["x"], "me.png", { type: "image/png" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(accountAvatarUploadAction).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(picture.bitmap.close).toHaveBeenCalled();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:editor");
+  });
+
+  it("Esc cancels", async () => {
+    renderField();
+    await openCrop(new File(["x"], "me.png", { type: "image/png" }));
+
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(accountAvatarUploadAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a picture the browser cannot read without opening the dialog or sending anything", async () => {
+    vi.mocked(readAvatarPicture).mockResolvedValue(null);
 
     const { onChanged } = renderField();
 
@@ -87,12 +184,26 @@ describe("AvatarField (ADR-0024, decision 9)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This picture can't be used",
     );
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(accountAvatarUploadAction).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  it("refuses a crop past the server's size limit without sending it", async () => {
+    encodedSize = 512 * 1024 + 1;
+
+    renderField();
+    await openCrop(new File(["x"], "me.png", { type: "image/png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save photo" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This picture can't be used",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(accountAvatarUploadAction).not.toHaveBeenCalled();
+  });
+
   it("shows the server's refusal and keeps the avatar as it was", async () => {
-    vi.mocked(cropAvatar).mockResolvedValue(new Blob([new Uint8Array(4)]));
     vi.mocked(accountAvatarUploadAction).mockResolvedValue({
       status: "error",
       reason: "rate-limited",
@@ -101,7 +212,8 @@ describe("AvatarField (ADR-0024, decision 9)", () => {
 
     const { onChanged } = renderField(3);
 
-    choose(new File(["x"], "x.png", { type: "image/png" }));
+    await openCrop(new File(["x"], "x.png", { type: "image/png" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save photo" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Too many attempts. Try again later.",

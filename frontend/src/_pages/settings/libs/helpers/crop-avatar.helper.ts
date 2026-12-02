@@ -1,13 +1,15 @@
 import { AccountRule } from "@shared/index";
+import { type AvatarCrop } from "../types/types";
+import { encodePicture } from "./encode-picture.helper";
+import { getAvatarCropLayout } from "./get-avatar-crop-layout.helper";
 
-// What the encoder may give: WebP, or PNG where the browser has no WebP
-// encoder (Safari answers a WebP request with a PNG). Both are avatars the
-// server takes.
-const ENCODED_TYPES: ReadonlySet<string> = new Set(["image/webp", "image/png"]);
+type Options = {
+  bitmap: ImageBitmap;
+  crop: AvatarCrop;
+};
 
-const WEBP_QUALITY = 0.9;
-
-// The largest square in the middle of a picture.
+// The largest square in the middle of a picture: the crop dialog's area
+// before the user moves anything.
 const getCenterSquare = (
   width: number,
   height: number,
@@ -21,59 +23,53 @@ const getCenterSquare = (
   };
 };
 
-const encode = (canvas: HTMLCanvasElement): Promise<Blob | null> => {
-  return new Promise((resolve) => {
-    canvas.toBlob(resolve, "image/webp", WEBP_QUALITY);
-  });
-};
-
 /**
- * The avatar a picture makes (ADR-0024, decision 9): its centre square drawn
- * into AccountRule.AVATAR_SIZE pixels a side and encoded again, as WebP, or
- * PNG without a WebP encoder. A new file from the canvas carries none of the
- * original's bytes, EXIF (a place, a device) included; `createImageBitmap`
- * turns a photo by its EXIF orientation first. Null for a file the browser
- * cannot read as a picture, an encoder that gives nothing or another type,
- * and a result past the server's size limit.
+ * The avatar a crop makes (ADR-0024, decision 9): the square the user chose
+ * in the crop dialog, turned as they turned it, drawn into
+ * AccountRule.AVATAR_SIZE pixels a side and encoded again, as WebP, or PNG
+ * without a WebP encoder. A new file from the canvas carries none of the
+ * original's bytes, EXIF (a place, a device) included. Null when the browser
+ * has no 2D canvas, the encoder gives nothing or another type, and for a
+ * result past the server's size limit. The bitmap stays open: its holder
+ * closes it.
  */
-const cropAvatar = async (file: Blob): Promise<Blob | null> => {
-  let bitmap: ImageBitmap;
+const cropAvatar = async ({ bitmap, crop }: Options): Promise<Blob | null> => {
+  const size = AccountRule.AVATAR_SIZE;
+  const canvas = document.createElement("canvas");
 
-  try {
-    bitmap = await createImageBitmap(file);
-  } catch {
+  canvas.width = size;
+  canvas.height = size;
+
+  const context = canvas.getContext("2d");
+
+  if (context === null) {
     return null;
   }
 
-  try {
-    const size = AccountRule.AVATAR_SIZE;
-    const canvas = document.createElement("canvas");
+  const layout = getAvatarCropLayout({
+    width: bitmap.width,
+    height: bitmap.height,
+    crop,
+    size,
+  });
 
-    canvas.width = size;
-    canvas.height = size;
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  context.translate(layout.centerX, layout.centerY);
+  context.rotate((layout.rotation * Math.PI) / 180);
+  context.drawImage(
+    bitmap,
+    -layout.width / 2,
+    -layout.height / 2,
+    layout.width,
+    layout.height,
+  );
 
-    const context = canvas.getContext("2d");
+  const blob = await encodePicture(canvas);
 
-    if (context === null) {
-      return null;
-    }
-
-    const { x, y, side } = getCenterSquare(bitmap.width, bitmap.height);
-
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, x, y, side, side, 0, 0, size, size);
-
-    const blob = await encode(canvas);
-
-    return blob !== null &&
-      ENCODED_TYPES.has(blob.type) &&
-      blob.size <= AccountRule.AVATAR_MAX_BYTES
-      ? blob
-      : null;
-  } finally {
-    bitmap.close();
-  }
+  return blob !== null && blob.size <= AccountRule.AVATAR_MAX_BYTES
+    ? blob
+    : null;
 };
 
 export { cropAvatar, getCenterSquare };
