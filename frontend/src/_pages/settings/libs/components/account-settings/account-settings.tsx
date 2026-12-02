@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { type FC, useCallback, useRef, useState } from "react";
+import { type FC, useCallback, useMemo, useRef, useState } from "react";
+import { SettingsCardId } from "../../constants/constants";
 import {
   type GoogleSettings,
   type PublicationsSettings,
@@ -16,6 +17,8 @@ import { PasswordSetupSection } from "../password-setup-section/password-setup-s
 import { ProfileSection } from "../profile-section/profile-section";
 import { PublishedPagesSection } from "../published-pages-section/published-pages-section";
 import { SessionsSection } from "../sessions-section/sessions-section";
+import { SettingsCard } from "../settings-card/settings-card";
+import { SettingsToc } from "../settings-toc/settings-toc";
 import { accountSessionsListAction } from "~/packages/users/users";
 
 type Properties = {
@@ -38,9 +41,12 @@ type Properties = {
   userId: string;
 };
 
-// The sections of /settings (ADR-0024): Profile, Email, Connected accounts (ADR-0026, only with Google on), Password
-// ("Set a password" for an account with none), Sessions, Published pages (ADR-0029, only with web publishing on), Appearance,
-// Export all documents and Delete account; the Profile section holds the avatar (ticket 07). A
+// The cards of /settings (ADR-0024), each a region with its rows, and the
+// table of contents beside them (wide screens only): Profile (photo and name,
+// ticket 07), Sign-in (Email, Password or "Set a password" for an account
+// with none, and Google: ADR-0026, only with Google on), Sessions, Published
+// pages (ADR-0029, only with web publishing on), Appearance, Data (Export
+// all documents) and Danger zone (Delete account). A
 // change of the avatar, the name or the email shows the server's answer here and refreshes the page,
 // so the sidebar's user menu draws the new picture, name and email (and, mounted
 // again with them, writes the email into `meta.lastUser`). A password change
@@ -64,6 +70,21 @@ const AccountSettings: FC<Properties> = ({
     google.status === "off" || google.hasPassword,
   );
   const readRef = useRef(0);
+  const isPublishingOn = publications.status !== "off";
+  const tocEntries = useMemo(
+    () => [
+      { id: SettingsCardId.PROFILE, label: "Profile" },
+      { id: SettingsCardId.SIGN_IN, label: "Sign-in" },
+      { id: SettingsCardId.SESSIONS, label: "Sessions" },
+      ...(isPublishingOn
+        ? [{ id: SettingsCardId.PUBLISHED_PAGES, label: "Published pages" }]
+        : []),
+      { id: SettingsCardId.APPEARANCE, label: "Appearance" },
+      { id: SettingsCardId.DATA, label: "Data" },
+      { id: SettingsCardId.DANGER_ZONE, label: "Danger zone" },
+    ],
+    [isPublishingOn],
+  );
 
   const reloadSessions = useCallback(async (): Promise<void> => {
     readRef.current += 1;
@@ -87,67 +108,91 @@ const AccountSettings: FC<Properties> = ({
   }, []);
 
   return (
-    <div className="flex flex-col gap-10">
-      <ProfileSection
-        userId={userId}
-        avatarVersion={avatarVersion}
-        onAvatarChanged={(version) => {
-          setAvatarVersion(version);
-          router.refresh();
-        }}
-        fullName={account.fullName}
-        onChanged={(user) => {
-          setAccount({ email: user.email, fullName: user.fullName });
-          router.refresh();
-        }}
-      />
-      <EmailSection
-        email={account.email}
-        hasPassword={hasPassword}
-        onChanged={(user) => {
-          setAccount({ email: user.email, fullName: user.fullName });
-          router.refresh();
-        }}
-      />
-      {google.status === "on" && (
-        <ConnectedAccountsSection
-          hasPassword={google.hasPassword}
-          identity={google.identity}
-          pendingEmail={googleReturn.pendingEmail}
-          returnStatus={googleReturn.status}
-          onChanged={(change) => {
-            if (change === "disconnected") {
-              void reloadSessions();
-            }
-
+    <div className="flex items-start gap-12">
+      <div className="flex w-full max-w-[680px] min-w-0 flex-col gap-6">
+        <ProfileSection
+          userId={userId}
+          avatarVersion={avatarVersion}
+          onAvatarChanged={(version) => {
+            setAvatarVersion(version);
+            router.refresh();
+          }}
+          fullName={account.fullName}
+          onChanged={(user) => {
+            setAccount({ email: user.email, fullName: user.fullName });
             router.refresh();
           }}
         />
-      )}
-      {hasPassword ? (
-        <PasswordSection
-          onPasswordChanged={() => {
-            void reloadSessions();
-          }}
-        />
-      ) : (
-        <PasswordSetupSection
-          onAlreadySet={() => {
-            setHasPassword(true);
-          }}
-        />
-      )}
-      <SessionsSection list={sessions} onReload={reloadSessions} />
-      {publications.status !== "off" && (
-        <PublishedPagesSection initial={publications} />
-      )}
-      <AppearanceSection />
-      <ExportSection />
-      <DeleteAccountSection
-        email={account.email}
-        hasPassword={hasPassword}
-        userId={userId}
-      />
+        <SettingsCard
+          id={SettingsCardId.SIGN_IN}
+          title="Sign-in"
+          description="How you sign in to your account."
+        >
+          <EmailSection
+            email={account.email}
+            hasPassword={hasPassword}
+            onChanged={(user) => {
+              setAccount({ email: user.email, fullName: user.fullName });
+              router.refresh();
+            }}
+          />
+          {hasPassword ? (
+            <PasswordSection
+              onPasswordChanged={() => {
+                void reloadSessions();
+              }}
+            />
+          ) : (
+            <PasswordSetupSection
+              onAlreadySet={() => {
+                setHasPassword(true);
+              }}
+            />
+          )}
+          {google.status === "on" && (
+            <ConnectedAccountsSection
+              hasPassword={google.hasPassword}
+              identity={google.identity}
+              pendingEmail={googleReturn.pendingEmail}
+              returnStatus={googleReturn.status}
+              onChanged={(change) => {
+                if (change === "disconnected") {
+                  void reloadSessions();
+                }
+
+                router.refresh();
+              }}
+            />
+          )}
+        </SettingsCard>
+        <SessionsSection list={sessions} onReload={reloadSessions} />
+        {publications.status !== "off" && (
+          <PublishedPagesSection initial={publications} />
+        )}
+        <AppearanceSection />
+        <SettingsCard
+          id={SettingsCardId.DATA}
+          title="Data"
+          description="Take a copy of your documents with you."
+        >
+          <ExportSection />
+        </SettingsCard>
+        <SettingsCard
+          id={SettingsCardId.DANGER_ZONE}
+          title="Danger zone"
+          description="What you do here can't be undone."
+          tone="danger"
+        >
+          <DeleteAccountSection
+            email={account.email}
+            hasPassword={hasPassword}
+            userId={userId}
+          />
+        </SettingsCard>
+      </div>
+      <aside className="sticky top-7 hidden w-44 shrink-0 min-[1100px]:block">
+        <SettingsToc entries={tocEntries} />
+      </aside>
     </div>
   );
 };

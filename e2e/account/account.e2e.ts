@@ -270,7 +270,7 @@ test("an owner resets the password from the mail, renames themself, uploads a ph
 
   await settings.goto(`${FRONTEND}/settings`);
   await settings.getByLabel("Full name").fill(newName);
-  await settings.getByRole("button", { name: "Save name" }).click();
+  await settings.getByRole("button", { name: "Save", exact: true }).click();
   await expect(settings.getByText("Name saved.")).toBeVisible();
   await shot(settings, "04-owner-renamed");
 

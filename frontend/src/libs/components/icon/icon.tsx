@@ -331,6 +331,19 @@ const ICON_PATHS = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  // A laptop and a phone: the device of a session in the settings.
+  laptop: (
+    <>
+      <rect x="4" y="5" width="16" height="11" rx="1.5" />
+      <path d="M2 19h20" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect x="7" y="3" width="10" height="18" rx="2" />
+      <path d="M11 18h2" />
+    </>
+  ),
   // The one filled icon: three dots with no outline.
   more: (
     <g fill="currentColor" stroke="none">

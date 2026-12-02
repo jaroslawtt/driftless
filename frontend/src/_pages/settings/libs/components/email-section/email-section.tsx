@@ -6,10 +6,11 @@ import {
   UserValidationMessage,
   userEmailValidationSchema,
 } from "@shared/index";
-import { type FC, useId, useRef, useState } from "react";
+import { type FC, useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { PASSWORD_SECTION_ID } from "../../constants/constants";
+import { SettingsRow } from "../settings-row/settings-row";
 import { PasswordInput } from "~/libs/components/components";
 import {
   Button,
@@ -83,8 +84,10 @@ type Properties = {
   onChanged: (user: AccountUserResponseDto["user"]) => void;
 };
 
-// The Email section of /settings (ADR-0024, decisions 3, 5 and 8): a new
-// address and the current password. The previous address gets a notice with
+// The Email row of the Sign-in card of /settings (ADR-0024, decisions 3, 5
+// and 8): the current address and "Change", which opens the form in the row
+// (a new address and the current password; Cancel closes it and drops what
+// was typed). The previous address gets a notice with
 // the new one masked; nothing is sent to the new one, and no session ends.
 // One request at a time; what shows comes only from the server's answer: the
 // new address in a polite status line (the fields cleared), a refusal in an
@@ -95,7 +98,9 @@ const EmailSection: FC<Properties> = ({
   onChanged,
 }) => {
   const headingId = useId();
+  const panelId = useId();
   const isPendingRef = useRef(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
@@ -114,6 +119,27 @@ const EmailSection: FC<Properties> = ({
     mode: "onTouched",
     resolver: zodResolver(formSchema),
   });
+
+  // The form opens with focus on the new address.
+  useEffect(() => {
+    if (isOpen) {
+      setFocus("email");
+    }
+  }, [isOpen, setFocus]);
+
+  const toggle = (): void => {
+    if (isPendingRef.current) {
+      return;
+    }
+
+    if (isOpen) {
+      reset();
+      setRefusal(null);
+      setNotice("");
+    }
+
+    setIsOpen(!isOpen);
+  };
 
   const change = async (values: FormValues): Promise<void> => {
     if (isPendingRef.current) {
@@ -174,17 +200,31 @@ const EmailSection: FC<Properties> = ({
   };
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-[15px] font-semibold">
-          Email
-        </h2>
-        <p className="text-[13px] text-foreground-600">
+    <SettingsRow
+      as="section"
+      labelledBy={headingId}
+      label={<h3 id={headingId}>Email</h3>}
+      hint={
+        <>
           You sign in with <span className="text-foreground">{email}</span>.
-          After a change your previous address gets a notice, and you stay
-          signed in everywhere.
-        </p>
-      </div>
+        </>
+      }
+      control={
+        !isPasswordMissing && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? panelId : undefined}
+            aria-disabled={isPending}
+            onClick={toggle}
+          >
+            {isOpen ? "Cancel" : "Change"}
+          </Button>
+        )
+      }
+    >
       {isPasswordMissing ? (
         <p role="status" className="text-sm">
           Set a password first to change your email.{" "}
@@ -196,66 +236,77 @@ const EmailSection: FC<Properties> = ({
           </a>
         </p>
       ) : (
-        <form
-          noValidate
-          aria-busy={isPending}
-          onSubmit={(event) => {
-            // Built on submit, not in render: `change` reads a ref.
-            void handleSubmit(change)(event);
-          }}
-          className="max-w-[360px]"
-        >
-          <FieldGroup className="gap-4">
-            <Field data-invalid={Boolean(errors.email)}>
-              <FieldLabel htmlFor="email-new">New email</FieldLabel>
-              <Input
-                {...register("email")}
-                id="email-new"
-                type="email"
-                autoComplete="email"
-                readOnly={isPending}
-                aria-invalid={Boolean(errors.email)}
-              />
-              {errors.email && <FieldError errors={[errors.email]} />}
-            </Field>
-            <Field data-invalid={Boolean(errors.password)}>
-              <FieldLabel htmlFor="email-current-password">
-                Current password
-              </FieldLabel>
-              <PasswordInput
-                {...register("password")}
-                id="email-current-password"
-                autoComplete="current-password"
-                readOnly={isPending}
-                aria-invalid={Boolean(errors.password)}
-              />
-              {errors.password && <FieldError errors={[errors.password]} />}
-            </Field>
-            <p role="alert" className="text-sm text-destructive empty:hidden">
-              {refusal}
+        isOpen && (
+          <div id={panelId} className="flex flex-col gap-4">
+            <p className="text-[13px] text-foreground-600">
+              After a change your previous address gets a notice, and you stay
+              signed in everywhere.
             </p>
-            <p role="status" className="text-sm empty:hidden">
-              {notice}
-            </p>
-            <Button
-              type="submit"
-              aria-disabled={isPending}
+            <form
+              noValidate
               aria-busy={isPending}
-              className="w-fit"
+              onSubmit={(event) => {
+                // Built on submit, not in render: `change` reads a ref.
+                void handleSubmit(change)(event);
+              }}
+              className="max-w-[360px]"
             >
-              {isPending ? (
-                <>
-                  <Spinner />
-                  Changing…
-                </>
-              ) : (
-                "Change email"
-              )}
-            </Button>
-          </FieldGroup>
-        </form>
+              <FieldGroup className="gap-4">
+                <Field data-invalid={Boolean(errors.email)}>
+                  <FieldLabel htmlFor="email-new">New email</FieldLabel>
+                  <Input
+                    {...register("email")}
+                    id="email-new"
+                    type="email"
+                    autoComplete="email"
+                    readOnly={isPending}
+                    aria-invalid={Boolean(errors.email)}
+                  />
+                  {errors.email && <FieldError errors={[errors.email]} />}
+                </Field>
+                <Field data-invalid={Boolean(errors.password)}>
+                  <FieldLabel htmlFor="email-current-password">
+                    Current password
+                  </FieldLabel>
+                  <PasswordInput
+                    {...register("password")}
+                    id="email-current-password"
+                    autoComplete="current-password"
+                    readOnly={isPending}
+                    aria-invalid={Boolean(errors.password)}
+                  />
+                  {errors.password && <FieldError errors={[errors.password]} />}
+                </Field>
+                <p
+                  role="alert"
+                  className="text-sm text-destructive empty:hidden"
+                >
+                  {refusal}
+                </p>
+                <p role="status" className="text-sm empty:hidden">
+                  {notice}
+                </p>
+                <Button
+                  type="submit"
+                  aria-disabled={isPending}
+                  aria-busy={isPending}
+                  className="w-fit"
+                >
+                  {isPending ? (
+                    <>
+                      <Spinner />
+                      Changing…
+                    </>
+                  ) : (
+                    "Change email"
+                  )}
+                </Button>
+              </FieldGroup>
+            </form>
+          </div>
+        )
       )}
-    </section>
+    </SettingsRow>
   );
 };
 

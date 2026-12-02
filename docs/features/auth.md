@@ -363,8 +363,8 @@ reads `GET /account/google` (`accountGoogleGetAction`: `identity`, `hasPassword`
 404 or a failed read is "Google off": the section is not drawn and the account
 is taken to have a password), `?google=` (only the listed values) and, for
 `confirm`, the address of the `google-link` cookie (`getGoogleLink`). The
-"Connected accounts" section (`ConnectedAccountsSection`, after Email) says
-"Google: <address>" or "Not connected". Connect Google (an account with a
+"Google" row of the Sign-in card (`ConnectedAccountsSection`, a region named
+by its h3, after Email and Password) says "<address>." or "Not connected.". Connect Google (an account with a
 password) is a plain link into the flow; at `?google=confirm` the section asks
 for the current password and `accountGoogleLinkAction` reads the token from the
 cookie on the server and sends `POST /account/google { linkToken, password }`;
@@ -373,12 +373,13 @@ line, then `router.refresh()`. A wrong password or 429 is a `role="alert"` with
 the password kept and the link unspent; `identity-taken`, `already-linked` and
 `link-expired` (and a missing cookie) spent it: the cookie is deleted, the
 section says so and offers Connect Google again; Cancel deletes the cookie
-(`googleLinkCancelAction`). Disconnect asks the password
+(`googleLinkCancelAction`). "Disconnect" opens the row's form ("Cancel"
+closes it), which asks the password
 (`accountGoogleDisconnectAction`, `POST /account/google/disconnect`), shows "Not
 connected" only after the answer, says "Your other sessions were signed out." and
 reads the sessions again. `?google=failed|cancelled|unavailable|email-unverified|already-linked|identity-taken`
-is a status line. **No password.** The Password section is "Set a password"
-with one button, "Email me a link" (`accountPasswordSetupAction`, `POST
+is a status line. **No password.** The Password row says the account has
+none and its "Set a password" opens one button, "Email me a link" (`accountPasswordSetupAction`, `POST
 /account/password/setup`; the server's message in a status line, 429 and the
 rest in an alert; a 409 `password-already-set` brings the ordinary change
 form). Email, Delete account and Disconnect show "Set a password first to

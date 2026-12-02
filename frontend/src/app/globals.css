@@ -47,6 +47,14 @@
   --color-avatar-mid: var(--avatar-mid);
   --color-avatar-mid-foreground: var(--avatar-mid-foreground);
   --color-overlay: var(--overlay);
+  --color-theme-preview-light-ground: var(--theme-preview-light-ground);
+  --color-theme-preview-light-surface: var(--theme-preview-light-surface);
+  --color-theme-preview-light-line: var(--theme-preview-light-line);
+  --color-theme-preview-light-accent: var(--theme-preview-light-accent);
+  --color-theme-preview-dark-ground: var(--theme-preview-dark-ground);
+  --color-theme-preview-dark-surface: var(--theme-preview-dark-surface);
+  --color-theme-preview-dark-line: var(--theme-preview-dark-line);
+  --color-theme-preview-dark-accent: var(--theme-preview-dark-accent);
   --color-row-selected: var(--row-selected);
   --color-table-border: var(--table-border);
   --color-highlight-yellow: var(--highlight-yellow);
@@ -151,6 +159,21 @@
      themes, so a transparent PNG made for a light page does not vanish on
      the dark one; an opaque photo hides it. */
   --image-backing: oklch(1 0 0);
+  /* The miniature pages of the theme tiles in the settings' Appearance card:
+     a Light and a Dark page drawn the same in either theme, so the Light
+     tile stays light on a dark page. Set here only, not under .dark or
+     print. Pictures with no text, so no contrast threshold; the light ones
+     are the light --background, --muted, --border step and --primary, the
+     dark ones the dark ground, its muted surface, a line and the light
+     --primary. */
+  --theme-preview-light-ground: oklch(1 0 0);
+  --theme-preview-light-surface: oklch(0.97 0 0);
+  --theme-preview-light-line: oklch(0.87 0 0);
+  --theme-preview-light-accent: oklch(0.205 0 0);
+  --theme-preview-dark-ground: oklch(0.2 0 0);
+  --theme-preview-dark-surface: oklch(0.27 0 0);
+  --theme-preview-dark-line: oklch(0.4 0 0);
+  --theme-preview-dark-accent: oklch(0.922 0 0);
   /* The highlight palette (ADR-0009, decision 4): a highlight mark stores
      only the key, these are its colours. Contrast of the text drawn on
      them, WCAG 2 in sRGB: --foreground 14.4:1 or more (yellow 17.0, green

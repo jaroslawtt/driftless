@@ -120,10 +120,13 @@ revoke-others spend it; 429 `{ message: "Too many attempts. Try again
 later." }`. **`/settings`** (`AppRoute.SETTINGS`, signed-in in
 `APP_ROUTE_ACCESS`), reached from "Settings" in `UserMenu` (a link item above
 "Make available offline"): `AppSidebar` with `SettingsNav` ("All documents",
-"Settings" current) and the sections of `AccountSettings`. The server reads
+"Settings" current) and the cards of `AccountSettings` (the layout is
+"Settings page: cards with rows" below). The server reads
 the sessions (`accountSessionsListAction`) for the HTML; the "… ago" labels
 count from the moment of the read, so hydration draws the same text.
-"Password": current and new password (`PasswordInput`), "Change password";
+"Password" (a row of the Sign-in card; "Change" opens the form in the row,
+"Cancel" closes it and drops what was typed): current and new password
+(`PasswordInput`), "Change password";
 one request at a time (`aria-disabled`, a second submit ignored), success
 clears the fields, says "Password changed. Your other sessions were signed
 out." in a polite status line and reads the sessions again; a refusal (wrong
@@ -150,6 +153,44 @@ snapshots (ADR-0023) at once; its first request answered 401
 its `session-expires` cookie erases the snapshots; its local copies stay, as
 for any expired session (only Sign out deletes them).
 The Google identity, "Set a password" and the 409 `password-required` of an account with no password are "Google in the account settings" below.
+
+Settings page: cards with rows (layout B, no ticket; presentation only, no
+API change). `/settings` has the h1 "Settings" and "Manage your account,
+security and preferences.", then a column at most 680 px wide of cards
+(`SettingsCard`, `_pages/settings/libs/components/settings-card/`: a region
+named by its h2, a one-line description, 12 px radius, `border-border`, an
+`@container`) holding rows (`SettingsRow`, `settings-row/`: label and muted
+hint on the left, the control on the right, a 1 px line above; below the
+card's `@md` width the control goes under the label) and an optional
+`SettingsCardFooter` (`settings-card-footer/`, muted ground). The cards, with
+their anchors in `SettingsCardId` (`libs/constants/`): **Profile** (Photo,
+Full name, the unsaved-changes bar; after Save or Discard focus goes back to
+the field), **Sign-in** (Email, Password or the no-password "Set a password",
+Google with Google on; each a region named by its h3; "Go to Password", a
+page opened at `#password-section` or a hash changed to it opens the
+no-password row and focuses "Email me a link"; Email and
+Password open their forms in the row with "Change" / "Cancel", Google's
+Disconnect with "Disconnect" / "Cancel"), **Sessions** (a row per session with
+a laptop or a phone icon by `getSessionDeviceKind`, `libs/helpers/`: iPhone,
+iPod, iPad, Android or "Mobile" is a phone; "This device" a `Badge`; the footer
+"N active sessions" and "Sign out of all other sessions"), **Published pages**
+(web publishing on only), **Appearance** (the theme tiles, `styling.md`),
+**Data** ("Export all documents", its button "Export…") and **Danger zone**
+(red title, `border-destructive/30`, "Delete account"). From 1100 px of
+viewport a sticky table of contents (`SettingsToc`, `settings-toc/`,
+`nav` "On this page") lists the cards on the page: a click scrolls to the card
+(`behavior: "auto"` under `prefers-reduced-motion: reduce`, else smooth),
+focuses it (the card has `tabIndex=-1`) and puts its anchor in the address;
+the entry of the card in view has `aria-current="location"`, chosen by an
+IntersectionObserver over the top 35% of the viewport (the first card crossing
+it), and the last card when the cards' own scroll container (the page's
+`<main>`) is at the bottom; another container scrolling (the notifications
+panel, a dialog) changes nothing. Every
+action, check, dialog, status and alert line of the sections is unchanged.
+Tests: `settings-toc.test.tsx`, `profile-section.test.tsx` (the bar),
+`sessions-section.test.tsx` (icon, badge, footer),
+`get-session-device-kind.helper.test.ts` and the tiles in
+`appearance-section.test.tsx`.
 
 Account settings: name and email (ADR-0024, decisions 3-5, 7, 8, 14, 15;
 ticket account/05; no migration). Two more routes of the `account`
@@ -187,10 +228,11 @@ shows at once in every live read (the owner in `GET /documents` and `GET
 presence takes the name of the collaboration ticket (`context.get("user")`
 when it is issued), so open rooms show the new name from the next
 connection, and nothing is closed for it; an offline snapshot keeps
-`owner.fullName` / `owner.email` until its next write. On `/settings` two
-sections come before "Password": "Profile" ("Full name", prefilled, "Save
-name"; checked with the shared rule, "Name saved.") and "Email" ("You sign in
-with <email>.", "New email", "Current password", "Change email"; the
+`owner.fullName` / `owner.email` until its next write. On `/settings` the
+Profile card ("Full name", prefilled; while the field differs from the saved
+name the card ends with "Unsaved changes · Discard · Save", Discard puts the
+saved name back; checked with the shared rule, "Name saved.") and the Email
+row of the Sign-in card ("You sign in with <email>.", "Change" opens "New email", "Current password", "Change email"; the
 account's own address is refused at the field with no request; success:
 "Email changed to <email>. A notice went to your previous address." and the
 fields cleared; a taken address, a wrong password, 429 and unreachable are a
@@ -267,7 +309,7 @@ deleted ids, the files gone from a temporary storage, the mail),
 connection 4401, a member's 4404, no `saveCollaborationState` call, the row
 gone) and `collaboration-room-registry.test.ts` (4404 and no write, a room
 still opening too). **The browser** (decision 12): `/settings` ends with
-"Delete account" (`DeleteAccountSection`, `_pages/settings/libs/components/`):
+the Danger zone card's "Delete account" row (`DeleteAccountSection`, `_pages/settings/libs/components/`):
 "Delete account…" opens an `AlertDialog` that reads the summary
 (`accountDeletionSummaryAction`) and counts this browser's documents with
 unsent changes (`countLocalCopiesOfUser`, at most 1.5 s; "Couldn't check this
@@ -342,7 +384,7 @@ it too); `proxy.ts`'s matcher leaves out `api/users/[^/]+/avatar$`. `UserAvatar`
 `getAvatarUrl(userId, version)` and falls back to the initials with no
 avatar, no network or a failed load; `UserMenu` and the settings' Profile
 section use it, the pages pass `avatarVersion` from `getCurrentUser()` through
-`AppSidebar`. In the Profile section `AvatarField` ("Upload photo", "Remove
+`AppSidebar`. In the Profile card the "Photo" row `AvatarField` ("Upload photo", "Remove
 photo" only with an avatar): the browser crops the centre square to 256×256 and
 encodes it again as WebP, or PNG where it has no WebP encoder (`cropAvatar`,
 `_pages/settings/libs/helpers/`; a picture it cannot read is refused with no

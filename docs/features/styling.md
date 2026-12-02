@@ -54,8 +54,11 @@ removes it), toggles `dark`, `color-scheme` and the `theme-color` tags, and
 switches every transition off for one frame (a `<style>` removed after two
 animation frames, ADR-0028, decision 5); while subscribed it also follows the
 OS's `change` in System and the `storage` event of other tabs. The switch is
-`/settings`' "Appearance" section (`AppearanceSection`, a `RadioGroup`
-System / Light / Dark before "Export all documents") and the user menu's "Theme"
+`/settings`' "Appearance" card (`AppearanceSection`: a `RadioGroup` named by
+the card's heading, three preview tiles Light / Dark / System, each a label
+around a miniature page and its `RadioGroupItem`, arrow keys from Radix; the
+miniatures use `--theme-preview-light-*` / `--theme-preview-dark-*`, set in
+`:root` only so the Light tile stays light in the dark theme) and the user menu's "Theme"
 submenu (above "Make available offline"); before hydration no option is
 checked. `next-themes` is not a dependency. `.dark` in `globals.css` holds the
 dark values of the shadcn set, `foreground-700/600/400/300`, `avatar-*` and

@@ -108,7 +108,18 @@ const passwordRegion = (): HTMLElement => {
   return screen.getByRole("region", { name: "Password" });
 };
 
+// The Email and Password rows of the Sign-in card open their form with
+// "Change"; an open row shows "Cancel" there instead.
+const openRow = (region: HTMLElement): void => {
+  const toggle = within(region).queryByRole("button", { name: "Change" });
+
+  if (toggle !== null) {
+    fireEvent.click(toggle);
+  }
+};
+
 const typePasswords = (current: string, next: string): void => {
+  openRow(passwordRegion());
   fireEvent.input(within(passwordRegion()).getByLabelText("Current password"), {
     target: { value: current },
   });
@@ -448,6 +459,7 @@ const emailRegion = (): HTMLElement => {
 };
 
 const typeEmailChange = (email: string, password: string): void => {
+  openRow(emailRegion());
   fireEvent.input(within(emailRegion()).getByLabelText("New email"), {
     target: { value: email },
   });
@@ -499,7 +511,7 @@ describe("Profile", () => {
     expect(field).toHaveValue("Ada Lovelace");
     fireEvent.input(field, { target: { value: "  Grace Hopper " } });
     fireEvent.click(
-      within(profileRegion()).getByRole("button", { name: "Save name" }),
+      within(profileRegion()).getByRole("button", { name: "Save" }),
     );
 
     await waitFor(() => {
@@ -544,7 +556,7 @@ describe("Profile", () => {
     ] as const) {
       fireEvent.input(field, { target: { value } });
       fireEvent.click(
-        within(profileRegion()).getByRole("button", { name: "Save name" }),
+        within(profileRegion()).getByRole("button", { name: "Save" }),
       );
 
       expect(await within(profileRegion()).findByText(message)).toBeVisible();
@@ -565,7 +577,7 @@ describe("Profile", () => {
 
     fireEvent.input(field, { target: { value: "Grace Hopper" } });
     fireEvent.click(
-      within(profileRegion()).getByRole("button", { name: "Save name" }),
+      within(profileRegion()).getByRole("button", { name: "Save" }),
     );
 
     expect(await within(profileForm()).findByRole("alert")).toHaveTextContent(
@@ -690,9 +702,7 @@ describe("Email", () => {
       expect(
         screen.getByRole("heading", { name: "Export all documents" }),
       ).toBeInTheDocument();
-      fireEvent.click(
-        screen.getByRole("button", { name: "Export all documents…" }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Export…" }));
 
       const dialog = await screen.findByRole("dialog", {
         name: "Export documents",

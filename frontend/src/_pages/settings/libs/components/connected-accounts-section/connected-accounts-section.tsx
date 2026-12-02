@@ -2,6 +2,7 @@
 import { AccountMessage, type AccountGoogleResponseDto } from "@shared/index";
 import { type FC, type FormEvent, useId, useRef, useState } from "react";
 import { PASSWORD_SECTION_ID } from "../../constants/constants";
+import { SettingsRow } from "../settings-row/settings-row";
 import { PasswordInput } from "~/libs/components/components";
 import {
   Button,
@@ -199,10 +200,10 @@ type Properties = {
   returnStatus: null | string;
 };
 
-// The Connected accounts section of /settings (ADR-0026, decisions 5-9 and
-// 11). Connect Google is the flow of tickets 05 and this one, then the
+// The Google row of the Sign-in card of /settings (ADR-0026, decisions 5-9
+// and 11). Connect Google is the flow of tickets 05 and this one, then the
 // account's password: the pending link waits in an httpOnly cookie the
-// server action reads. Disconnect asks the password and ends the other
+// server action reads. "Disconnect" opens the row, which asks the password and ends the other
 // sessions. An account with no password does neither and is pointed to "Set
 // a password". One request at a time; the identity shown comes only from
 // the server's answers, successes in a polite status line, refusals in an
@@ -228,6 +229,7 @@ const ConnectedAccountsSection: FC<Properties> = ({
       pendingEmail !== null &&
       initialIdentity === null,
   );
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [password, setPassword] = useState("");
   const [passwordError, setPasswordError] = useState<null | string>(null);
   const [refusal, setRefusal] = useState<null | string>(null);
@@ -319,6 +321,7 @@ const ConnectedAccountsSection: FC<Properties> = ({
 
       if (result.status === "success") {
         setIdentity(null);
+        setIsDisconnecting(false);
         setPassword("");
         setNotice("Google disconnected. Your other sessions were signed out.");
         headingRef.current?.focus();
@@ -335,6 +338,7 @@ const ConnectedAccountsSection: FC<Properties> = ({
 
       if (result.reason === "not-linked") {
         setIdentity(null);
+        setIsDisconnecting(false);
         setPassword("");
       }
 
@@ -359,19 +363,39 @@ const ConnectedAccountsSection: FC<Properties> = ({
     void googleLinkCancelAction().catch(() => undefined);
   };
 
+  // "Disconnect" opens the password form in the row; pressed again (as
+  // "Cancel") it closes it and drops the typed password.
+  const toggleDisconnect = (): void => {
+    if (isPendingRef.current) {
+      return;
+    }
+
+    if (!isDisconnecting) {
+      requestAnimationFrame(() => document.getElementById(passwordId)?.focus());
+    }
+
+    setIsDisconnecting(!isDisconnecting);
+    setPassword("");
+    setPasswordError(null);
+    setRefusal(null);
+  };
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2
+    <SettingsRow
+      as="section"
+      labelledBy={headingId}
+      label={
+        <h3
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="text-[15px] font-semibold"
+          className="outline-none"
         >
-          Connected accounts
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          Google:{" "}
+          Google
+        </h3>
+      }
+      hint={
+        <>
           {identity === null ? (
             "Not connected"
           ) : (
@@ -381,15 +405,37 @@ const ConnectedAccountsSection: FC<Properties> = ({
           {isConfirming && pendingEmail !== null
             ? `Enter your password to connect ${pendingEmail}.`
             : "Connecting asks for your password; disconnecting signs you out everywhere else."}
-        </p>
-      </div>
+        </>
+      }
+      control={
+        hasPassword &&
+        (identity === null ? (
+          !isConfirming && (
+            <Button asChild size="sm">
+              <a href={CONNECT_PATH}>Connect Google</a>
+            </Button>
+          )
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={isDisconnecting}
+            aria-disabled={isPending}
+            onClick={toggleDisconnect}
+          >
+            {isDisconnecting ? "Cancel" : "Disconnect"}
+          </Button>
+        ))
+      }
+    >
       <p role="alert" className="text-sm text-destructive empty:hidden">
         {refusal}
       </p>
       <p role="status" className="text-sm empty:hidden">
         {notice}
       </p>
-      {identity !== null && hasPassword && (
+      {identity !== null && hasPassword && isDisconnecting && (
         <PasswordForm
           error={passwordError}
           inputId={passwordId}
@@ -399,7 +445,7 @@ const ConnectedAccountsSection: FC<Properties> = ({
           label="Disconnect Google"
           pendingLabel="Disconnecting…"
           value={password}
-          onCancel={onCancel}
+          onCancel={toggleDisconnect}
           onChange={setPassword}
           onSubmit={onDisconnect}
         />
@@ -425,12 +471,7 @@ const ConnectedAccountsSection: FC<Properties> = ({
           onSubmit={onLink}
         />
       )}
-      {identity === null && hasPassword && !isConfirming && (
-        <Button asChild className="w-fit">
-          <a href={CONNECT_PATH}>Connect Google</a>
-        </Button>
-      )}
-    </section>
+    </SettingsRow>
   );
 };
 

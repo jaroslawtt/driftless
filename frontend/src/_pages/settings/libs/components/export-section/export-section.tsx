@@ -1,9 +1,11 @@
 "use client";
 import { type FC, useId, useRef, useState } from "react";
+import { SettingsRow } from "../settings-row/settings-row";
 import { ExportDocumentsDialog } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
-// The "Export all documents" section of /settings (ADR-0025, decision 10):
+// The "Export all documents" row of the Data card of /settings (ADR-0025,
+// decision 10):
 // the user's own documents in every state, as one .zip by place (spaces and
 // folders as directories, Archive/ and Trash/). A document someone else owns
 // is not in it: its owner's data. The dialog chooses Markdown or HTML and
@@ -14,28 +16,25 @@ const ExportSection: FC = () => {
   const button = useRef<HTMLButtonElement>(null);
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-[15px] font-semibold">
-          Export all documents
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          Download every document you own, in any state, as one .zip, in
-          Markdown or HTML. Documents others share with you aren&apos;t
-          included: open them one by one, or export their space.
-        </p>
-      </div>
-      <Button
-        ref={button}
-        type="button"
-        variant="outline"
-        className="w-fit"
-        onClick={() => {
-          setIsOpen(true);
-        }}
-      >
-        Export all documents…
-      </Button>
+    <SettingsRow
+      as="section"
+      labelledBy={headingId}
+      label={<h3 id={headingId}>Export all documents</h3>}
+      hint="Every document you own, in any state, as one .zip in Markdown or HTML. Documents others share with you aren't included: open them one by one, or export their space."
+      control={
+        <Button
+          ref={button}
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setIsOpen(true);
+          }}
+        >
+          Export…
+        </Button>
+      }
+    >
       <ExportDocumentsDialog
         isOpen={isOpen}
         onOpenChange={(next) => {
@@ -48,7 +47,7 @@ const ExportSection: FC = () => {
         description="All the documents you own, in any state, as one .zip."
         request={{ scope: "account" }}
       />
-    </section>
+    </SettingsRow>
   );
 };
 
