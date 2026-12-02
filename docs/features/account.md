@@ -175,8 +175,10 @@ a laptop or a phone icon by `getSessionDeviceKind`, `libs/helpers/`: iPhone,
 iPod, iPad, Android or "Mobile" is a phone; "This device" a `Badge`; the footer
 "N active sessions" and "Sign out of all other sessions"), **Published pages**
 (web publishing on only), **Appearance** (the theme tiles, `styling.md`),
-**Data** ("Export all documents", its button "Export…") and **Danger zone**
-(red title, `border-destructive/30`, "Delete account"). From 1100 px of
+**Data** ("Export all documents", its button "Export…") and **Delete account**
+(a `border-destructive/30` frame around the one "Delete account" row and no
+header: its h2 "Account deletion" is `sr-only`, as the row is a region named
+"Delete account" of its own; the table of contents names it "Delete account"). From 1100 px of
 viewport a sticky table of contents (`SettingsToc`, `settings-toc/`,
 `nav` "On this page") lists the cards on the page: a click scrolls to the card
 (`behavior: "auto"` under `prefers-reduced-motion: reduce`, else smooth),
@@ -309,7 +311,7 @@ deleted ids, the files gone from a temporary storage, the mail),
 connection 4401, a member's 4404, no `saveCollaborationState` call, the row
 gone) and `collaboration-room-registry.test.ts` (4404 and no write, a room
 still opening too). **The browser** (decision 12): `/settings` ends with
-the Danger zone card's "Delete account" row (`DeleteAccountSection`, `_pages/settings/libs/components/`):
+the red-framed Delete account card's "Delete account" row (`DeleteAccountSection`, `_pages/settings/libs/components/`):
 "Delete account…" opens an `AlertDialog` that reads the summary
 (`accountDeletionSummaryAction`) and counts this browser's documents with
 unsent changes (`countLocalCopiesOfUser`, at most 1.5 s; "Couldn't check this

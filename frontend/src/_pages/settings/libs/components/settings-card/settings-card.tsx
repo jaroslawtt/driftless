@@ -5,8 +5,11 @@ type Properties = {
   // The anchor the table of contents links to.
   id: string;
   title: string;
-  description: ReactNode;
-  // "danger": the red title and the light red frame of the Danger zone.
+  // Under the title; a card without one shows no header (see `tone`).
+  description?: ReactNode;
+  // "danger": the light red frame of the Delete account card, whose own row
+  // says everything, so its title is read by screen readers only and the
+  // card shows no header.
   tone?: "danger" | "default";
   // For a card that moves focus to its heading when the control that had it
   // goes (a removed row).
@@ -41,23 +44,36 @@ const SettingsCard: FC<Properties> = ({
       tabIndex={-1}
       className={cn(
         "@container scroll-mt-7 rounded-[12px] border bg-card text-card-foreground outline-none",
-        isDanger ? "border-destructive/30" : "border-border",
+        // The first row draws no top line under a header that is not shown.
+        isDanger
+          ? "border-destructive/30 [&>h2+*]:border-t-0"
+          : "border-border",
       )}
     >
-      <div className="flex flex-col gap-1 px-5 py-4">
+      {isDanger ? (
         <h2
           id={headingId}
           ref={headingRef}
           tabIndex={headingRef === undefined ? undefined : -1}
-          className={cn(
-            "text-sm font-semibold outline-none",
-            isDanger && "text-destructive",
-          )}
+          className="sr-only"
         >
           {title}
         </h2>
-        <p className="text-[13px] text-foreground-600">{description}</p>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-1 px-5 py-4">
+          <h2
+            id={headingId}
+            ref={headingRef}
+            tabIndex={headingRef === undefined ? undefined : -1}
+            className="text-sm font-semibold outline-none"
+          >
+            {title}
+          </h2>
+          {description !== undefined && (
+            <p className="text-[13px] text-foreground-600">{description}</p>
+          )}
+        </div>
+      )}
       {children}
     </section>
   );
