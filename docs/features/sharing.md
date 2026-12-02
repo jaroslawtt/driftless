@@ -75,8 +75,12 @@ stops under `prefers-reduced-motion`), so the dialog opens at the size it
 keeps. The first opening draws the common case (the link off, Publish to web
 off, no members); later ones draw the shape of the last load, which
 `ShareDialogRoot` keeps (up to 12 member rows; a longer list grows the dialog
-once loaded). The lines that may wrap come from `SHARE_DIALOG_TEXT`, which the
-panel and the skeleton share, so they wrap at the same place. A failed load
+once loaded). The skeleton holds no real words: the shape keeps only the
+word lengths of the lines that may wrap (the descriptions in
+`SHARE_DIALOG_TEXT`, a member's "Via <space>" line), and the skeleton draws
+transparent "xxxx" filler of those lengths (`forced-color-adjust-none`), so
+a line wraps about where the loaded one does while forced colors and find in
+page show nothing from the last load. A failed load
 shows its error and "Try again" over the same skeleton, hidden, so the dialog
 does not shrink. One change at a time: while a request is in flight every control
 that changes the sharing, and "Copy link" (the link may be about to stop
