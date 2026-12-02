@@ -1,6 +1,7 @@
 "use client";
 import { type FC, useId, useRef, useState } from "react";
 import { cropAvatar } from "../../helpers/helpers";
+import { SettingsRow } from "../settings-row/settings-row";
 import { Button, Spinner } from "~/libs/components/ui/ui";
 import { UserAvatar } from "~/libs/components/user-avatar/user-avatar";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
@@ -32,7 +33,7 @@ const getRefusalMessage = (
   return result.reason === "unreachable" ? UNREACHABLE_MESSAGE : result.message;
 };
 
-// The photo of the Profile section of /settings (ADR-0024, decision 9). The
+// The photo row of the Profile card of /settings (ADR-0024, decision 9). The
 // browser crops the chosen picture to its centre square and encodes it again
 // at 256×256 (`cropAvatar`), so the server gets a small picture with no
 // metadata; a picture the browser cannot read is refused here and nothing is
@@ -122,16 +123,20 @@ const AvatarField: FC<Properties> = ({
   const isPending = pending !== null;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-4">
+    <SettingsRow
+      label="Photo"
+      hint="A PNG, JPEG or WebP picture, cropped to a square around its centre."
+      leading={
         <UserAvatar
           userId={userId}
           avatarVersion={avatarVersion}
           initials={initials}
-          className="size-16"
-          fallbackClassName="text-lg"
+          className="size-12"
+          fallbackClassName="text-base"
         />
-        <div className="flex flex-wrap items-center gap-2">
+      }
+      control={
+        <>
           <label htmlFor={inputId} className="sr-only">
             Choose a photo
           </label>
@@ -156,6 +161,7 @@ const AvatarField: FC<Properties> = ({
           <Button
             type="button"
             variant="outline"
+            size="sm"
             aria-disabled={isPending}
             aria-busy={pending === "upload"}
             onClick={() => {
@@ -177,6 +183,7 @@ const AvatarField: FC<Properties> = ({
             <Button
               type="button"
               variant="ghost"
+              size="sm"
               aria-disabled={isPending}
               aria-busy={pending === "remove"}
               onClick={remove}
@@ -191,19 +198,16 @@ const AvatarField: FC<Properties> = ({
               )}
             </Button>
           )}
-        </div>
-      </div>
-      <p className="text-[13px] text-foreground-600">
-        A PNG, JPEG or WebP picture. It is cropped to a square around its
-        centre.
-      </p>
+        </>
+      }
+    >
       <p role="alert" className="text-sm text-destructive empty:hidden">
         {refusal}
       </p>
       <p role="status" className="text-sm empty:hidden">
         {notice}
       </p>
-    </div>
+    </SettingsRow>
   );
 };
 

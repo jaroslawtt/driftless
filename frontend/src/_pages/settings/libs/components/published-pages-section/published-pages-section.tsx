@@ -1,7 +1,10 @@
 "use client";
 import { type AccountPublicationsResponseDto } from "@shared/index";
-import { type FC, useId, useRef, useState } from "react";
+import { type FC, useRef, useState } from "react";
+import { SettingsCardId } from "../../constants/constants";
 import { type PublicationsSettings } from "../../types/types";
+import { SettingsCard } from "../settings-card/settings-card";
+import { SettingsRow } from "../settings-row/settings-row";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,15 +36,14 @@ const getPublishedLabel = (publishedAt: string): string => {
   return `Published ${publishedAt.slice(0, 10)}`;
 };
 
-// The Published pages section of /settings (ADR-0029, decisions 3 and 16):
-// the owner's published documents, most recently refreshed first, each with
+// The Published pages card of /settings (ADR-0029, decisions 3 and 16): a row
+// for each of the owner's published documents, most recently refreshed first, with
 // "Copy link" (the guest address, the page's origin and /p/<token>) and
 // "Unpublish" behind a confirmation. One request at a time: while one is out
 // every button is aria-disabled and ignored. The list on screen is only the
 // server's answer, read again after each change; the result is spoken in a
 // polite status line, a refusal in an alert.
 const PublishedPagesSection: FC<Properties> = ({ initial }) => {
-  const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isPendingRef = useRef(false);
   const [list, setList] = useState(initial);
@@ -131,83 +133,73 @@ const PublishedPagesSection: FC<Properties> = ({ initial }) => {
   };
 
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2
-          id={headingId}
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-[15px] font-semibold outline-none"
-        >
-          Published pages
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          Documents anyone with the link can read without signing in.
-        </p>
-      </div>
-
+    <SettingsCard
+      id={SettingsCardId.PUBLISHED_PAGES}
+      title="Published pages"
+      description="Documents anyone with the link can read without signing in."
+      headingRef={headingRef}
+    >
       {list.status === "error" ? (
-        <div className="flex flex-col items-start gap-2">
-          <p role="alert" className="text-sm">
-            Couldn&apos;t load your published pages.
-          </p>
-          <Button
-            variant="outline"
-            aria-disabled={isPending}
-            onClick={() => {
-              void run(() => Promise.resolve({ message: "" }));
-            }}
-          >
-            Try again
-          </Button>
-        </div>
+        <SettingsRow
+          label={
+            <p role="alert" className="font-normal">
+              Couldn&apos;t load your published pages.
+            </p>
+          }
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              aria-disabled={isPending}
+              onClick={() => {
+                void run(() => Promise.resolve({ message: "" }));
+              }}
+            >
+              Try again
+            </Button>
+          }
+        />
       ) : list.items.length === 0 ? (
-        <p className="text-[13px] text-foreground-600">
+        <p className="border-t border-border px-5 py-4 text-[13px] text-foreground-600">
           You haven&apos;t published anything
         </p>
       ) : (
-        <ul
-          aria-busy={isPending}
-          className="flex flex-col divide-y divide-border rounded-lg border border-border"
-        >
+        <ul aria-busy={isPending} className="flex flex-col">
           {list.items.map((item) => (
-            <li
+            <SettingsRow
               key={item.documentId}
-              className="flex items-center gap-3 px-4 py-3"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-[13.5px] font-medium">
-                  {item.title}
-                </span>
-                <span className="text-[12.5px] text-foreground-600">
-                  {getPublishedLabel(item.publishedAt)}
-                </span>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-disabled={isPending}
-                aria-label={`Copy link to ${item.title}`}
-                onClick={() => {
-                  void copy(item);
-                }}
-              >
-                Copy link
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-disabled={isPending}
-                aria-label={`Unpublish ${item.title}`}
-                onClick={() => {
-                  if (!isPendingRef.current) {
-                    setConfirming(item);
-                  }
-                }}
-              >
-                Unpublish
-              </Button>
-            </li>
+              as="li"
+              label={<span className="block truncate">{item.title}</span>}
+              hint={getPublishedLabel(item.publishedAt)}
+              control={
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={isPending}
+                    aria-label={`Copy link to ${item.title}`}
+                    onClick={() => {
+                      void copy(item);
+                    }}
+                  >
+                    Copy link
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={isPending}
+                    aria-label={`Unpublish ${item.title}`}
+                    onClick={() => {
+                      if (!isPendingRef.current) {
+                        setConfirming(item);
+                      }
+                    }}
+                  >
+                    Unpublish
+                  </Button>
+                </>
+              }
+            />
           ))}
         </ul>
       )}
@@ -244,13 +236,19 @@ const PublishedPagesSection: FC<Properties> = ({ initial }) => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <p role="alert" className="text-sm text-destructive empty:hidden">
+      <p
+        role="alert"
+        className="border-t border-border px-5 py-3 text-sm text-destructive empty:hidden"
+      >
         {refusal}
       </p>
-      <p role="status" className="text-sm empty:hidden">
+      <p
+        role="status"
+        className="border-t border-border px-5 py-3 text-sm empty:hidden"
+      >
         {notice}
       </p>
-    </section>
+    </SettingsCard>
   );
 };
 

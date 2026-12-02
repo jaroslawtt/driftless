@@ -5,10 +5,11 @@ import {
   UserValidationMessage,
   userNewPasswordValidationSchema,
 } from "@shared/index";
-import { type FC, useId, useRef, useState } from "react";
+import { type FC, useEffect, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { PASSWORD_SECTION_ID } from "../../constants/constants";
+import { SettingsRow } from "../settings-row/settings-row";
 import { PasswordInput } from "~/libs/components/components";
 import {
   Button,
@@ -76,15 +77,18 @@ type Properties = {
   onPasswordChanged: () => void;
 };
 
-// The Password section of /settings (ADR-0024, decisions 5 and 8): the
-// current password and a new one by the sign-up rules. One request at a
+// The Password row of the Sign-in card of /settings (ADR-0024, decisions 5
+// and 8): "Change" opens the form in the row, the current password and a new
+// one by the sign-up rules (Cancel closes it and drops what was typed). One request at a
 // time: while it is out the button is aria-disabled and a second submit does
 // nothing. What shows comes only from the server's answer: success in a
 // polite status line (the fields are cleared), a refusal in an alert, the
 // typed text kept. A wrong current password signs nobody out.
 const PasswordSection: FC<Properties> = ({ onPasswordChanged }) => {
   const headingId = useId();
+  const panelId = useId();
   const isPendingRef = useRef(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
@@ -99,6 +103,27 @@ const PasswordSection: FC<Properties> = ({ onPasswordChanged }) => {
     mode: "onTouched",
     resolver: zodResolver(formSchema),
   });
+
+  // The form opens with focus on the current password.
+  useEffect(() => {
+    if (isOpen) {
+      setFocus("currentPassword");
+    }
+  }, [isOpen, setFocus]);
+
+  const toggle = (): void => {
+    if (isPendingRef.current) {
+      return;
+    }
+
+    if (isOpen) {
+      reset();
+      setRefusal(null);
+      setNotice("");
+    }
+
+    setIsOpen(!isOpen);
+  };
 
   const change = async (values: FormValues): Promise<void> => {
     if (isPendingRef.current) {
@@ -135,84 +160,95 @@ const PasswordSection: FC<Properties> = ({ onPasswordChanged }) => {
   };
 
   return (
-    <section
+    <SettingsRow
+      as="section"
       id={PASSWORD_SECTION_ID}
-      aria-labelledby={headingId}
-      className="flex flex-col gap-4"
+      labelledBy={headingId}
+      label={<h3 id={headingId}>Password</h3>}
+      hint="Changing it signs you out everywhere else. This device stays signed in."
+      control={
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? panelId : undefined}
+          aria-disabled={isPending}
+          onClick={toggle}
+        >
+          {isOpen ? "Cancel" : "Change"}
+        </Button>
+      }
     >
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-[15px] font-semibold">
-          Password
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          Changing it signs you out everywhere else. This device stays signed
-          in.
-        </p>
-      </div>
-      <form
-        noValidate
-        aria-busy={isPending}
-        onSubmit={(event) => {
-          // Built on submit, not in render: `change` reads a ref.
-          void handleSubmit(change)(event);
-        }}
-        className="max-w-[360px]"
-      >
-        <FieldGroup className="gap-4">
-          <Field data-invalid={Boolean(errors.currentPassword)}>
-            <FieldLabel htmlFor="current-password">Current password</FieldLabel>
-            <PasswordInput
-              {...register("currentPassword")}
-              id="current-password"
-              autoComplete="current-password"
-              readOnly={isPending}
-              aria-invalid={Boolean(errors.currentPassword)}
-            />
-            {errors.currentPassword && (
-              <FieldError errors={[errors.currentPassword]} />
-            )}
-          </Field>
-          <Field data-invalid={Boolean(errors.newPassword)}>
-            <FieldLabel htmlFor="new-password">New password</FieldLabel>
-            <PasswordInput
-              {...register("newPassword")}
-              id="new-password"
-              autoComplete="new-password"
-              readOnly={isPending}
-              aria-invalid={Boolean(errors.newPassword)}
-            />
-            {errors.newPassword ? (
-              <FieldError errors={[errors.newPassword]} />
-            ) : (
-              <FieldDescription>
-                At least 8 characters, one number.
-              </FieldDescription>
-            )}
-          </Field>
-          <p role="alert" className="text-sm text-destructive empty:hidden">
-            {refusal}
-          </p>
-          <p role="status" className="text-sm empty:hidden">
-            {notice}
-          </p>
-          <Button
-            type="submit"
-            aria-disabled={isPending}
-            aria-busy={isPending}
-            className="w-fit"
-          >
-            {isPending ? (
-              <>
-                <Spinner />
-                Changing…
-              </>
-            ) : (
-              "Change password"
-            )}
-          </Button>
-        </FieldGroup>
-      </form>
-    </section>
+      {isOpen && (
+        <form
+          id={panelId}
+          noValidate
+          aria-busy={isPending}
+          onSubmit={(event) => {
+            // Built on submit, not in render: `change` reads a ref.
+            void handleSubmit(change)(event);
+          }}
+          className="max-w-[360px]"
+        >
+          <FieldGroup className="gap-4">
+            <Field data-invalid={Boolean(errors.currentPassword)}>
+              <FieldLabel htmlFor="current-password">
+                Current password
+              </FieldLabel>
+              <PasswordInput
+                {...register("currentPassword")}
+                id="current-password"
+                autoComplete="current-password"
+                readOnly={isPending}
+                aria-invalid={Boolean(errors.currentPassword)}
+              />
+              {errors.currentPassword && (
+                <FieldError errors={[errors.currentPassword]} />
+              )}
+            </Field>
+            <Field data-invalid={Boolean(errors.newPassword)}>
+              <FieldLabel htmlFor="new-password">New password</FieldLabel>
+              <PasswordInput
+                {...register("newPassword")}
+                id="new-password"
+                autoComplete="new-password"
+                readOnly={isPending}
+                aria-invalid={Boolean(errors.newPassword)}
+              />
+              {errors.newPassword ? (
+                <FieldError errors={[errors.newPassword]} />
+              ) : (
+                <FieldDescription>
+                  At least 8 characters, one number.
+                </FieldDescription>
+              )}
+            </Field>
+            <p role="alert" className="text-sm text-destructive empty:hidden">
+              {refusal}
+            </p>
+            <p role="status" className="text-sm empty:hidden">
+              {notice}
+            </p>
+            <Button
+              type="submit"
+              aria-disabled={isPending}
+              aria-busy={isPending}
+              className="w-fit"
+            >
+              {isPending ? (
+                <>
+                  <Spinner />
+                  Changing…
+                </>
+              ) : (
+                "Change password"
+              )}
+            </Button>
+          </FieldGroup>
+        </form>
+      )}
+    </SettingsRow>
   );
 };
 

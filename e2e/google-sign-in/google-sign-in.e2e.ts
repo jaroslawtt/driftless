@@ -409,6 +409,9 @@ test("an account made by Google has no password: Settings says so, a link by mai
   ).toBeVisible();
   await shot(page, "09-settings-without-password");
 
+  await page
+    .getByRole("button", { name: "Set a password", exact: true })
+    .click();
   await page.getByRole("button", { name: "Email me a link" }).click();
 
   const mail = await waitMail(
@@ -467,13 +470,13 @@ test("an account with a password connects Google from Settings (the flow, then t
 
   await second.page.goto(`${FRONTEND}/settings`);
   await expect(
-    second.page.getByRole("heading", { name: "Connected accounts" }),
+    second.page.getByRole("heading", { name: "Google", exact: true }),
   ).toBeVisible();
 
   await setProviderUser(user);
   await page.goto(`${FRONTEND}/settings`);
 
-  const section = page.getByRole("region", { name: "Connected accounts" });
+  const section = page.getByRole("region", { name: "Google", exact: true });
 
   await expect(section).toContainText("Not connected");
   await section.getByRole("link", { name: "Connect Google" }).click();
@@ -483,13 +486,16 @@ test("an account with a password connects Google from Settings (the flow, then t
   await section.getByLabel("Current password").fill(PASSWORD);
   await section.getByRole("button", { name: "Connect Google" }).click();
   await expect(section.getByRole("status")).not.toBeEmpty();
-  await expect(section).toContainText(`Google: ${user.email}`);
+  await expect(section.getByText(user.email, { exact: true })).toBeVisible();
   await shot(page, "12-settings-google-connected");
   await waitMail(
     account.email,
     "Google was connected to your Larption account",
   );
 
+  await section
+    .getByRole("button", { name: "Disconnect", exact: true })
+    .click();
   await section.getByLabel("Current password").fill(PASSWORD);
   await section.getByRole("button", { name: "Disconnect Google" }).click();
   await expect(section).toContainText("Not connected");

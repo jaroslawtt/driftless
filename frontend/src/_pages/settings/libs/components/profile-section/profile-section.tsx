@@ -5,17 +5,18 @@ import {
   type AccountUserResponseDto,
   userFullNameValidationSchema,
 } from "@shared/index";
-import { type FC, useId, useRef, useState } from "react";
+import { type FC, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { SettingsCardId } from "../../constants/constants";
 import { AvatarField } from "../avatar-field/avatar-field";
+import { SettingsCard } from "../settings-card/settings-card";
+import { SettingsCardFooter } from "../settings-card-footer/settings-card-footer";
+import { SettingsRow } from "../settings-row/settings-row";
 import {
   Button,
   Field,
-  FieldDescription,
   FieldError,
-  FieldGroup,
-  FieldLabel,
   Input,
   Spinner,
 } from "~/libs/components/ui/ui";
@@ -75,13 +76,15 @@ type Properties = {
   onChanged: (user: AccountUserResponseDto["user"]) => void;
 };
 
-// The Profile section of /settings (ADR-0024, decisions 5 and 14): the full
-// name by the sign-up rules. Comments, notifications, the lists and the
-// Share dialogs read it live, so others see it at once; an open document
-// shows the old name in presence until it connects again. The photo above
-// the name is `AvatarField` (ADR-0024, decision 9). One request at a
-// time; what shows comes only from the server's answer (the field then holds
-// the name as stored, trimmed), a refusal keeps the typed text.
+// The Profile card of /settings (ADR-0024, decisions 5 and 14): the photo row
+// (`AvatarField`, decision 9) and the full name by the sign-up rules.
+// Comments, notifications, the lists and the Share dialogs read the name
+// live, so others see it at once; an open document shows the old name in
+// presence until it connects again. While the field differs from the saved
+// name the card ends with a bar "Unsaved changes · Discard · Save"; Discard
+// puts the saved name back. One request at a time; what shows comes only
+// from the server's answer (the field then holds the name as stored,
+// trimmed), a refusal keeps the typed text and the bar.
 const ProfileSection: FC<Properties> = ({
   userId,
   avatarVersion,
@@ -89,13 +92,12 @@ const ProfileSection: FC<Properties> = ({
   fullName,
   onChanged,
 }) => {
-  const headingId = useId();
   const isPendingRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
   const [notice, setNotice] = useState("");
   const {
-    formState: { errors },
+    formState: { errors, isDirty },
     handleSubmit,
     register,
     reset,
@@ -135,17 +137,22 @@ const ProfileSection: FC<Properties> = ({
     }
   };
 
+  const discard = (): void => {
+    if (isPendingRef.current) {
+      return;
+    }
+
+    reset();
+    setRefusal(null);
+    setNotice("");
+  };
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-[15px] font-semibold">
-          Profile
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          People you work with see this name on documents, comments and
-          notifications.
-        </p>
-      </div>
+    <SettingsCard
+      id={SettingsCardId.PROFILE}
+      title="Profile"
+      description="People you work with see your photo and name on documents, comments and notifications."
+    >
       <AvatarField
         userId={userId}
         initials={getNameParts(fullName).initials}
@@ -159,48 +166,66 @@ const ProfileSection: FC<Properties> = ({
           // Built on submit, not in render: `save` reads a ref.
           void handleSubmit(save)(event);
         }}
-        className="max-w-[360px]"
       >
-        <FieldGroup className="gap-4">
-          <Field data-invalid={Boolean(errors.fullName)}>
-            <FieldLabel htmlFor="profile-full-name">Full name</FieldLabel>
-            <Input
-              {...register("fullName")}
-              id="profile-full-name"
-              autoComplete="name"
-              readOnly={isPending}
-              aria-invalid={Boolean(errors.fullName)}
-            />
-            {errors.fullName ? (
-              <FieldError errors={[errors.fullName]} />
-            ) : (
-              <FieldDescription>2 to 100 characters.</FieldDescription>
-            )}
-          </Field>
+        <SettingsRow
+          label={<label htmlFor="profile-full-name">Full name</label>}
+          hint="2 to 100 characters."
+          control={
+            <Field
+              data-invalid={Boolean(errors.fullName)}
+              className="w-full @md:w-[260px]"
+            >
+              <Input
+                {...register("fullName")}
+                id="profile-full-name"
+                autoComplete="name"
+                readOnly={isPending}
+                aria-invalid={Boolean(errors.fullName)}
+              />
+              {errors.fullName && <FieldError errors={[errors.fullName]} />}
+            </Field>
+          }
+        >
           <p role="alert" className="text-sm text-destructive empty:hidden">
             {refusal}
           </p>
           <p role="status" className="text-sm empty:hidden">
             {notice}
           </p>
-          <Button
-            type="submit"
-            aria-disabled={isPending}
-            aria-busy={isPending}
-            className="w-fit"
-          >
-            {isPending ? (
-              <>
-                <Spinner />
-                Saving…
-              </>
-            ) : (
-              "Save name"
-            )}
-          </Button>
-        </FieldGroup>
+        </SettingsRow>
+        {isDirty && (
+          <SettingsCardFooter>
+            <span>Unsaved changes</span>
+            <span className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-disabled={isPending}
+                onClick={discard}
+              >
+                Discard
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                aria-disabled={isPending}
+                aria-busy={isPending}
+              >
+                {isPending ? (
+                  <>
+                    <Spinner />
+                    Saving…
+                  </>
+                ) : (
+                  "Save"
+                )}
+              </Button>
+            </span>
+          </SettingsCardFooter>
+        )}
       </form>
-    </section>
+    </SettingsCard>
   );
 };
 

@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -64,5 +71,52 @@ describe("AppearanceSection", () => {
         ?.getAttribute("aria-checked"),
     ).toBe("true");
     container.remove();
+  });
+
+  it("draws the three themes as preview tiles of one radio group named Appearance", () => {
+    render(<AppearanceSection />);
+
+    const group = screen.getByRole("radiogroup", { name: "Appearance" });
+
+    expect(
+      within(group)
+        .getAllByRole("radio")
+        .map((radio) => radio.getAttribute("value")),
+    ).toEqual(["light", "dark", "system"]);
+    expect(within(group).getByRole("radio", { name: "Light" })).toBeVisible();
+    expect(within(group).getByRole("radio", { name: "Dark" })).toBeVisible();
+    expect(within(group).getByRole("radio", { name: "System" })).toBeVisible();
+  });
+
+  it("arrow keys move the choice: Right from Light picks Dark, Left goes back", async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "light");
+    render(<AppearanceSection />);
+
+    const light = screen.getByRole("radio", { name: "Light" });
+
+    expect(light).toBeChecked();
+    act(() => {
+      light.focus();
+    });
+    fireEvent.keyDown(light, { key: "ArrowRight" });
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "Dark" })).toBeChecked();
+    });
+    expect(screen.getByRole("radio", { name: "Dark" })).toHaveFocus();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+    expect(document.documentElement).toHaveClass("dark");
+
+    fireEvent.keyUp(screen.getByRole("radio", { name: "Dark" }), {
+      key: "ArrowRight",
+    });
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Dark" }), {
+      key: "ArrowLeft",
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("radio", { name: "Light" })).toBeChecked();
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
   });
 });

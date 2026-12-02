@@ -103,7 +103,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Connected accounts, an account with a password", () => {
+describe("Google row, an account with a password", () => {
   const withPassword: GoogleSettings = {
     status: "on",
     hasPassword: true,
@@ -113,7 +113,7 @@ describe("Connected accounts, an account with a password", () => {
   it("says Not connected and Connect Google links into the flow with intent=link", () => {
     renderSettings({ google: withPassword });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     expect(within(connected).getByText(/Not connected/)).toBeTruthy();
     expect(
@@ -126,9 +126,7 @@ describe("Connected accounts, an account with a password", () => {
   it("is not drawn with Google off", () => {
     renderSettings({ google: { status: "off" } });
 
-    expect(screen.queryByRole("region", { name: "Connected accounts" })).toBe(
-      null,
-    );
+    expect(screen.queryByRole("region", { name: "Google" })).toBe(null);
   });
 
   it("?google=confirm asks the password and shows the address from the answer", async () => {
@@ -142,7 +140,7 @@ describe("Connected accounts, an account with a password", () => {
       status: "confirm",
     });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     expect(
       within(connected).getByText(/connect ada@gmail.example/),
@@ -161,7 +159,7 @@ describe("Connected accounts, an account with a password", () => {
     expect(accountGoogleLinkAction).toHaveBeenCalledExactlyOnceWith("secret1");
     expect(within(connected).getByText("ada@gmail.example")).toBeTruthy();
     expect(
-      within(connected).getByRole("button", { name: "Disconnect Google" }),
+      within(connected).getByRole("button", { name: "Disconnect" }),
     ).toBeTruthy();
     expect(refresh).toHaveBeenCalled();
   });
@@ -179,7 +177,7 @@ describe("Connected accounts, an account with a password", () => {
       status: "confirm",
     });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     typePassword(connected, "wrong1");
     fireEvent.click(
@@ -211,7 +209,7 @@ describe("Connected accounts, an account with a password", () => {
         status: "confirm",
       });
 
-      const connected = section("Connected accounts");
+      const connected = section("Google");
 
       typePassword(connected, "secret1");
       fireEvent.click(
@@ -232,15 +230,11 @@ describe("Connected accounts, an account with a password", () => {
     renderSettings({ google: withPassword, status: "confirm" });
 
     expect(
-      within(section("Connected accounts")).getByText(
-        /expired before it was confirmed/,
-      ),
+      within(section("Google")).getByText(/expired before it was confirmed/),
     ).toBeTruthy();
-    expect(
-      within(section("Connected accounts")).queryByLabelText(
-        "Current password",
-      ),
-    ).toBe(null);
+    expect(within(section("Google")).queryByLabelText("Current password")).toBe(
+      null,
+    );
   });
 
   it("Cancel drops the pending link", () => {
@@ -251,7 +245,7 @@ describe("Connected accounts, an account with a password", () => {
       status: "confirm",
     });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     fireEvent.click(within(connected).getByRole("button", { name: "Cancel" }));
 
@@ -272,7 +266,7 @@ describe("Connected accounts, an account with a password", () => {
     renderSettings({ google: withPassword, status });
 
     expect(
-      within(section("Connected accounts"))
+      within(section("Google"))
         .getByText(text)
         .closest("[role]")
         ?.getAttribute("role"),
@@ -293,7 +287,7 @@ describe("Connected accounts, an account with a password", () => {
       status: "confirm",
     });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     typePassword(connected, "secret1");
 
@@ -318,7 +312,7 @@ describe("Connected accounts, an account with a password", () => {
   });
 });
 
-describe("Connected accounts, an account with Google and a password", () => {
+describe("Google row, an account with Google and a password", () => {
   const linked: GoogleSettings = {
     status: "on",
     hasPassword: true,
@@ -335,10 +329,13 @@ describe("Connected accounts, an account with Google and a password", () => {
     );
     renderSettings({ google: linked });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
     expect(within(connected).getByText("ada@gmail.example")).toBeTruthy();
 
+    fireEvent.click(
+      within(connected).getByRole("button", { name: "Disconnect" }),
+    );
     typePassword(connected, "secret1");
     fireEvent.click(
       within(connected).getByRole("button", { name: "Disconnect Google" }),
@@ -371,8 +368,11 @@ describe("Connected accounts, an account with Google and a password", () => {
     );
     renderSettings({ google: linked });
 
-    const connected = section("Connected accounts");
+    const connected = section("Google");
 
+    fireEvent.click(
+      within(connected).getByRole("button", { name: "Disconnect" }),
+    );
     typePassword(connected, "nope");
     fireEvent.click(
       within(connected).getByRole("button", { name: "Disconnect Google" }),
@@ -400,9 +400,12 @@ describe("An account with no password", () => {
     });
     renderSettings({ google: noPassword });
 
-    const password = section("Set a password");
+    const password = section("Password");
 
     expect(screen.queryByLabelText("New password")).toBe(null);
+    fireEvent.click(
+      within(password).getByRole("button", { name: "Set a password" }),
+    );
 
     fireEvent.click(
       within(password).getByRole("button", { name: "Email me a link" }),
@@ -422,13 +425,18 @@ describe("An account with no password", () => {
     renderSettings({ google: noPassword });
 
     fireEvent.click(
-      within(section("Set a password")).getByRole("button", {
+      within(section("Password")).getByRole("button", {
+        name: "Set a password",
+      }),
+    );
+    fireEvent.click(
+      within(section("Password")).getByRole("button", {
         name: "Email me a link",
       }),
     );
 
     expect(
-      (await within(section("Set a password")).findByRole("alert")).textContent,
+      (await within(section("Password")).findByRole("alert")).textContent,
     ).toBe("Too many attempts. Try again later.");
   });
 
@@ -438,7 +446,7 @@ describe("An account with no password", () => {
     for (const [name, text] of [
       ["Email", "Set a password first to change your email."],
       ["Delete account", "Set a password first to delete your account"],
-      ["Connected accounts", "Set a password first to disconnect Google."],
+      ["Google", "Set a password first to disconnect Google."],
     ] as const) {
       const region = section(name);
 
@@ -463,6 +471,7 @@ describe("An account with no password", () => {
 
     const email = section("Email");
 
+    fireEvent.click(within(email).getByRole("button", { name: "Change" }));
     fireEvent.change(within(email).getByLabelText("New email"), {
       target: { value: "new@example.com" },
     });

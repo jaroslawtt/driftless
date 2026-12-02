@@ -2,6 +2,7 @@
 import { AccountMessage } from "@shared/index";
 import { type FC, useId, useRef, useState } from "react";
 import { PASSWORD_SECTION_ID } from "../../constants/constants";
+import { SettingsRow } from "../settings-row/settings-row";
 import { Button, Spinner } from "~/libs/components/ui/ui";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
 import {
@@ -48,14 +49,16 @@ type Properties = {
   onAlreadySet: () => void;
 };
 
-// The Password section of an account with no password (ADR-0026, decision
-// 5): one button mails a link to the account's address; the link opens the
+// The Password row of an account with no password (ADR-0026, decision 5):
+// "Set a password" opens the row, where one button mails a link to the account's address; the link opens the
 // reset page, which sets the first password and ends every session. One
 // request at a time; the result comes only from the server's answer, a
 // success in a polite status line, a refusal (429 included) in an alert.
 const PasswordSetupSection: FC<Properties> = ({ onAlreadySet }) => {
   const headingId = useId();
+  const panelId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
   const isPendingRef = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const [refusal, setRefusal] = useState<null | string>(null);
@@ -97,52 +100,75 @@ const PasswordSetupSection: FC<Properties> = ({ onAlreadySet }) => {
   };
 
   return (
-    <section
+    <SettingsRow
+      as="section"
       id={PASSWORD_SECTION_ID}
-      aria-labelledby={headingId}
-      className="flex flex-col gap-4"
-    >
-      <div className="flex flex-col gap-1">
-        <h2
+      labelledBy={headingId}
+      label={
+        <h3
           id={headingId}
           ref={headingRef}
           tabIndex={-1}
-          className="text-[15px] font-semibold"
+          className="outline-none"
         >
-          Set a password
-        </h2>
-        <p className="text-[13px] text-foreground-600">
-          Your account signs in with Google and has no password. We email a link
-          to set one; opening it signs you out everywhere.
-        </p>
-      </div>
-      <div className="flex flex-col gap-4">
-        <p role="alert" className="text-sm text-destructive empty:hidden">
-          {refusal}
-        </p>
-        <p role="status" className="text-sm empty:hidden">
-          {notice}
-        </p>
+          Password
+        </h3>
+      }
+      hint="Your account signs in with Google and has no password."
+      control={
         <Button
           type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={isOpen}
+          aria-controls={isOpen ? panelId : undefined}
           aria-disabled={isPending}
-          aria-busy={isPending}
-          className="w-fit"
           onClick={() => {
-            void send();
+            if (isPendingRef.current) {
+              return;
+            }
+
+            setRefusal(null);
+            setNotice("");
+            setIsOpen(!isOpen);
           }}
         >
-          {isPending ? (
-            <>
-              <Spinner />
-              Sending…
-            </>
-          ) : (
-            "Email me a link"
-          )}
+          {isOpen ? "Cancel" : "Set a password"}
         </Button>
-      </div>
-    </section>
+      }
+    >
+      {isOpen && (
+        <div id={panelId} className="flex flex-col gap-4">
+          <p className="text-[13px] text-foreground-600">
+            We email a link to set one; opening it signs you out everywhere.
+          </p>
+          <p role="alert" className="text-sm text-destructive empty:hidden">
+            {refusal}
+          </p>
+          <p role="status" className="text-sm empty:hidden">
+            {notice}
+          </p>
+          <Button
+            type="button"
+            aria-disabled={isPending}
+            aria-busy={isPending}
+            className="w-fit"
+            onClick={() => {
+              void send();
+            }}
+          >
+            {isPending ? (
+              <>
+                <Spinner />
+                Sending…
+              </>
+            ) : (
+              "Email me a link"
+            )}
+          </Button>
+        </div>
+      )}
+    </SettingsRow>
   );
 };
 
