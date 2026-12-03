@@ -165,7 +165,20 @@ y-tiptap) turns the selection into two Yjs relative positions
 line, control characters dropped, at most 200 code points cut on a grapheme
 with an ellipsis); an empty selection, one in or reaching the document's
 title, one with no text and an editor without the Yjs binding give `null`.
-Without a selection the button only opens the panel to read. The panel is an
+Without a selection the button only opens the panel to read. A faster way
+is the selection bubble (`DocumentCommentBubble`, in the same folder,
+rendered by the workspace beside the text): while the selection can carry a
+thread (`getCommentAnchor` is not `null`) and the editor holds focus, a
+small "Comment" pill (speech-bubble icon, `title` "Comment on the selected
+text (Ctrl/⌘+Alt+M)") floats above the selection, flipped below it when
+there is no room above (Tiptap's `BubbleMenu`, `@tiptap/extension-bubble-menu`,
+floating-ui `flip` and `shift`). It waits for the mouse button to be
+released, so a drag does not flicker it, and goes away when the editor loses
+focus. A click calls the same `startThread`, its `mousedown` is cancelled so
+the selection survives, and the bubble hides as focus moves to the new
+thread's field. Every role sees it, a viewer included; it is absent where
+the context is null. It is a real `<button>` out of the tab order
+(`tabindex="-1"`): keyboard users have the shortcut. The panel is an
 `aside` "Comments" beside the text from 1024px (the workspace's scroll area
 and the panel share a row) and a shadcn `Sheet` below it. Tabs "Open" (every
 open thread, in the order of its text, then "Detached": "Comment anchors

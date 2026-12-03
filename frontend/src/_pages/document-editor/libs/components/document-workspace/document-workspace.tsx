@@ -27,6 +27,7 @@ import {
 import { type BlockType } from "../../types/types";
 import { AttachmentTools } from "../attachment-tools/attachment-tools";
 import { DocumentBody } from "../document-body/document-body";
+import { DocumentCommentBubble } from "../document-comments-panel/document-comment-bubble";
 import { DocumentCommentsPanel } from "../document-comments-panel/document-comments-panel";
 import { useRegisterCommentsEditor } from "../document-comments-panel/document-comments-provider";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
@@ -244,6 +245,8 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
               hasPlaceholders={isEditable}
             />
             {isEditable && editor !== null && <SlashMenu editor={editor} />}
+            {/* Over a selection: "Comment", for every role. */}
+            {editor !== null && <DocumentCommentBubble />}
             {isEditable && editor !== null && (
               <AttachmentTools
                 editor={editor}
