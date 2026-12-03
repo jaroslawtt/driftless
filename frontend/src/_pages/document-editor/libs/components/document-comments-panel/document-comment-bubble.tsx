@@ -1,17 +1,29 @@
 "use client";
 import { type Editor } from "@tiptap/react";
 import { BubbleMenu, type BubbleMenuProps } from "@tiptap/react/menus";
-import { type FC, useCallback, useEffect, useRef } from "react";
+import { type FC, useCallback, useEffect, useMemo, useRef } from "react";
 import { getCommentAnchor } from "../../helpers/get-comment-anchor.helper";
 import { useDocumentCommentsContext } from "./document-comments-provider";
 import { Icon } from "~/libs/components/components";
+
+// What ends a press that started in the text. A drag of the selected text
+// (dragstart, then drop or dragend), a cancelled pointer and the macOS
+// Ctrl+click menu send no mouseup.
+const RELEASE_EVENTS = [
+  "mouseup",
+  "dragend",
+  "drop",
+  "pointercancel",
+  "contextmenu",
+] as const;
 
 // The meta key the bubble's plugin listens on ("show", "hide",
 // "updatePosition").
 const PLUGIN_KEY = "documentCommentBubble";
 
 // Above the selection, below it when there is no room above, never over
-// the selected text; kept inside the scroll area's edges.
+// the selected text; kept inside the scroll area's edges, and placed again
+// when that area scrolls (`scrollTarget`, window when there is none).
 const FLOATING_OPTIONS = {
   placement: "top",
   offset: 8,
@@ -20,6 +32,11 @@ const FLOATING_OPTIONS = {
 } satisfies BubbleMenuProps["options"];
 
 type ShouldShow = NonNullable<BubbleMenuProps["shouldShow"]>;
+
+type Properties = {
+  // The workspace's scroll area, which the text scrolls in.
+  scrollTarget?: HTMLElement | null;
+};
 
 // Whether the bubble belongs on screen: the editor (or the bubble itself)
 // holds focus and the selection can carry a thread, the same predicate the
@@ -54,7 +71,7 @@ const setBubble = (
  * dragged does not flicker it, and goes away when the editor loses focus.
  * Keyboard users have the shortcut, so it stays out of the tab order.
  */
-const DocumentCommentBubble: FC = () => {
+const DocumentCommentBubble: FC<Properties> = ({ scrollTarget = null }) => {
   const comments = useDocumentCommentsContext();
   const editor = comments?.editor ?? null;
   const isSelectingRef = useRef(false);
@@ -65,6 +82,12 @@ const DocumentCommentBubble: FC = () => {
   const shouldShow = useCallback<ShouldShow>(({ editor: current, element }) => {
     return !isSelectingRef.current && isShowable(current, element);
   }, []);
+  // Stable for the same reason.
+  const options = useMemo(() => {
+    return scrollTarget === null
+      ? FLOATING_OPTIONS
+      : { ...FLOATING_OPTIONS, scrollTarget };
+  }, [scrollTarget]);
 
   useEffect(() => {
     if (editor === null) {
@@ -97,7 +120,7 @@ const DocumentCommentBubble: FC = () => {
       }
     };
     // ProseMirror settles a pointer selection on mouseup; read it after.
-    const onMouseUp = (): void => {
+    const onRelease = (): void => {
       if (isSelectingRef.current) {
         isSelectingRef.current = false;
         setTimeout(recheck, 0);
@@ -110,12 +133,16 @@ const DocumentCommentBubble: FC = () => {
     };
 
     document.addEventListener("mousedown", onMouseDown, true);
-    document.addEventListener("mouseup", onMouseUp, true);
+    for (const name of RELEASE_EVENTS) {
+      document.addEventListener(name, onRelease, true);
+    }
     editor.on("blur", onBlur);
 
     return (): void => {
       document.removeEventListener("mousedown", onMouseDown, true);
-      document.removeEventListener("mouseup", onMouseUp, true);
+      for (const name of RELEASE_EVENTS) {
+        document.removeEventListener(name, onRelease, true);
+      }
       editor.off("blur", onBlur);
     };
   }, [editor]);
@@ -130,7 +157,7 @@ const DocumentCommentBubble: FC = () => {
       editor={editor}
       pluginKey={PLUGIN_KEY}
       shouldShow={shouldShow}
-      options={FLOATING_OPTIONS}
+      options={options}
       className="z-10"
     >
       <button

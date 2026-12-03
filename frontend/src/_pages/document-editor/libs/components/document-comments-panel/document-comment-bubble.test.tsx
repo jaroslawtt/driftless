@@ -12,7 +12,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Editor } from "@tiptap/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from "vitest";
 import * as Y from "yjs";
 import { getDocumentExtensions } from "../../extensions/extensions";
 import { DocumentCommentBubble } from "./document-comment-bubble";
@@ -127,8 +135,10 @@ const findRange = (
   return found;
 };
 
-const renderBubble = (editor: Editor | null) => {
-  const startThread = vi.fn();
+const renderBubble = (
+  editor: Editor | null,
+): { startThread: Mock<() => void> } => {
+  const startThread = vi.fn<() => void>();
 
   vi.mocked(useDocumentCommentsContext).mockReturnValue(
     editor === null
@@ -222,6 +232,48 @@ describe("DocumentCommentBubble", () => {
     expect(
       await screen.findByRole("button", { name: "Comment" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows again after a drag of the selected text, which sends no mouseup", async () => {
+    const editor = await createEditor();
+
+    renderBubble(editor);
+    // A press on the selected text that turns into a native drag: dragstart
+    // and dragend, then no mouseup.
+    fireEvent.mouseDown(editor.view.dom, { button: 0 });
+    fireEvent.dragStart(editor.view.dom);
+    fireEvent.dragEnd(editor.view.dom);
+    await settle();
+    // Then a keyboard selection (Shift+arrows), with no click between.
+    select(editor, "quick brown");
+
+    expect(
+      await screen.findByRole("button", { name: "Comment" }),
+    ).toBeInTheDocument();
+  });
+
+  it("goes away when focus leaves the editor after a press on the bubble with no click", async () => {
+    const editor = await createEditor();
+    const outside = document.createElement("input");
+
+    document.body.append(outside);
+    cleanups.push(() => {
+      outside.remove();
+    });
+    renderBubble(editor);
+    select(editor, "quick brown");
+
+    const button = await screen.findByRole("button", { name: "Comment" });
+
+    // The plugin skips the first blur after a press on its element.
+    fireEvent.mouseDown(button);
+    act(() => {
+      outside.focus();
+    });
+
+    await waitFor(() => {
+      expect(queryBubble()).toBeNull();
+    });
   });
 
   it("starts a thread on click, keeping the selection, and goes away", async () => {

@@ -172,8 +172,10 @@ thread (`getCommentAnchor` is not `null`) and the editor holds focus, a
 small "Comment" pill (speech-bubble icon, `title` "Comment on the selected
 text (Ctrl/⌘+Alt+M)") floats above the selection, flipped below it when
 there is no room above (Tiptap's `BubbleMenu`, `@tiptap/extension-bubble-menu`,
-floating-ui `flip` and `shift`). It waits for the mouse button to be
-released, so a drag does not flicker it, and goes away when the editor loses
+floating-ui `flip` and `shift`, placed again when the workspace's scroll
+area scrolls: `scrollTarget`). It waits for the mouse button to be released
+(or for `dragend`, `drop`, `pointercancel` or `contextmenu`, which end a
+press with no `mouseup`), so a drag does not flicker it, and goes away when the editor loses
 focus. A click calls the same `startThread`, its `mousedown` is cancelled so
 the selection survives, and the bubble hides as focus moves to the new
 thread's field. Every role sees it, a viewer included; it is absent where
