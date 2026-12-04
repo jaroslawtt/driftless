@@ -4042,23 +4042,30 @@ describe("сортировка: меню и заголовки колонок (d
   );
 
   it.each([
-    [{}, "Last edited"],
-    [{ view: "table" }, "Last edited"],
-    [{ sort: "title-desc" }, "Title Z–A"],
-    [{ view: "table", sort: "created-asc" }, "Created, oldest first"],
-    [{ tab: "trashed" }, "Deleted"],
+    [{}, "Last edited", "Newest first"],
+    [{ view: "table" }, "Last edited", "Newest first"],
+    [{ sort: "title-desc" }, "Title", "Z–A"],
+    [{ view: "table", sort: "created-asc" }, "Created", "Oldest first"],
+    [{ tab: "trashed" }, "Deleted", "Newest first"],
     [
       { tab: "trashed", view: "table", sort: "deleted-asc" },
-      "Deleted, oldest first",
+      "Deleted",
+      "Oldest first",
     ],
-  ])("%j — кнопка сортировки «%s» в шапке", async (searchParameters, label) => {
-    await renderSorted(searchParameters);
+  ])(
+    "%j — кнопка сортировки «%s» и порядок «%s» в шапке",
+    async (searchParameters, label, direction) => {
+      await renderSorted(searchParameters);
 
-    const button = screen.getByRole("button", { name: /^Sort by/ });
+      const button = screen.getByRole("button", { name: /^Sort by/ });
 
-    expect(button).toHaveAccessibleName(`Sort by ${label}`);
-    expect(button).toHaveAttribute("aria-haspopup", "menu");
-  });
+      expect(button).toHaveAccessibleName(`Sort by ${label}`);
+      expect(button).toHaveAttribute("aria-haspopup", "menu");
+      expect(
+        screen.getByRole("button", { name: `Order: ${direction}` }),
+      ).toBeEnabled();
+    },
+  );
 
   it.each([
     [{ sort: "created-desc" }, "Recently created"],

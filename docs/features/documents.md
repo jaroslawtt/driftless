@@ -175,19 +175,34 @@ table asks for its page of 8, `DOCUMENTS_PAGE_SIZE`, which a test keeps
 within `BULK_IDS_MAX`), and with `total` over 24 a "Show all N in table"
 link under the last section to the table with the same state. Sorting (ADR-0012,
 decisions 3 and 8; ticket document-filters/03, its «Решения»): the
-header's sort button (`DocumentsSortMenu`, a shadcn `DropdownMenu`, in
-both views, between Filter and Columns / the view switch) names the order
-on screen — `DOCUMENTS_SORTS[sort].label`, "Last edited", "Created,
-oldest first", "Title A–Z", on Trash "Deleted"; named "Sort by <label>",
-and Radix names the menu by it — and opens two radio groups, "Sort by"
-(Last edited, Created, Title; on Trash Deleted first:
-`DOCUMENTS_TAB_SORT_KEYS`; while a `q` is set "Relevance" goes first on
-every tab, is the checked default, has one direction so the "Order" group
-is not drawn, and the button reads "Relevance") and "Order" (Newest first / Oldest first, for
-Title A–Z / Z–A: `DOCUMENTS_SORT_KEYS`). A key takes its default
-direction (A–Z for Title, newest first for the dates), a direction keeps
-the key; the checked key or direction changes nothing (Radix calls
-`onValueChange` for it too). In the table, "Name",
+header's sort control (`DocumentsSortMenu`, in both views, between
+Filter and Columns / the view switch) is a split button, two outline
+buttons in a `ButtonGroup` named "Sort" (shared border, square inner
+corners). The left half, the header's tool button height and type, names
+only the key — `DOCUMENTS_SORT_KEYS[key].label`, "Last edited",
+"Created", "Title", on Trash "Deleted", with a search "Relevance";
+named "Sort by <key>", and Radix names the menu by it — and opens a
+shadcn `DropdownMenu` with one radio group, "Sort by" (Last edited,
+Created, Title; on Trash Deleted first: `DOCUMENTS_TAB_SORT_KEYS`; while
+a `q` is set "Relevance" goes first on every tab and is the checked
+default). A key takes its default direction (A–Z for Title, newest
+first for the dates, `getDocumentsKeySort`); the checked key changes
+nothing (Radix calls `onValueChange` for it too). The right half, an
+icon-only 34×34 button, shows the direction — lucide's
+`arrow-down-wide-narrow` for descending, `arrow-up-narrow-wide` for
+ascending (`Icon` `sortDescending` / `sortAscending`) — is named
+"Order: <direction>" with the labels of `DOCUMENTS_SORT_KEYS[key].directions`
+("Newest first" / "Oldest first", for Title "A–Z" / "Z–A"), shows on
+hover after 300 ms, and at once on keyboard focus, the shadcn `Tooltip`
+(`~/libs/components/ui/tooltip`, the project's first; its
+`TooltipProvider` sits in the component, so nothing above it is needed)
+"<direction> — click to reverse", whose `aria-label` makes the button's
+description "Click to reverse" (the direction, already in the name, is
+read once), and one click reverses the
+direction (`getDocumentsSortValue(key, other direction)`), focus staying
+on it. With Relevance, which has one direction, it stays in place
+disabled and without a tooltip, named "Order: Best match first", so the
+header does not shift while a search is typed. In the table, "Name",
 "Created" and "Last edited" / "Deleted" are buttons in their `th`: a click on the
 current order's column turns its direction, on another column orders by
 it in that default direction; only the current order's `th` carries
