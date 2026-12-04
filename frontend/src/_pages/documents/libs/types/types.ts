@@ -10,6 +10,7 @@ import {
   type DOCUMENT_ACTION_LABELS,
   type DocumentEditedGroup,
   type DOCUMENTS_COLUMNS,
+  type DOCUMENTS_PAGE_SIZES,
   type DOCUMENTS_TABS,
   type DOCUMENTS_VIEWS,
 } from "../constants/constants";
@@ -19,6 +20,9 @@ type DocumentsView = (typeof DOCUMENTS_VIEWS)[number];
 
 // A table column Columns can hide (ADR-0012, decision 7).
 type DocumentsColumn = (typeof DOCUMENTS_COLUMNS)[number];
+
+// How many rows one page of the table shows: a "Rows per page" choice.
+type DocumentsPageSize = (typeof DOCUMENTS_PAGE_SIZES)[number];
 
 // An archive or Trash action of the Documents screen: archive, unarchive,
 // trash, restore or purge (Delete forever).
@@ -111,6 +115,7 @@ export {
   type DocumentListItemSharing,
   type DocumentListItemTrash,
   type DocumentsColumn,
+  type DocumentsPageSize,
   type DocumentsPlace,
   type DocumentsQuery,
   type DocumentsSortDirection,

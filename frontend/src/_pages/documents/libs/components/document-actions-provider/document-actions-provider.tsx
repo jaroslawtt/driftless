@@ -286,7 +286,8 @@ type Properties = {
 // The archive and Trash actions of the Documents screen (ADR-0011,
 // decision 9) for a row's "…" menu and the selection bar: one request
 // for all the documents (the routes take up to BULK_IDS_MAX ids; a
-// selection never exceeds a table page, DOCUMENTS_PAGE_SIZE), then
+// selection never exceeds a table page, at most 50 rows, the largest of
+// DOCUMENTS_PAGE_SIZES), then
 // router.refresh() to read the list again. One request at a time on the
 // whole screen, Undo included: while one is out, or its refresh is
 // drawing, `isPending` holds every menu and the bar, which mark

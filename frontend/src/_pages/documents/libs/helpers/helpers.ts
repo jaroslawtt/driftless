@@ -12,6 +12,7 @@ export {
 } from "./documents-sort.helper";
 export { getDocumentMonogram } from "./get-document-monogram.helper";
 export { getDocumentsPath } from "./get-documents-path.helper";
+export { getDocumentsPageSize } from "./get-documents-page-size.helper";
 export { getDocumentsPlace } from "./get-documents-place.helper";
 export { getDocumentsQuery } from "./get-documents-query.helper";
 export { getDocumentsSearchParameters } from "./get-documents-search-parameters.helper";
@@ -19,6 +20,8 @@ export { getDocumentsTab } from "./get-documents-tab.helper";
 export { getDocumentsView } from "./get-documents-view.helper";
 export { getHiddenDocumentColumns } from "./get-hidden-document-columns.helper";
 export { getNewDocumentPlace } from "./get-new-document-place.helper";
+export { getPageForPageSize } from "./get-page-for-page-size.helper";
 export { getPageNumber } from "./get-page-number.helper";
+export { setDocumentsPageSizeCookie } from "./set-documents-page-size-cookie.helper";
 export { setHiddenDocumentColumnsCookie } from "./set-hidden-document-columns-cookie.helper";
 export { isRecentStripShown } from "./is-recent-strip-shown.helper";

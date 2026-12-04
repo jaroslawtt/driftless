@@ -17,7 +17,8 @@ import { Doc } from "yjs";
 import { DocumentsPage, generateDocumentsMetadata } from "./documents";
 import {
   DOCUMENTS_CARD_LIMIT,
-  DOCUMENTS_PAGE_SIZE,
+  DOCUMENTS_DEFAULT_PAGE_SIZE,
+  DOCUMENTS_PAGE_SIZES,
 } from "./libs/constants/constants";
 import {
   createLocalCopy,
@@ -132,8 +133,9 @@ vi.mock("~/packages/users/users", () => ({
 const TOKEN = "raw-session-token";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const PAGE_SIZE = 8;
-// Карточный вид просит 24 документа, таблица — страницу в 8.
+const PAGE_SIZE = 10;
+// Карточный вид просит 24 документа, таблица — страницу в 10 (без cookie
+// documents-page-size).
 const CARD_LIMIT = 24;
 // «Сейчас» всех тестов: 15:00 UTC, чтобы документы makeDocuments (до
 // 11 часов назад) не переходили в «Previous 7 days» от времени запуска.
@@ -541,7 +543,7 @@ describe("DocumentsPage", () => {
     const fetchMock = await renderSignedIn({ view: "table" }, documents);
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8",
+      "http://localhost:3001/documents?page=1&pageSize=10",
     ]);
     expect(screen.queryByRole("region", { name: "Today" })).toBeNull();
 
@@ -618,7 +620,7 @@ describe("DocumentsPage", () => {
     expect(screen.queryByText(/editing$/)).toBeNull();
     expect(screen.queryByText("Shared")).toBeNull();
 
-    expect(screen.getByText("Showing 1–8 of 12 documents")).toBeVisible();
+    expect(screen.getByText("Showing 1–10 of 12 documents")).toBeVisible();
     expect(getPageLabel("Page 1 of 2")).toBeVisible();
 
     const pagination = screen.getByRole("navigation", { name: "Pagination" });
@@ -652,7 +654,7 @@ describe("DocumentsPage", () => {
     );
   });
 
-  it("?view=table&page=2 — последняя страница: строки 9–12, Next и Last disabled", async () => {
+  it("?view=table&page=2 — последняя страница: строки 11–12, Next и Last disabled", async () => {
     const documents = makeDocuments(12);
     const fetchMock = await renderSignedIn(
       { view: "table", page: "2" },
@@ -660,21 +662,21 @@ describe("DocumentsPage", () => {
     );
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=2&pageSize=8",
+      "http://localhost:3001/documents?page=2&pageSize=10",
     ]);
 
     const table = screen.getByRole("table", { name: "All documents" });
     const body = within(table).getAllByRole("rowgroup")[1];
 
-    expect(body && within(body).getAllByRole("row")).toHaveLength(4);
+    expect(body && within(body).getAllByRole("row")).toHaveLength(2);
     expect(
-      within(table).getByRole("link", { name: "Document 9" }),
+      within(table).getByRole("link", { name: "Document 11" }),
     ).toBeVisible();
     expect(
-      within(table).queryByRole("link", { name: "Document 8" }),
+      within(table).queryByRole("link", { name: "Document 10" }),
     ).toBeNull();
 
-    expect(screen.getByText("Showing 9–12 of 12 documents")).toBeVisible();
+    expect(screen.getByText("Showing 11–12 of 12 documents")).toBeVisible();
     expect(getPageLabel("Page 2 of 2")).toBeVisible();
 
     const pagination = screen.getByRole("navigation", { name: "Pagination" });
@@ -691,9 +693,9 @@ describe("DocumentsPage", () => {
   });
 
   it("средняя страница: все четыре шага — ссылки", async () => {
-    await renderSignedIn({ view: "table", page: "2" }, makeDocuments(20));
+    await renderSignedIn({ view: "table", page: "2" }, makeDocuments(30));
 
-    expect(screen.getByText("Showing 9–16 of 20 documents")).toBeVisible();
+    expect(screen.getByText("Showing 11–20 of 30 documents")).toBeVisible();
     expect(getPageLabel("Page 2 of 3")).toBeVisible();
 
     const pagination = screen.getByRole("navigation", { name: "Pagination" });
@@ -715,7 +717,7 @@ describe("DocumentsPage", () => {
 
   // Next и Last расходятся только при трёх страницах и больше.
   it("первая из трёх страниц: Next — на вторую, Last — на третью", async () => {
-    await renderSignedIn({ view: "table" }, makeDocuments(20));
+    await renderSignedIn({ view: "table" }, makeDocuments(30));
 
     expect(getPageLabel("Page 1 of 3")).toBeVisible();
 
@@ -750,8 +752,98 @@ describe("DocumentsPage", () => {
       DocumentsPage(pageProperties({ view: "table", page: "7" })),
     ).rejects.toThrow("NEXT_REDIRECT /?view=table&page=2");
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=7&pageSize=8",
+      "http://localhost:3001/documents?page=7&pageSize=10",
     ]);
+  });
+
+  describe("Rows per page: cookie documents-page-size", () => {
+    // makeDocuments считает версии от 30 вниз; длинному списку — версия 1.
+    const makeLong = (count: number): SummaryDocument[] => {
+      return makeDocuments(count).map((document) => ({
+        ...document,
+        version: 1,
+      }));
+    };
+
+    const setPageSizeCookie = (value: string): void => {
+      cookieStore.get.mockImplementation((name: string) => {
+        if (name === "session") {
+          return { name, value: TOKEN };
+        }
+
+        return name === "documents-page-size" ? { name, value } : undefined;
+      });
+    };
+
+    it("25 из cookie: сервер просит страницу в 25 и рисует её, выбор показывает 25", async () => {
+      setPageSizeCookie("25");
+
+      const fetchMock = await renderSignedIn(
+        { view: "table", page: "2" },
+        makeLong(60),
+      );
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=2&pageSize=25",
+      ]);
+
+      const table = screen.getByRole("table", { name: "All documents" });
+      const body = within(table).getAllByRole("rowgroup")[1];
+
+      expect(body && within(body).getAllByRole("row")).toHaveLength(25);
+      expect(screen.getByText("Showing 26–50 of 60 documents")).toBeVisible();
+      expect(getPageLabel("Page 2 of 3")).toBeVisible();
+      expect(
+        screen.getByRole("combobox", { name: "Rows per page" }),
+      ).toHaveTextContent("25");
+      // Размер не в адресе: ссылки страниц его не несут.
+      expect(
+        within(
+          screen.getByRole("navigation", { name: "Pagination" }),
+        ).getByRole("link", { name: "Next page" }),
+      ).toHaveAttribute("href", "/?view=table&page=3");
+    });
+
+    it("50 из cookie: страница за последней уводит на последнюю при этом размере", async () => {
+      setPageSizeCookie("50");
+      const fetchMock = stubBackend(makeLong(60));
+
+      await expect(
+        DocumentsPage(pageProperties({ view: "table", page: "4" })),
+      ).rejects.toThrow("NEXT_REDIRECT /?view=table&page=2");
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=4&pageSize=50",
+      ]);
+    });
+
+    it.each([["8"], ["100"], [""], ["abc"], ["25 "]])(
+      "cookie %j не читается — страница в 10",
+      async (value) => {
+        setPageSizeCookie(value);
+
+        const fetchMock = await renderSignedIn({ view: "table" });
+
+        expect(getListRequestUrls(fetchMock)).toEqual([
+          "http://localhost:3001/documents?page=1&pageSize=10",
+        ]);
+        expect(
+          screen.getByRole("combobox", { name: "Rows per page" }),
+        ).toHaveTextContent("10");
+      },
+    );
+
+    it("карточный вид не смотрит на cookie: 24", async () => {
+      setPageSizeCookie("50");
+
+      const fetchMock = await renderSignedIn({}, makeLong(60));
+
+      expect(getListRequestUrls(fetchMock)).toEqual([
+        "http://localhost:3001/documents?page=1&pageSize=24",
+      ]);
+      expect(
+        screen.queryByRole("combobox", { name: "Rows per page" }),
+      ).toBeNull();
+    });
   });
 
   it("без документов страница 3 уводит на первую, где empty state", async () => {
@@ -768,7 +860,7 @@ describe("DocumentsPage", () => {
       const fetchMock = await renderSignedIn({ view: "table", page });
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8",
+        "http://localhost:3001/documents?page=1&pageSize=10",
       ]);
       expect(getPageLabel("Page 1 of 2")).toBeVisible();
     },
@@ -950,7 +1042,7 @@ describe("DocumentsPage", () => {
 
     it.each([
       ["карточный вид", { tab: "shared" }, 24],
-      ["таблица", { tab: "shared", view: "table" }, 8],
+      ["таблица", { tab: "shared", view: "table" }, PAGE_SIZE],
     ])(
       "?tab=shared — All documents без redirect, запрос без scope (%s)",
       async (_, searchParameters, pageSize) => {
@@ -1023,7 +1115,7 @@ describe("DocumentsPage", () => {
       });
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=2&pageSize=8",
+        "http://localhost:3001/documents?page=2&pageSize=10",
       ]);
 
       const pagination = screen.getByRole("navigation", {
@@ -1128,7 +1220,7 @@ describe("DocumentsPage", () => {
     });
 
     it("таблица: Last edited и пагинация с tab", async () => {
-      const archived = makeArchivedDocuments(10);
+      const archived = makeArchivedDocuments(12);
       const fetchMock = stubBackend(makeDocuments(12), [], { archived });
 
       render(
@@ -1136,7 +1228,7 @@ describe("DocumentsPage", () => {
       );
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8&scope=archived",
+        "http://localhost:3001/documents?page=1&pageSize=10&scope=archived",
       ]);
 
       const table = screen.getByRole("table", { name: "Archive" });
@@ -1160,7 +1252,7 @@ describe("DocumentsPage", () => {
 
     it("страница за последней уводит на последнюю, не теряя tab", async () => {
       stubBackend(makeDocuments(3), [], {
-        archived: makeArchivedDocuments(10),
+        archived: makeArchivedDocuments(12),
       });
 
       await expect(
@@ -1810,17 +1902,17 @@ describe("действия архива и корзины", () => {
     });
   });
 
-  it("выбор не длиннее одного запроса: страница таблицы ≤ BULK_IDS_MAX", () => {
+  it("выбор не длиннее одного запроса: самая длинная страница таблицы ≤ BULK_IDS_MAX", () => {
     // Выбор живёт на одной странице таблицы, поэтому массовое действие —
-    // всегда один запрос. Страница длиннее 50 строк потребовала бы делить
-    // выбор, и этот тест скажет о том первым.
-    expect(DOCUMENTS_PAGE_SIZE).toBeLessThanOrEqual(
+    // всегда один запрос. Вариант «Rows per page» длиннее 50 строк
+    // потребовал бы делить выбор, и этот тест скажет о том первым.
+    expect(Math.max(...DOCUMENTS_PAGE_SIZES)).toBeLessThanOrEqual(
       DocumentValidationRule.BULK_IDS_MAX,
     );
   });
 
   // Сколько кнопок «…» на экране: карточный вид держит все документы
-  // вкладки (до 24), таблица — страницу в 8.
+  // вкладки (до 24), таблица — страницу в 10.
   it.each([
     [{}, "Document 1", ["Move to…", "Archive", "Move to Trash"], 12],
     [
@@ -3078,7 +3170,7 @@ describe("фильтры в адресе и панель Filter (document-filter
     });
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8&q=draft&edited=7d&title=plan&sort=title-asc",
+      "http://localhost:3001/documents?page=1&pageSize=10&q=draft&edited=7d&title=plan&sort=title-asc",
     ]);
   });
 
@@ -3188,7 +3280,7 @@ describe("фильтры в адресе и панель Filter (document-filter
         owner: "ada",
         sort: "title-asc",
       },
-      { total: 20, unfilteredTotal: 30 },
+      { total: 30, unfilteredTotal: 40 },
     );
 
     const nav = screen.getByRole("navigation", { name: "Documents" });
@@ -3197,7 +3289,7 @@ describe("фильтры в адресе и панель Filter (document-filter
       within(nav).getByRole("link", { name: "All documents" }),
     ).toHaveAttribute("href", "/");
     expect(
-      within(nav).getByRole("link", { name: "Archive, 30" }),
+      within(nav).getByRole("link", { name: "Archive, 40" }),
     ).toHaveAttribute("href", "/?tab=archived");
     expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute(
       "href",
@@ -4006,7 +4098,7 @@ describe("сортировка: меню и заголовки колонок (d
   const renderSorted = async (
     searchParameters: SearchParameters,
   ): Promise<FetchMock> => {
-    const fetchMock = stubBackend(makeDocuments(20), makeSharedDocuments(3), {
+    const fetchMock = stubBackend(makeDocuments(30), makeSharedDocuments(3), {
       trashed: makeTrash(20),
     });
 
@@ -4019,7 +4111,7 @@ describe("сортировка: меню и заголовки колонок (d
     [{ sort: "created-asc" }, "page=1&pageSize=24&sort=created-asc"],
     [
       { tab: "trashed", view: "table", sort: "title-desc" },
-      "page=1&pageSize=8&scope=trashed&sort=title-desc",
+      "page=1&pageSize=10&scope=trashed&sort=title-desc",
     ],
     [
       { tab: "trashed", sort: "edited-desc" },
@@ -4133,7 +4225,7 @@ describe("сортировка: меню и заголовки колонок (d
     const nav = screen.getByRole("navigation", { name: "Documents" });
 
     expect(
-      within(nav).getByRole("link", { name: "All documents, 20" }),
+      within(nav).getByRole("link", { name: "All documents, 30" }),
     ).toHaveAttribute("href", "/");
     expect(within(nav).getByRole("link", { name: "Trash" })).toHaveAttribute(
       "href",
@@ -4843,7 +4935,7 @@ describe("Columns: показать и скрыть колонки таблиц�
     );
 
     expect(getListRequestUrls(fetchMock)).toEqual([
-      "http://localhost:3001/documents?page=1&pageSize=8&sort=created-desc",
+      "http://localhost:3001/documents?page=1&pageSize=10&sort=created-desc",
     ]);
     expect(
       screen
@@ -5763,13 +5855,13 @@ describe("группы по дате правки (ADR-0015, тикет document
       expect(screen.queryByRole("link", { name: /^Show all/ })).toBeNull();
     });
 
-    it("таблица просит 8, и страница таблицы по-прежнему 8", async () => {
+    it("таблица без cookie просит 10, и страница таблицы 10", async () => {
       const fetchMock = await renderSignedIn({ view: "table" }, makeMany());
 
       expect(getListRequestUrls(fetchMock)).toEqual([
-        "http://localhost:3001/documents?page=1&pageSize=8",
+        "http://localhost:3001/documents?page=1&pageSize=10",
       ]);
-      expect(DOCUMENTS_PAGE_SIZE).toBe(PAGE_SIZE);
+      expect(DOCUMENTS_DEFAULT_PAGE_SIZE).toBe(PAGE_SIZE);
       expect(CARD_LIMIT).toBe(DOCUMENTS_CARD_LIMIT);
       expect(DOCUMENTS_CARD_LIMIT).toBeLessThanOrEqual(
         DocumentValidationRule.PAGE_SIZE_MAX,
@@ -6139,7 +6231,7 @@ describe("DocumentsPage: строка «New document» в таблице (docume
 
   it("первая и последняя страницы: строка на каждой", async () => {
     for (const page of ["1", "3"]) {
-      await renderSignedIn({ view: "table", page }, makeDocuments(20));
+      await renderSignedIn({ view: "table", page }, makeDocuments(30));
 
       expect(
         within(getTable()).getAllByRole("link", { name: "New document" }),

@@ -28,7 +28,11 @@ export {
 export { DOCUMENTS_FILTER_BUTTON_ID } from "./documents-filter-button-id.constant";
 export { DOCUMENTS_FILTER_DELAY } from "./documents-filter-delay.constant";
 export { DOCUMENTS_HEADING_ID } from "./documents-heading-id.constant";
-export { DOCUMENTS_PAGE_SIZE } from "./documents-page-size.constant";
+export {
+  DOCUMENTS_DEFAULT_PAGE_SIZE,
+  DOCUMENTS_PAGE_SIZE_COOKIE,
+  DOCUMENTS_PAGE_SIZES,
+} from "./documents-page-size.constant";
 export { DOCUMENTS_RECENT_COUNT } from "./documents-recent-count.constant";
 export { DOCUMENTS_SEARCH_PLACEHOLDERS } from "./documents-search-placeholders.constant";
 export {
