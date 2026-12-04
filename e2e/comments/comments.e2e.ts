@@ -401,7 +401,7 @@ test("two clients: a thread appears live, follows the text, detaches, resolves, 
 
   // Ticket version-history-view/01: below 1024 px the sheet is the 420 px the
   // panel asks for, not the Sheet's own default of min(75vw, 384px); in a
-  // window narrower than that it is no wider than the window.
+  // window narrower than that it fills the window.
   const medium = await openContext(browser, owner, { width: 900, height: 800 });
 
   await medium.page.goto(documentUrl);
@@ -428,10 +428,11 @@ test("two clients: a thread appears live, follows the text, detaches, resolves, 
 
   await expect(narrowSheet).toBeVisible();
 
-  const narrowWidth = (await narrowSheet.boundingBox())?.width ?? Infinity;
-
-  console.log(`comments sheet width at 400x800: ${String(narrowWidth)} px`);
-  expect(narrowWidth).toBeLessThanOrEqual(400);
+  // `w-full` of the window: exactly 400. The old default `w-3/4` gave 300,
+  // which "no wider than the window" would also have let through.
+  await expect
+    .poll(async () => (await narrowSheet.boundingBox())?.width)
+    .toBe(400);
   await shot(narrow.page, "08-narrow-panel");
 
   await narrow.context.close();

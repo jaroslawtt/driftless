@@ -47,8 +47,9 @@ function SheetOverlay({
 
 // The default width of a side sheet. A plain utility rather than a
 // data-[side=…] variant, so cn() drops it when the consumer passes its own
-// width or max-width: a variant would outrank the consumer's class in the
-// cascade (0,2,0 against 0,1,0) whatever the order.
+// width (`w-*`) or an `sm:max-w-*` (the same breakpoint; a bare `max-w-*`
+// leaves `sm:max-w-sm` in force from 640 px): a variant would outrank the
+// consumer's class in the cascade (0,2,0 against 0,1,0) whatever the order.
 const SHEET_SIDE_WIDTH = {
   top: "",
   right: "w-3/4 sm:max-w-sm",
