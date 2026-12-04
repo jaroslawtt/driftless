@@ -170,6 +170,18 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     getIsWide,
     getIsWideOnServer,
   );
+  // A window that grows past 1024 px drops the sheet: the list stands
+  // beside the middle then, and a sheet left open would come back by itself,
+  // and take the focus, the next time the window narrows (a rotated tablet).
+  const [wasWide, setWasWide] = useState(isWide);
+
+  if (wasWide !== isWide) {
+    setWasWide(isWide);
+
+    if (isWide) {
+      setIsListOpen(false);
+    }
+  }
   const startReference = useRef<HTMLHeadingElement>(null);
   const contentReference = useRef<HTMLDivElement>(null);
   const {
@@ -293,6 +305,10 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 
     if (result.status === "success") {
       setNotice(`Saved “${name.trim()}”.`);
+      // Named from the narrow window's sheet: under it the mode is hidden
+      // from assistive technology and dimmed, so the notice at the top of
+      // the middle would be neither read nor seen.
+      setIsListOpen(false);
     }
 
     return result;
@@ -305,6 +321,8 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
       setNotice(
         `Version deleted. ${formatDocumentVersionBytes(result.freedBytes)} of protected history freed.`,
       );
+      // As after a name: the notice must not land under the sheet.
+      setIsListOpen(false);
     }
 
     return result;

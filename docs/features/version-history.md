@@ -184,7 +184,11 @@ column is gone and the bar has a "Versions" button that opens the same list
 in a left `Sheet` (320 px, named "Versions") over the mode; choosing a
 version closes it, `Escape` closes only it, and the list's notices ("Saved
 …", "Version deleted …") move to the top of the middle so they stay
-visible. The tools of the bar scroll sideways when the window is narrower
+visible. A name or a delete done from the sheet closes it once it succeeds
+(focus back on "Versions"), since under the open sheet the mode is hidden
+from assistive technology and the notice would be neither read nor seen;
+a window that grows past 1024 px drops the sheet, so it does not reopen by
+itself when the window narrows again. The tools of the bar scroll sideways when the window is narrower
 than they are. A phone layout is not made. With nothing
 chosen the middle says "Choose a version to see it" and has the focus on
 open; closing returns it to the "Version history" button. `Escape` closes the

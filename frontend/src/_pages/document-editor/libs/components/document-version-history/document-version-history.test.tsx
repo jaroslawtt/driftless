@@ -935,13 +935,37 @@ describe("DocumentVersionHistory", () => {
   // Ticket version-history-view/03, item 4: below 1024 px of window (the
   // comments panel's threshold) the list is behind "Versions" in the bar.
   describe("narrow window", () => {
+    // A window whose width the test can change: the listeners of the
+    // 1024 px query hear every change, as a rotated tablet's would.
+    const width = { isWide: false, listeners: new Set<() => void>() };
     const stubWidth = (isWide: boolean): void => {
+      width.isWide = isWide;
+      width.listeners.clear();
       vi.stubGlobal("matchMedia", (query: string) => ({
-        matches: query === "(min-width: 1024px)" ? isWide : false,
+        get matches(): boolean {
+          return query === "(min-width: 1024px)" ? width.isWide : false;
+        },
         media: query,
-        addEventListener: (): void => undefined,
-        removeEventListener: (): void => undefined,
+        addEventListener: (_type: string, listener: () => void): void => {
+          width.listeners.add(listener);
+        },
+        removeEventListener: (_type: string, listener: () => void): void => {
+          width.listeners.delete(listener);
+        },
       }));
+    };
+    const resize = (isWide: boolean): void => {
+      act(() => {
+        width.isWide = isWide;
+        for (const listener of width.listeners) listener();
+      });
+    };
+    const openSheet = async (panel: HTMLElement): Promise<HTMLElement> => {
+      fireEvent.click(
+        within(panel).getByRole("button", { name: /^Versions$/ }),
+      );
+
+      return await screen.findByRole("dialog", { name: "Versions" });
     };
 
     afterEach(() => {
@@ -1042,6 +1066,125 @@ describe("DocumentVersionHistory", () => {
       expect(
         within(panel).queryByRole("button", { name: /^Versions$/ }),
       ).toBeNull();
+    });
+
+    // Under an open sheet the mode is hidden from assistive technology and
+    // dimmed: the notice of an action taken in the sheet must not land there.
+    it("closes the sheet once a version is named from it, so the notice in the middle is seen and read", async () => {
+      vi.mocked(documentVersionCreateAction).mockResolvedValue(
+        detail(
+          makeVersion(4, {
+            kind: "named",
+            name: "Release",
+            checkpointCreatorId: USER_ID,
+          }),
+        ),
+      );
+      stubWidth(false);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+      const sheet = await openSheet(panel);
+
+      fireEvent.click(
+        await within(sheet).findByRole("button", { name: "Name this version" }),
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Name this version",
+      });
+
+      fireEvent.change(within(dialog).getByLabelText("Version name"), {
+        target: { value: "Release" },
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Save version" }),
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Name this version" }),
+        ).toBeNull();
+      });
+      await flush();
+      expect(document.querySelector("[data-slot=sheet-content]")).toBeNull();
+      expect(
+        within(
+          screen.getByRole("dialog", { name: "Version history" }),
+        ).getByText("Saved “Release”."),
+      ).toBeTruthy();
+      expect(panel).not.toHaveAttribute("aria-hidden");
+      // Focus goes back to the button that opened the list.
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          within(panel).getByRole("button", { name: /^Versions$/ }),
+        );
+      });
+    });
+
+    it("closes the sheet once a version is deleted from it, so the notice in the middle is seen and read", async () => {
+      vi.mocked(documentVersionDeleteAction).mockResolvedValue({
+        status: "success",
+        data: null,
+      });
+      stubWidth(false);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+      const sheet = await openSheet(panel);
+
+      fireEvent.click(
+        await within(sheet).findByRole("button", {
+          name: /^Delete Before review/,
+        }),
+      );
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Delete version",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+      });
+      await flush();
+      expect(document.querySelector("[data-slot=sheet-content]")).toBeNull();
+      expect(
+        within(
+          screen.getByRole("dialog", { name: "Version history" }),
+        ).getByText(/2\.0 KB of protected history freed/),
+      ).toBeTruthy();
+      expect(panel).not.toHaveAttribute("aria-hidden");
+      // Focus goes back to the button that opened the list.
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          within(panel).getByRole("button", { name: /^Versions$/ }),
+        );
+      });
+    });
+
+    it("does not reopen the sheet by itself after the window was wide in between", async () => {
+      stubWidth(false);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await openSheet(panel);
+      resize(true);
+      expect(screen.queryByRole("dialog", { name: "Versions" })).toBeNull();
+      expect(
+        within(panel).getByRole("navigation", { name: "Versions" }),
+      ).toBeTruthy();
+
+      resize(false);
+      await flush();
+      expect(screen.queryByRole("dialog", { name: "Versions" })).toBeNull();
+      expect(
+        within(panel).getByRole("button", { name: /^Versions$/ }),
+      ).toBeTruthy();
     });
   });
 
@@ -2404,6 +2547,51 @@ describe("DocumentVersionHistory", () => {
         within(bar as HTMLElement).getByRole("button", { name: "Next change" }),
       );
       expect(bar?.textContent).toContain("Change 1 of 2");
+      expect(document.activeElement?.getAttribute("data-change")).toBe("0");
+    });
+
+    it("gives the change Next change goes to a top scroll margin of the bar's height before scrolling to it", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+      const changes = await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+
+      await within(changes).findByText(/2 insertions/);
+
+      const bar = changes.querySelector<HTMLElement>(
+        "[data-slot=version-changes-bar]",
+      );
+
+      expect(bar).not.toBeNull();
+      // jsdom lays nothing out: the bar is given the height a browser would.
+      Object.defineProperty(bar, "offsetHeight", {
+        configurable: true,
+        value: 118,
+      });
+
+      // The margin the target has at the moment it is scrolled to.
+      const margins: string[] = [];
+      const scrollIntoView = vi.fn(function (this: HTMLElement): void {
+        margins.push(this.style.scrollMarginTop);
+      });
+      const original = Element.prototype.scrollIntoView;
+
+      Element.prototype.scrollIntoView = scrollIntoView;
+
+      try {
+        fireEvent.click(
+          within(bar as HTMLElement).getByRole("button", {
+            name: "Next change",
+          }),
+        );
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+      expect(margins).toEqual(["118px"]);
       expect(document.activeElement?.getAttribute("data-change")).toBe("0");
     });
 
