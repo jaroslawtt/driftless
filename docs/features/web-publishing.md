@@ -179,32 +179,40 @@ Publish to web button and `/settings` no section. **Publish to web in the
 editor's top bar** (since the owner's request of 2026-12-04; before it was a
 section of the Share dialog): an icon-only outline button with a globe
 (`Icon` `globe`, lucide's paths), 30 px like Share and immediately left of it
-(`PublishToWebButton` in `EditorTopBar`). It is drawn only where Share is (the
-owner, a stored document, not in Trash) and only while the page's read of the
-publication did not answer 404 and did not fail (a control that cannot say
-whether the page is published would lie). **The state is read with the page**:
-`DocumentEditorPage` reads `GET /documents/:id/publication` on the server beside
-the document (`getDocument(id).then(getDocumentPublication)`, the same
-`documentPublicationGetAction` through `readDocumentPublication`; only for the
-owner of a document outside Trash, a failure or a throw other than Next's
-redirect is "unavailable"), so the globe is in the first HTML and Share does not
-move when it appears. The answer goes to `DocumentPublicationProvider` (inside
-`DocumentSaveProvider`), whose `DocumentPublicationState` is `ready`
-(`publication`, `null` when not published), `unavailable` or `unknown`; a
-`router.refresh` brings a new server read, which replaces it. The new-document
-page has no server read: once the first edit created the document the provider
-reads it once on mount (the globe then appears with Share). While the document
-is published the globe is drawn in the token `--published` (`#15803d` light,
+(`PublishToWebButton` in `EditorTopBar`). It is always drawn where Share is (the
+owner, a stored document, not in Trash), so its place is kept from the first
+render. **The state is read on the client**: the server render does not read
+the publication (the owner's render and `router.refresh` wait for no second
+request); `DocumentPublicationProvider` (inside `DocumentSaveProvider`) reads
+`GET /documents/:id/publication` once after mount (`readDocumentPublication`,
+the server action `documentPublicationGetAction`), for the owner of a stored
+document only and not while it is in Trash (`isDisabled`, whose 404 would read
+as "off"; Restore turns it false and the read happens then); a new document
+reads once its first edit has created it. `DocumentPublicationState` is
+`unknown` (not read yet: a neutral globe), `ready` (`publication`, `null` when
+not published), `failed` (the read failed: a neutral globe) or `off` (a 404: no
+globe). So the globe appears neutral and turns live when the answer says
+published; on a deployment with publishing off it goes away once the 404 comes
+back, which moves Share by one button there only. While the document is
+published the globe is drawn in the token `--published` (`#15803d` light,
 `#4ade80` dark; 5.02:1 on `background` and 4.60:1 on the hover `accent` light,
 10.39:1 and 8.10:1 dark, `theme-contrast.test.ts`) and carries a 6 px dot of the
-same colour, so colour is not the only cue; its name is "Publish to web" or
-"Published to the web", and the same text is in its shadcn `Tooltip` (a local
-`TooltipProvider`, 300 ms). A click opens a `Popover` under it (`align="end"`,
-named "Publish to web", 360 px) that reads the publication again on every
-opening (the document may have changed since the page was drawn: "Update
-published version" depends on it; a 404 then takes the button away, any other
-failure keeps what the page knew, and an answer that comes back after a change
-started is dropped). The popover holds `PublishToWebSection`: a switch whose
+same colour, so colour is not the only cue. Its name is "Publish to web" or
+"Published to the web"; its shadcn `Tooltip` (a local `TooltipProvider`, 300 ms)
+shows the name and a description, and the tooltip's `aria-label` is only the
+description ("Make a public, read-only page", "Anyone with the link can read
+it"), so a screen reader hears the name once and then the description. A click
+opens a `Popover` under it (`align="end"`, named "Publish to web", 360 px) that
+reads the publication again on every opening — except while a change is in
+flight, whose answer is the state — since the document may have changed since
+the last read and "Update published version" depends on it. An answer that
+comes back after a change started is dropped. A failure of that read keeps a
+known publication; in the `failed` or `unknown` state the popover says
+"Checking whether this page is published…" while its read is out, and after a
+failure "Couldn't check whether this page is published." (`role="alert"`) with
+"Try again", which reads once more. A 404 while it is open keeps it open with
+"Web publishing is turned off."; the globe goes once it closes and focus moves
+to Share. With the publication known the popover holds `PublishToWebSection`: a switch whose
 turning on asks in an `AlertDialog` ("Anyone with the link can read this page
 without signing in. It shows the document as it is now, with its pictures;
 comments, history and names are not shown." → "Publish"), the absolute link

@@ -130,8 +130,8 @@ vi.mock("~/packages/documents/documents", () => ({
 }));
 
 // The owner's publication (ADR-0029): the globe and its popover are checked
-// in publish-to-web-button.test.tsx; here, what the page reads on the server
-// and what Move to Trash does to it. Off (the backend's 404) unless a test
+// in publish-to-web-button.test.tsx; here, that the page reads it on the
+// client and what Move to Trash does to it. Off (the backend's 404) unless a test
 // says otherwise.
 vi.mock("~/packages/document-publications/document-publications", () => ({
   documentPublicationGetAction: vi.fn(() =>
@@ -3525,7 +3525,7 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     });
   });
 
-  it("the owner's page draws the globe from its server read; Move to Trash that unpublished turns it off", async () => {
+  it("the owner's page draws a neutral globe at once, live after the read on mount; Move to Trash that unpublished turns it off", async () => {
     vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
       status: "success",
       data: {
@@ -3542,14 +3542,22 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
       unpublishedIds: [DOCUMENT_ID],
     });
 
-    await renderDocument({});
+    stubBackend(getBackendDocument(), getRecentList({ withCurrent: false }));
+
+    // The server render reads no publication: the page's HTML has the
+    // neutral globe.
+    const page = await DocumentEditorPage(pageProperties(DOCUMENT_ID));
+
+    expect(documentPublicationGetAction).not.toHaveBeenCalled();
+    render(page);
 
     const banner = screen.getByRole("banner");
 
-    // In the first render, before any effect: no read on mount.
-    expect(
-      within(banner).getByRole("button", { name: "Published to the web" }),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        within(banner).getByRole("button", { name: "Published to the web" }),
+      ).toBeInTheDocument();
+    });
     expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
       DOCUMENT_ID,
     );
@@ -3579,9 +3587,12 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     },
   );
 
-  it("the owner with publishing off (404) or an unreadable publication has no globe", async () => {
+  it("the owner with publishing off (404) has no globe; with an unreadable publication a neutral one", async () => {
     await renderDocument({});
     await findEditor();
+    await waitFor(() => {
+      expect(documentPublicationGetAction).toHaveBeenCalledOnce();
+    });
 
     expect(
       screen.queryByRole("button", { name: "Publish to web" }),
@@ -3597,8 +3608,8 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     await findEditor();
 
     expect(
-      screen.queryByRole("button", { name: "Publish to web" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Publish to web" }),
+    ).toHaveAttribute("data-published", "false");
     expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
   });
 

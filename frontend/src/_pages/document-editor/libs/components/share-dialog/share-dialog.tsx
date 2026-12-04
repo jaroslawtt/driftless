@@ -679,6 +679,9 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         <Button
           type="button"
           variant="outline"
+          // The Publish to web popover hands focus here when its globe goes
+          // away (publishing was turned off while it was open).
+          data-share-trigger=""
           className={TOP_BAR_BUTTON_CLASS}
         >
           Share

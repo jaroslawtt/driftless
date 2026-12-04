@@ -28,12 +28,8 @@ import {
   getDocumentLabels,
   getDraftPlace,
   getTrashDeletionLabel,
-  readDocumentPublication,
 } from "./libs/helpers/helpers";
-import {
-  type DocumentPublicationState,
-  type EditorRecentDocument,
-} from "./libs/types/types";
+import { type EditorRecentDocument } from "./libs/types/types";
 import { AppSidebar, SpacesNav } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
@@ -93,39 +89,6 @@ const getSpacesOrEmpty = async (): Promise<SpaceDto[]> => {
   }
 };
 
-const UNAVAILABLE_PUBLICATION: DocumentPublicationState = {
-  status: "unavailable",
-};
-
-// The owner's web publication (ADR-0029), read with the page so the top
-// bar's Publish to web button is in its first HTML and does not push Share
-// aside once a read on mount comes back. Only the owner of a document
-// outside Trash has the button; for them a 404 (publishing is off) or any
-// failed read leaves it out, as the Share dialog's section did. Next's own
-// control-flow errors (the /session-expired redirect) go through
-// unstable_rethrow.
-const getDocumentPublication = async (
-  document: Awaited<ReturnType<typeof getDocument>>,
-): Promise<DocumentPublicationState> => {
-  if (
-    document === null ||
-    document.access !== DocumentAccess.OWNER ||
-    document.trashedAt !== null
-  ) {
-    return UNAVAILABLE_PUBLICATION;
-  }
-
-  try {
-    const result = await readDocumentPublication(document.id);
-
-    return result.status === "ready" ? result : UNAVAILABLE_PUBLICATION;
-  } catch (error) {
-    unstable_rethrow(error);
-
-    return UNAVAILABLE_PUBLICATION;
-  }
-};
-
 // One document in the editor, loaded from GET /documents/:id. The page
 // itself is a server component: it draws the text as static HTML until the
 // editor mounts (CollaborativeDocumentWorkspace, after the first sync with
@@ -157,14 +120,11 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     document,
     recentDocuments,
     spaces,
-    publication,
   ] = await Promise.all([
     getCurrentUser(),
     getDocument(id),
     getRecentDocuments(now),
     getSpacesOrEmpty(),
-    // The document's own read is the same request (getDocument's cache()).
-    getDocument(id).then(getDocumentPublication),
   ]);
 
   if (document === null) {
@@ -210,7 +170,7 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
         space: document.space,
       }}
     >
-      <DocumentPublicationProvider initial={publication}>
+      <DocumentPublicationProvider isDisabled={isTrashed}>
         <DocumentCommentsProvider isDisabled={isTrashed}>
           <NotificationsCommentRefresh />
           <div className="flex h-svh overflow-hidden bg-background">

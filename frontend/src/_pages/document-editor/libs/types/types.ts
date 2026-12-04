@@ -170,15 +170,16 @@ type AttachmentSource =
   | { kind: "publication"; token: string };
 
 // What the editor knows about the owner's web publication (ADR-0029), read
-// once per page (GET /documents/:id/publication). unknown: not read yet (a
-// new document, until its first edit created it); unavailable: there is no
-// Publish to web here — publishing is off (the backend answered 404), the
-// read failed (a control that cannot say whether the page is published
-// would lie), or the user is not the owner of a stored, active document;
-// ready: the publication, `null` when the document is not published.
+// on the client once the owner's page has mounted (GET
+// /documents/:id/publication). unknown: not read yet; ready: the
+// publication, `null` when the document is not published; failed: the read
+// failed (a 500, no network), so the globe stays neutral and its popover
+// reads again; off: the backend answered 404, web publishing is off, and
+// there is no globe.
 type DocumentPublicationState =
+  | { status: "failed" }
+  | { status: "off" }
   | { status: "ready"; publication: DocumentPublicationDto | null }
-  | { status: "unavailable" }
   | { status: "unknown" };
 
 export {

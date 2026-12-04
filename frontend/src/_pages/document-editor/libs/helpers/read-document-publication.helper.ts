@@ -4,8 +4,7 @@ import { documentPublicationGetAction } from "~/packages/document-publications/d
 // One read of the owner's publication (GET /documents/:id/publication,
 // ADR-0029): ready with the publication (`null`: not published); off when
 // the backend answered 404, which is "web publishing is off"; failed for any
-// other refusal (a 500, no network). A throw is the caller's: on the server
-// it may be Next's redirect to /session-expired, which must go on.
+// other refusal (a 500, no network). A throw is the caller's.
 const readDocumentPublication = async (
   documentId: string,
 ): Promise<

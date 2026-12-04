@@ -20,46 +20,46 @@ type DocumentPublication = {
   setState: Dispatch<SetStateAction<DocumentPublicationState>>;
 };
 
-const UNKNOWN: DocumentPublicationState = { status: "unknown" };
-
 // Outside a provider (the offline pages, a component's own test) there is
 // no Publish to web, and nothing to keep in sync.
 const DocumentPublicationContext = createContext<DocumentPublication>({
-  state: { status: "unavailable" },
+  state: { status: "off" },
   setState: () => undefined,
 });
 
 type Properties = {
-  // What the page read on the server; left out where there is no stored
-  // document yet (a new document): read here once its first edit created it.
-  initial?: DocumentPublicationState;
+  // The document is in Trash: its publication read would be a 404, which
+  // must not read as "publishing is off". Restore (router.refresh) turns it
+  // false, and the read happens then.
+  isDisabled?: boolean;
   children: ReactNode;
 };
 
 // The owner's web publication for the whole editor page (ADR-0029), so the
-// top bar's Publish to web button is drawn with the page, not after a read
-// of its own, and the options menu's Move to Trash can say the page went
-// with it. Inside DocumentSaveProvider: a new document's id comes from it.
+// top bar's Publish to web button and the options menu's Move to Trash share
+// it. Inside DocumentSaveProvider: the document's id and the access come
+// from it.
 //
-// A page drawn again on the server (router.refresh: Restore, Move to…, a
-// role change) brings a new `initial`, which replaces what the page knew:
-// it is the server's answer read after any change made here.
+// Read once on the client after the page has mounted, for the owner of a
+// stored document only, so the server render and router.refresh do not
+// wait for a second request: the globe is drawn at once, neutral
+// ("unknown"), and turns live if the answer says published. A new
+// document's read happens once its first edit has created it. The answer
+// is taken only while nothing else has set the state (the popover's own
+// read or a change may already have answered).
 const DocumentPublicationProvider: FC<Properties> = ({
-  initial = UNKNOWN,
+  isDisabled = false,
   children,
 }) => {
   const { access, document } = useDocumentSave();
-  const [state, setState] = useState(initial);
-  const [read, setRead] = useState(initial);
+  const [state, setState] = useState<DocumentPublicationState>({
+    status: "unknown",
+  });
   const documentId = document?.id ?? null;
-
-  if (read !== initial) {
-    setRead(initial);
-    setState(initial);
-  }
 
   useEffect(() => {
     if (
+      isDisabled ||
       state.status !== "unknown" ||
       documentId === null ||
       access !== DocumentAccess.OWNER
@@ -69,20 +69,18 @@ const DocumentPublicationProvider: FC<Properties> = ({
 
     let isCurrent = true;
     const load = async (): Promise<void> => {
-      let next: DocumentPublicationState = { status: "unavailable" };
+      let next: DocumentPublicationState = { status: "failed" };
 
       try {
         const result = await readDocumentPublication(documentId);
 
-        if (result.status === "ready") {
-          next = result;
-        }
+        next = result.status === "failed" ? next : result;
       } catch {
-        // Unreadable: no Publish to web, as for a failed read on the server.
+        // A failed read: the globe stays neutral, its popover reads again.
       }
 
       if (isCurrent) {
-        setState(next);
+        setState((current) => (current.status === "unknown" ? next : current));
       }
     };
 
@@ -91,7 +89,7 @@ const DocumentPublicationProvider: FC<Properties> = ({
     return (): void => {
       isCurrent = false;
     };
-  }, [state.status, documentId, access]);
+  }, [isDisabled, state.status, documentId, access]);
 
   const value = useMemo(() => ({ state, setState }), [state]);
 

@@ -9,7 +9,6 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type DocumentPublicationState } from "../../types/types";
 import { DocumentSaveProvider } from "../document-save-provider/document-save-provider";
 import { DocumentPublicationProvider } from "./document-publication-provider";
 import { PublishToWebButton } from "./publish-to-web-button";
@@ -89,10 +88,6 @@ const answerPublication = (
   });
 };
 
-const ready = (
-  publication: DocumentPublicationDto | null,
-): DocumentPublicationState => ({ status: "ready", publication });
-
 beforeEach(() => {
   answerPublication(null);
   Object.defineProperty(navigator, "clipboard", {
@@ -106,24 +101,43 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const renderButton = ({
-  initial,
-  access = "owner",
-  document = { id: DOCUMENT_ID, version: 3 },
-}: {
-  initial?: DocumentPublicationState;
+type RenderOptions = {
   access?: "editor" | "owner" | "viewer";
   document?: null | { id: string; version: number };
-}): ReturnType<typeof render> => {
-  return render(
-    <DocumentSaveProvider document={document} access={access} user={USER}>
-      <DocumentPublicationProvider
-        {...(initial === undefined ? {} : { initial })}
-      >
+  isDisabled?: boolean;
+};
+
+const renderTree = ({
+  access = "owner",
+  document = { id: DOCUMENT_ID, version: 3 },
+  isDisabled = false,
+}: RenderOptions): React.JSX.Element => (
+  <DocumentSaveProvider document={document} access={access} user={USER}>
+    <DocumentPublicationProvider isDisabled={isDisabled}>
+      <div>
         <PublishToWebButton />
-      </DocumentPublicationProvider>
-    </DocumentSaveProvider>,
-  );
+        {/* Share, where focus goes when the globe goes away. */}
+        <button type="button" data-share-trigger="">
+          Share
+        </button>
+      </div>
+    </DocumentPublicationProvider>
+  </DocumentSaveProvider>
+);
+
+// The read after mount answers `publication` (published or not) unless a
+// test queued another answer first; later reads (the popover's) answer
+// whatever `answerPublication` set.
+const renderButton = (
+  publication: DocumentPublicationDto | null = null,
+  options: RenderOptions = {},
+): ReturnType<typeof render> => {
+  vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+    status: "success",
+    data: { publication },
+  });
+
+  return render(renderTree(options));
 };
 
 const flush = async (): Promise<void> => {
@@ -132,12 +146,19 @@ const flush = async (): Promise<void> => {
   });
 };
 
+const GLOBE_NAME = /^(Publish to web|Published to the web)$/;
+
 const getGlobe = (): HTMLElement => {
-  return screen.getByRole("button", { name: /^Publish(ed)? to( the)? web$/ });
+  return screen.getByRole("button", { name: GLOBE_NAME });
 };
 
-// Opens the popover and waits for its read.
+const queryGlobe = (): HTMLElement | null => {
+  return screen.queryByRole("button", { name: GLOBE_NAME });
+};
+
+// Lets the read after mount land, opens the popover and waits for its read.
 const openPopover = async (): Promise<HTMLElement> => {
+  await flush();
   fireEvent.click(getGlobe());
 
   const popover = await screen.findByRole("dialog", { name: "Publish to web" });
@@ -163,45 +184,39 @@ const getNotice = (popover: HTMLElement): HTMLElement => {
 
 describe("PublishToWebButton: when it is drawn", () => {
   it.each([
-    ["an editor", { access: "editor", initial: ready(null) }],
-    ["a viewer", { access: "viewer", initial: ready(null) }],
+    ["an editor", { access: "editor" }],
+    ["a viewer", { access: "viewer" }],
     ["the owner before the document exists", { document: null }],
-    [
-      "publishing off or an unreadable publication",
-      {
-        initial: { status: "unavailable" },
-      },
-    ],
-  ] as const)("%s: no globe", (_case, options) => {
-    renderButton(options);
+  ] as const)("%s: no globe and no read", async (_case, options) => {
+    render(renderTree(options));
+    await flush();
 
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(queryGlobe()).toBeNull();
+    expect(documentPublicationGetAction).not.toHaveBeenCalled();
   });
 
-  it("not published: an outline globe named Publish to web, no dot, the same text in the tooltip", async () => {
-    renderButton({ initial: ready(null) });
+  it("the owner gets a neutral globe at once; it turns live when the read after mount says published", async () => {
+    const read =
+      createDeferred<
+        Awaited<ReturnType<typeof documentPublicationGetAction>>
+      >();
+
+    vi.mocked(documentPublicationGetAction).mockReturnValueOnce(read.promise);
+    render(renderTree({}));
 
     const globe = screen.getByRole("button", { name: "Publish to web" });
 
     expect(globe).toHaveAttribute("data-published", "false");
-    expect(globe.querySelector("[data-published-dot]")).toBeNull();
-    expect(globe.querySelector("svg")).not.toHaveClass("text-published");
-
-    act(() => {
-      globe.focus();
-    });
-
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Publish to web",
+    expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
     );
-  });
 
-  it("published: the globe in the live colour with a dot, named Published to the web, in the tooltip too", async () => {
-    renderButton({ initial: ready(PUBLICATION) });
+    read.resolve({ status: "success", data: { publication: PUBLICATION } });
+    await flush();
 
-    const globe = screen.getByRole("button", { name: "Published to the web" });
-
-    expect(globe).toHaveAttribute("data-published", "true");
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
+    ).toHaveAttribute("data-published", "true");
     expect(globe.querySelector("svg")).toHaveClass("text-published");
     expect(globe.querySelector("[data-published-dot]")).toHaveClass(
       "bg-published",
@@ -210,74 +225,118 @@ describe("PublishToWebButton: when it is drawn", () => {
       "aria-hidden",
       "true",
     );
-
-    act(() => {
-      globe.focus();
-    });
-
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Published to the web",
-    );
   });
 
-  it("without a server read (a new document once created) reads on mount; a 404 draws nothing", async () => {
-    answerPublication(PUBLICATION);
-    renderButton({});
+  it("not published: no live colour and no dot", async () => {
+    renderButton(null);
     await flush();
 
-    expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-    );
-    expect(
-      screen.getByRole("button", { name: "Published to the web" }),
-    ).toBeInTheDocument();
+    const globe = screen.getByRole("button", { name: "Publish to web" });
 
-    cleanup();
+    expect(globe.querySelector("[data-published-dot]")).toBeNull();
+    expect(globe.querySelector("svg")).not.toHaveClass("text-published");
+  });
+
+  it("only a 404 (publishing is off) takes the globe away; a failed read leaves it neutral", async () => {
     vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
       status: "error",
       reason: "not-found",
       message: "Not found",
     });
-    renderButton({});
+    render(renderTree({}));
     await flush();
 
-    expect(screen.queryByRole("button")).toBeNull();
-  });
+    expect(queryGlobe()).toBeNull();
 
-  it("a page drawn again on the server (a new initial) replaces what the page knew", () => {
-    const { rerender } = renderButton({ initial: ready(PUBLICATION) });
-
-    expect(
-      screen.getByRole("button", { name: "Published to the web" }),
-    ).toBeInTheDocument();
-
-    rerender(
-      <DocumentSaveProvider
-        document={{ id: DOCUMENT_ID, version: 3 }}
-        access="owner"
-        user={USER}
-      >
-        <DocumentPublicationProvider initial={ready(null)}>
-          <PublishToWebButton />
-        </DocumentPublicationProvider>
-      </DocumentSaveProvider>,
-    );
+    cleanup();
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong",
+    });
+    render(renderTree({}));
+    await flush();
 
     expect(
       screen.getByRole("button", { name: "Publish to web" }),
+    ).toHaveAttribute("data-published", "false");
+
+    cleanup();
+    vi.mocked(documentPublicationGetAction).mockRejectedValueOnce(
+      new Error("network"),
+    );
+    render(renderTree({}));
+    await flush();
+
+    expect(getGlobe()).toBeInTheDocument();
+  });
+
+  it("in Trash (isDisabled) it reads nothing; once restored it reads", async () => {
+    const { rerender } = render(renderTree({ isDisabled: true }));
+
+    await flush();
+
+    expect(documentPublicationGetAction).not.toHaveBeenCalled();
+
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "success",
+      data: { publication: PUBLICATION },
+    });
+    rerender(renderTree({ isDisabled: false }));
+    await flush();
+
+    expect(documentPublicationGetAction).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
     ).toBeInTheDocument();
   });
+
+  it.each([
+    [
+      "not published",
+      null,
+      "Publish to web",
+      "Make a public, read-only page",
+      "Publish to web — make a public, read-only page",
+    ],
+    [
+      "published",
+      PUBLICATION,
+      "Published to the web",
+      "Anyone with the link can read it",
+      "Published to the web — anyone with the link can read it",
+    ],
+  ] as const)(
+    "%s: focus shows the tooltip; the name is said once and the tooltip adds a description",
+    async (_case, publication, name, description, visible) => {
+      renderButton(publication);
+      await flush();
+
+      const globe = screen.getByRole("button", { name });
+
+      act(() => {
+        globe.focus();
+      });
+
+      const tooltip = await screen.findByRole("tooltip");
+
+      expect(tooltip).toHaveTextContent(new RegExp(`^${description}$`));
+      expect(globe).toHaveAccessibleName(name);
+      expect(globe).toHaveAccessibleDescription(description);
+      expect(screen.getByText(visible)).toBeInTheDocument();
+    },
+  );
 });
 
 describe("PublishToWebButton: the popover", () => {
   it("opens under the globe with the switch focused, reads the publication again, Escape returns focus to the globe", async () => {
-    renderButton({ initial: ready(null) });
+    renderButton(null);
 
     const popover = await openPopover();
 
-    expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
-      DOCUMENT_ID,
-    );
+    expect(documentPublicationGetAction).toHaveBeenCalledTimes(2);
+    // The read after mount, then the read on opening.
+    expect(documentPublicationGetAction).toHaveBeenLastCalledWith(DOCUMENT_ID);
     expect(getPublishSwitch(popover)).not.toBeChecked();
     expect(
       within(popover).getByText(
@@ -301,7 +360,7 @@ describe("PublishToWebButton: the popover", () => {
       status: "success",
       data: PUBLICATION,
     });
-    renderButton({ initial: ready(null) });
+    renderButton(null);
 
     const popover = await openPopover();
 
@@ -339,7 +398,7 @@ describe("PublishToWebButton: the popover", () => {
   });
 
   it("Cancel in the confirmation sends nothing and keeps the popover open", async () => {
-    renderButton({ initial: ready(null) });
+    renderButton(null);
 
     const popover = await openPopover();
 
@@ -360,7 +419,7 @@ describe("PublishToWebButton: the popover", () => {
 
   it("Copy link puts the public link in the clipboard and says Copied", async () => {
     answerPublication(PUBLICATION);
-    renderButton({ initial: ready(PUBLICATION) });
+    renderButton(PUBLICATION);
 
     const popover = await openPopover();
 
@@ -381,7 +440,7 @@ describe("PublishToWebButton: the popover", () => {
       status: "success",
       data: { ...PUBLICATION, updatedAt: "2026-11-22T11:00:00.000Z" },
     });
-    renderButton({ initial: ready(PUBLICATION) });
+    renderButton(PUBLICATION);
 
     const popover = await openPopover();
 
@@ -415,7 +474,7 @@ describe("PublishToWebButton: the popover", () => {
       status: "success",
       data: null,
     });
-    renderButton({ initial: ready(PUBLICATION) });
+    renderButton(PUBLICATION);
 
     const popover = await openPopover();
 
@@ -457,7 +516,7 @@ describe("PublishToWebButton: the popover", () => {
     vi.mocked(documentPublicationPublishAction).mockReturnValue(
       pending.promise,
     );
-    renderButton({ initial: ready(PUBLICATION) });
+    renderButton(PUBLICATION);
 
     const popover = await openPopover();
 
@@ -506,7 +565,7 @@ describe("PublishToWebButton: the popover", () => {
       reason: "rate-limited",
       message: "Too many attempts. Try again later.",
     });
-    renderButton({ initial: ready(null) });
+    renderButton(null);
 
     const popover = await openPopover();
 
@@ -528,17 +587,19 @@ describe("PublishToWebButton: the popover", () => {
   });
 
   it("a read on opening that comes back after a change started is dropped", async () => {
+    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
+      status: "success",
+      data: PUBLICATION,
+    });
+    renderButton(null);
+    await flush();
+
     const read =
       createDeferred<
         Awaited<ReturnType<typeof documentPublicationGetAction>>
       >();
 
     vi.mocked(documentPublicationGetAction).mockReturnValueOnce(read.promise);
-    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
-      status: "success",
-      data: PUBLICATION,
-    });
-    renderButton({ initial: ready(null) });
 
     const popover = await openPopover();
 
@@ -559,31 +620,152 @@ describe("PublishToWebButton: the popover", () => {
     expect(getPublishSwitch(popover)).toBeChecked();
   });
 
-  it("the read on opening: a 404 takes the globe away, any other failure keeps what the page knew", async () => {
+  it("opening while a change is out reads nothing; the change's answer is the state", async () => {
+    answerPublication({ ...PUBLICATION, isCurrent: false });
+
+    const pending =
+      createDeferred<
+        Awaited<ReturnType<typeof documentPublicationPublishAction>>
+      >();
+
+    vi.mocked(documentPublicationPublishAction).mockReturnValue(
+      pending.promise,
+    );
+    renderButton(PUBLICATION);
+
+    const popover = await openPopover();
+
+    fireEvent.click(
+      within(popover).getByRole("button", { name: "Update published version" }),
+    );
+    await flush();
+    fireEvent.keyDown(popover, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    const reads = vi.mocked(documentPublicationGetAction).mock.calls.length;
+    const reopened = await openPopover();
+
+    expect(documentPublicationGetAction).toHaveBeenCalledTimes(reads);
+    expect(getNotice(reopened)).toHaveTextContent("Saving…");
+
+    pending.resolve({ status: "success", data: PUBLICATION });
+    await flush();
+
+    expect(
+      within(reopened).queryByText(
+        "The document has changed since it was published",
+      ),
+    ).toBeNull();
+  });
+
+  it("a failed read on opening keeps a known publication", async () => {
+    renderButton(PUBLICATION);
+    await flush();
     vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
       status: "error",
       reason: "error",
       message: "Something went wrong",
     });
-    renderButton({ initial: ready(PUBLICATION) });
 
     const popover = await openPopover();
 
     expect(getPublishSwitch(popover)).toBeChecked();
+    expect(within(popover).queryByRole("alert")).toBeEmptyDOMElement();
+  });
 
-    fireEvent.keyDown(popover, { key: "Escape" });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).toBeNull();
+  it("failed: opening reads again; a second failure says so with Try again, which reads once more", async () => {
+    const failure = {
+      status: "error",
+      reason: "unreachable",
+      message: "No connection",
+    } as const;
+
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce(failure);
+    render(renderTree({}));
+    await flush();
+
+    const retry =
+      createDeferred<
+        Awaited<ReturnType<typeof documentPublicationGetAction>>
+      >();
+
+    vi.mocked(documentPublicationGetAction).mockReturnValueOnce(retry.promise);
+    fireEvent.click(getGlobe());
+
+    const popover = await screen.findByRole("dialog", {
+      name: "Publish to web",
     });
+
+    // While the read on opening is out: no failure yet, only a status.
+    expect(within(popover).queryByRole("alert")).toBeNull();
+    expect(within(popover).getByRole("status")).toHaveTextContent(
+      "Checking whether this page is published…",
+    );
+
+    retry.resolve(failure);
+    await flush();
+
+    expect(documentPublicationGetAction).toHaveBeenCalledTimes(2);
+    expect(within(popover).getByRole("alert")).toHaveTextContent(
+      "Couldn't check whether this page is published.",
+    );
+    expect(within(popover).queryByRole("switch")).toBeNull();
+
+    answerPublication(PUBLICATION);
+    fireEvent.click(within(popover).getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(documentPublicationGetAction).toHaveBeenCalledTimes(3);
+    expect(getPublishSwitch(popover)).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
+    ).toBeInTheDocument();
+  });
+
+  it("failed: a read on opening that passes shows the switch at once", async () => {
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong",
+    });
+    render(renderTree({}));
+
+    const popover = await openPopover();
+
+    expect(
+      within(popover).queryByText(
+        "Couldn't check whether this page is published.",
+      ),
+    ).toBeNull();
+    expect(getPublishSwitch(popover)).not.toBeChecked();
+  });
+
+  it("a 404 while the popover is open: it says publishing is off, and the globe goes once it closes, focus on Share", async () => {
+    renderButton(PUBLICATION);
+    await flush();
     vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
       status: "error",
       reason: "not-found",
       message: "Not found",
     });
-    fireEvent.click(getGlobe());
+
+    const popover = await openPopover();
+
+    expect(within(popover).getByRole("status")).toHaveTextContent(
+      "Web publishing is turned off.",
+    );
+    expect(within(popover).queryByRole("switch")).toBeNull();
+    expect(getGlobe()).toBeInTheDocument();
+
+    fireEvent.keyDown(popover, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
     await flush();
 
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(queryGlobe()).toBeNull();
+    expect(screen.getByRole("button", { name: "Share" })).toHaveFocus();
   });
 });

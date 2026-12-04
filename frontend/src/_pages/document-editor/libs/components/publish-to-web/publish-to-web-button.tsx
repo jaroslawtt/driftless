@@ -1,6 +1,6 @@
 "use client";
 import { DocumentAccess, type DocumentPublicationDto } from "@shared/index";
-import { type FC, useRef, useState } from "react";
+import { type FC, type ReactNode, useRef, useState } from "react";
 import { readDocumentPublication } from "../../helpers/helpers";
 import { type RunOneChange, useOneChangeAtATime } from "../../hooks/hooks";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
@@ -19,10 +19,32 @@ import {
 } from "~/libs/components/ui/ui";
 import { cn } from "~/libs/helpers/helpers";
 
+// aria-disabled rather than disabled: a disabled control drops keyboard
+// focus, and focus would fall out of the popover.
+const RETRY_BUTTON_CLASS =
+  "h-[30px] self-start px-2.5 text-[12.5px] text-foreground-700 aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+
+// The button's name, and the tooltip's description of it: a screen reader
+// hears the name once and the description after it (the tooltip's
+// aria-label is what Radix puts in its role="tooltip" node, which describes
+// the trigger), while the visible tooltip shows both.
+const GLOBE_TEXT = {
+  off: {
+    label: "Publish to web",
+    description: "Make a public, read-only page",
+  },
+  on: {
+    label: "Published to the web",
+    description: "Anyone with the link can read it",
+  },
+} as const;
+
+// Which read of the popover is out: one started by opening it, or by Try
+// again after a failure.
+type ReadSource = "open" | "retry";
+
 type PopoverProperties = {
   documentId: string;
-  // `null`: not published.
-  publication: DocumentPublicationDto | null;
 };
 
 // The globe and its popover. The one change at a time lives here, outside
@@ -30,19 +52,30 @@ type PopoverProperties = {
 // popover closes keeps its "Saving…", its answer lands in the page's
 // publication, and a refusal that came back while it was closed shows on
 // the next opening.
-const PublishToWebPopover: FC<PopoverProperties> = ({
-  documentId,
-  publication,
-}) => {
-  const { setState } = useDocumentPublication();
+const PublishToWebPopover: FC<PopoverProperties> = ({ documentId }) => {
+  const { state, setState } = useDocumentPublication();
   const [isOpen, setIsOpen] = useState(false);
+  const [readSource, setReadSource] = useState<null | ReadSource>(null);
+  // Counts the failed reads: each "Couldn't check…" is a new node in its
+  // alert, so a second failure is read out again.
+  const [failureCount, setFailureCount] = useState(0);
   const { isSaving, error, notice, run, announce, clearError, inFlight } =
     useOneChangeAtATime();
   // Counts up with every change and every read: a read's answer is dropped
   // once anything started after it, so it never undoes a change's answer.
   const sequence = useRef(0);
+  const latestRead = useRef(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Where focus goes when the popover closes after publishing was found
+  // off: the globe goes away with it, Share stays.
+  const focusAfterClose = useRef<HTMLElement | null>(null);
+  const publication = state.status === "ready" ? state.publication : null;
   const isPublished = publication !== null;
-  const label = isPublished ? "Published to the web" : "Publish to web";
+  const text = isPublished ? GLOBE_TEXT.on : GLOBE_TEXT.off;
+
+  if (state.status === "off" && !isOpen) {
+    return null;
+  }
 
   const runChange: RunOneChange = (operation) => {
     if (inFlight.current === null) {
@@ -56,12 +89,13 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
     setState({ status: "ready", publication: next });
   };
 
-  // Read again on every opening, as the Share dialog did: the document may
-  // have changed since the page was drawn, and "Update published version"
-  // depends on it. What the page knew stays on screen until the answer; a
-  // 404 means publishing was turned off, and the button goes; any other
-  // failure keeps what the page knew.
-  const refresh = async (): Promise<void> => {
+  // Reads the publication again: on every opening (the document may have
+  // changed since the last read, and "Update published version" depends on
+  // it) and on Try again — but not while a change is out, whose answer will
+  // be the state. A 404 means publishing is off: the popover says so and the
+  // globe goes once it closes. Any other failure keeps a known publication
+  // and otherwise leaves the state failed, with Try again.
+  const refresh = async (source: ReadSource): Promise<void> => {
     if (inFlight.current !== null) {
       return;
     }
@@ -70,20 +104,118 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
 
     const started = sequence.current;
 
+    latestRead.current = started;
+    setReadSource(source);
+
+    let result: Awaited<ReturnType<typeof readDocumentPublication>> = {
+      status: "failed",
+    };
+
     try {
-      const result = await readDocumentPublication(documentId);
-
-      if (started !== sequence.current) {
-        return;
-      }
-
-      if (result.status === "ready") {
-        setState(result);
-      } else if (result.status === "off") {
-        setState({ status: "unavailable" });
-      }
+      result = await readDocumentPublication(documentId);
     } catch {
-      // Keeps what the page knew.
+      // A failed read, as below.
+    }
+
+    if (latestRead.current === started) {
+      setReadSource(null);
+    }
+
+    if (started !== sequence.current) {
+      return;
+    }
+
+    if (result.status === "failed") {
+      setFailureCount((count) => count + 1);
+      setState((current) =>
+        current.status === "ready" ? current : { status: "failed" },
+      );
+
+      return;
+    }
+
+    setState(result);
+  };
+
+  const getBody = (): ReactNode => {
+    switch (state.status) {
+      case "ready": {
+        return (
+          <>
+            <PublishToWebSection
+              documentId={documentId}
+              publication={state.publication}
+              isSaving={isSaving}
+              run={runChange}
+              announce={announce}
+              onChange={onChange}
+            />
+            <div
+              role="alert"
+              className="text-[12.5px] wrap-break-word text-destructive empty:hidden"
+            >
+              {error !== null && <span key={error.id}>{error.text}</span>}
+            </div>
+            <p
+              aria-live="polite"
+              className="min-h-[1lh] text-[12.5px] wrap-break-word text-foreground-600"
+            >
+              {notice !== null && <span key={notice.id}>{notice.text}</span>}
+            </p>
+          </>
+        );
+      }
+      case "off": {
+        return (
+          <p role="status" className="text-[13px] text-foreground-600">
+            Web publishing is turned off.
+          </p>
+        );
+      }
+      case "failed":
+      case "unknown": {
+        const isFailureShown =
+          state.status === "failed" && readSource !== "open";
+
+        return (
+          <>
+            {isFailureShown && (
+              <div className="flex flex-col gap-2">
+                <p role="alert" className="text-[13px] text-destructive">
+                  <span key={failureCount}>
+                    Couldn&apos;t check whether this page is published.
+                  </span>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-disabled={readSource !== null}
+                  className={RETRY_BUTTON_CLASS}
+                  onClick={() => {
+                    if (readSource === null) {
+                      void refresh("retry");
+                    }
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
+            <p
+              role="status"
+              className="min-h-[1lh] text-[12.5px] text-foreground-600"
+            >
+              {(state.status === "unknown" || readSource !== null) &&
+                "Checking whether this page is published…"}
+            </p>
+          </>
+        );
+      }
+      default: {
+        const exhaustive: never = state;
+
+        return exhaustive;
+      }
     }
   };
 
@@ -91,10 +223,17 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
     <Popover
       open={isOpen}
       onOpenChange={(next) => {
+        if (!next && state.status === "off") {
+          focusAfterClose.current =
+            trigger.current?.parentElement?.querySelector<HTMLElement>(
+              "[data-share-trigger]",
+            ) ?? null;
+        }
+
         setIsOpen(next);
 
         if (next) {
-          void refresh();
+          void refresh("open");
         } else if (inFlight.current === null) {
           // The user has seen the refusal; one that comes back after the
           // popover closed waits for the next opening.
@@ -107,10 +246,11 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
           <TooltipTrigger asChild>
             <PopoverTrigger asChild>
               <Button
+                ref={trigger}
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={label}
+                aria-label={text.label}
                 data-published={isPublished}
                 className="relative size-[30px] text-foreground-600"
               >
@@ -128,34 +268,24 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{label}</TooltipContent>
+          <TooltipContent side="bottom" aria-label={text.description}>
+            {`${text.label} — ${text.description.toLowerCase()}`}
+          </TooltipContent>
         </Tooltip>
       </TooltipProvider>
       <PopoverContent
         align="end"
         aria-label="Publish to web"
         className="w-[360px] max-w-[calc(100vw-2rem)] gap-3 p-4 text-[13px]"
+        onCloseAutoFocus={(event) => {
+          if (focusAfterClose.current !== null) {
+            event.preventDefault();
+            focusAfterClose.current.focus();
+            focusAfterClose.current = null;
+          }
+        }}
       >
-        <PublishToWebSection
-          documentId={documentId}
-          publication={publication}
-          isSaving={isSaving}
-          run={runChange}
-          announce={announce}
-          onChange={onChange}
-        />
-        <div
-          role="alert"
-          className="text-[12.5px] wrap-break-word text-destructive empty:hidden"
-        >
-          {error !== null && <span key={error.id}>{error.text}</span>}
-        </div>
-        <p
-          aria-live="polite"
-          className="min-h-[1lh] text-[12.5px] wrap-break-word text-foreground-600"
-        >
-          {notice !== null && <span key={notice.id}>{notice.text}</span>}
-        </p>
+        {getBody()}
       </PopoverContent>
     </Popover>
   );
@@ -163,29 +293,20 @@ const PublishToWebPopover: FC<PopoverProperties> = ({
 
 // Publish to web in the editor's top bar (ADR-0029), left of Share: a globe
 // that opens a popover with the switch, the public link and "Update
-// published version". Only where Share is (the owner, a stored document
-// outside Trash) and only while publishing is available: the page's read
-// did not answer 404 and did not fail. While the document is published the
-// globe is drawn in `--published` with a dot beside it, so colour is not
-// the only cue, and the button's name says so ("Published to the web").
+// published version". Always there for the owner of a stored document
+// outside Trash (the top bar leaves Trash out), so its place is kept from
+// the first render: neutral while the publication is not read yet or the
+// read failed, live — `--published` and a dot beside it, so colour is not
+// the only cue, and the name "Published to the web" — while the document
+// is published. Only a 404 ("web publishing is off") takes it away.
 const PublishToWebButton: FC = () => {
   const { access, document } = useDocumentSave();
-  const { state } = useDocumentPublication();
 
-  if (
-    access !== DocumentAccess.OWNER ||
-    document === null ||
-    state.status !== "ready"
-  ) {
+  if (access !== DocumentAccess.OWNER || document === null) {
     return null;
   }
 
-  return (
-    <PublishToWebPopover
-      documentId={document.id}
-      publication={state.publication}
-    />
-  );
+  return <PublishToWebPopover documentId={document.id} />;
 };
 
 export { PublishToWebButton };
