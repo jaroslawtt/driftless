@@ -6,6 +6,7 @@ import {
 } from "@shared/index";
 import {
   api,
+  boxOf,
   closeHistory,
   createDocument,
   editorOf,
@@ -188,6 +189,11 @@ const summaryOf = async (changes: Locator) => {
   };
 };
 
+// The width of an element's top border: a card has one, the text on the
+// background does not.
+const borderOf = async (locator: Locator): Promise<string> =>
+  await locator.evaluate((element) => getComputedStyle(element).borderTopWidth);
+
 const openVersion = async (page: Page, name: RegExp): Promise<void> => {
   await versionsOf(page).getByRole("button", { name }).first().click();
 };
@@ -222,8 +228,16 @@ test("owner and a later viewer compare versions in the Changes view", async ({
   await nameVersion(page, "Draft two");
 
   // 2. Compare: the Changes view is the default, with a summary and numbers.
+  // The middle at document width (ticket version-history-view/03) is
+  // measured on a 1280x800 window: the list takes 320 px, the middle 960.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await openHistory(page);
   await openVersion(page, /^Draft two/);
+  const selected = page.getByRole("region", { name: "Selected version" });
+
+  await expect(selected.locator(".document-content")).toBeVisible();
+  expect((await boxOf(selected.locator(".document-content"))).width).toBe(640);
+  expect(await borderOf(selected)).toBe("0px");
   await compareWith(page, /^Draft one/);
   const changes = changesOf(page);
 
@@ -289,11 +303,94 @@ test("owner and a later viewer compare versions in the Changes view", async ({
   );
   await shot(page, "01-changes-view");
 
-  // "Side by side" and back.
+  // The text of Changes is the editor's 640 px column, with no card.
+  expect((await boxOf(changes.locator(".document-content"))).width).toBe(640);
+  expect(await borderOf(changes)).toBe("0px");
+
+  // The sides, the summary and Previous / Next stick over the text: on a
+  // window too short for the document, scrolled to its end, the bar is at
+  // the top of the middle, and a change "Next change" goes to is below it.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const middle = page.getByRole("region", { name: "Version preview" });
+  const bar = changes.locator("[data-slot=version-changes-bar]");
+
+  expect(
+    await middle.evaluate((element) => {
+      return element.scrollHeight > element.clientHeight + 100;
+    }),
+  ).toBe(true);
+  await middle.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect
+    .poll(async () => (await boxOf(bar)).y - (await boxOf(middle)).y)
+    .toBe(0);
+  await expect(
+    bar.getByRole("button", { name: "Next change" }),
+  ).toBeInViewport();
+  for (let index = 1; index <= total; index += 1) {
+    await bar.getByRole("button", { name: "Next change" }).click();
+    const target = changes.locator("[data-current-change]").first();
+
+    await expect(target).toBeFocused();
+    const barBox = await boxOf(bar);
+
+    expect((await boxOf(target)).y).toBeGreaterThanOrEqual(
+      barBox.y + barBox.height - 0.5,
+    );
+  }
+  await shot(page, "01b-changes-bar-sticks");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // "Side by side" and back: two columns of at least 440 px on 1280x800...
   await page.getByRole("button", { name: "Side by side" }).click();
   await expect(page.getByRole("article")).toHaveCount(2);
   await expect(changesOf(page)).toHaveCount(0);
+  const versionA = page.getByRole("region", { name: "Version A" });
+  const versionB = page.getByRole("region", { name: "Version B" });
+  const wide = { a: await boxOf(versionA), b: await boxOf(versionB) };
+
+  expect(wide.a.width).toBeGreaterThanOrEqual(440);
+  expect(wide.b.width).toBeGreaterThanOrEqual(440);
+  expect(wide.a.width).toBeLessThanOrEqual(640);
+  expect(Math.abs(wide.a.y - wide.b.y)).toBeLessThan(1);
+  expect(wide.b.x).toBeGreaterThanOrEqual(wide.a.x + wide.a.width);
   await shot(page, "02-side-by-side");
+
+  // ...and one under the other on 900x800, where the list is behind
+  // "Versions" in the bar and opens over the middle.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(versionsOf(page)).toHaveCount(0);
+  const versionsButton = page.getByRole("button", {
+    name: "Versions",
+    exact: true,
+  });
+
+  await expect(versionsButton).toBeVisible();
+  await expect
+    .poll(async () => {
+      const a = await boxOf(versionA);
+      const b = await boxOf(versionB);
+
+      return b.y >= a.y + a.height && Math.abs(a.x - b.x) < 1;
+    })
+    .toBe(true);
+  expect((await boxOf(versionA)).width).toBeLessThanOrEqual(640);
+  await shot(page, "02b-side-by-side-narrow");
+  await versionsButton.click();
+  await expect(
+    page.getByRole("dialog", { name: "Versions", exact: true }),
+  ).toBeVisible();
+  await expect(versionsOf(page)).toContainText("Draft one");
+  await shot(page, "02c-versions-narrow");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Versions", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog", { name: "Version history" }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "Changes", exact: true }).click();
   await expect(changesOf(page)).toBeVisible();
   expect(await summaryOf(changesOf(page))).toEqual(summary);

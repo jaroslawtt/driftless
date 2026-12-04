@@ -402,10 +402,36 @@ test("two clients: versions, preview, restore, and an unsent edit kept only as a
   await narrow.page.goto(documentUrl);
   await expect(editorOf(narrow.page)).toContainText("after-restore-edit");
   await openHistory(narrow.page);
-  await expect(
-    narrow.page.getByRole("list", { name: "Versions, newest first" }),
-  ).toContainText("Before restore");
+  // Ticket version-history-view/03: below 1024 px the list is behind
+  // "Versions" in the bar, and the middle has the window's whole width.
+  const narrowList = narrow.page.getByRole("list", {
+    name: "Versions, newest first",
+  });
+
+  await expect(narrowList).toHaveCount(0);
+  await narrow.page
+    .getByRole("button", { name: "Versions", exact: true })
+    .click();
+  await expect(narrowList).toContainText("Before restore");
   await shot(narrow.page, "06-narrow-history");
+  await narrowList
+    .getByRole("button", { name: /^Before restore/ })
+    .first()
+    .click();
+  await expect(
+    narrow.page.getByRole("dialog", { name: "Versions", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    narrow.page.getByRole("region", { name: "Selected version" }),
+  ).toBeVisible();
+  expect(
+    (
+      await narrow.page
+        .getByRole("region", { name: "Version preview" })
+        .boundingBox()
+    )?.width,
+  ).toBe(400);
+  await shot(narrow.page, "07-narrow-version");
 
   await narrow.context.close();
   await ownerSide.context.close();

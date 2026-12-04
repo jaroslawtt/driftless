@@ -932,6 +932,119 @@ describe("DocumentVersionHistory", () => {
     });
   });
 
+  // Ticket version-history-view/03, item 4: below 1024 px of window (the
+  // comments panel's threshold) the list is behind "Versions" in the bar.
+  describe("narrow window", () => {
+    const stubWidth = (isWide: boolean): void => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(min-width: 1024px)" ? isWide : false,
+        media: query,
+        addEventListener: (): void => undefined,
+        removeEventListener: (): void => undefined,
+      }));
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("hides the list behind Versions, which opens it over the middle and closes on a choice", async () => {
+      stubWidth(false);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      expect(
+        await within(panel).findByRole("heading", {
+          name: "Choose a version to see it",
+        }),
+      ).toBeTruthy();
+      await flush();
+      expect(
+        within(panel).queryByRole("navigation", { name: "Versions" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("list", { name: "Versions, newest first" }),
+      ).toBeNull();
+
+      fireEvent.click(
+        within(panel).getByRole("button", { name: /^Versions$/ }),
+      );
+
+      const sheet = await screen.findByRole("dialog", { name: "Versions" });
+      const list = await within(sheet).findByRole("list", {
+        name: "Versions, newest first",
+      });
+
+      fireEvent.click(
+        within(list).getByRole("button", { name: /^Before review/ }),
+      );
+
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog", { name: "Versions" })).toBeNull();
+      });
+      expect(await within(panel).findByText("Old title")).toBeTruthy();
+      expect(
+        screen.getByRole("dialog", { name: "Version history" }),
+      ).toBeTruthy();
+    });
+
+    it("shows the list's notice in the middle, where it can be seen", async () => {
+      vi.mocked(documentVersionDeleteAction).mockResolvedValue({
+        status: "success",
+        data: null,
+      });
+      stubWidth(false);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      fireEvent.click(
+        within(panel).getByRole("button", { name: /^Versions$/ }),
+      );
+      fireEvent.click(
+        await within(
+          await screen.findByRole("dialog", { name: "Versions" }),
+        ).findByRole("button", { name: /^Before review/ }),
+      );
+      fireEvent.click(
+        await within(panel).findByRole("button", {
+          name: "Delete this version",
+        }),
+      );
+      fireEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", {
+          name: "Delete version",
+        }),
+      );
+
+      const notice = await within(panel).findByText(
+        /2\.0 KB of protected history freed/,
+      );
+
+      expect(notice.closest("[aria-label='Version preview']")).not.toBeNull();
+    });
+
+    it("keeps the list beside the middle from 1024 px, with no Versions button", async () => {
+      stubWidth(true);
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      expect(
+        await within(
+          within(panel).getByRole("navigation", { name: "Versions" }),
+        ).findByRole("list", { name: "Versions, newest first" }),
+      ).toBeTruthy();
+      expect(
+        within(panel).queryByRole("button", { name: /^Versions$/ }),
+      ).toBeNull();
+    });
+  });
+
   describe("rights", () => {
     it("lets a viewer read but not name or delete", async () => {
       mockSave("viewer");
@@ -2245,6 +2358,82 @@ describe("DocumentVersionHistory", () => {
       expect(
         within(panel).getByRole("region", { name: "Version B" }),
       ).toBeTruthy();
+    });
+
+    // Ticket version-history-view/03: the middle at document width. jsdom
+    // lays nothing out, so these check the structure the layout hangs on;
+    // `pnpm e2e:version-diff` measures the widths in a browser.
+    it("keeps the sides, the summary and Previous / Next in a bar that sticks above the 640 px text", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+      const changes = await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+      const summary = await within(changes).findByText(/2 insertions/);
+      const bar = summary.closest<HTMLElement>(
+        "[data-slot=version-changes-bar]",
+      );
+
+      expect(bar).not.toBeNull();
+      expect(bar).toHaveClass("sticky", "top-0", "bg-background");
+      expect(bar?.textContent).toContain("Earlier: Starting version");
+      expect(bar?.textContent).toContain("Later: Before review");
+      expect(
+        within(bar as HTMLElement).getByRole("button", { name: "Next change" }),
+      ).toBeTruthy();
+      expect(
+        within(bar as HTMLElement).getByRole("button", {
+          name: "Previous change",
+        }),
+      ).toBeTruthy();
+
+      // The text is not in the bar, and stands in the editor's column with
+      // no card around it.
+      const text = changes.querySelector(".document-content");
+
+      expect(text).not.toBeNull();
+      expect(bar?.contains(text)).toBe(false);
+      expect(text?.closest(".max-w-\\[640px\\]")).not.toBeNull();
+      expect(changes).not.toHaveClass("border");
+      expect(changes).not.toHaveClass("rounded-lg");
+
+      // "Next change" still lands on a piece of the change, and the label
+      // in the bar follows it.
+      fireEvent.click(
+        within(bar as HTMLElement).getByRole("button", { name: "Next change" }),
+      );
+      expect(bar?.textContent).toContain("Change 1 of 2");
+      expect(document.activeElement?.getAttribute("data-change")).toBe("0");
+    });
+
+    it("draws Side by side as two columns by the middle's width, not the window's", async () => {
+      serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
+
+      const panel = await compareNamedWithBaseline();
+
+      await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Side by side" }),
+      );
+
+      const a = await within(panel).findByRole("region", { name: "Version A" });
+      const b = within(panel).getByRole("region", { name: "Version B" });
+      const grid = a.parentElement;
+
+      expect(grid).toBe(b.parentElement);
+      expect(grid?.className).toContain("@min-[920px]:grid-cols-2");
+      expect(grid?.className).not.toContain("md:grid-cols-2");
+      expect(panel.querySelector("[aria-label='Version preview']")).toHaveClass(
+        "@container",
+      );
+
+      for (const pane of [a, b]) {
+        expect(pane).not.toHaveClass("border");
+        expect(pane).not.toHaveClass("rounded-lg");
+      }
     });
 
     describe("current document and the version before", () => {
