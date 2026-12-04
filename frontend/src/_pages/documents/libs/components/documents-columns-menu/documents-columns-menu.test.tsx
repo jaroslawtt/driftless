@@ -487,10 +487,19 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
 
   it("Reset на Archive меняет только колонки вкладки: Owner (только у All documents) остаётся скрытой", async () => {
     const trigger = renderMenu("archived", ["owner", "versions"]);
-    const menu = await openMenu(trigger);
+    const menu = await openMenu(trigger, "ArrowDown");
     const reset = within(menu).getByRole("menuitem", { name: "Reset" });
 
-    fireEvent.click(reset);
+    await waitFor(() => {
+      expect(
+        within(menu).getByRole("menuitemcheckbox", { name: "Versions" }),
+      ).toHaveFocus();
+    });
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "End" });
+    await waitFor(() => {
+      expect(reset).toHaveFocus();
+    });
+    fireEvent.keyDown(reset, { key: "Enter" });
 
     expect(getCookieValues()).toEqual([
       "documents-hidden-columns=owner%2Ccreated",

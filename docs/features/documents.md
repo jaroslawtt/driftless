@@ -251,8 +251,8 @@ have ("Owner", "Access", "Space" seen from Archive or Trash) as they
 are, so neither changes a table not on screen beyond the columns this
 one shares. Each is disabled when it would change nothing on this tab,
 both write the whole choice through the provider's `setHiddenColumns`,
-and focus then moves to the first column's row (a disabled item would
-hold it outside the arrow keys' order). A choice keeps the menu open (arrows move between
+and focus then moves to the first column's row (it would otherwise rest
+on a dimmed item where Enter and Space do nothing). A choice keeps the menu open (arrows move between
 the enabled rows, Space and Enter toggle or apply, Escape closes it and
 focus returns to the button).
 "Created" (`createdLabel`, `getRelativeTimeLabel` of `createdAt`, UTC

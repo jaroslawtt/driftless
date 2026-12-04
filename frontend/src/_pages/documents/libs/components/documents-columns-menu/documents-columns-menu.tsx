@@ -93,9 +93,9 @@ const DocumentsColumnsMenu: FC<Properties> = ({ tab, className }) => {
     return !tabColumnNames.includes(column);
   });
 
-  // "Show all" and "Reset" turn disabled once applied, and Radix leaves
-  // focus on a disabled item, out of the arrow keys' order: focus moves to
-  // the first column's row, which stays enabled.
+  // "Show all" and "Reset" turn disabled once applied; focus would then rest
+  // on a dimmed item where Enter and Space do nothing, so it moves to the
+  // first column's row, which stays enabled.
   const applyChoice = (nextHidden: readonly DocumentsColumn[]): void => {
     setHiddenColumns(nextHidden);
     contentRef.current
