@@ -27,6 +27,7 @@ import {
 import { type BlockType } from "../../types/types";
 import { AttachmentTools } from "../attachment-tools/attachment-tools";
 import { DocumentBody } from "../document-body/document-body";
+import { DocumentCommentBubble } from "../document-comments-panel/document-comment-bubble";
 import { DocumentCommentsPanel } from "../document-comments-panel/document-comments-panel";
 import { useRegisterCommentsEditor } from "../document-comments-panel/document-comments-provider";
 import { EditorStatusBar } from "../editor-status-bar/editor-status-bar";
@@ -212,6 +213,11 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
   // The Comment button and its shortcut read the selection of this editor.
   useRegisterCommentsEditor(editor);
 
+  // The text's box, whose parent is the scroll area: the Comment bubble is
+  // placed again when that area scrolls. Read off this element rather than
+  // `scrollAreaRef`, which belongs to the caller.
+  const [textBox, setTextBox] = useState<HTMLDivElement | null>(null);
+
   return (
     <>
       {isEditable && (
@@ -234,7 +240,7 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
             menu's sr-only live region, inside this scroll area: placed
             against <body>, it sat at the text's full height and made the
             window itself scroll, shifting the whole frame up. */}
-          <div className="relative w-full max-w-[640px]">
+          <div ref={setTextBox} className="relative w-full max-w-[640px]">
             <DocumentBody
               editor={editor}
               name={summary.heading ?? title}
@@ -244,6 +250,12 @@ const DocumentWorkspaceFrame: FC<FrameProperties> = ({
               hasPlaceholders={isEditable}
             />
             {isEditable && editor !== null && <SlashMenu editor={editor} />}
+            {/* Over a selection: "Comment", for every role. */}
+            {editor !== null && (
+              <DocumentCommentBubble
+                scrollTarget={textBox?.parentElement ?? null}
+              />
+            )}
             {isEditable && editor !== null && (
               <AttachmentTools
                 editor={editor}
