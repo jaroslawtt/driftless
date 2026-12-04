@@ -211,8 +211,13 @@ known publication; in the `failed` or `unknown` state the popover says
 "Checking whether this page is published…" while its read is out, and after a
 failure "Couldn't check whether this page is published." (`role="alert"`) with
 "Try again", which reads once more. A 404 while it is open keeps it open with
-"Web publishing is turned off."; the globe goes once it closes and focus moves
-to Share. With the publication known the popover holds `PublishToWebSection`: a switch whose
+"Web publishing is turned off." (focus that was on the vanished switch goes to
+the popover); the globe goes once it closes, and focus moves to Share only if
+it was in the popover or on the globe — a click into the text leaves it
+there. A 404 of the read after mount while the globe has keyboard focus also
+moves focus to Share before the globe goes. That read's answer is taken while
+the state is `unknown` or `failed` (a faster failed read of the popover does
+not throw it away), never once the publication is known. With the publication known the popover holds `PublishToWebSection`: a switch whose
 turning on asks in an `AlertDialog` ("Anyone with the link can read this page
 without signing in. It shows the document as it is now, with its pictures;
 comments, history and names are not shown." → "Publish"), the absolute link

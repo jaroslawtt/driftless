@@ -1,7 +1,10 @@
 "use client";
 import { DocumentAccess, type DocumentPublicationDto } from "@shared/index";
-import { type FC, type ReactNode, useRef, useState } from "react";
-import { readDocumentPublication } from "../../helpers/helpers";
+import { type FC, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  getShareBesideGlobe,
+  readDocumentPublication,
+} from "../../helpers/helpers";
 import { type RunOneChange, useOneChangeAtATime } from "../../hooks/hooks";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 import { useDocumentPublication } from "./document-publication-provider";
@@ -66,12 +69,29 @@ const PublishToWebPopover: FC<PopoverProperties> = ({ documentId }) => {
   const sequence = useRef(0);
   const latestRead = useRef(0);
   const trigger = useRef<HTMLButtonElement>(null);
-  // Where focus goes when the popover closes after publishing was found
-  // off: the globe goes away with it, Share stays.
+  const content = useRef<HTMLDivElement>(null);
+  // Share, when the popover closes after publishing was found off: the
+  // globe goes away with it.
   const focusAfterClose = useRef<HTMLElement | null>(null);
   const publication = state.status === "ready" ? state.publication : null;
   const isPublished = publication !== null;
   const text = isPublished ? GLOBE_TEXT.on : GLOBE_TEXT.off;
+
+  const isOffWhileOpen = state.status === "off" && isOpen;
+
+  // A 404 while the popover is open replaces its switch, which had focus,
+  // with "Web publishing is turned off.": focus that fell to the body goes
+  // to the popover itself, so it stays inside until the user moves it.
+  useEffect(() => {
+    const active = document.activeElement;
+
+    if (
+      isOffWhileOpen &&
+      (active === null || active === document.body || !active.isConnected)
+    ) {
+      content.current?.focus();
+    }
+  }, [isOffWhileOpen]);
 
   if (state.status === "off" && !isOpen) {
     return null;
@@ -224,10 +244,7 @@ const PublishToWebPopover: FC<PopoverProperties> = ({ documentId }) => {
       open={isOpen}
       onOpenChange={(next) => {
         if (!next && state.status === "off") {
-          focusAfterClose.current =
-            trigger.current?.parentElement?.querySelector<HTMLElement>(
-              "[data-share-trigger]",
-            ) ?? null;
+          focusAfterClose.current = getShareBesideGlobe(trigger.current);
         }
 
         setIsOpen(next);
@@ -252,6 +269,7 @@ const PublishToWebPopover: FC<PopoverProperties> = ({ documentId }) => {
                 size="icon"
                 aria-label={text.label}
                 data-published={isPublished}
+                data-publish-to-web-trigger=""
                 className="relative size-[30px] text-foreground-600"
               >
                 <Icon
@@ -277,11 +295,32 @@ const PublishToWebPopover: FC<PopoverProperties> = ({ documentId }) => {
         align="end"
         aria-label="Publish to web"
         className="w-[360px] max-w-[calc(100vw-2rem)] gap-3 p-4 text-[13px]"
+        ref={content}
         onCloseAutoFocus={(event) => {
-          if (focusAfterClose.current !== null) {
-            event.preventDefault();
-            focusAfterClose.current.focus();
-            focusAfterClose.current = null;
+          const share = focusAfterClose.current;
+
+          focusAfterClose.current = null;
+
+          if (share === null) {
+            return;
+          }
+
+          // The globe is going: focus that was in the popover or on the
+          // globe (or fell to the body with them) moves to Share. Focus the
+          // user put elsewhere — a click into the text closed the popover —
+          // stays there.
+          const active = document.activeElement;
+          const isFocusLost =
+            active === null ||
+            active === document.body ||
+            !active.isConnected ||
+            content.current?.contains(active) === true ||
+            trigger.current?.contains(active) === true;
+
+          event.preventDefault();
+
+          if (isFocusLost) {
+            share.focus();
           }
         }}
       >

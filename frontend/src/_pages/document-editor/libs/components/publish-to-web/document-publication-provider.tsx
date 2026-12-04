@@ -11,7 +11,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { readDocumentPublication } from "../../helpers/helpers";
+import {
+  handGlobeFocusToShare,
+  readDocumentPublication,
+} from "../../helpers/helpers";
 import { type DocumentPublicationState } from "../../types/types";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
 
@@ -45,8 +48,10 @@ type Properties = {
 // wait for a second request: the globe is drawn at once, neutral
 // ("unknown"), and turns live if the answer says published. A new
 // document's read happens once its first edit has created it. The answer
-// is taken only while nothing else has set the state (the popover's own
-// read or a change may already have answered).
+// is taken only while the state is still unknown or failed: once the
+// popover's own read or a change has answered, the publication is known and
+// a later answer to this earlier read would undo it (a change starts only
+// from a known publication, and a failed read never replaces one).
 const DocumentPublicationProvider: FC<Properties> = ({
   isDisabled = false,
   children,
@@ -57,13 +62,10 @@ const DocumentPublicationProvider: FC<Properties> = ({
   });
   const documentId = document?.id ?? null;
 
+  // Not keyed by the state: the popover's own read turning it failed must
+  // not cancel this one, whose answer is still wanted then.
   useEffect(() => {
-    if (
-      isDisabled ||
-      state.status !== "unknown" ||
-      documentId === null ||
-      access !== DocumentAccess.OWNER
-    ) {
+    if (isDisabled || documentId === null || access !== DocumentAccess.OWNER) {
       return;
     }
 
@@ -79,8 +81,19 @@ const DocumentPublicationProvider: FC<Properties> = ({
         // A failed read: the globe stays neutral, its popover reads again.
       }
 
-      if (isCurrent) {
-        setState((current) => (current.status === "unknown" ? next : current));
+      if (!isCurrent) {
+        return;
+      }
+
+      setState((current) =>
+        current.status === "unknown" || current.status === "failed"
+          ? next
+          : current,
+      );
+
+      if (next.status === "off") {
+        // The globe goes now: focus on it moves to Share first.
+        handGlobeFocusToShare();
       }
     };
 
@@ -89,7 +102,7 @@ const DocumentPublicationProvider: FC<Properties> = ({
     return (): void => {
       isCurrent = false;
     };
-  }, [isDisabled, state.status, documentId, access]);
+  }, [isDisabled, documentId, access]);
 
   const value = useMemo(() => ({ state, setState }), [state]);
 

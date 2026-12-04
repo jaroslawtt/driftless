@@ -121,6 +121,8 @@ const renderTree = ({
           Share
         </button>
       </div>
+      {/* The document's text, where a click may close the popover. */}
+      <input aria-label="Document text" />
     </DocumentPublicationProvider>
   </DocumentSaveProvider>
 );
@@ -762,6 +764,151 @@ describe("PublishToWebButton: the popover", () => {
     fireEvent.keyDown(popover, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await flush();
+
+    expect(queryGlobe()).toBeNull();
+    expect(screen.getByRole("button", { name: "Share" })).toHaveFocus();
+  });
+
+  it("a 404 while open keeps focus in the popover; moving focus into the text closes it and focus stays in the text", async () => {
+    renderButton(PUBLICATION);
+    await flush();
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "not-found",
+      message: "Not found",
+    });
+
+    const popover = await openPopover();
+
+    expect(within(popover).getByRole("status")).toHaveTextContent(
+      "Web publishing is turned off.",
+    );
+
+    // The switch that had focus is gone: the popover itself holds it.
+    expect(popover).toHaveFocus();
+
+    const text = screen.getByRole("textbox", { name: "Document text" });
+
+    act(() => {
+      text.focus();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await flush();
+
+    expect(queryGlobe()).toBeNull();
+    expect(text).toHaveFocus();
+  });
+});
+
+describe("DocumentPublicationProvider: the read after mount", () => {
+  type Answer = Awaited<ReturnType<typeof documentPublicationGetAction>>;
+
+  it("an answer that comes after the popover's read and a publish does not undo them", async () => {
+    const mountRead = createDeferred<Answer>();
+
+    vi.mocked(documentPublicationGetAction).mockReturnValueOnce(
+      mountRead.promise,
+    );
+    answerPublication(null);
+    vi.mocked(documentPublicationPublishAction).mockResolvedValue({
+      status: "success",
+      data: PUBLICATION,
+    });
+    render(renderTree({}));
+
+    const popover = await openPopover();
+
+    fireEvent.click(getPublishSwitch(popover));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Publish",
+      }),
+    );
+    await flush();
+
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
+    ).toBeInTheDocument();
+
+    mountRead.resolve({ status: "success", data: { publication: null } });
+    await flush();
+
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
+    ).toHaveAttribute("data-published", "true");
+    expect(getPublishSwitch(popover)).toBeChecked();
+  });
+
+  it("is taken after a faster read of the popover failed", async () => {
+    const mountRead = createDeferred<Answer>();
+
+    vi.mocked(documentPublicationGetAction)
+      .mockReturnValueOnce(mountRead.promise)
+      .mockResolvedValueOnce({
+        status: "error",
+        reason: "error",
+        message: "Something went wrong",
+      });
+    render(renderTree({}));
+
+    const popover = await openPopover();
+
+    expect(within(popover).getByRole("alert")).toHaveTextContent(
+      "Couldn't check whether this page is published.",
+    );
+
+    mountRead.resolve({
+      status: "success",
+      data: { publication: PUBLICATION },
+    });
+    await flush();
+
+    expect(getPublishSwitch(popover)).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Published to the web" }),
+    ).toBeInTheDocument();
+  });
+
+  it("an unmount before the answer: nothing is set and nothing is logged", async () => {
+    const mountRead = createDeferred<Answer>();
+    const consoleError = vi.spyOn(console, "error");
+
+    vi.mocked(documentPublicationGetAction).mockReturnValueOnce(
+      mountRead.promise,
+    );
+
+    const { unmount } = render(renderTree({}));
+
+    unmount();
+    mountRead.resolve({
+      status: "success",
+      data: { publication: PUBLICATION },
+    });
+    await flush();
+
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it("a 404 while the globe has keyboard focus: focus moves to Share before the globe goes", async () => {
+    const mountRead = createDeferred<Answer>();
+
+    vi.mocked(documentPublicationGetAction).mockReturnValueOnce(
+      mountRead.promise,
+    );
+    render(renderTree({}));
+    act(() => {
+      getGlobe().focus();
+    });
+    // The focus opened the tooltip; it is not part of the check.
+    mountRead.resolve({
+      status: "error",
+      reason: "not-found",
+      message: "Not found",
     });
     await flush();
 
