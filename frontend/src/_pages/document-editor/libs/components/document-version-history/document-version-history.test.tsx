@@ -670,6 +670,234 @@ describe("DocumentVersionHistory", () => {
       expect(within(panel).getByText("Starting version")).toBeTruthy();
     });
 
+    describe("a first page read again", () => {
+      const NEWEST = makeVersion(4);
+
+      const rowTitles = (panel: HTMLElement): string[] => {
+        return within(
+          within(panel).getByRole("list", { name: "Versions, newest first" }),
+        )
+          .getAllByRole("listitem")
+          .map((row) => {
+            return row.querySelector("button span span")?.textContent ?? "";
+          });
+      };
+
+      const focusWindow = async (): Promise<void> => {
+        act(() => {
+          window.dispatchEvent(new Event("focus"));
+        });
+        await flush();
+      };
+
+      // Page one (AUTO, NAMED) and, with Load older versions, BASELINE.
+      const openTwoPages = async (): Promise<HTMLElement> => {
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Load older versions" }),
+        );
+        await within(panel).findByText("Starting version");
+
+        return panel;
+      };
+
+      it("drops a version that is gone from the page's range and keeps the older pages", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([BASELINE]))
+          .mockResolvedValueOnce(listOf([NEWEST, NAMED], "2"));
+
+        const panel = await openTwoPages();
+
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toEqual([
+            "Automatic version",
+            "Before review",
+            "Starting version",
+          ]);
+        });
+        // AUTO (sequence 3) is gone; NEWEST (4) took its place on top.
+        expect(
+          within(panel).getAllByRole("button", { name: /^Automatic version/ }),
+        ).toHaveLength(1);
+      });
+
+      it("takes the page as the whole list when it has no next page", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([BASELINE]))
+          .mockResolvedValueOnce(listOf([NEWEST, NAMED]));
+
+        const panel = await openTwoPages();
+
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toEqual([
+            "Automatic version",
+            "Before review",
+          ]);
+        });
+        expect(within(panel).queryByText("Starting version")).toBeNull();
+        expect(
+          within(panel).queryByRole("button", { name: "Load older versions" }),
+        ).toBeNull();
+      });
+
+      it("replaces the list and its cursor when the page does not reach the listed versions", async () => {
+        const SIX = makeVersion(6);
+        const FIVE = makeVersion(5);
+
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([SIX, FIVE], "5"))
+          .mockResolvedValueOnce(listOf([NEWEST, AUTO], "3"));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toHaveLength(2);
+        });
+        expect(within(panel).queryByText("Before review")).toBeNull();
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Load older versions" }),
+        );
+        await waitFor(() => {
+          expect(documentVersionsListAction).toHaveBeenLastCalledWith(
+            DOCUMENT_ID,
+            "5",
+          );
+        });
+        await waitFor(() => {
+          expect(rowTitles(panel)).toHaveLength(4);
+        });
+      });
+
+      it("closes the preview of a version that is gone and says so", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockResolvedValueOnce(listOf([AUTO, BASELINE]));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(versionButton(panel, /^Before review/));
+        await within(panel).findByText("Old title");
+        await focusWindow();
+
+        expect(
+          await within(panel).findByText(
+            "The version you were looking at is no longer in the history.",
+          ),
+        ).toBeTruthy();
+        expect(
+          within(panel).getByRole("heading", {
+            name: "Choose a version to see it",
+          }),
+        ).toBeTruthy();
+        expect(within(panel).queryByText("Old title")).toBeNull();
+      });
+
+      it("lets a compared version that is gone go back to No comparison", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockResolvedValueOnce(listOf([AUTO, NAMED]));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(versionButton(panel, /^Before review/));
+        fireEvent.keyDown(
+          await within(panel).findByRole("combobox", { name: "Compare with" }),
+          { key: "Enter" },
+        );
+        fireEvent.keyDown(
+          await screen.findByRole("option", { name: /Starting version/ }),
+          { key: "Enter" },
+        );
+        await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+        await focusWindow();
+
+        await waitFor(() => {
+          expect(
+            within(panel).getByRole("combobox", { name: "Compare with" })
+              .textContent,
+          ).toBe("No comparison");
+        });
+        expect(
+          within(panel).queryByRole("region", {
+            name: "Changes between versions",
+          }),
+        ).toBeNull();
+      });
+
+      it("is dropped when it was asked before this tab deleted a version", async () => {
+        const late = createDeferred<ReturnType<typeof listOf>>();
+
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockReturnValueOnce(late.promise);
+        vi.mocked(documentVersionDeleteAction).mockResolvedValue({
+          status: "success",
+          data: null,
+        });
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        act(() => {
+          window.dispatchEvent(new Event("focus"));
+        });
+        fireEvent.click(
+          within(panel).getByRole("button", { name: /^Delete Before review/ }),
+        );
+        fireEvent.click(
+          within(await screen.findByRole("alertdialog")).getByRole("button", {
+            name: "Delete version",
+          }),
+        );
+        await within(panel).findByText(/protected history freed/);
+        await act(async () => {
+          late.resolve(listOf([AUTO, NAMED, BASELINE]));
+          await late.promise;
+        });
+
+        expect(within(panel).queryByText("Before review")).toBeNull();
+      });
+
+      it("keeps the list when the call throws", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        await focusWindow();
+
+        expect(rowTitles(panel)).toHaveLength(3);
+      });
+    });
+
     it("drops a first page read again that answers after the mode closed", async () => {
       const late = createDeferred<ReturnType<typeof listOf>>();
 

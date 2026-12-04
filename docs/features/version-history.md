@@ -173,8 +173,13 @@ nothing closes the mode while a restore is being confirmed. While the mode
 is open the first page of the list is read again when the window gets focus
 back (`focus` / `visibilitychange`, `refresh` of the hook): new versions are
 merged on top, versions gone from that page's range are dropped, the
-selection and older pages stay, and an answer after the mode closed is
-dropped by the hook's epoch. The timeline (`useDocumentVersionHistory`;
+selection and older pages stay; a page with no next page, or one whose oldest
+version is newer than the newest listed, replaces the list and its cursor (no
+gap). A selected version that is gone closes the preview with "The version
+you were looking at is no longer in the history.", a compared one falls back
+to "No comparison". An answer after the mode closed (the hook's epoch), one
+asked before this tab's own create or delete, and a call that throws change
+nothing. The timeline (`useDocumentVersionHistory`;
 pages of the server's default size by `nextCursor`, "Load older versions"):
 name (a checkpoint's own, else "Starting version" / "Automatic version" /
 "Before restore"), date, author and a "Kept" mark on protected versions;

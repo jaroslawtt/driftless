@@ -271,7 +271,16 @@ const DocumentVersionTools: FC<ToolsProperties> = ({
   onShowPrevious,
   onHidePrevious,
 }) => {
-  const candidates = items.filter((item) => item.id !== view.versionId);
+  const listed = items.filter((item) => item.id !== view.versionId);
+  // A compared version older than the loaded list (a first page read again
+  // replaced it) stays a choice, so the field keeps showing it.
+  const compared =
+    compareSource === "picked" &&
+    compare?.status === "ready" &&
+    !listed.some((item) => item.id === compare.versionId)
+      ? compare.detail.version
+      : undefined;
+  const candidates = compared === undefined ? listed : [...listed, compared];
   const isCurrent = compareSource === "current";
   const previewed = getPreviewed(view);
   const isPreviousOn = previous.status !== "idle";

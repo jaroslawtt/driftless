@@ -159,7 +159,13 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 
     const handleReturn = (): void => {
       if (window.document.visibilityState === "visible") {
-        void refresh();
+        void refresh().then((outcome) => {
+          if (outcome === "version-gone") {
+            setNotice(
+              "The version you were looking at is no longer in the history.",
+            );
+          }
+        });
       }
     };
 
@@ -256,6 +262,19 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     return result;
   };
 
+  // The version on screen may be older than the loaded list once a first
+  // page read again replaced it: its own metadata stands in.
+  const findVersion = (
+    versionId: string,
+  ): DocumentVersionMetadataDto | undefined => {
+    return (
+      items.find((item) => item.id === versionId) ??
+      (preview?.status === "ready" && preview.versionId === versionId
+        ? preview.detail.version
+        : undefined)
+    );
+  };
+
   const deletable = (version: DocumentVersionMetadataDto): boolean => {
     return canDelete && isDocumentVersionProtected(version);
   };
@@ -329,9 +348,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
                 onDelete={
                   canDelete
                     ? (versionId) => {
-                        const target = items.find(
-                          (item) => item.id === versionId,
-                        );
+                        const target = findVersion(versionId);
 
                         if (target !== undefined && deletable(target)) {
                           setDeleting(target);
@@ -342,9 +359,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
                 onRestore={
                   canRestore
                     ? (versionId) => {
-                        const target = items.find(
-                          (item) => item.id === versionId,
-                        );
+                        const target = findVersion(versionId);
 
                         if (target !== undefined) {
                           setNotice("");
