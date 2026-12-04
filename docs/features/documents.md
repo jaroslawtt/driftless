@@ -193,19 +193,18 @@ draws that size, and the page count, "Showing …", the redirect of a page
 past the last one and the selection all follow it. A change keeps the
 first row on screen in view: the new page is floor((page − 1) × old size
 / new size) + 1 (`getPageForPageSize`), so page 4 at 10 (rows 31–40)
-becomes page 2 at 25 (rows 26–50). The URL is replaced with that page
-(`router.replace`, `scroll: false`, filters, search and order kept, page 1
-left out), which renders the page on the server again with the new
-cookie, as a page link does; when the new page is the page on screen the
-same URL is read again (`router.refresh()`). The select shows the choice
-at once (`useOptimistic`) until the new list is drawn. A second choice
-made before that list arrives still counts from the list on screen but
-is weighed against the page the first one asked for
-(`getPageSizeNavigation`): another page replaces the pending URL (a
-navigation cancels the one in flight), the same page is refreshed (Next
-queues the refresh after it), and going back to the page on screen does
-both, so page 4 at 10 → 25 → 10 ends on page 4, not on page 2 at 10.
-The largest option
+becomes page 2 at 25 (rows 26–50). The URL is always replaced with that
+page (`router.replace`, `scroll: false`, filters, search and order kept,
+page 1 left out), counted from the list on screen, which renders the page
+on the server again with the new cookie, as a page link does; when the
+new page is the page on screen the URL is replaced with itself, which
+reads the page again too (a dynamic page is not cached on the client).
+Never `router.refresh()`: a second choice made before the first list
+arrives is another navigation and replaces the pending one, so page 4 at
+10 → 25 → 10 ends on page 4 with rows 31–40, while a refresh queued
+behind a navigation that is then replaced is lost in Next's action queue
+and the list is never drawn again. The select shows the choice at once
+(`useOptimistic`) until the new list is drawn. The largest option
 must stay within `BULK_IDS_MAX` (a test holds it). Sorting (ADR-0012,
 decisions 3 and 8; ticket document-filters/03, its «Решения»): the
 header's sort control (`DocumentsSortMenu`, in both views, between

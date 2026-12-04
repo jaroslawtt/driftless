@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { startTransition } from "react";
 import {
   afterEach,
   beforeAll,
@@ -104,7 +105,7 @@ describe("DocumentsPageSizeSelect", () => {
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("writes the cookie and reads the same URL again when the first row stays on that page", async () => {
+  it("writes the cookie and replaces the URL with itself when the first row stays on that page", async () => {
     const trigger = renderSelect({ page: 1, pageSize: 10 });
 
     await choose(trigger, "25");
@@ -112,8 +113,11 @@ describe("DocumentsPageSizeSelect", () => {
     expect(cookieSetter).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^documents-page-size=25; Path=\/;/),
     );
-    expect(router.refresh).toHaveBeenCalledOnce();
-    expect(router.replace).not.toHaveBeenCalled();
+    // A navigation to the same URL reads the page again; never a refresh.
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?view=table", {
+      scroll: false,
+    });
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
   it("moves to the page that holds the first row on screen, filters, search and order kept", async () => {
@@ -156,34 +160,40 @@ describe("DocumentsPageSizeSelect", () => {
     );
   });
 
-  it("a second choice before the first list arrives replaces the pending URL", async () => {
-    // Page 4 at 10 (row 31): 25 asks for page 2; 50, still over the same
-    // list, asks for page 1 — a new navigation, which cancels the pending
-    // one, not a refresh queued behind it.
+  it("a second choice before the first list arrives is another navigation, counted from the list on screen", async () => {
+    // Page 4 at 10 (row 31): 25 asks for page 2; 10, still over the same
+    // list, asks for page 4 again — a navigation that replaces the pending
+    // one, so the screen ends on rows 31–40.
+    // As Next's router does, the navigation holds the transition until its
+    // list lands, which here is never: the select keeps showing 25.
+    router.replace.mockImplementation(() => {
+      startTransition(() => new Promise<void>(() => undefined));
+    });
     const trigger = renderSelect({ page: 4, pageSize: 10 });
 
     await choose(trigger, "25");
-    await choose(trigger, "50");
+    expect(trigger).toHaveTextContent("25");
+    await choose(trigger, "10");
 
     expect(router.replace.mock.calls).toEqual([
       ["/?view=table&page=2", { scroll: false }],
-      ["/?view=table", { scroll: false }],
+      ["/?view=table&page=4", { scroll: false }],
     ]);
     expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("a second choice that lands on the pending page refreshes after that navigation", async () => {
-    // Page 3 at 10 (row 21): 25 asks for page 1; 50 also needs page 1, so
-    // the pending URL is kept and read again with the new cookie.
+  it("a second choice that needs the pending page navigates to it again", async () => {
+    // Page 3 at 10 (row 21): 25 and then 50 both need page 1.
     const trigger = renderSelect({ page: 3, pageSize: 10 });
 
     await choose(trigger, "25");
     await choose(trigger, "50");
 
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?view=table", {
-      scroll: false,
-    });
-    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(router.replace.mock.calls).toEqual([
+      ["/?view=table", { scroll: false }],
+      ["/?view=table", { scroll: false }],
+    ]);
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
   it("opens from the keyboard and chooses with Enter", async () => {
@@ -198,7 +208,9 @@ describe("DocumentsPageSizeSelect", () => {
     expect(cookieSetter).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^documents-page-size=50; /),
     );
-    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?view=table", {
+      scroll: false,
+    });
   });
 
   it("the size on screen chosen again does nothing", async () => {

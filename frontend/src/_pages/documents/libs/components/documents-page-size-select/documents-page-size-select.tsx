@@ -1,12 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type FC, startTransition, useId, useOptimistic, useRef } from "react";
+import { type FC, startTransition, useId, useOptimistic } from "react";
 import { DOCUMENTS_PAGE_SIZES } from "../../constants/constants";
 import {
   getDocumentsPath,
   getPageForPageSize,
-  getPageSizeNavigation,
   setDocumentsPageSizeCookie,
 } from "../../helpers/helpers";
 import {
@@ -31,25 +30,19 @@ type Properties = {
   pageSize: DocumentsPageSize;
 };
 
-// The last change of size: the page and size on screen when it was made,
-// and the page it asked for. While the screen still shows `from`, that
-// request is in flight.
-type PageSizeRequest = {
-  from: { page: number; pageSize: DocumentsPageSize };
-  toPage: number;
-};
-
 // "Rows per page" in the table's footer: 10, 25 or 50. A choice is written
-// into the `documents-page-size` cookie, and the list is read again on the
-// server, which takes the size from the cookie, as a page link does: the
-// URL is replaced with the page that holds the first row on screen
-// (getPageForPageSize; the filters, order and search kept, page 1 left
-// out, `scroll: false` so the screen does not jump to the top), or, when
-// that is the page on screen, the same URL is read again (router.refresh).
-// The choice shows at once and stays until the new list is drawn. A second
-// choice made before that list arrives still counts from the list on
-// screen, but is weighed against the page the first one asked for
-// (getPageSizeNavigation).
+// into the `documents-page-size` cookie, and the URL is replaced with the
+// page that holds the first row on screen (getPageForPageSize, from the
+// list on screen; the filters, order and search kept, page 1 left out,
+// `scroll: false` so the screen does not jump to the top). That renders
+// the page on the server again with the new cookie, as a page link does,
+// the same URL included: a dynamic page is not cached on the client
+// (staleTimes.dynamic is 0). Always a navigation, never router.refresh():
+// a second choice made before the first list lands is another
+// navigation, which replaces the pending one, while a refresh queued
+// behind a navigation that is then replaced is lost and the list is never
+// drawn again. The choice shows at once and stays until the new list is
+// drawn.
 const DocumentsPageSizeSelect: FC<Properties> = ({
   tab,
   query,
@@ -59,7 +52,6 @@ const DocumentsPageSizeSelect: FC<Properties> = ({
   const router = useRouter();
   const labelId = useId();
   const [shownPageSize, setShownPageSize] = useOptimistic(pageSize);
-  const requestRef = useRef<PageSizeRequest | null>(null);
 
   const handleValueChange = (value: string): void => {
     const nextPageSize = DOCUMENTS_PAGE_SIZES.find(
@@ -71,36 +63,14 @@ const DocumentsPageSizeSelect: FC<Properties> = ({
     }
 
     const nextPage = getPageForPageSize({ page, pageSize, nextPageSize });
-    const request = requestRef.current;
-    const isPending =
-      request !== null &&
-      request.from.page === page &&
-      request.from.pageSize === pageSize;
-    // The page the URL holds once the navigation in flight, if any, lands.
-    const urlPage = isPending ? request.toPage : page;
-
-    const { replacePage, refresh } = getPageSizeNavigation({
-      page,
-      urlPage,
-      nextPage,
-    });
-
-    requestRef.current = { from: { page, pageSize }, toPage: nextPage };
 
     startTransition(() => {
       setShownPageSize(nextPageSize);
       setDocumentsPageSizeCookie(nextPageSize);
-
-      if (replacePage !== null) {
-        router.replace(
-          getDocumentsPath({ tab, view: "table", query, page: replacePage }),
-          { scroll: false },
-        );
-      }
-
-      if (refresh) {
-        router.refresh();
-      }
+      router.replace(
+        getDocumentsPath({ tab, view: "table", query, page: nextPage }),
+        { scroll: false },
+      );
     });
   };
 
