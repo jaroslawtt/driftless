@@ -1,4 +1,7 @@
-import { type DocumentSpaceDto } from "@shared/index";
+import {
+  type DocumentPublicationDto,
+  type DocumentSpaceDto,
+} from "@shared/index";
 import {
   type BLOCK_TYPES,
   type DOCUMENT_INSERT_ITEMS,
@@ -166,8 +169,21 @@ type AttachmentSource =
   | { kind: "document"; documentId: string }
   | { kind: "publication"; token: string };
 
+// What the editor knows about the owner's web publication (ADR-0029), read
+// once per page (GET /documents/:id/publication). unknown: not read yet (a
+// new document, until its first edit created it); unavailable: there is no
+// Publish to web here — publishing is off (the backend answered 404), the
+// read failed (a control that cannot say whether the page is published
+// would lie), or the user is not the owner of a stored, active document;
+// ready: the publication, `null` when the document is not published.
+type DocumentPublicationState =
+  | { status: "ready"; publication: DocumentPublicationDto | null }
+  | { status: "unavailable" }
+  | { status: "unknown" };
+
 export {
   type AttachmentSource,
+  type DocumentPublicationState,
   type OfflineDocumentInfo,
   type OfflineOnlyDocument,
   type DocumentCopyStatus,

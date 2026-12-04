@@ -12,6 +12,7 @@ import {
   AbandonedLocalCopy,
   CollaborativeDocumentWorkspace,
   DocumentCommentsProvider,
+  DocumentPublicationProvider,
   DocumentSaveProvider,
   DraftDocumentProvider,
   DraftDocumentTitle,
@@ -27,8 +28,12 @@ import {
   getDocumentLabels,
   getDraftPlace,
   getTrashDeletionLabel,
+  readDocumentPublication,
 } from "./libs/helpers/helpers";
-import { type EditorRecentDocument } from "./libs/types/types";
+import {
+  type DocumentPublicationState,
+  type EditorRecentDocument,
+} from "./libs/types/types";
 import { AppSidebar, SpacesNav } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 import { AppRoute } from "~/libs/enums/enums";
@@ -88,6 +93,39 @@ const getSpacesOrEmpty = async (): Promise<SpaceDto[]> => {
   }
 };
 
+const UNAVAILABLE_PUBLICATION: DocumentPublicationState = {
+  status: "unavailable",
+};
+
+// The owner's web publication (ADR-0029), read with the page so the top
+// bar's Publish to web button is in its first HTML and does not push Share
+// aside once a read on mount comes back. Only the owner of a document
+// outside Trash has the button; for them a 404 (publishing is off) or any
+// failed read leaves it out, as the Share dialog's section did. Next's own
+// control-flow errors (the /session-expired redirect) go through
+// unstable_rethrow.
+const getDocumentPublication = async (
+  document: Awaited<ReturnType<typeof getDocument>>,
+): Promise<DocumentPublicationState> => {
+  if (
+    document === null ||
+    document.access !== DocumentAccess.OWNER ||
+    document.trashedAt !== null
+  ) {
+    return UNAVAILABLE_PUBLICATION;
+  }
+
+  try {
+    const result = await readDocumentPublication(document.id);
+
+    return result.status === "ready" ? result : UNAVAILABLE_PUBLICATION;
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return UNAVAILABLE_PUBLICATION;
+  }
+};
+
 // One document in the editor, loaded from GET /documents/:id. The page
 // itself is a server component: it draws the text as static HTML until the
 // editor mounts (CollaborativeDocumentWorkspace, after the first sync with
@@ -119,11 +157,14 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
     document,
     recentDocuments,
     spaces,
+    publication,
   ] = await Promise.all([
     getCurrentUser(),
     getDocument(id),
     getRecentDocuments(now),
     getSpacesOrEmpty(),
+    // The document's own read is the same request (getDocument's cache()).
+    getDocument(id).then(getDocumentPublication),
   ]);
 
   if (document === null) {
@@ -169,70 +210,75 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
         space: document.space,
       }}
     >
-      <DocumentCommentsProvider isDisabled={isTrashed}>
-        <NotificationsCommentRefresh />
-        <div className="flex h-svh overflow-hidden bg-background">
-          <AppSidebar
-            userId={userId}
-            fullName={fullName}
-            email={email}
-            avatarVersion={avatarVersion}
-            signOutAction={userSignOutAction}
-            sessionUserAction={userSessionAction}
-          >
-            <RecentDocumentsNav
-              current={{
-                kind: "document",
-                id: document.id,
-                href: getDocumentPath(document.id),
-                title: document.title,
-                editedLabel: recentLabel,
-              }}
-              documents={recentDocuments}
-            />
-            <SpacesNav spaces={spaces} current={null} canManage={false} />
-          </AppSidebar>
-          <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar
-              title={document.title}
-              isTrashed={isTrashed}
-              space={document.space}
-              // Only the owner of a stored, active document moves it from
-              // here; a document that is a draft has no place to change.
-              place={
-                document.access === DocumentAccess.OWNER && !isTrashed
-                  ? { spaces, space: document.space, title: document.title }
-                  : undefined
-              }
-            />
-            {document.trashedAt === null ? (
-              <CollaborativeDocumentWorkspace
-                title={document.title}
-                editedLabel={editedLabel}
-                createdLabel={createdLabel}
-                content={document.content}
-                documentId={document.id}
+      <DocumentPublicationProvider initial={publication}>
+        <DocumentCommentsProvider isDisabled={isTrashed}>
+          <NotificationsCommentRefresh />
+          <div className="flex h-svh overflow-hidden bg-background">
+            <AppSidebar
+              userId={userId}
+              fullName={fullName}
+              email={email}
+              avatarVersion={avatarVersion}
+              signOutAction={userSignOutAction}
+              sessionUserAction={userSessionAction}
+            >
+              <RecentDocumentsNav
+                current={{
+                  kind: "document",
+                  id: document.id,
+                  href: getDocumentPath(document.id),
+                  title: document.title,
+                  editedLabel: recentLabel,
+                }}
+                documents={recentDocuments}
               />
-            ) : (
-              <>
-                <TrashedDocumentBanner
-                  documentId={document.id}
-                  title={document.title}
-                  deletionLabel={getTrashDeletionLabel(document.trashedAt, now)}
-                />
-                <PendingDocumentWorkspace
+              <SpacesNav spaces={spaces} current={null} canManage={false} />
+            </AppSidebar>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <EditorTopBar
+                title={document.title}
+                isTrashed={isTrashed}
+                space={document.space}
+                // Only the owner of a stored, active document moves it from
+                // here; a document that is a draft has no place to change.
+                place={
+                  document.access === DocumentAccess.OWNER && !isTrashed
+                    ? { spaces, space: document.space, title: document.title }
+                    : undefined
+                }
+              />
+              {document.trashedAt === null ? (
+                <CollaborativeDocumentWorkspace
                   title={document.title}
                   editedLabel={editedLabel}
                   createdLabel={createdLabel}
                   content={document.content}
                   documentId={document.id}
-                  isEditable={false}
                 />
-              </>
-            )}
-          </main>
-        </div>
-      </DocumentCommentsProvider>
+              ) : (
+                <>
+                  <TrashedDocumentBanner
+                    documentId={document.id}
+                    title={document.title}
+                    deletionLabel={getTrashDeletionLabel(
+                      document.trashedAt,
+                      now,
+                    )}
+                  />
+                  <PendingDocumentWorkspace
+                    title={document.title}
+                    editedLabel={editedLabel}
+                    createdLabel={createdLabel}
+                    content={document.content}
+                    documentId={document.id}
+                    isEditable={false}
+                  />
+                </>
+              )}
+            </main>
+          </div>
+        </DocumentCommentsProvider>
+      </DocumentPublicationProvider>
     </DocumentSaveProvider>
   );
 };
@@ -313,26 +359,28 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
           space: null,
         }}
       >
-        <div className="flex h-svh overflow-hidden bg-background">
-          <AppSidebar
-            userId={userId}
-            fullName={fullName}
-            email={email}
-            avatarVersion={avatarVersion}
-            signOutAction={userSignOutAction}
-            sessionUserAction={userSessionAction}
-          >
-            <RecentDocumentsNav
-              current={{ kind: "draft", href: draftPath }}
-              documents={recentDocuments}
-            />
-            <SpacesNav spaces={spaces} current={null} canManage={false} />
-          </AppSidebar>
-          <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar title={<DraftDocumentTitle />} />
-            <NewDocumentWorkspace />
-          </main>
-        </div>
+        <DocumentPublicationProvider>
+          <div className="flex h-svh overflow-hidden bg-background">
+            <AppSidebar
+              userId={userId}
+              fullName={fullName}
+              email={email}
+              avatarVersion={avatarVersion}
+              signOutAction={userSignOutAction}
+              sessionUserAction={userSessionAction}
+            >
+              <RecentDocumentsNav
+                current={{ kind: "draft", href: draftPath }}
+                documents={recentDocuments}
+              />
+              <SpacesNav spaces={spaces} current={null} canManage={false} />
+            </AppSidebar>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <EditorTopBar title={<DraftDocumentTitle />} />
+              <NewDocumentWorkspace />
+            </main>
+          </div>
+        </DocumentPublicationProvider>
       </DocumentSaveProvider>
     </DraftDocumentProvider>
   );

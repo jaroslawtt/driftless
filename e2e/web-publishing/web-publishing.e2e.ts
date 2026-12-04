@@ -24,7 +24,8 @@ import * as Y from "yjs";
 // from playwright.config.ts. The screenshots are light.
 //
 // Event order: the owner writes a document with a picture and a file ->
-// Share, "Publish to web", the confirmation, "Copy link" -> the guest opens
+// the globe left of Share ("Publish to web"), its popover's switch, the
+// confirmation, "Copy link", the globe now "Published to the web" -> the guest opens
 // /p/<token> (headers, HTML without names, no service worker) -> a signed-in
 // stranger sees the same page (the picture's revalidation is a 304; a burst
 // from one address makes the page "Too many requests", status 200) -> the owner edits, "Update published version"
@@ -165,16 +166,24 @@ const dropFile = async (
   });
 };
 
-const openShare = async (page: Page) => {
-  await page.getByRole("button", { name: "Share", exact: true }).click();
+// The globe immediately left of Share in the editor's top bar, named by the
+// page's state.
+const globeOf = (page: Page) =>
+  page
+    .getByRole("banner")
+    .getByRole("button", { name: /^(Publish to web|Published to the web)$/ });
 
-  const dialog = page.getByRole("dialog", { name: /share/i });
+// Opens the globe's popover; the Share dialog no longer has the section.
+const openPublish = async (page: Page) => {
+  await globeOf(page).click();
+
+  const popover = page.getByRole("dialog", { name: "Publish to web" });
 
   await expect(
-    dialog.getByRole("switch", { name: "Publish to web" }),
+    popover.getByRole("switch", { name: "Publish to web" }),
   ).toBeVisible();
 
-  return dialog;
+  return popover;
 };
 
 const publicLink = async (page: Page): Promise<string> =>
@@ -210,8 +219,42 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   });
   await expect(editorOf(ownerPage)).toContainText("notes.txt");
 
-  // Share: "Publish to web", the confirmation, then the link.
-  let dialog = await openShare(ownerPage);
+  // The globe sits immediately left of Share, the same height, not live yet.
+  const globe = globeOf(ownerPage);
+  const share = ownerPage.getByRole("button", { name: "Share", exact: true });
+
+  await expect(globe).toHaveAccessibleName("Publish to web");
+  await expect(globe).toHaveAttribute("data-published", "false");
+
+  const [globeBox, shareBox] = [
+    await globe.boundingBox(),
+    await share.boundingBox(),
+  ];
+
+  expect(globeBox?.height).toBe(shareBox?.height);
+  expect((globeBox?.x ?? 0) + (globeBox?.width ?? 0)).toBeLessThanOrEqual(
+    shareBox?.x ?? 0,
+  );
+  expect(
+    await globe.evaluate(
+      (element) => element.nextElementSibling?.textContent ?? "",
+    ),
+  ).toBe("Share");
+  await share.click();
+  await expect(
+    ownerPage
+      .getByRole("dialog", { name: "Share document" })
+      .getByRole("switch", { name: "Anyone with the link" }),
+  ).toBeVisible();
+  await expect(
+    ownerPage
+      .getByRole("dialog", { name: "Share document" })
+      .getByRole("switch", { name: "Publish to web" }),
+  ).toHaveCount(0);
+  await ownerPage.keyboard.press("Escape");
+
+  // The globe: its popover's switch, the confirmation, then the link.
+  let dialog = await openPublish(ownerPage);
 
   await dialog.getByRole("switch", { name: "Publish to web" }).click();
 
@@ -224,6 +267,8 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   await confirm.getByRole("button", { name: "Publish" }).click();
   await expect(dialog.getByLabel("Public link", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Copy public link" }).click();
+  await expect(globe).toHaveAccessibleName("Published to the web");
+  await expect(globe).toHaveAttribute("data-published", "true");
   await shot(ownerPage, "02-published");
 
   const link = await publicLink(ownerPage);
@@ -335,14 +380,14 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   await shot(limitedPage, "03a-too-many-requests");
   await limitedContext.close();
 
-  // The owner edits; the dialog offers an update.
+  // The owner edits; the popover, read again on opening, offers an update.
   await ownerPage.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await editorOf(ownerPage).click();
   await ownerPage.keyboard.press("ControlOrMeta+End");
   await ownerPage.keyboard.type(" and an addition epsilon");
   await ownerPage.waitForTimeout(800);
-  dialog = await openShare(ownerPage);
+  dialog = await openPublish(ownerPage);
   await expect(
     dialog.getByText("The document has changed since it was published"),
   ).toBeVisible();
@@ -424,9 +469,11 @@ test("the owner publishes a page with a picture and a file; a guest and a signed
   ).toBeVisible();
   await shot(guestPage, "06-unpublished");
 
-  // Publish again, move to Trash from the editor's menu, Restore.
+  // Publish again, move to Trash from the editor's menu, Restore. The page,
+  // drawn after Settings unpublished it, has the globe off from the start.
   await ownerPage.goto(`${FRONTEND}/documents/${documentId}`);
-  dialog = await openShare(ownerPage);
+  await expect(globeOf(ownerPage)).toHaveAccessibleName("Publish to web");
+  dialog = await openPublish(ownerPage);
   await dialog.getByRole("switch", { name: "Publish to web" }).click();
   await ownerPage
     .getByRole("alertdialog", { name: "Publish to web?" })

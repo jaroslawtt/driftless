@@ -10,6 +10,7 @@ export { HIGHLIGHT_OPTIONS } from "./highlight-options.constant";
 export { LOCAL_COPIES_READ_TIMEOUT } from "./local-copies-read-timeout.constant";
 export { NEW_DOCUMENT } from "./new-document.constant";
 export { PLACE_REFUSED_MESSAGES } from "./place-refused-messages.constant";
+export { PUBLISH_TO_WEB_TEXT } from "./publish-to-web-text.constant";
 export { RECENT_DOCUMENTS_LIMIT } from "./recent-documents-limit.constant";
 export { RESTORED_DOCUMENT_RELOAD_DELAY } from "./restored-document-reload-delay.constant";
 export { SHARE_DIALOG_TEXT } from "./share-dialog-text.constant";

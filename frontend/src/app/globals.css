@@ -57,6 +57,7 @@
   --color-theme-preview-dark-accent: var(--theme-preview-dark-accent);
   --color-row-selected: var(--row-selected);
   --color-table-border: var(--table-border);
+  --color-published: var(--published);
   --color-highlight-yellow: var(--highlight-yellow);
   --color-highlight-green: var(--highlight-green);
   --color-highlight-blue: var(--highlight-blue);
@@ -155,6 +156,11 @@
      lightness L has luminance L³), where --border (1.26:1) let the cells
      run together. */
   --table-border: oklch(0.63 0 0);
+  /* The editor's Publish to web button while the document is published:
+     the globe and its dot (with the dot, colour is not the only cue). A
+     graphic: 5.02:1 on --background and 4.60:1 on the hover --accent here,
+     10.39:1 and 8.10:1 in .dark (theme-contrast.test.ts). */
+  --published: #15803d;
   /* Behind a document's picture (ADR-0028, decision 7): white in both
      themes, so a transparent PNG made for a light page does not vanish on
      the dark one; an opaque photo hides it. */
@@ -398,6 +404,7 @@
   --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.556 0 0);
   --table-border: oklch(0.58 0 0);
+  --published: #4ade80;
   --highlight-yellow: oklch(0.38 0.07 100);
   --highlight-green: oklch(0.38 0.07 156);
   --highlight-blue: oklch(0.38 0.08 250);
@@ -1539,6 +1546,7 @@
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.63 0 0);
     --table-border: oklch(0.63 0 0);
+    --published: #15803d;
     --highlight-yellow: oklch(0.945 0.129 101.54);
     --highlight-green: oklch(0.925 0.084 156);
     --highlight-blue: oklch(0.9 0.05 250);

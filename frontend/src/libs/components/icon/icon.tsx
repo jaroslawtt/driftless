@@ -56,6 +56,14 @@ const ICON_PATHS = {
   ),
   // A speech bubble: the editor's Comment button.
   message: <path d="M5 5h14v10h-8l-4 4v-4H5z" />,
+  // lucide's `globe`, path for path: the editor's Publish to web button.
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </>
+  ),
   // The Documents table's property icons and the values of its "Access"
   // column (ADR-0015, decision 5), the design's own paths (`IC`).
   type: <path d="M4 7V5h16v2M9 19h6M12 5v14" />,

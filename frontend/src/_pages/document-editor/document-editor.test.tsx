@@ -41,6 +41,7 @@ import {
 import { reloadPage } from "./libs/helpers/helpers";
 import { type CollaborationConnectionState } from "./libs/types/types";
 import NewDocumentRoute from "~/app/documents/new/page";
+import { documentPublicationGetAction } from "~/packages/document-publications/document-publications";
 import {
   collaborationTicketAction,
   collaborationTicketAfterLeavingAction,
@@ -126,6 +127,22 @@ vi.mock("~/packages/documents/documents", () => ({
   documentsTrashAction: vi.fn(() => Promise.resolve({ status: "success" })),
   documentsRestoreAction: vi.fn(() => Promise.resolve({ status: "success" })),
   documentsPurgeAction: vi.fn(() => Promise.resolve({ status: "success" })),
+}));
+
+// The owner's publication (ADR-0029): the globe and its popover are checked
+// in publish-to-web-button.test.tsx; here, what the page reads on the server
+// and what Move to Trash does to it. Off (the backend's 404) unless a test
+// says otherwise.
+vi.mock("~/packages/document-publications/document-publications", () => ({
+  documentPublicationGetAction: vi.fn(() =>
+    Promise.resolve({
+      status: "error",
+      reason: "not-found",
+      message: "Not found",
+    }),
+  ),
+  documentPublicationPublishAction: vi.fn(),
+  documentPublicationUnpublishAction: vi.fn(),
 }));
 
 // jsdom не перезагружает страницу, а location.reload не подменить шпионом.
@@ -3506,6 +3523,83 @@ describe("архив и корзина (ADR-0011, archive-and-trash/03)", () => 
     expect(toast.mock.calls[0]?.[1]).toMatchObject({
       action: { label: "Undo" },
     });
+  });
+
+  it("the owner's page draws the globe from its server read; Move to Trash that unpublished turns it off", async () => {
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "success",
+      data: {
+        publication: {
+          token: "published-page-token-".padEnd(43, "c"),
+          publishedAt: "2026-11-22T10:00:00.000Z",
+          updatedAt: "2026-11-22T10:30:00.000Z",
+          isCurrent: true,
+        },
+      },
+    });
+    vi.mocked(documentsTrashAction).mockResolvedValueOnce({
+      status: "success",
+      unpublishedIds: [DOCUMENT_ID],
+    });
+
+    await renderDocument({});
+
+    const banner = screen.getByRole("banner");
+
+    // In the first render, before any effect: no read on mount.
+    expect(
+      within(banner).getByRole("button", { name: "Published to the web" }),
+    ).toBeInTheDocument();
+    expect(documentPublicationGetAction).toHaveBeenCalledExactlyOnceWith(
+      DOCUMENT_ID,
+    );
+
+    await findEditor();
+    await chooseItem("Move to Trash");
+
+    await waitFor(() => {
+      expect(
+        within(banner).getByRole("button", { name: "Publish to web" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    ["an editor", { access: "editor" }],
+    ["the owner, in Trash", { trashedAt: TRASHED_AT }],
+  ])(
+    "%s: the page reads no publication and draws no globe",
+    async (_case, patch) => {
+      await renderDocument(patch);
+
+      expect(documentPublicationGetAction).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("button", { name: /Publish/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("the owner with publishing off (404) or an unreadable publication has no globe", async () => {
+    await renderDocument({});
+    await findEditor();
+
+    expect(
+      screen.queryByRole("button", { name: "Publish to web" }),
+    ).not.toBeInTheDocument();
+
+    cleanup();
+    vi.mocked(documentPublicationGetAction).mockResolvedValueOnce({
+      status: "error",
+      reason: "error",
+      message: "Something went wrong",
+    });
+    await renderDocument({});
+    await findEditor();
+
+    expect(
+      screen.queryByRole("button", { name: "Publish to web" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
   });
 
   it("Move to Trash без вопроса: action, переход на /, уведомление с Undo, Undo восстанавливает", async () => {

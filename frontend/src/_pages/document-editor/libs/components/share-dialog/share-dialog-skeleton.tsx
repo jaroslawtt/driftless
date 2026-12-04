@@ -1,5 +1,4 @@
 "use client";
-import { type DocumentPublicationDto } from "@shared/index";
 import { type FC } from "react";
 import { SHARE_DIALOG_TEXT } from "../../constants/constants";
 import { Skeleton } from "~/libs/components/ui/ui";
@@ -7,11 +6,9 @@ import { cn } from "~/libs/helpers/helpers";
 import { type DocumentSharing } from "~/packages/documents/documents";
 
 // What the loaded Share dialog will draw, as far as its height goes: the
-// link's rows, the Publish to web section and one row per member.
+// link's rows and one row per member.
 type ShareDialogShape = {
   isLinkOn: boolean;
-  // "none": web publishing is off, the section is not drawn.
-  publication: "current" | "none" | "off" | "outdated";
   members: {
     canRemove: boolean;
     // The "Via <space>" line under the row, if the member has one: the
@@ -21,10 +18,9 @@ type ShareDialogShape = {
 };
 
 // The first opening knows nothing yet: the common case of a document not
-// shared so far — the link off, Publish to web off, nobody else.
+// shared so far — the link off, nobody else.
 const DEFAULT_SHARE_DIALOG_SHAPE: ShareDialogShape = {
   isLinkOn: false,
-  publication: "off",
   members: [],
 };
 
@@ -35,14 +31,11 @@ const getWordLengths = (text: string): number[] => {
     .map((word) => word.length);
 };
 
-// The descriptions under the two switches and the "changed since published"
-// line, as word lengths: the skeleton draws them with filler.
+// The description under the link's switch, as word lengths: the skeleton
+// draws it with filler.
 const DESCRIPTION_WORDS = {
   linkOff: getWordLengths(SHARE_DIALOG_TEXT.linkOff),
   linkOn: getWordLengths(SHARE_DIALOG_TEXT.linkOn),
-  publicationOff: getWordLengths(SHARE_DIALOG_TEXT.publicationOff),
-  publicationOn: getWordLengths(SHARE_DIALOG_TEXT.publicationOn),
-  publicationOutdated: getWordLengths(SHARE_DIALOG_TEXT.publicationOutdated),
 } as const;
 
 // A list of hundreds of members would only make a skeleton longer than the
@@ -51,26 +44,9 @@ const MAX_MEMBER_ROWS = 12;
 
 const EMAIL_WIDTHS = ["w-40", "w-32", "w-44"] as const;
 
-const getShareDialogShape = (
-  sharing: DocumentSharing,
-  publication: DocumentPublicationDto | null | undefined,
-  isPublicationUnreadable: boolean,
-): ShareDialogShape => {
-  const getPublication = (): ShareDialogShape["publication"] => {
-    if (isPublicationUnreadable || publication === null) {
-      return "off";
-    }
-
-    if (publication === undefined) {
-      return "none";
-    }
-
-    return publication.isCurrent ? "current" : "outdated";
-  };
-
+const getShareDialogShape = (sharing: DocumentSharing): ShareDialogShape => {
   return {
     isLinkOn: sharing.link !== null,
-    publication: getPublication(),
     members: sharing.members
       .slice(0, MAX_MEMBER_ROWS)
       .map(({ directRole, space }) => ({
@@ -159,8 +135,7 @@ const RoleBone: FC = () => {
   return <Bone className="h-8 w-[108px] rounded-lg" />;
 };
 
-// The label, its description and the switch: the first row of the link and
-// of Publish to web.
+// The label, its description and the switch: the first row of the link.
 const SwitchRow: FC<{
   row: string;
   labelWidth: string;
@@ -220,7 +195,7 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
   shape,
   isHidden,
 }) => {
-  const { isLinkOn, publication, members } = shape;
+  const { isLinkOn, members } = shape;
 
   return (
     <div
@@ -257,45 +232,6 @@ const ShareDialogSkeleton: FC<ShareDialogSkeletonProperties> = ({
           </>
         )}
       </div>
-
-      {publication !== "none" && (
-        <div
-          data-share-section="publication"
-          className="flex flex-col gap-3 border-t pt-4"
-        >
-          <SwitchRow
-            row="publication-switch"
-            labelWidth="w-24"
-            descriptionWords={
-              publication === "off"
-                ? DESCRIPTION_WORDS.publicationOff
-                : DESCRIPTION_WORDS.publicationOn
-            }
-          />
-          {publication !== "off" && (
-            <>
-              <FieldRow row="publication-field" labelWidth="w-16" />
-              <div
-                data-skeleton-row="publication-time"
-                className="text-[12.5px]"
-              >
-                <Line className="w-60" />
-              </div>
-            </>
-          )}
-          {publication === "outdated" && (
-            <div
-              data-skeleton-row="publication-update"
-              className="flex flex-wrap items-center justify-between gap-2"
-            >
-              <p className="text-[12.5px]">
-                <Words wordLengths={DESCRIPTION_WORDS.publicationOutdated} />
-              </p>
-              <ButtonBone characters={"Update published version".length} />
-            </div>
-          )}
-        </div>
-      )}
 
       <div
         data-share-section="members"

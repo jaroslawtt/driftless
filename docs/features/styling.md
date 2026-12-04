@@ -17,7 +17,9 @@ the 4.5:1 of text) and
 `foreground-300` (fills and faint icons of disabled controls), named by
 neutral-scale step, plus the avatar fills `avatar-medium` and `avatar-light`
 and `row-selected` (an opaque selected-row fill, so avatar rings can match
-it), the highlight palette `highlight-yellow`, `-green`, `-blue`,
+it), `published` (the editor's Publish to web globe and its dot while the
+document is published: `#15803d`, `#4ade80` in `.dark`, a graphic at 3:1 or
+more on `background` and `accent`), the highlight palette `highlight-yellow`, `-green`, `-blue`,
 `-red`, `-purple` (ADR-0009), the presence palette `presence-<key>`
 for each `PRESENCE_COLORS` key (a caret, its name label and an avatar,
 with `presence-foreground`, white, on it: 5.02:1 or more) plus the
