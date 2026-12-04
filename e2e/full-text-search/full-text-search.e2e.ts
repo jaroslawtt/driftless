@@ -21,7 +21,8 @@ import * as Y from "yjs";
 // backend and `next dev`, both from playwright.config.ts. Event order:
 //   the owner writes a word deep in a document and one in the live editor ->
 //   searches in the sidebar -> sees the card with the highlighted snippet ->
-//   switches to the table and between "Relevance" and "Last edited" ->
+//   switches to the table and between "Relevance" and "Last edited",
+//   reversing the order with the sort button's order half ->
 //   the viewer finds the same word -> the owner removes the viewer, who then
 //   finds nothing and reads none of the text -> a document in Trash is
 //   not found by the viewer but is in the owner's Trash.
@@ -236,6 +237,10 @@ test("an owner and a viewer search by a word deep in a document", async ({
   await expect(
     ownerPage.getByRole("button", { name: "Sort by Relevance" }),
   ).toBeVisible();
+  // Relevance has one direction: the order half stays, disabled.
+  await expect(
+    ownerPage.getByRole("button", { name: "Order: Best match first" }),
+  ).toBeDisabled();
   await ownerPage.getByRole("button", { name: "Sort by Relevance" }).click();
   await ownerPage.getByRole("menuitemradio", { name: "Last edited" }).click();
   await expect(ownerPage).toHaveURL(/sort=edited-desc/);
@@ -244,6 +249,12 @@ test("an owner and a viewer search by a word deep in a document", async ({
   ).toBeVisible();
   await expect(ownerPage.getByRole("link", { name: title })).toBeVisible();
   await shot(ownerPage, "owner-table-last-edited");
+  // The order half reverses the direction in one click.
+  await ownerPage.getByRole("button", { name: "Order: Newest first" }).click();
+  await expect(ownerPage).toHaveURL(/sort=edited-asc/);
+  await expect(
+    ownerPage.getByRole("button", { name: "Order: Oldest first" }),
+  ).toBeFocused();
   await ownerPage.getByRole("button", { name: "Sort by Last edited" }).click();
   await ownerPage.getByRole("menuitemradio", { name: "Relevance" }).click();
   await expect(ownerPage).not.toHaveURL(/sort=/);

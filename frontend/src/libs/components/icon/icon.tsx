@@ -317,6 +317,27 @@ const ICON_PATHS = {
       <path d="m3 13 9 5 9-5" />
     </>
   ),
+  // The Documents sort button's order half: lucide's
+  // `arrow-down-wide-narrow` (newest first, Z–A) and `arrow-up-narrow-wide`
+  // (oldest first, A–Z), path for path; the design has no own pair.
+  sortDescending: (
+    <>
+      <path d="m3 16 4 4 4-4" />
+      <path d="M7 20V4" />
+      <path d="M11 4h10" />
+      <path d="M11 8h7" />
+      <path d="M11 12h4" />
+    </>
+  ),
+  sortAscending: (
+    <>
+      <path d="m3 8 4-4 4 4" />
+      <path d="M7 4v16" />
+      <path d="M11 12h4" />
+      <path d="M11 16h7" />
+      <path d="M11 20h10" />
+    </>
+  ),
   chevronRight: <path d="m9 6 6 6-6 6" />,
   chevronLeft: <path d="m15 6-6 6 6 6" />,
   bell: (

@@ -37,6 +37,10 @@ const renderMenu = ({
   return screen.getByRole("button", { name: /^Sort by/ });
 };
 
+const getOrder = (): HTMLElement => {
+  return screen.getByRole("button", { name: /^Order:/ });
+};
+
 // Radix открывает меню с клавиатуры (Enter, Space, ArrowDown) на фокусе.
 const openMenu = async (
   trigger: HTMLElement,
@@ -68,8 +72,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("DocumentsSortMenu (document-filters/03)", () => {
-  it("обычная вкладка: Last edited / Created / Title, без Deleted; отмечен порядок по умолчанию", async () => {
+describe("DocumentsSortMenu (document-filters/03, split button)", () => {
+  it("обычная вкладка: Last edited / Created / Title, без Deleted и без группы Order; отмечен ключ по умолчанию", async () => {
     const trigger = renderMenu();
 
     expect(trigger).toHaveTextContent("Last edited");
@@ -82,8 +86,10 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
       "Created",
       "Title",
     ]);
-    expect(getItems(menu, "Order")).toEqual(["Newest first", "Oldest first"]);
-    expect(getChecked(menu)).toEqual(["Last edited", "Newest first"]);
+    expect(
+      within(menu).queryByRole("group", { name: "Order" }),
+    ).not.toBeInTheDocument();
+    expect(getChecked(menu)).toEqual(["Last edited"]);
   });
 
   it("Trash: первым Deleted, он и отмечен по умолчанию", async () => {
@@ -99,36 +105,75 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
       "Created",
       "Title",
     ]);
-    expect(getChecked(menu)).toEqual(["Deleted", "Newest first"]);
+    expect(getChecked(menu)).toEqual(["Deleted"]);
   });
 
   it.each([
-    ["created-desc", "Created", ["Created", "Newest first"]],
-    ["created-asc", "Created, oldest first", ["Created", "Oldest first"]],
-    ["title-asc", "Title A–Z", ["Title", "A–Z"]],
-    ["title-desc", "Title Z–A", ["Title", "Z–A"]],
-    [
-      "edited-asc",
-      "Last edited, oldest first",
-      ["Last edited", "Oldest first"],
-    ],
+    ["created-desc", "Created", "Newest first"],
+    ["created-asc", "Created", "Oldest first"],
+    ["title-asc", "Title", "A–Z"],
+    ["title-desc", "Title", "Z–A"],
+    ["edited-asc", "Last edited", "Oldest first"],
+    ["edited-desc", "Last edited", "Newest first"],
   ] as const)(
-    "sort=%s — подпись кнопки «%s», отмечен текущий порядок",
-    async (sort, label, checked) => {
+    "sort=%s — левая половина «%s», правая «Order: %s»",
+    async (sort, key, direction) => {
       const trigger = renderMenu({ query: { sort } });
 
-      expect(trigger).toHaveTextContent(label);
+      expect(trigger).toHaveTextContent(key);
+      expect(trigger).not.toHaveTextContent(direction);
+      expect(trigger).toHaveAccessibleName(`Sort by ${key}`);
+
+      const order = getOrder();
+
+      expect(order).toHaveAccessibleName(`Order: ${direction}`);
+      expect(order).toHaveAttribute("title", `${direction} — click to reverse`);
+      expect(order).toBeEnabled();
 
       const menu = await openMenu(trigger);
 
-      expect(getChecked(menu)).toEqual(checked);
+      expect(getChecked(menu)).toEqual([key]);
     },
   );
 
-  it("Title: направления A–Z и Z–A", async () => {
-    const menu = await openMenu(renderMenu({ query: { sort: "title-asc" } }));
+  it.each([
+    ["all", {}, "/?sort=edited-asc"],
+    ["all", { sort: "edited-asc" }, "/"],
+    ["all", { sort: "title-asc" }, "/?sort=title-desc"],
+    ["all", { sort: "title-desc" }, "/?sort=title-asc"],
+    ["trashed", {}, "/?tab=trashed&sort=deleted-asc"],
+    ["trashed", { sort: "deleted-asc" }, "/?tab=trashed"],
+  ] as const)(
+    "%s, %j: правая половина разворачивает направление — %s",
+    (tab, query, path) => {
+      renderMenu({ tab, query });
 
-    expect(getItems(menu, "Order")).toEqual(["A–Z", "Z–A"]);
+      fireEvent.click(getOrder());
+
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(path, {
+        scroll: false,
+      });
+    },
+  );
+
+  it("разворот: фильтры, поиск и вид сохраняются, фокус остаётся на кнопке", () => {
+    renderMenu({
+      view: "table",
+      query: { q: "draft", title: "plan", sort: "created-desc" },
+    });
+
+    const order = getOrder();
+
+    act(() => {
+      order.focus();
+    });
+    fireEvent.click(order);
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
+      "/?view=table&q=draft&title=plan&sort=created-asc",
+      { scroll: false },
+    );
+    expect(order).toHaveFocus();
   });
 
   it("выбор ключа — router.replace с sort, без page, с фильтрами; направление по умолчанию у ключа", async () => {
@@ -143,21 +188,6 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
 
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(
       "/?view=table&q=draft&title=plan&sort=title-asc",
-      { scroll: false },
-    );
-  });
-
-  it("выбор направления сохраняет ключ", async () => {
-    const menu = await openMenu(
-      renderMenu({ query: { sort: "created-desc" } }),
-    );
-
-    fireEvent.click(
-      within(menu).getByRole("menuitemradio", { name: "Oldest first" }),
-    );
-
-    expect(router.replace).toHaveBeenCalledExactlyOnceWith(
-      "/?sort=created-asc",
       { scroll: false },
     );
   });
@@ -218,22 +248,6 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
     },
   );
 
-  it("выбор отмеченного направления ничего не меняет", async () => {
-    const menu = await openMenu(renderMenu({ query: { sort: "created-asc" } }));
-
-    fireEvent.click(
-      within(menu).getByRole("menuitemradio", { name: "Oldest first" }),
-    );
-    expect(router.replace).not.toHaveBeenCalled();
-  });
-
-  it("выбор текущего значения ничего не меняет", async () => {
-    const menu = await openMenu(renderMenu({ query: { sort: "title-asc" } }));
-
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Title" }));
-    expect(router.replace).not.toHaveBeenCalled();
-  });
-
   it("клавиатура: ArrowDown открывает и ведёт по пунктам, Enter выбирает, фокус возвращается на кнопку", async () => {
     const trigger = renderMenu();
     const menu = await openMenu(trigger, "ArrowDown");
@@ -286,7 +300,7 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
-  it("with q: Relevance first and checked by default, no Order group; without q it is not offered", async () => {
+  it("with q: Relevance first and checked by default; without q it is not offered", async () => {
     const trigger = renderMenu({ query: { q: "plan" } });
 
     expect(trigger).toHaveTextContent("Relevance");
@@ -301,9 +315,17 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
       "Title",
     ]);
     expect(getChecked(menu)).toEqual(["Relevance"]);
-    expect(
-      within(menu).queryByRole("group", { name: "Order" }),
-    ).not.toBeInTheDocument();
+  });
+
+  it("with q and Relevance the order half stays, disabled, named «Order: Best match first»", () => {
+    renderMenu({ query: { q: "plan" } });
+
+    const order = getOrder();
+
+    expect(order).toHaveAccessibleName("Order: Best match first");
+    expect(order).toBeDisabled();
+    fireEvent.click(order);
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   it("with q on Trash: Relevance, then Deleted", async () => {
@@ -341,7 +363,7 @@ describe("DocumentsSortMenu (document-filters/03)", () => {
       renderMenu({ query: { q: "plan", sort: "edited-desc" } }),
     );
 
-    expect(getChecked(next)).toEqual(["Last edited", "Newest first"]);
+    expect(getChecked(next)).toEqual(["Last edited"]);
     fireEvent.click(
       within(next).getByRole("menuitemradio", { name: "Relevance" }),
     );
