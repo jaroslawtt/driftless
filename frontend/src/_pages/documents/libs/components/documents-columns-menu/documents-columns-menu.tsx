@@ -1,9 +1,10 @@
 "use client";
 
-import { type FC, type ReactNode } from "react";
+import { type FC, type ReactNode, useRef } from "react";
 import {
   DOCUMENTS_COLUMN_ICONS,
   DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
+  DOCUMENTS_NAME_COLUMN_ICON,
   DOCUMENTS_TAB_COLUMNS,
 } from "../../constants/constants";
 import { type DocumentsColumn, type DocumentsTab } from "../../types/types";
@@ -27,23 +28,23 @@ type Properties = {
   className: string;
 };
 
-// The icon of the table's "Name" heading, which the menu's locked row shows.
-const NAME_ICON: IconName = "type";
-
 const ITEM_ICON_CLASS = "size-3.5 shrink-0 text-foreground-400";
 
 const FOOTER_ITEM_CLASS =
   "h-7 px-2 text-[12px] text-foreground-700 focus:text-foreground";
 
-const isDefaultChoice = (
+const DEFAULT_HIDDEN: readonly DocumentsColumn[] =
+  DOCUMENTS_DEFAULT_HIDDEN_COLUMNS;
+
+// Whether the tab's own columns are shown and hidden as by default. The
+// other tabs' columns do not count: "Reset" only changes this tab's.
+const isTabDefault = (
+  tabColumns: readonly DocumentsColumn[],
   hiddenColumns: readonly DocumentsColumn[],
 ): boolean => {
-  const defaults: readonly DocumentsColumn[] = DOCUMENTS_DEFAULT_HIDDEN_COLUMNS;
-
-  return (
-    hiddenColumns.length === defaults.length &&
-    defaults.every((column) => hiddenColumns.includes(column))
-  );
+  return tabColumns.every((column) => {
+    return hiddenColumns.includes(column) === DEFAULT_HIDDEN.includes(column);
+  });
 };
 
 // Keeps the menu open on a choice: Radix closes it on select otherwise.
@@ -67,12 +68,14 @@ const ItemLabel: FC<ItemLabelProperties> = ({ icon, children }) => {
 // "6/7" on "All documents" with the default choice, its name says it in
 // words ("Columns, 6 of 7 shown"). The menu, "Show in table", opens with
 // "Name", checked and disabled with a lock, as it is always shown; then a
-// checkbox per column the tab's table has — "Owner" and "Access" only on
-// "All documents", "Versions", "Created", "Last edited" or, on Trash,
+// checkbox per column the tab's table has — "Owner", "Access" and "Space"
+// only on "All documents", "Versions", "Created", "Last edited" or, on Trash,
 // "Deleted" — each with its heading's icon, checked while the column is
 // shown. Below, "Show all" shows this tab's hidden columns and "Reset"
-// goes back to the default choice (only "Created" hidden); each is
-// disabled when it would change nothing. The row selection and the row's
+// sets this tab's columns back to the default (of them only "Created"
+// hidden); both leave the columns only other tabs have alone, each is
+// disabled when it would change nothing, and focus then moves to the
+// first column's row. The row selection and the row's
 // "…" menu are not offered. A choice keeps the menu open, so several
 // columns change in one visit, by pointer or by Space and Enter; Escape
 // closes it and focus goes back to the button. Radix names the menu by the
@@ -80,10 +83,27 @@ const ItemLabel: FC<ItemLabelProperties> = ({ icon, children }) => {
 const DocumentsColumnsMenu: FC<Properties> = ({ tab, className }) => {
   const { hiddenColumns, setColumnHidden, setHiddenColumns } =
     useDocumentsColumns();
+  const contentRef = useRef<HTMLDivElement>(null);
   const tabColumns = DOCUMENTS_TAB_COLUMNS[tab];
-  const tabHidden = tabColumns.filter(({ column }) => {
+  const tabColumnNames = tabColumns.map(({ column }) => column);
+  const tabHidden = tabColumnNames.filter((column) => {
     return hiddenColumns.includes(column);
   });
+  const otherTabsHidden = hiddenColumns.filter((column) => {
+    return !tabColumnNames.includes(column);
+  });
+
+  // "Show all" and "Reset" turn disabled once applied, and Radix leaves
+  // focus on a disabled item, out of the arrow keys' order: focus moves to
+  // the first column's row, which stays enabled.
+  const applyChoice = (nextHidden: readonly DocumentsColumn[]): void => {
+    setHiddenColumns(nextHidden);
+    contentRef.current
+      ?.querySelector<HTMLElement>(
+        "[role=menuitemcheckbox]:not([data-disabled])",
+      )
+      ?.focus();
+  };
   const total = tabColumns.length + 1;
   const shown = total - tabHidden.length;
 
@@ -107,15 +127,14 @@ const DocumentsColumnsMenu: FC<Properties> = ({ tab, className }) => {
           <Icon name="chevronDown" className="size-[13px]" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-[220px]">
+      <DropdownMenuContent ref={contentRef} align="end" className="w-[220px]">
         <DropdownMenuLabel>Show in table</DropdownMenuLabel>
         <DropdownMenuCheckboxItem
           checked
           disabled
           aria-label="Name, always shown"
-          title="Name is always shown"
         >
-          <ItemLabel icon={NAME_ICON}>Name</ItemLabel>
+          <ItemLabel icon={DOCUMENTS_NAME_COLUMN_ICON}>Name</ItemLabel>
           <Icon
             name="lock"
             className="ml-auto size-3 shrink-0 text-muted-foreground"
@@ -148,21 +167,22 @@ const DocumentsColumnsMenu: FC<Properties> = ({ tab, className }) => {
             disabled={tabHidden.length === 0}
             onSelect={(event) => {
               keepOpen(event);
-              setHiddenColumns(
-                hiddenColumns.filter((column) => {
-                  return !tabColumns.some((item) => item.column === column);
-                }),
-              );
+              applyChoice(otherTabsHidden);
             }}
           >
             Show all
           </DropdownMenuItem>
           <DropdownMenuItem
             className={FOOTER_ITEM_CLASS}
-            disabled={isDefaultChoice(hiddenColumns)}
+            disabled={isTabDefault(tabColumnNames, hiddenColumns)}
             onSelect={(event) => {
               keepOpen(event);
-              setHiddenColumns(DOCUMENTS_DEFAULT_HIDDEN_COLUMNS);
+              applyChoice([
+                ...otherTabsHidden,
+                ...tabColumnNames.filter((column) => {
+                  return DEFAULT_HIDDEN.includes(column);
+                }),
+              ]);
             }}
           >
             <Icon name="rotateCcw" className="size-3" />

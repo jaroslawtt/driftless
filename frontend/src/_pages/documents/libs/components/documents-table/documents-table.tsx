@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type FC, useCallback, useMemo, useState } from "react";
 import {
   DOCUMENTS_COLUMN_ICONS,
+  DOCUMENTS_NAME_COLUMN_ICON,
   DOCUMENTS_SORTS,
   DOCUMENTS_TAB_ACTIONS,
   DOCUMENTS_TAB_COLUMNS,
@@ -392,7 +393,7 @@ const DocumentsTable: FC<Properties> = ({
             </TableHead>
             <SortableHead
               sortKey="title"
-              icon="type"
+              icon={DOCUMENTS_NAME_COLUMN_ICON}
               label="Name"
               sort={sort}
               onSort={handleSort}
