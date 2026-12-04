@@ -167,11 +167,11 @@ const dropFile = async (
 };
 
 // The globe immediately left of Share in the editor's top bar, named by the
-// page's state.
+// page's state (the top bar's header sits inside main: no banner landmark).
 const globeOf = (page: Page) =>
-  page
-    .getByRole("banner")
-    .getByRole("button", { name: /^(Publish to web|Published to the web)$/ });
+  page.getByRole("button", {
+    name: /^(Publish to web|Published to the web)$/,
+  });
 
 // Opens the globe's popover; the Share dialog no longer has the section.
 const openPublish = async (page: Page) => {
