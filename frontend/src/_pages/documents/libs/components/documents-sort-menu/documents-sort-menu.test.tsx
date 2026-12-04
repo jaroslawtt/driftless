@@ -127,8 +127,6 @@ describe("DocumentsSortMenu (document-filters/03, split button)", () => {
       const order = getOrder();
 
       expect(order).toHaveAccessibleName(`Order: ${direction}`);
-      expect(order).toHaveAttribute("title", `${direction} — click to reverse`);
-      expect(order).toHaveAttribute("aria-description", "Click to reverse");
       expect(order).toBeEnabled();
 
       const menu = await openMenu(trigger);
@@ -327,7 +325,33 @@ describe("DocumentsSortMenu (document-filters/03, split button)", () => {
     expect(order).toBeDisabled();
     fireEvent.click(order);
     expect(router.replace).not.toHaveBeenCalled();
+    expect(order).not.toHaveAttribute("data-state");
   });
+
+  it.each([
+    ["edited-desc", "Newest first"],
+    ["title-asc", "A–Z"],
+  ] as const)(
+    "sort=%s: focus on the order half shows the tooltip «%s — click to reverse», described once as «Click to reverse»",
+    async (sort, direction) => {
+      renderMenu({ query: { sort } });
+
+      const order = getOrder();
+
+      expect(order).not.toHaveAttribute("title");
+      act(() => {
+        order.focus();
+      });
+
+      const tooltip = await screen.findByRole("tooltip");
+
+      expect(tooltip).toHaveTextContent(/^Click to reverse$/);
+      expect(order).toHaveAccessibleDescription("Click to reverse");
+      expect(
+        screen.getByText(`${direction} — click to reverse`),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("with q on Trash: Relevance, then Deleted", async () => {
     const menu = await openMenu(

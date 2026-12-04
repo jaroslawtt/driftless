@@ -192,14 +192,17 @@ icon-only 34×34 button, shows the direction — lucide's
 `arrow-down-wide-narrow` for descending, `arrow-up-narrow-wide` for
 ascending (`Icon` `sortDescending` / `sortAscending`) — is named
 "Order: <direction>" with the labels of `DOCUMENTS_SORT_KEYS[key].directions`
-("Newest first" / "Oldest first", for Title "A–Z" / "Z–A"), carries the
-`title` "<direction> — click to reverse" with the `aria-description`
-"Click to reverse" (so a screen reader does not read the direction twice
-from the `title`), and one click reverses the
+("Newest first" / "Oldest first", for Title "A–Z" / "Z–A"), shows on
+hover and focus, after 300 ms, the shadcn `Tooltip`
+(`~/libs/components/ui/tooltip`, the project's first; its
+`TooltipProvider` sits in the component, so nothing above it is needed)
+"<direction> — click to reverse", whose `aria-label` makes the button's
+description "Click to reverse" (the direction, already in the name, is
+read once), and one click reverses the
 direction (`getDocumentsSortValue(key, other direction)`), focus staying
 on it. With Relevance, which has one direction, it stays in place
-disabled, named "Order: Best match first", so the header does not shift
-while a search is typed. In the table, "Name",
+disabled and without a tooltip, named "Order: Best match first", so the
+header does not shift while a search is typed. In the table, "Name",
 "Created" and "Last edited" / "Deleted" are buttons in their `th`: a click on the
 current order's column turns its direction, on another column orders by
 it in that default direction; only the current order's `th` carries

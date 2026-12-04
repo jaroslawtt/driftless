@@ -30,6 +30,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from "~/libs/components/ui/ui";
 
 type Properties = {
@@ -84,6 +88,29 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
     }
   };
 
+  // With Relevance (one direction) it stays in place, disabled and without
+  // a tooltip, so the header does not shift while a search is typed.
+  const directionButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      disabled={isRelevance}
+      aria-label={`Order: ${directionLabel}`}
+      className="size-[34px] text-foreground-700"
+      onClick={() => {
+        choose(
+          getDocumentsSortValue(key, direction === "asc" ? "desc" : "asc"),
+        );
+      }}
+    >
+      <Icon
+        name={direction === "asc" ? "sortAscending" : "sortDescending"}
+        className="size-[15px]"
+      />
+    </Button>
+  );
+
   return (
     <ButtonGroup aria-label="Sort">
       <DropdownMenu>
@@ -121,29 +148,22 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        disabled={isRelevance}
-        aria-label={`Order: ${directionLabel}`}
-        // The tooltip repeats the direction for sighted users; an explicit
-        // description keeps a screen reader from reading it twice (the
-        // `title` would otherwise become the description).
-        aria-description={isRelevance ? undefined : "Click to reverse"}
-        title={isRelevance ? undefined : `${directionLabel} — click to reverse`}
-        className="size-[34px] text-foreground-700"
-        onClick={() => {
-          choose(
-            getDocumentsSortValue(key, direction === "asc" ? "desc" : "asc"),
-          );
-        }}
-      >
-        <Icon
-          name={direction === "asc" ? "sortAscending" : "sortDescending"}
-          className="size-[15px]"
-        />
-      </Button>
+      {isRelevance ? (
+        directionButton
+      ) : (
+        // The provider is local so the control needs nothing above it. The
+        // tooltip shows the direction to sighted users; its `aria-label`
+        // makes the description a screen reader hears "Click to reverse",
+        // so the direction, already in the button's name, is read once.
+        <TooltipProvider delayDuration={300}>
+          <Tooltip>
+            <TooltipTrigger asChild>{directionButton}</TooltipTrigger>
+            <TooltipContent side="bottom" aria-label="Click to reverse">
+              {directionLabel} — click to reverse
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
     </ButtonGroup>
   );
 };
