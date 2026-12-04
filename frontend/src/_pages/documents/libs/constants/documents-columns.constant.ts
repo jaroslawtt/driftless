@@ -38,9 +38,14 @@ const VERSIONS = { column: "versions", label: "Versions" } as const;
 const CREATED = { column: "created", label: "Created" } as const;
 const LAST_EDITED = { column: "edited", label: "Last edited" } as const;
 
+// The icon of the table's "Name" heading, which the Columns menu's locked
+// "Name" row shows too. Not in DOCUMENTS_COLUMN_ICONS: "Name" cannot be
+// hidden.
+const DOCUMENTS_NAME_COLUMN_ICON = "type" satisfies IconName;
+
 // The property icon in each column's heading (ADR-0015, decision 5), the
 // design's own; "Name" has no entry, it is not a hideable column and its
-// icon is the table's own.
+// icon is DOCUMENTS_NAME_COLUMN_ICON.
 const DOCUMENTS_COLUMN_ICONS = {
   owner: "user",
   access: "key",
@@ -78,5 +83,6 @@ export {
   DOCUMENTS_COLUMNS,
   DOCUMENTS_DEFAULT_HIDDEN_COLUMNS,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
+  DOCUMENTS_NAME_COLUMN_ICON,
   DOCUMENTS_TAB_COLUMNS,
 };

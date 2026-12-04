@@ -327,7 +327,8 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(within(menu).getAllByRole("menuitemcheckbox")[0]).toBe(name);
     expect(name).toHaveAttribute("aria-checked", "true");
     expect(name).toHaveAttribute("aria-disabled", "true");
-    expect(name).toHaveAttribute("title", "Name is always shown");
+    // A disabled item takes no pointer events, so a title would never show.
+    expect(name).not.toHaveAttribute("title");
     // Иконка заголовка Name и замок.
     expect(
       [...name.querySelectorAll(":scope > svg")].map((svg) => svg.innerHTML),
@@ -478,5 +479,45 @@ describe("DocumentsColumnsMenu (document-filters/05)", () => {
     expect(getCookieValues()).toEqual(["documents-hidden-columns="]);
     expect(screen.getByRole("menu", { name: /^Columns, / })).toBeVisible();
     expect(trigger).toHaveAccessibleName("Columns, 4 of 4 shown");
+    // Show all is disabled now; focus moves to the first column's row.
+    await waitFor(() => {
+      expect(versions).toHaveFocus();
+    });
+  });
+
+  it("Reset на Archive меняет только колонки вкладки: Owner (только у All documents) остаётся скрытой", async () => {
+    const trigger = renderMenu("archived", ["owner", "versions"]);
+    const menu = await openMenu(trigger, "ArrowDown");
+    const reset = within(menu).getByRole("menuitem", { name: "Reset" });
+
+    await waitFor(() => {
+      expect(
+        within(menu).getByRole("menuitemcheckbox", { name: "Versions" }),
+      ).toHaveFocus();
+    });
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "End" });
+    await waitFor(() => {
+      expect(reset).toHaveFocus();
+    });
+    fireEvent.keyDown(reset, { key: "Enter" });
+
+    expect(getCookieValues()).toEqual([
+      "documents-hidden-columns=owner%2Ccreated",
+    ]);
+    expect(trigger).toHaveAccessibleName("Columns, 3 of 4 shown");
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => {
+      expect(
+        within(menu).getByRole("menuitemcheckbox", { name: "Versions" }),
+      ).toHaveFocus();
+    });
+  });
+
+  it("Reset недоступна на Archive, когда его колонки как по умолчанию, даже если у All documents скрыто другое", async () => {
+    const menu = await openMenu(renderMenu("archived", ["owner", "created"]));
+
+    expect(
+      within(menu).getByRole("menuitem", { name: "Reset" }),
+    ).toHaveAttribute("aria-disabled", "true");
   });
 });
