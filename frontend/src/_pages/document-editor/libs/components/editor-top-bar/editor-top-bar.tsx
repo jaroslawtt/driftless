@@ -7,6 +7,7 @@ import { DocumentCommentsButton } from "../document-comments-panel/document-comm
 import { DocumentOptionsMenu } from "../document-options-menu/document-options-menu";
 import { DocumentVersionHistory } from "../document-version-history/document-version-history";
 import { DraftBadge } from "../draft-badge/draft-badge";
+import { PublishToWebButton } from "../publish-to-web/publish-to-web-button";
 import { SaveStatus } from "../save-status/save-status";
 import { ShareDialog } from "../share-dialog/share-dialog";
 import { ViewOnlyBadge } from "../view-only-badge/view-only-badge";
@@ -35,7 +36,9 @@ type Properties = {
 // Breadcrumbs back to Documents, the Draft badge and the save state — or
 // "View only" for a member who may only read — (all from
 // DocumentSaveProvider, which the page puts around the top bar), who has the
-// document open now (CollaboratorPresence, from the room's presence), Share
+// document open now (CollaboratorPresence, from the room's presence),
+// Publish to web with its popover (PublishToWebButton: the owner's, while
+// publishing is available), Share
 // with its dialog (the owner's, once the document exists), the version
 // history panel (DocumentVersionHistory, a stored document's), the Comment
 // button (DocumentCommentsButton, whose panel sits beside the text) and More options
@@ -135,6 +138,7 @@ const EditorTopBar: FC<Properties> = ({
           <SaveStatus />
           <ViewOnlyBadge />
           <CollaboratorPresence />
+          <PublishToWebButton />
           <ShareDialog />
           <DocumentVersionHistory />
           <DocumentCommentsButton />

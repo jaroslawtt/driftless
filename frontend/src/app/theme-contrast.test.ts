@@ -272,6 +272,10 @@ const PAIRS: Pair[] = [
   ["avatar-mid", "muted", GRAPHIC],
   ["avatar-mid-foreground", "avatar-mid", TEXT],
   ["sidebar-primary", "sidebar", GRAPHIC],
+  // The Publish to web globe and its dot while the page is published: an
+  // outline button on the top bar, with the accent fill on hover.
+  ["published", "background", GRAPHIC],
+  ["published", "accent", GRAPHIC],
   ...DOCUMENT_PAIRS,
 ];
 
@@ -343,6 +347,25 @@ describe("sign-up strip avatars: figures", () => {
         );
         expect(getContrast(palette, initials, circle)).toBeCloseTo(onCircle, 0);
       }
+    },
+  );
+});
+
+describe("published globe: figures", () => {
+  it.each([
+    ["light", light, 5.02, 4.6],
+    ["dark", new Map([...light, ...dark]), 10.39, 8.1],
+  ] as const)(
+    "%s: the globe on the bar and on its hover fill",
+    (_theme, palette, onBackground, onAccent) => {
+      expect(getContrast(palette, "published", "background")).toBeCloseTo(
+        onBackground,
+        2,
+      );
+      expect(getContrast(palette, "published", "accent")).toBeCloseTo(
+        onAccent,
+        2,
+      );
     },
   );
 });

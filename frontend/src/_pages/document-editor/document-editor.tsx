@@ -12,6 +12,7 @@ import {
   AbandonedLocalCopy,
   CollaborativeDocumentWorkspace,
   DocumentCommentsProvider,
+  DocumentPublicationProvider,
   DocumentSaveProvider,
   DraftDocumentProvider,
   DraftDocumentTitle,
@@ -169,70 +170,75 @@ const DocumentEditorPage: FC<Properties> = async ({ params }) => {
         space: document.space,
       }}
     >
-      <DocumentCommentsProvider isDisabled={isTrashed}>
-        <NotificationsCommentRefresh />
-        <div className="flex h-svh overflow-hidden bg-background">
-          <AppSidebar
-            userId={userId}
-            fullName={fullName}
-            email={email}
-            avatarVersion={avatarVersion}
-            signOutAction={userSignOutAction}
-            sessionUserAction={userSessionAction}
-          >
-            <RecentDocumentsNav
-              current={{
-                kind: "document",
-                id: document.id,
-                href: getDocumentPath(document.id),
-                title: document.title,
-                editedLabel: recentLabel,
-              }}
-              documents={recentDocuments}
-            />
-            <SpacesNav spaces={spaces} current={null} canManage={false} />
-          </AppSidebar>
-          <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar
-              title={document.title}
-              isTrashed={isTrashed}
-              space={document.space}
-              // Only the owner of a stored, active document moves it from
-              // here; a document that is a draft has no place to change.
-              place={
-                document.access === DocumentAccess.OWNER && !isTrashed
-                  ? { spaces, space: document.space, title: document.title }
-                  : undefined
-              }
-            />
-            {document.trashedAt === null ? (
-              <CollaborativeDocumentWorkspace
-                title={document.title}
-                editedLabel={editedLabel}
-                createdLabel={createdLabel}
-                content={document.content}
-                documentId={document.id}
+      <DocumentPublicationProvider isDisabled={isTrashed}>
+        <DocumentCommentsProvider isDisabled={isTrashed}>
+          <NotificationsCommentRefresh />
+          <div className="flex h-svh overflow-hidden bg-background">
+            <AppSidebar
+              userId={userId}
+              fullName={fullName}
+              email={email}
+              avatarVersion={avatarVersion}
+              signOutAction={userSignOutAction}
+              sessionUserAction={userSessionAction}
+            >
+              <RecentDocumentsNav
+                current={{
+                  kind: "document",
+                  id: document.id,
+                  href: getDocumentPath(document.id),
+                  title: document.title,
+                  editedLabel: recentLabel,
+                }}
+                documents={recentDocuments}
               />
-            ) : (
-              <>
-                <TrashedDocumentBanner
-                  documentId={document.id}
-                  title={document.title}
-                  deletionLabel={getTrashDeletionLabel(document.trashedAt, now)}
-                />
-                <PendingDocumentWorkspace
+              <SpacesNav spaces={spaces} current={null} canManage={false} />
+            </AppSidebar>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <EditorTopBar
+                title={document.title}
+                isTrashed={isTrashed}
+                space={document.space}
+                // Only the owner of a stored, active document moves it from
+                // here; a document that is a draft has no place to change.
+                place={
+                  document.access === DocumentAccess.OWNER && !isTrashed
+                    ? { spaces, space: document.space, title: document.title }
+                    : undefined
+                }
+              />
+              {document.trashedAt === null ? (
+                <CollaborativeDocumentWorkspace
                   title={document.title}
                   editedLabel={editedLabel}
                   createdLabel={createdLabel}
                   content={document.content}
                   documentId={document.id}
-                  isEditable={false}
                 />
-              </>
-            )}
-          </main>
-        </div>
-      </DocumentCommentsProvider>
+              ) : (
+                <>
+                  <TrashedDocumentBanner
+                    documentId={document.id}
+                    title={document.title}
+                    deletionLabel={getTrashDeletionLabel(
+                      document.trashedAt,
+                      now,
+                    )}
+                  />
+                  <PendingDocumentWorkspace
+                    title={document.title}
+                    editedLabel={editedLabel}
+                    createdLabel={createdLabel}
+                    content={document.content}
+                    documentId={document.id}
+                    isEditable={false}
+                  />
+                </>
+              )}
+            </main>
+          </div>
+        </DocumentCommentsProvider>
+      </DocumentPublicationProvider>
     </DocumentSaveProvider>
   );
 };
@@ -313,26 +319,28 @@ const NewDocumentEditorPage: FC<NewDocumentProperties> = async ({
           space: null,
         }}
       >
-        <div className="flex h-svh overflow-hidden bg-background">
-          <AppSidebar
-            userId={userId}
-            fullName={fullName}
-            email={email}
-            avatarVersion={avatarVersion}
-            signOutAction={userSignOutAction}
-            sessionUserAction={userSessionAction}
-          >
-            <RecentDocumentsNav
-              current={{ kind: "draft", href: draftPath }}
-              documents={recentDocuments}
-            />
-            <SpacesNav spaces={spaces} current={null} canManage={false} />
-          </AppSidebar>
-          <main className="flex min-w-0 flex-1 flex-col">
-            <EditorTopBar title={<DraftDocumentTitle />} />
-            <NewDocumentWorkspace />
-          </main>
-        </div>
+        <DocumentPublicationProvider>
+          <div className="flex h-svh overflow-hidden bg-background">
+            <AppSidebar
+              userId={userId}
+              fullName={fullName}
+              email={email}
+              avatarVersion={avatarVersion}
+              signOutAction={userSignOutAction}
+              sessionUserAction={userSessionAction}
+            >
+              <RecentDocumentsNav
+                current={{ kind: "draft", href: draftPath }}
+                documents={recentDocuments}
+              />
+              <SpacesNav spaces={spaces} current={null} canManage={false} />
+            </AppSidebar>
+            <main className="flex min-w-0 flex-1 flex-col">
+              <EditorTopBar title={<DraftDocumentTitle />} />
+              <NewDocumentWorkspace />
+            </main>
+          </div>
+        </DocumentPublicationProvider>
       </DocumentSaveProvider>
     </DraftDocumentProvider>
   );

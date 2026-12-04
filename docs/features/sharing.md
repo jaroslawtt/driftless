@@ -72,8 +72,9 @@ state loads, the dialog draws a skeleton of the loaded one
 placeholders where the answer goes; `aria-hidden`, next to a `role="status"`
 line "Loading sharing settings…" for a screen reader; no spinner; the pulse
 stops under `prefers-reduced-motion`), so the dialog opens at the size it
-keeps. The first opening draws the common case (the link off, Publish to web
-off, no members); later ones draw the shape of the last load, which
+keeps. The first opening draws the common case (the link off, no members;
+Publish to web is no longer a section here but the editor's globe button,
+`web-publishing.md`); later ones draw the shape of the last load, which
 `ShareDialogRoot` keeps (up to 12 member rows; a longer list grows the dialog
 once loaded). The skeleton holds no real words: the shape keeps only the
 word lengths of the lines that may wrap (the descriptions in

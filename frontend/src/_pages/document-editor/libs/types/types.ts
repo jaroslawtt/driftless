@@ -1,4 +1,7 @@
-import { type DocumentSpaceDto } from "@shared/index";
+import {
+  type DocumentPublicationDto,
+  type DocumentSpaceDto,
+} from "@shared/index";
 import {
   type BLOCK_TYPES,
   type DOCUMENT_INSERT_ITEMS,
@@ -166,8 +169,22 @@ type AttachmentSource =
   | { kind: "document"; documentId: string }
   | { kind: "publication"; token: string };
 
+// What the editor knows about the owner's web publication (ADR-0029), read
+// on the client once the owner's page has mounted (GET
+// /documents/:id/publication). unknown: not read yet; ready: the
+// publication, `null` when the document is not published; failed: the read
+// failed (a 500, no network), so the globe stays neutral and its popover
+// reads again; off: the backend answered 404, web publishing is off, and
+// there is no globe.
+type DocumentPublicationState =
+  | { status: "failed" }
+  | { status: "off" }
+  | { status: "ready"; publication: DocumentPublicationDto | null }
+  | { status: "unknown" };
+
 export {
   type AttachmentSource,
+  type DocumentPublicationState,
   type OfflineDocumentInfo,
   type OfflineOnlyDocument,
   type DocumentCopyStatus,

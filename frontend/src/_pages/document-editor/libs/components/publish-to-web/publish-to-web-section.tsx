@@ -1,7 +1,8 @@
 "use client";
 import { type DocumentPublicationDto } from "@shared/index";
 import { type FC, useId, useRef, useState } from "react";
-import { SHARE_DIALOG_TEXT } from "../../constants/constants";
+import { PUBLISH_TO_WEB_TEXT } from "../../constants/constants";
+import { type RunOneChange } from "../../hooks/hooks";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,38 +21,34 @@ import {
   formatUtcDateTime,
   getPublishedPagePath,
 } from "~/libs/helpers/helpers";
-import { type ActionResult } from "~/libs/types/types";
 import {
   documentPublicationPublishAction,
   documentPublicationUnpublishAction,
 } from "~/packages/document-publications/document-publications";
 
 // aria-disabled rather than disabled: a disabled control drops keyboard
-// focus, and focus would fall out of the dialog.
+// focus, and focus would fall out of the popover.
 const INERT_CLASS = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 const SMALL_BUTTON_CLASS = `h-[30px] px-2.5 text-[12.5px] text-foreground-700 ${INERT_CLASS}`;
-
-type RunPublication = <T>(operation: {
-  request: () => Promise<ActionResult<T>>;
-  onSuccess: (data: T) => void;
-  notice?: string;
-}) => void;
 
 type PublishToWebSectionProperties = {
   documentId: string;
   // `null`: not published.
   publication: DocumentPublicationDto | null;
   isSaving: boolean;
-  run: RunPublication;
+  run: RunOneChange;
   announce: (text: string) => void;
   onChange: (next: DocumentPublicationDto | null) => void;
 };
 
-// "Publish to web" in the owner's Share dialog (ADR-0029, decisions 2, 3 and
-// 16): a switch, the guest link with its time, and "Update published
+// The contents of the owner's Publish to web popover (ADR-0029, decisions 2,
+// 3 and 16): a switch, the guest link with its time, and "Update published
 // version" once the document has moved on. The link and the time are only
-// what the backend answered; every change goes through the dialog's one
+// what the backend answered; every change goes through the popover's one
 // change at a time (`run`), so while one is out every control here is inert.
+// The confirmations are AlertDialogs rendered inside the popover's React
+// tree: Radix counts focus and clicks in them as inside the popover, so it
+// stays open under them.
 const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
   documentId,
   publication,
@@ -143,11 +140,7 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
   };
 
   return (
-    <section
-      data-share-section="publication"
-      className="flex flex-col gap-3 border-t pt-4"
-      aria-label="Publish to web"
-    >
+    <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <Label htmlFor={ids.switch} className="text-[13px]">
@@ -158,8 +151,8 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
             className="text-[12.5px] text-muted-foreground"
           >
             {publication === null
-              ? SHARE_DIALOG_TEXT.publicationOff
-              : SHARE_DIALOG_TEXT.publicationOn}
+              ? PUBLISH_TO_WEB_TEXT.off
+              : PUBLISH_TO_WEB_TEXT.on}
           </p>
         </div>
         <Switch
@@ -210,7 +203,7 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
           {!publication.isCurrent && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[12.5px] text-foreground-600">
-                {SHARE_DIALOG_TEXT.publicationOutdated}
+                {PUBLISH_TO_WEB_TEXT.outdated}
               </p>
               <Button
                 type="button"
@@ -260,7 +253,7 @@ const PublishToWebSection: FC<PublishToWebSectionProperties> = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </div>
   );
 };
 

@@ -1,7 +1,6 @@
 "use client";
 import {
   DocumentAccess,
-  type DocumentPublicationDto,
   DocumentRole,
   type DocumentRoleValue,
   type ShareLinkResponseDto,
@@ -18,8 +17,8 @@ import {
   SHARE_DIALOG_TEXT,
   SHARE_ROLE_OPTIONS,
 } from "../../constants/constants";
+import { type RunOneChange, useOneChangeAtATime } from "../../hooks/hooks";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
-import { PublishToWebSection } from "./publish-to-web-section";
 import {
   DEFAULT_SHARE_DIALOG_SHAPE,
   getShareDialogShape,
@@ -54,8 +53,6 @@ import {
 } from "~/libs/components/ui/ui";
 import { getSharePath } from "~/libs/helpers/helpers";
 import { GENERIC_ERROR_MESSAGE } from "~/libs/packages/api/api";
-import { type ActionResult } from "~/libs/types/types";
-import { documentPublicationGetAction } from "~/packages/document-publications/document-publications";
 import {
   documentMemberDeleteAction,
   documentMemberUpdateAction,
@@ -66,11 +63,6 @@ import {
   shareLinkRegenerateAction,
   shareLinkUpdateAction,
 } from "~/packages/documents/documents";
-
-// How long a notice ("Copied", "Removed …") stays in the notice line.
-const NOTICE_MS = 2000;
-
-const SAVING_NOTICE = "Saving…";
 
 const TOP_BAR_BUTTON_CLASS = "h-[30px] px-3 text-[12.5px] text-foreground-700";
 // aria-disabled rather than disabled: a disabled control drops keyboard
@@ -84,35 +76,7 @@ const ROLE_TRIGGER_CLASS = `h-[30px] w-[108px] text-[12.5px] ${INERT_CLASS}`;
 type Sharing =
   | { status: "error"; message: string; shape: ShareDialogShape }
   | { status: "loading"; shape: ShareDialogShape }
-  | {
-      status: "ready";
-      sharing: DocumentSharing;
-      // `undefined`: web publishing is off (the backend answered 404), so
-      // the section is not drawn; `null`: not published.
-      publication: DocumentPublicationDto | null | undefined;
-      // The read failed for another reason than 404 (a 500, no network): the
-      // section says so instead of a switch that could lie.
-      isPublicationUnreadable: boolean;
-    };
-
-// A line for a live region. The id changes with every message and the
-// region renders the text in an element keyed by it, so the same text
-// twice ("Copied", then "Copied" again) is a new node and is read out again.
-type Message = {
-  id: number;
-  text: string;
-};
-
-// One change to the link or the members: the request, and what the dialog
-// shows once the backend has made it.
-type Operation<T> = {
-  request: () => Promise<ActionResult<T>>;
-  onSuccess: (data: T) => void;
-  // Read out once the change is made: "Removed ada@example.com".
-  notice?: string;
-};
-
-type Run = <T>(operation: Operation<T>) => void;
+  | { status: "ready"; sharing: DocumentSharing };
 
 type UpdateSharing = (
   update: (sharing: DocumentSharing) => DocumentSharing,
@@ -122,11 +86,7 @@ type UpdateSharing = (
 // on screen, or the one the skeleton already draws.
 const getShape = (sharing: Sharing): ShareDialogShape => {
   return sharing.status === "ready"
-    ? getShareDialogShape(
-        sharing.sharing,
-        sharing.publication,
-        sharing.isPublicationUnreadable,
-      )
+    ? getShareDialogShape(sharing.sharing)
     : sharing.shape;
 };
 
@@ -189,14 +149,10 @@ const RoleSelect: FC<RoleSelectProperties> = ({
 type PanelProperties = {
   documentId: string;
   sharing: DocumentSharing;
-  publication: DocumentPublicationDto | null | undefined;
-  isPublicationUnreadable: boolean;
-  onRetryPublication: () => void;
   updateSharing: UpdateSharing;
-  updatePublication: (next: DocumentPublicationDto | null) => void;
   // A change is in flight: nothing else that changes the sharing starts.
   isSaving: boolean;
-  run: Run;
+  run: RunOneChange;
   announce: (text: string) => void;
   // Set by every load: the switch takes focus once the loaded panel is up.
   focusOnMountRef: RefObject<boolean>;
@@ -212,11 +168,7 @@ type PanelProperties = {
 const SharingPanel: FC<PanelProperties> = ({
   documentId,
   sharing,
-  publication,
-  isPublicationUnreadable,
-  onRetryPublication,
   updateSharing,
-  updatePublication,
   isSaving,
   run,
   announce,
@@ -521,42 +473,6 @@ const SharingPanel: FC<PanelProperties> = ({
         )}
       </section>
 
-      {isPublicationUnreadable && (
-        <section
-          data-share-section="publication"
-          className="flex flex-col items-start gap-2 border-t pt-4"
-          aria-label="Publish to web"
-        >
-          <p role="alert" className="text-[13px] text-destructive">
-            Couldn&apos;t check whether this page is published.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled={isSaving}
-            className={SMALL_BUTTON_CLASS}
-            onClick={() => {
-              if (!isSaving) {
-                onRetryPublication();
-              }
-            }}
-          >
-            Try again
-          </Button>
-        </section>
-      )}
-
-      {publication !== undefined && (
-        <PublishToWebSection
-          documentId={documentId}
-          publication={publication}
-          isSaving={isSaving}
-          run={run}
-          announce={announce}
-          onChange={updatePublication}
-        />
-      )}
-
       <section
         data-share-section="members"
         className="flex flex-col gap-2 border-t pt-4"
@@ -678,37 +594,13 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
     status: "loading",
     shape: DEFAULT_SHARE_DIALOG_SHAPE,
   });
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState<Message | null>(null);
-  const [notice, setNotice] = useState<Message | null>(null);
-  const messageCount = useRef(0);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  // The change in flight, if any: a load waits for it.
-  const inFlight = useRef<null | Promise<void>>(null);
+  const { isSaving, error, notice, run, announce, clearError, inFlight } =
+    useOneChangeAtATime();
   // Each load counts up; an answer to an earlier load is dropped (the dialog
   // was closed and opened again while it was on its way).
   const loadCount = useRef(0);
   const focusOnMountRef = useRef(false);
   const content = useRef<HTMLDivElement>(null);
-
-  const toMessage = (text: string): Message => {
-    messageCount.current += 1;
-
-    return { id: messageCount.current, text };
-  };
-
-  const showNotice = (text: string, isLasting = false): void => {
-    clearTimeout(noticeTimer.current);
-    setNotice(text === "" ? null : toMessage(text));
-
-    if (!isLasting && text !== "") {
-      noticeTimer.current = setTimeout(() => {
-        setNotice(null);
-      }, NOTICE_MS);
-    }
-  };
 
   const updateSharing: UpdateSharing = (update) => {
     setSharing((current) =>
@@ -716,81 +608,6 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         ? { ...current, sharing: update(current.sharing) }
         : current,
     );
-  };
-
-  const updatePublication = (next: DocumentPublicationDto | null): void => {
-    setSharing((current) =>
-      current.status === "ready" ? { ...current, publication: next } : current,
-    );
-  };
-
-  // Reads only the publication again, through the one change at a time. A
-  // 404 is "publishing is off": the section goes away.
-  const retryPublication = (): void => {
-    run({
-      request: async () => {
-        const result = await documentPublicationGetAction(documentId);
-
-        if (result.status === "success") {
-          return { status: "success", data: result.data.publication };
-        }
-
-        return result.reason === "not-found"
-          ? { status: "success", data: undefined }
-          : { status: "error", message: result.message };
-      },
-      onSuccess: (next) => {
-        setSharing((current) =>
-          current.status === "ready"
-            ? { ...current, publication: next, isPublicationUnreadable: false }
-            : current,
-        );
-      },
-    });
-  };
-
-  const run: Run = ({ request, onSuccess, notice: doneNotice = "" }) => {
-    if (inFlight.current !== null) {
-      return;
-    }
-
-    setIsSaving(true);
-    showNotice(SAVING_NOTICE, true);
-
-    let task: null | Promise<void> = null;
-    const settle = async (): Promise<void> => {
-      // Yield first, so `inFlight` holds this change before it can settle:
-      // a request that throws at once would otherwise run `finally` before
-      // the assignment below and leave the dialog inert for good.
-      await Promise.resolve();
-
-      try {
-        const result = await request();
-
-        if (result.status === "error") {
-          setError(toMessage(result.message));
-          showNotice("");
-
-          return;
-        }
-
-        setError(null);
-        onSuccess(result.data);
-        showNotice(doneNotice);
-      } catch {
-        setError(toMessage(GENERIC_ERROR_MESSAGE));
-        showNotice("");
-      } finally {
-        if (inFlight.current === task) {
-          inFlight.current = null;
-        }
-
-        setIsSaving(false);
-      }
-    };
-
-    task = settle();
-    inFlight.current = task;
   };
 
   const load = (): void => {
@@ -809,29 +626,12 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
       }));
 
       try {
-        const [result, published] = await Promise.all([
-          documentSharingGetAction(documentId),
-          documentPublicationGetAction(documentId),
-        ]);
+        const result = await documentSharingGetAction(documentId);
 
         if (current === loadCount.current) {
-          // A 404 of the publication read is "publishing is off": no
-          // section. Any other failure draws a line with "Try again" in its
-          // place, since a switch that cannot say whether the page is
-          // published would lie.
           setSharing((previous) =>
             result.status === "success"
-              ? {
-                  status: "ready",
-                  sharing: result.data,
-                  publication:
-                    published.status === "success"
-                      ? published.data.publication
-                      : undefined,
-                  isPublicationUnreadable:
-                    published.status === "error" &&
-                    published.reason !== "not-found",
-                }
+              ? { status: "ready", sharing: result.data }
               : {
                   status: "error",
                   message: result.message,
@@ -871,7 +671,7 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         } else if (inFlight.current === null) {
           // The user has seen the refusal; one that comes back after the
           // dialog closed waits for the next opening.
-          setError(null);
+          clearError();
         }
       }}
     >
@@ -879,6 +679,9 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
         <Button
           type="button"
           variant="outline"
+          // The Publish to web popover hands focus here when its globe goes
+          // away (publishing was turned off while it was open).
+          data-share-trigger=""
           className={TOP_BAR_BUTTON_CLASS}
         >
           Share
@@ -910,19 +713,10 @@ const ShareDialogRoot: FC<ShareDialogRootProperties> = ({ documentId }) => {
           <SharingPanel
             documentId={documentId}
             sharing={sharing.sharing}
-            publication={sharing.publication}
-            isPublicationUnreadable={sharing.isPublicationUnreadable}
-            onRetryPublication={retryPublication}
             updateSharing={updateSharing}
-            updatePublication={updatePublication}
             isSaving={isSaving}
             run={run}
-            announce={(text) => {
-              // "Saving…" stays until the change in flight is back.
-              if (inFlight.current === null) {
-                showNotice(text);
-              }
-            }}
+            announce={announce}
             focusOnMountRef={focusOnMountRef}
           />
         ) : (

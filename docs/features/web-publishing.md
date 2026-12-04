@@ -163,7 +163,7 @@ app); `proxy.ts`'s matcher is unchanged. `/offline-shell` stays `○`. Tests:
 
 Web publishing, the owner's interface (ADR-0029, decisions 2, 3, 9, 15 and 16;
 ticket web-publishing/05; `frontend/src/packages/document-publications/`,
-`share-dialog/publish-to-web-section.tsx`,
+`_pages/document-editor/libs/components/publish-to-web/`,
 `_pages/settings/libs/components/published-pages-section/`; no migration).
 **The switch is on by default now**: `WEB_PUBLISHING_ENABLED` unset or empty is
 on, `"false"` is off (the config test holds the three values; the off case of the
@@ -174,11 +174,50 @@ Server actions (`documentPublicationGetAction`, `…PublishAction` (`PUT`),
 the shared schemas, a 401 to `/session-expired?next=` (the document's page, or
 `/settings`), 403, 404, 413/422 and 429 to reasons (`forbidden`, `not-found`,
 `invalid`, `rate-limited`), a call that never reached the backend `unreachable`.
-**A 404 of the owner's `GET` means "publishing is off"**: the Share dialog and
-`/settings` draw no section. The Share dialog's owner view (`ShareDialogRoot`)
-reads the publication beside the sharing on every opening; any failed read also
-leaves the section out (a switch that cannot say whether the page is published
-would lie). "Publish to web" sits under the link section: a switch whose
+**A 404 of the owner's `GET` means "publishing is off"**: the editor draws no
+Publish to web button and `/settings` no section. **Publish to web in the
+editor's top bar** (since the owner's request of 2026-12-04; before it was a
+section of the Share dialog): an icon-only outline button with a globe
+(`Icon` `globe`, lucide's paths), 30 px like Share and immediately left of it
+(`PublishToWebButton` in `EditorTopBar`). It is always drawn where Share is (the
+owner, a stored document, not in Trash), so its place is kept from the first
+render. **The state is read on the client**: the server render does not read
+the publication (the owner's render and `router.refresh` wait for no second
+request); `DocumentPublicationProvider` (inside `DocumentSaveProvider`) reads
+`GET /documents/:id/publication` once after mount (`readDocumentPublication`,
+the server action `documentPublicationGetAction`), for the owner of a stored
+document only and not while it is in Trash (`isDisabled`, whose 404 would read
+as "off"; Restore turns it false and the read happens then); a new document
+reads once its first edit has created it. `DocumentPublicationState` is
+`unknown` (not read yet: a neutral globe), `ready` (`publication`, `null` when
+not published), `failed` (the read failed: a neutral globe) or `off` (a 404: no
+globe). So the globe appears neutral and turns live when the answer says
+published; on a deployment with publishing off it goes away once the 404 comes
+back, which moves Share by one button there only. While the document is
+published the globe is drawn in the token `--published` (`#15803d` light,
+`#4ade80` dark; 5.02:1 on `background` and 4.60:1 on the hover `accent` light,
+10.39:1 and 8.10:1 dark, `theme-contrast.test.ts`) and carries a 6 px dot of the
+same colour, so colour is not the only cue. Its name is "Publish to web" or
+"Published to the web"; its shadcn `Tooltip` (a local `TooltipProvider`, 300 ms)
+shows the name and a description, and the tooltip's `aria-label` is only the
+description ("Make a public, read-only page", "Anyone with the link can read
+it"), so a screen reader hears the name once and then the description. A click
+opens a `Popover` under it (`align="end"`, named "Publish to web", 360 px) that
+reads the publication again on every opening — except while a change is in
+flight, whose answer is the state — since the document may have changed since
+the last read and "Update published version" depends on it. An answer that
+comes back after a change started is dropped. A failure of that read keeps a
+known publication; in the `failed` or `unknown` state the popover says
+"Checking whether this page is published…" while its read is out, and after a
+failure "Couldn't check whether this page is published." (`role="alert"`) with
+"Try again", which reads once more. A 404 while it is open keeps it open with
+"Web publishing is turned off." (focus that was on the vanished switch goes to
+the popover); the globe goes once it closes, and focus moves to Share only if
+it was in the popover or on the globe — a click into the text leaves it
+there. A 404 of the read after mount while the globe has keyboard focus also
+moves focus to Share before the globe goes. That read's answer is taken while
+the state is `unknown` or `failed` (a faster failed read of the popover does
+not throw it away), never once the publication is known. With the publication known the popover holds `PublishToWebSection`: a switch whose
 turning on asks in an `AlertDialog` ("Anyone with the link can read this page
 without signing in. It shows the document as it is now, with its pictures;
 comments, history and names are not shown." → "Publish"), the absolute link
@@ -187,11 +226,17 @@ with "Copy link", "Published version from <UTC time>" (`formatUtcDateTime`, the
 answer's `updatedAt`), and, while `isCurrent` is false, "The document has changed
 since it was published" with "Update published version" (the same `PUT`); turning
 off asks ("The link will stop working for good. Publishing again makes a new
-link." → "Unpublish"). It shares the dialog's one-change-at-a-time `run`: while
-a change is out the switch, "Update", "Copy link" and "Unpublish" are
-`aria-disabled`, the notice says "Saving…", the dialog shows only the server's
-answer and a refusal is the dialog's `role="alert"`. Editors and readers have no
-Share button, so no section. **Trash toasts** (`getTrashMessage`, in the
+link." → "Unpublish"); the `AlertDialog`s are rendered inside the popover's
+React tree, so Radix counts focus and clicks in them as inside and the popover
+stays open under them. One change at a time (`useOneChangeAtATime`, the hook the
+Share dialog uses too, its state in the popover's root outside the content Radix
+unmounts): while a change is out the switch, "Update", "Copy link" and
+"Unpublish" are `aria-disabled`, the popover's notice line (`aria-live`) says
+"Saving…", it shows only the server's answer and a refusal is its
+`role="alert"`. Every answer goes to the provider, so the globe follows publish,
+unpublish and update at once; the editor's Move to Trash sets it to "not
+published" when `unpublishedIds` names the document. Editors and readers have
+no Share button, so no globe. **Trash toasts** (`getTrashMessage`, in the
 editor's menu and in `DocumentActionsProvider`): from `unpublishedIds` one
 document says "Moved to Trash and unpublished", a set "N documents moved to
 Trash, M unpublished", none unpublished the older texts; Undo restores the
@@ -202,7 +247,8 @@ document, never the publication. **`/settings`** has "Published pages"
 empty "You haven't published anything"; one request at a time, the list after a
 change is the server's answer read again, a failed read is "Couldn't load your
 published pages." with "Try again". No view of the owner's email or name reaches
-a guest. Tests: `share-dialog.test.tsx`, `published-pages-section.test.tsx`,
+a guest. Tests: `publish-to-web-button.test.tsx`, the publication cases of
+`document-editor.test.tsx`, `published-pages-section.test.tsx`,
 `document-publications-actions.test.ts`, the Trash cases of
 `document-editor.test.tsx` and `documents.test.tsx`,
 `get-trash-message.helper.test.ts`, `config.test.ts`.
@@ -239,15 +285,19 @@ as `e2e:history` (`E2E_FRONTEND_PORT` / `E2E_BACKEND_PORT`), `next dev` with
 the run, users `e2e-web-publishing-<tag>-`, deleted with the directory at the end
 by `backend/src/scripts/e2e-web-publishing-database.ts`, which prints "Throwaway
 users deleted"; screenshots in `e2e/web-publishing/results/`) has an owner who
-writes a document with a picture and a file, opens Share, "Publish to web", reads
-the `AlertDialog` and publishes; a guest in a clean context reads `/p/<token>`
+writes a document with a picture and a file, finds the globe "Publish to web"
+immediately left of Share and as high (the Share dialog has no "Publish to web"
+switch any more), opens its popover, turns the switch on, reads the
+`AlertDialog` and publishes, and the globe becomes "Published to the web"
+(`data-published="true"`); a guest in a clean context reads `/p/<token>`
 (title, text, the picture loaded, the file card with no link, `X-Robots-Tag`,
 `no-referrer`, `X-Frame-Options: DENY`, HTML without the document id, owner id,
 email or name, no service-worker registration); a second signed-in user sees the
-same page; the owner edits and the dialog offers "Update published version", after
+same page; the owner edits and the popover, read again on opening, offers
+"Update published version", after
 which the guest reloads into the change; while that update's server action is
 held by the test (`page.route` on the document's own URL, the `Next-Action`
-header) the dialog's notice reads "Saving…" and the "Publish to web" switch and
+header) the popover's notice reads "Saving…" and the "Publish to web" switch and
 "Copy public link" are `aria-disabled`, then the server's answer shows; the
 guest's reload of a page with a picture gets a 304 from the bridge
 (`/api/published/<token>/attachments/<id>`, a `response` listener); a burst of

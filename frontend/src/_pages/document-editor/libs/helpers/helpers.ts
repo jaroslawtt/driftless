@@ -36,6 +36,11 @@ export { isDocumentBlank } from "./is-document-blank.helper";
 export { isHighlightColor } from "./is-highlight-color.helper";
 export { isInDocumentTitle } from "./is-in-document-title.helper";
 export { isTableAllowed } from "./is-table-allowed.helper";
+export {
+  getShareBesideGlobe,
+  handGlobeFocusToShare,
+} from "./hand-globe-focus-to-share.helper";
+export { readDocumentPublication } from "./read-document-publication.helper";
 export { reloadPage } from "./reload-page.helper";
 export { runInsertItem } from "./run-insert-item.helper";
 export { setCallout } from "./set-callout.helper";

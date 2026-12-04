@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { DOCUMENT_EXPORT_OPTIONS } from "../../constants/constants";
 import { startDocumentExport } from "../../helpers/helpers";
 import { useDocumentSave } from "../document-save-provider/document-save-provider";
+import { useDocumentPublication } from "../publish-to-web/document-publication-provider";
 import { Icon, MoveDocumentsDialog } from "~/libs/components/components";
 import {
   Button,
@@ -130,6 +131,7 @@ const DisabledTrigger: FC = () => {
 // and the menu does not open.
 const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
   const router = useRouter();
+  const { setState: setPublication } = useDocumentPublication();
   const { access, document, isArchived, setArchived, waitForSavedChanges } =
     useDocumentSave();
   const [isOpen, setIsOpen] = useState(false);
@@ -238,6 +240,16 @@ const DocumentOptionsMenu: FC<Properties> = ({ place }) => {
       toast.error(result.message, { id: toastId });
 
       return;
+    }
+
+    // Trash takes the publication with it (ADR-0029, decision 9): the
+    // top bar's globe stops saying "Published" while the page leaves.
+    if (result.unpublishedIds?.includes(id) === true) {
+      setPublication((current) =>
+        current.status === "ready"
+          ? { status: "ready", publication: null }
+          : current,
+      );
     }
 
     toast(getTrashMessage(1, result.unpublishedIds?.length ?? 0), {

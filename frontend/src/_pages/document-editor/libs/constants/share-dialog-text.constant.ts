@@ -5,10 +5,6 @@
 const SHARE_DIALOG_TEXT = {
   linkOff: "Off. Only you and the people below can open it.",
   linkOn: "Can join after signing in.",
-  publicationOff:
-    "Off. Anyone with the link can read a published copy, without signing in.",
-  publicationOn: "Anyone with the link can read the published copy.",
-  publicationOutdated: "The document has changed since it was published",
   // After "Via <space>" under a member's row.
   spaceOnly: ". Access comes from the space; remove them there.",
   spaceAndDirect:
