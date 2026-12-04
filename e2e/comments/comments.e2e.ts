@@ -399,15 +399,40 @@ test("two clients: a thread appears live, follows the text, detaches, resolves, 
 
   expect(restored.status).toBe(204);
 
-  const narrow = await openContext(browser, owner, { width: 400, height: 760 });
+  // Ticket version-history-view/01: below 1024 px the sheet is the 420 px the
+  // panel asks for, not the Sheet's own default of min(75vw, 384px); in a
+  // window narrower than that it is no wider than the window.
+  const medium = await openContext(browser, owner, { width: 900, height: 800 });
+
+  await medium.page.goto(documentUrl);
+  await expect(editorOf(medium.page)).toContainText("alpha");
+  await medium.page.getByRole("button", { name: /^Comments/ }).click();
+
+  const mediumSheet = medium.page.getByRole("dialog", { name: "Comments" });
+
+  await expect(mediumSheet).toBeVisible();
+  // The sheet slides in; its box is final once the animation is over.
+  await expect
+    .poll(async () => (await mediumSheet.boundingBox())?.width)
+    .toBe(420);
+  await shot(medium.page, "07-sheet-at-900");
+  await medium.context.close();
+
+  const narrow = await openContext(browser, owner, { width: 400, height: 800 });
 
   await narrow.page.goto(documentUrl);
   await expect(editorOf(narrow.page)).toContainText("alpha");
   await narrow.page.getByRole("button", { name: /^Comments/ }).click();
-  await expect(
-    narrow.page.getByRole("dialog", { name: "Comments" }),
-  ).toBeVisible();
-  await shot(narrow.page, "07-narrow-panel");
+
+  const narrowSheet = narrow.page.getByRole("dialog", { name: "Comments" });
+
+  await expect(narrowSheet).toBeVisible();
+
+  const narrowWidth = (await narrowSheet.boundingBox())?.width ?? Infinity;
+
+  console.log(`comments sheet width at 400x800: ${String(narrowWidth)} px`);
+  expect(narrowWidth).toBeLessThanOrEqual(400);
+  await shot(narrow.page, "08-narrow-panel");
 
   await narrow.context.close();
   await ownerSide.context.close();
