@@ -350,6 +350,14 @@ describe("DocumentsSortMenu (document-filters/03, split button)", () => {
       expect(
         screen.getByText(`${direction} — click to reverse`),
       ).toBeInTheDocument();
+
+      fireEvent.click(order);
+
+      expect(router.replace).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(screen.queryByRole("tooltip")).toBeNull();
+      });
+      expect(order).not.toHaveAttribute("aria-describedby");
     },
   );
 

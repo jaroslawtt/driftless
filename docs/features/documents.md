@@ -193,7 +193,7 @@ icon-only 34×34 button, shows the direction — lucide's
 ascending (`Icon` `sortDescending` / `sortAscending`) — is named
 "Order: <direction>" with the labels of `DOCUMENTS_SORT_KEYS[key].directions`
 ("Newest first" / "Oldest first", for Title "A–Z" / "Z–A"), shows on
-hover and focus, after 300 ms, the shadcn `Tooltip`
+hover after 300 ms, and at once on keyboard focus, the shadcn `Tooltip`
 (`~/libs/components/ui/tooltip`, the project's first; its
 `TooltipProvider` sits in the component, so nothing above it is needed)
 "<direction> — click to reverse", whose `aria-label` makes the button's
