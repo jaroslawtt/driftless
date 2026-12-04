@@ -67,8 +67,9 @@ the card view (a grid of tiles in groups, below), the user's first 24
 documents by default, a table with row selection at `/?view=table`, paged
 by
 `&page=N` (links; a page past the last one redirects to the last; the bar
-with "Showing …" and the page buttons stays at the bottom of the screen,
-pushed down under a short page and stuck there over a long one), an empty
+with "Showing …", "Rows per page" and the page buttons stays at the bottom
+of the screen, pushed down under a short page and stuck there over a long
+one; Rows per page, below), an empty
 state with "New document" when there are none ("Documents you create or
 that others share with you show up here, the most recently edited
 first."); at
@@ -171,9 +172,40 @@ the tab's empty state shows; with `total` 0 above it, `DocumentsNoResults`:
 without `q`, `edited`, `title`; `sort` and `view` stay;
 `removeDocumentsFilters`), no "New document". The card view asks for and
 shows the first 24 documents (`DOCUMENTS_CARD_LIMIT`, `pageSize=24`; the
-table asks for its page of 8, `DOCUMENTS_PAGE_SIZE`, which a test keeps
-within `BULK_IDS_MAX`), and with `total` over 24 a "Show all N in table"
-link under the last section to the table with the same state. Sorting (ADR-0012,
+table asks for its page of 10, 25 or 50, Rows per page below), and with
+`total` over 24 a "Show all N in table"
+link under the last section to the table with the same state. Rows per
+page (owner request, 2026-12-04): the table's footer has a "Rows per
+page" label and a shadcn `Select` (`DocumentsPageSizeSelect`, named by
+the label through `aria-labelledby`) before "Page N of M" and the page
+buttons, as in shadcn's data table; the options are 10, 25 and 50
+(`DOCUMENTS_PAGE_SIZES`), 10 by default (`DOCUMENTS_DEFAULT_PAGE_SIZE`;
+until this change the table had a fixed page of 8, the backend's
+`PAGE_SIZE_DEFAULT`, which stays 8 for callers that send no `pageSize`;
+the frontend always sends it). The choice is a cookie,
+`documents-page-size`, one for every tab and not in the URL, written in
+the browser as `documents-hidden-columns` is (`setDocumentsPageSizeCookie`
+through `setDocumentsCookie`: `Path=/`, `Max-Age` one year,
+`SameSite=Lax`, `Secure` outside development, not httpOnly). The page
+reads it on the server (`getDocumentsPageSize`: exactly `10`, `25` or
+`50`, anything else or no cookie is 10), so the first render asks for and
+draws that size, and the page count, "Showing …", the redirect of a page
+past the last one and the selection all follow it. A change keeps the
+first row on screen in view: the new page is floor((page − 1) × old size
+/ new size) + 1 (`getPageForPageSize`), so page 4 at 10 (rows 31–40)
+becomes page 2 at 25 (rows 26–50). The URL is always replaced with that
+page (`router.replace`, `scroll: false`, filters, search and order kept,
+page 1 left out), counted from the list on screen, which renders the page
+on the server again with the new cookie, as a page link does; when the
+new page is the page on screen the URL is replaced with itself, which
+reads the page again too (a dynamic page is not cached on the client).
+Never `router.refresh()`: a second choice made before the first list
+arrives is another navigation and replaces the pending one, so page 4 at
+10 → 25 → 10 ends on page 4 with rows 31–40, while a refresh queued
+behind a navigation that is then replaced is lost in Next's action queue
+and the list is never drawn again. The select shows the choice at once
+(`useOptimistic`) until the new list is drawn. The largest option
+must stay within `BULK_IDS_MAX` (a test holds it). Sorting (ADR-0012,
 decisions 3 and 8; ticket document-filters/03, its «Решения»): the
 header's sort control (`DocumentsSortMenu`, in both views, between
 Filter and Columns / the view switch) is a split button, two outline
@@ -497,8 +529,9 @@ still refuses another's id with 403. The bar keeps the inert "Share" on All docu
 works (Spaces, below). `DocumentActionsProvider` (around the header and
 the list in `documents.tsx`, with the URL on screen as `next`) runs them
 through ticket 03's server actions: one request for all the documents (a
-selection covers one table page, `DOCUMENTS_PAGE_SIZE` = 8 ≤
-`BULK_IDS_MAX` = 50, which a test holds), then `router.refresh()` in a
+selection covers one table page, at most 50 rows, the largest of
+`DOCUMENTS_PAGE_SIZES`, ≤ `BULK_IDS_MAX` = 50, which a test holds), then
+`router.refresh()` in a
 transition. One request at a time on the screen, Undo included: while it
 or its refresh is out every "…" button and bar action is `aria-disabled`
 and ignored (refs for both, so a second click or an Undo in the same

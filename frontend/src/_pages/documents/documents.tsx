@@ -18,11 +18,12 @@ import {
 import {
   DOCUMENTS_CARD_LIMIT,
   DOCUMENTS_HIDDEN_COLUMNS_COOKIE,
-  DOCUMENTS_PAGE_SIZE,
+  DOCUMENTS_PAGE_SIZE_COOKIE,
   DOCUMENTS_TAB_TITLES,
 } from "./libs/constants/constants";
 import {
   getDocumentListItems,
+  getDocumentsPageSize,
   getDocumentsPath,
   getDocumentsPlace,
   getDocumentsQuery,
@@ -37,6 +38,7 @@ import {
 } from "./libs/helpers/helpers";
 import {
   type DocumentListItem,
+  type DocumentsPageSize,
   type DocumentsQuery,
   type DocumentsTab,
   type DocumentsView,
@@ -66,14 +68,15 @@ type DocumentList = {
 const getDocumentList = async (
   tab: DocumentsTab,
   view: DocumentsView,
-  page: number,
+  { page, pageSize }: { page: number; pageSize: DocumentsPageSize },
   query: DocumentsQuery,
 ): Promise<DocumentList> => {
   const { items, total, unfilteredTotal } = await getDocuments(
     {
       page,
-      // The cards show the first 24 documents, the table a page of 8.
-      pageSize: view === "table" ? DOCUMENTS_PAGE_SIZE : DOCUMENTS_CARD_LIMIT,
+      // The cards show the first 24 documents, the table a page of the
+      // chosen size.
+      pageSize: view === "table" ? pageSize : DOCUMENTS_CARD_LIMIT,
       ...query,
     },
     tab,
@@ -98,7 +101,10 @@ const getDocumentList = async (
 // user's archive and `?tab=trashed` their Trash (ADR-0011). Any other
 // `tab`, the old "Shared with me" `?tab=shared` included, is "All
 // documents" (ADR-0013, decision 3). `?view=table` shows the documents as a
-// table, a page of 8 at a time (`&page=2`); anything else shows the cards:
+// table, a page at a time (`&page=2`), of 10, 25 or 50 rows as the
+// `documents-page-size` cookie says ("Rows per page", 10 without it; read
+// here, so the first render asks for and draws that size, and kept out of
+// the URL); anything else shows the cards:
 // the first 24 documents, in groups by the date of the last edit when the
 // order is that (ADR-0015). A table page past the last one redirects to the
 // last page of the same tab, so the URL always names the rows on screen.
@@ -142,12 +148,15 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
     );
   }
 
-  const list = await getDocumentList(tab, view, page, query);
+  const pageSize = getDocumentsPageSize(
+    cookieStore.get(DOCUMENTS_PAGE_SIZE_COOKIE)?.value,
+  );
+  const list = await getDocumentList(tab, view, { page, pageSize }, query);
   const hiddenColumns = getHiddenDocumentColumns(
     cookieStore.get(DOCUMENTS_HIDDEN_COLUMNS_COOKIE)?.value,
   );
   // The table's pages; the card view has one, the first 24.
-  const pageCount = Math.max(1, Math.ceil(list.total / DOCUMENTS_PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(list.total / pageSize));
 
   if (view === "table" && list.items.length === 0 && page > pageCount) {
     redirect(getDocumentsPath({ tab, view, query, page: pageCount }));
@@ -197,7 +206,7 @@ const DocumentsPage: FC<Properties> = async ({ searchParams }) => {
             query={query}
             page={page}
             pageCount={pageCount}
-            pageSize={DOCUMENTS_PAGE_SIZE}
+            pageSize={pageSize}
             itemCount={list.items.length}
             total={list.total}
           />

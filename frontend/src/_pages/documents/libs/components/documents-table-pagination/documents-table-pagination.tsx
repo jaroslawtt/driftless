@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { type FC } from "react";
 import { getDocumentsPath } from "../../helpers/helpers";
-import { type DocumentsQuery, type DocumentsTab } from "../../types/types";
+import {
+  type DocumentsPageSize,
+  type DocumentsQuery,
+  type DocumentsTab,
+} from "../../types/types";
+import { DocumentsPageSizeSelect } from "../documents-page-size-select/documents-page-size-select";
 import { Icon } from "~/libs/components/components";
 import { Button } from "~/libs/components/ui/ui";
 
@@ -11,7 +16,8 @@ type Properties = {
   query: DocumentsQuery;
   page: number;
   pageCount: number;
-  pageSize: number;
+  // The page's size, from the `documents-page-size` cookie.
+  pageSize: DocumentsPageSize;
   // Rows on this page, and documents in all.
   itemCount: number;
   total: number;
@@ -27,7 +33,9 @@ const PAGE_BUTTON_CLASS =
 // on Archive, with the list's filters, order and search between `view` and
 // `page`), so a page survives a reload and can be shared. A
 // step that would go nowhere (First and Previous on the first page, Next
-// and Last on the last) is a disabled button instead.
+// and Last on the last) is a disabled button instead. "Rows per page"
+// stands before them, as in shadcn's data table; the size is not in the
+// URL but in a cookie (DocumentsPageSizeSelect).
 const DocumentsTablePagination: FC<Properties> = ({
   tab,
   query,
@@ -59,6 +67,12 @@ const DocumentsTablePagination: FC<Properties> = ({
         Showing {first}&ndash;{last} of {total} documents
       </p>
       <div className="flex items-center gap-3">
+        <DocumentsPageSizeSelect
+          tab={tab}
+          query={query}
+          page={page}
+          pageSize={pageSize}
+        />
         <p className="text-[12.5px] text-foreground-700">
           Page <strong className="font-medium">{page}</strong> of {pageCount}
         </p>
