@@ -346,8 +346,8 @@ test("owner and a later viewer compare versions in the Changes view", async ({
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(changesOf(page)).toHaveCount(0);
 
-  // The earliest version has nothing before it.
-  await page.getByRole("button", { name: "Back to history" }).click();
+  // The earliest version has nothing before it. The list stays beside the
+  // preview (ticket version-history-view/02): the next version is one click.
   await openVersion(page, /^Starting version/);
   await page
     .getByRole("button", { name: "Show changes in this version" })

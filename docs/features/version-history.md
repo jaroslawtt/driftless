@@ -151,8 +151,35 @@ Share) for a stored document: not on a draft, and not once the connection ended
 for good (`signed-out`, `session-changed`, `access-revoked`, `deleted`,
 `trashed`, `generation-changed`), which unmounts the panel and drops what it loaded
 (except while this page's own restore is being confirmed: its 4411 may come
-before the answer, and the panel stays until the answer reloads the page). It opens a
-shadcn `Sheet` with the newest-first timeline (`useDocumentVersionHistory`;
+before the answer, and the panel stays until the answer reloads the page). Since
+ticket version-history-view/02 it opens a full-window history mode instead of
+a side `Sheet`: a Radix `Dialog` built from the project's `Dialog`,
+`DialogPortal`, `DialogTitle` and the primitive's `Dialog.Content` (not the
+centred `DialogContent`), `fixed inset-0`, no dimming, `bg-background`, over
+the app's sidebar, named "Version history", with a "Close" (×) button. The
+editor, `DocumentSaveProvider` and the room stay mounted under it (no new
+websocket, Undo intact; `pnpm e2e:history` checks both and the sizes). A 52 px
+top bar holds "Version history · <title>" and the selected version's tools
+("Compare with", "Show changes in this version", "Changes" / "Side by side",
+"Restore this version", "Delete this version"; none while nothing is
+chosen); a 320 px list on the left is always there ("Name this version" on
+top, the chosen version `aria-current` on `row-selected`, "Load older
+versions" at the bottom), and a click on a version changes the preview in
+the middle, which scrolls on its own ("Back to history" is gone). With nothing
+chosen the middle says "Choose a version to see it" and has the focus on
+open; closing returns it to the "Version history" button. `Escape` closes the
+topmost layer first (a `Select`, the restore, delete and name dialogs), and
+nothing closes the mode while a restore is being confirmed. While the mode
+is open the first page of the list is read again when the window gets focus
+back (`focus` / `visibilitychange`, `refresh` of the hook): new versions are
+merged on top, versions gone from that page's range are dropped, the
+selection and older pages stay; a page with no next page, or one whose oldest
+version is newer than the newest listed, replaces the list and its cursor (no
+gap). A selected version that is gone closes the preview with "The version
+you were looking at is no longer in the history.", a compared one falls back
+to "No comparison". An answer after the mode closed (the hook's epoch), one
+asked before this tab's own create or delete, and a call that throws change
+nothing. The timeline (`useDocumentVersionHistory`;
 pages of the server's default size by `nextCursor`, "Load older versions"):
 name (a checkpoint's own, else "Starting version" / "Automatic version" /
 "Before restore"), date, author and a "Kept" mark on protected versions;

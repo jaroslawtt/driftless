@@ -39,8 +39,9 @@ type Properties = {
 // document open now (CollaboratorPresence, from the room's presence),
 // Publish to web with its popover (PublishToWebButton: the owner's, while
 // publishing is available), Share
-// with its dialog (the owner's, once the document exists), the version
-// history panel (DocumentVersionHistory, a stored document's), the Comment
+// with its dialog (the owner's, once the document exists), the full-window
+// version history (DocumentVersionHistory, a stored document's, titled with
+// the same name), the Comment
 // button (DocumentCommentsButton, whose panel sits beside the text) and More options
 // (DocumentOptionsMenu: Export for every reader; the owner's Move to…, Archive
 // or Unarchive and Move to Trash besides).
@@ -140,7 +141,7 @@ const EditorTopBar: FC<Properties> = ({
           <CollaboratorPresence />
           <PublishToWebButton />
           <ShareDialog />
-          <DocumentVersionHistory />
+          <DocumentVersionHistory title={title} />
           <DocumentCommentsButton />
           <DocumentOptionsMenu place={place} />
         </div>

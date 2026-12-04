@@ -247,7 +247,7 @@ const flush = async (): Promise<void> => {
 describe("DocumentVersionHistory", () => {
   it("has no entry on a draft", () => {
     mockSave("owner", { document: null });
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     expect(
       screen.queryByRole("button", { name: "Version history" }),
@@ -262,7 +262,7 @@ describe("DocumentVersionHistory", () => {
     "generation-changed",
   ])("has no entry once the connection ended with %s", (status) => {
     mockSave("owner", { status });
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     expect(
       screen.queryByRole("button", { name: "Version history" }),
@@ -272,12 +272,12 @@ describe("DocumentVersionHistory", () => {
   it("drops the loaded history when the connection ends for good", async () => {
     mockSave("owner");
 
-    const { rerender } = render(<DocumentVersionHistory />);
+    const { rerender } = render(<DocumentVersionHistory title="Q3 plan" />);
     const panel = await openPanel();
 
     await within(panel).findByText("Before review");
     mockSave("owner", { status: "signed-out" });
-    rerender(<DocumentVersionHistory />);
+    rerender(<DocumentVersionHistory title="Q3 plan" />);
 
     expect(screen.queryByText("Before review")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -285,7 +285,7 @@ describe("DocumentVersionHistory", () => {
 
   it("lists the timeline with kinds, dates and attribution", async () => {
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
     const list = await within(panel).findByRole("list", {
@@ -312,7 +312,7 @@ describe("DocumentVersionHistory", () => {
       ]),
     );
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -330,7 +330,7 @@ describe("DocumentVersionHistory", () => {
       ]),
     );
     mockSave("editor");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -343,7 +343,7 @@ describe("DocumentVersionHistory", () => {
 
     vi.mocked(documentVersionsListAction).mockReturnValue(pending.promise);
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -362,7 +362,7 @@ describe("DocumentVersionHistory", () => {
       message: "Something went wrong. Please try again.",
     });
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -377,7 +377,7 @@ describe("DocumentVersionHistory", () => {
       .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
       .mockResolvedValueOnce(listOf([NAMED, BASELINE]));
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -406,7 +406,7 @@ describe("DocumentVersionHistory", () => {
         message: "Next page failed",
       });
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -425,7 +425,7 @@ describe("DocumentVersionHistory", () => {
       .mockReturnValueOnce(slow.promise)
       .mockResolvedValueOnce(listOf([NAMED]));
     mockSave("owner");
-    render(<DocumentVersionHistory />);
+    render(<DocumentVersionHistory title="Q3 plan" />);
 
     const panel = await openPanel();
 
@@ -444,10 +444,498 @@ describe("DocumentVersionHistory", () => {
     expect(screen.getByText("Before review")).toBeTruthy();
   });
 
+  describe("full-window mode (ticket version-history-view/02)", () => {
+    const AUTO_CONTENT = {
+      type: "doc" as const,
+      content: [
+        {
+          type: "paragraph" as const,
+          content: [{ type: "text" as const, text: "Automatic text" }],
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      vi.mocked(documentVersionGetAction).mockImplementation(
+        (_id, versionId) => {
+          if (versionId === AUTO.id) {
+            return Promise.resolve({
+              status: "success" as const,
+              data: {
+                version: AUTO,
+                compatible: true as const,
+                content: AUTO_CONTENT,
+              },
+            });
+          }
+
+          const all = [AUTO, NAMED, BASELINE];
+
+          return Promise.resolve(
+            detail(all.find((v) => v.id === versionId) ?? AUTO),
+          );
+        },
+      );
+    });
+
+    const versionButton = (panel: HTMLElement, name: RegExp): HTMLElement => {
+      return within(
+        within(panel).getByRole("list", { name: "Versions, newest first" }),
+      ).getByRole("button", { name });
+    };
+
+    it("fills the window with no dimming, the list and the chosen version side by side", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      expect(panel).toHaveClass("fixed", "inset-0", "bg-background");
+      expect(document.querySelector("[data-slot=dialog-overlay]")).toBeNull();
+      expect(panel.textContent).toMatch(/Version history\s*· Q3 plan/);
+      await within(panel).findByText("Before review");
+      expect(
+        within(panel).getByRole("heading", {
+          name: "Choose a version to see it",
+        }),
+      ).toBeTruthy();
+      // Nothing chosen: no tool of a version in the top bar.
+      expect(
+        within(panel).queryByRole("combobox", { name: "Compare with" }),
+      ).toBeNull();
+      expect(
+        within(panel).queryByRole("button", { name: "Delete this version" }),
+      ).toBeNull();
+
+      fireEvent.click(versionButton(panel, /^Before review/));
+      await within(panel).findByText("Old title");
+      expect(versionButton(panel, /^Before review/)).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      expect(
+        within(panel).getByRole("list", { name: "Versions, newest first" }),
+      ).toBeTruthy();
+      expect(
+        within(panel).queryByRole("button", { name: "Back to history" }),
+      ).toBeNull();
+      expect(
+        within(panel).getByRole("combobox", { name: "Compare with" }),
+      ).toBeTruthy();
+
+      fireEvent.click(versionButton(panel, /^Automatic version/));
+      await within(panel).findByText("Automatic text");
+      expect(within(panel).queryByText("Old title")).toBeNull();
+      expect(versionButton(panel, /^Automatic version/)).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      expect(versionButton(panel, /^Before review/)).not.toHaveAttribute(
+        "aria-current",
+      );
+    });
+
+    it("focuses the middle's heading on open and the history button on close", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          within(panel).getByRole("heading", {
+            name: "Choose a version to see it",
+          }),
+        );
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: "Version history" }),
+        );
+      });
+    });
+
+    it("closes only the open Compare with list on Escape", async () => {
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(versionButton(panel, /^Before review/));
+      fireEvent.keyDown(
+        await within(panel).findByRole("combobox", { name: "Compare with" }),
+        { key: "Enter" },
+      );
+
+      const listbox = await screen.findByRole("listbox");
+
+      fireEvent.keyDown(listbox, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByRole("listbox")).toBeNull();
+      });
+      expect(
+        screen.getByRole("dialog", { name: "Version history" }),
+      ).toBeTruthy();
+    });
+
+    it("never writes to the page's Y.Doc, opened, compared with it and closed", async () => {
+      const page = new Doc();
+
+      documentContentToYXmlFragment(
+        { type: "doc", content: [{ type: "paragraph" }] },
+        page.getXmlFragment(COLLABORATION_FRAGMENT_NAME),
+      );
+
+      const before = page.getXmlFragment(COLLABORATION_FRAGMENT_NAME).toJSON();
+      const onUpdate = vi.fn();
+
+      page.on("update", onUpdate);
+      mockSave("owner");
+      vi.mocked(useDocumentSave).mockReturnValue({
+        ...vi.mocked(useDocumentSave)(),
+        yDocument: page,
+      });
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(versionButton(panel, /^Before review/));
+      fireEvent.keyDown(
+        await within(panel).findByRole("combobox", { name: "Compare with" }),
+        { key: "Enter" },
+      );
+      fireEvent.keyDown(
+        await screen.findByRole("option", { name: "Current document" }),
+        { key: "Enter" },
+      );
+      await within(panel).findByRole("region", {
+        name: "Changes between versions",
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      expect(onUpdate).not.toHaveBeenCalled();
+      expect(page.getXmlFragment(COLLABORATION_FRAGMENT_NAME).toJSON()).toBe(
+        before,
+      );
+    });
+
+    it("reads the first page again when the window gets focus back, keeping the choice and the older pages", async () => {
+      const NEWEST = makeVersion(4);
+
+      vi.mocked(documentVersionsListAction)
+        .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+        .mockResolvedValueOnce(listOf([BASELINE]))
+        .mockResolvedValueOnce(listOf([NEWEST, AUTO], "3"));
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Load older versions" }),
+      );
+      await within(panel).findByText("Starting version");
+      fireEvent.click(versionButton(panel, /^Before review/));
+      await within(panel).findByText("Old title");
+
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await waitFor(() => {
+        expect(
+          within(
+            within(panel).getByRole("list", {
+              name: "Versions, newest first",
+            }),
+          ).getAllByRole("listitem"),
+        ).toHaveLength(4);
+      });
+
+      expect(documentVersionsListAction).toHaveBeenLastCalledWith(DOCUMENT_ID);
+      expect(versionButton(panel, /^Before review/)).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      expect(within(panel).getByText("Old title")).toBeTruthy();
+      expect(within(panel).getByText("Starting version")).toBeTruthy();
+    });
+
+    describe("a first page read again", () => {
+      const NEWEST = makeVersion(4);
+
+      const rowTitles = (panel: HTMLElement): string[] => {
+        return within(
+          within(panel).getByRole("list", { name: "Versions, newest first" }),
+        )
+          .getAllByRole("listitem")
+          .map((row) => {
+            return row.querySelector("button span span")?.textContent ?? "";
+          });
+      };
+
+      const focusWindow = async (): Promise<void> => {
+        act(() => {
+          window.dispatchEvent(new Event("focus"));
+        });
+        await flush();
+      };
+
+      // Page one (AUTO, NAMED) and, with Load older versions, BASELINE.
+      const openTwoPages = async (): Promise<HTMLElement> => {
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Load older versions" }),
+        );
+        await within(panel).findByText("Starting version");
+
+        return panel;
+      };
+
+      it("drops a version that is gone from the page's range and keeps the older pages", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([BASELINE]))
+          .mockResolvedValueOnce(listOf([NEWEST, NAMED], "2"));
+
+        const panel = await openTwoPages();
+
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toEqual([
+            "Automatic version",
+            "Before review",
+            "Starting version",
+          ]);
+        });
+        // AUTO (sequence 3) is gone; NEWEST (4) took its place on top.
+        expect(
+          within(panel).getAllByRole("button", { name: /^Automatic version/ }),
+        ).toHaveLength(1);
+      });
+
+      it("takes the page as the whole list when it has no next page", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([BASELINE]))
+          .mockResolvedValueOnce(listOf([NEWEST, NAMED]));
+
+        const panel = await openTwoPages();
+
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toEqual([
+            "Automatic version",
+            "Before review",
+          ]);
+        });
+        expect(within(panel).queryByText("Starting version")).toBeNull();
+        expect(
+          within(panel).queryByRole("button", { name: "Load older versions" }),
+        ).toBeNull();
+      });
+
+      it("replaces the list and its cursor when the page does not reach the listed versions", async () => {
+        const SIX = makeVersion(6);
+        const FIVE = makeVersion(5);
+
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED], "2"))
+          .mockResolvedValueOnce(listOf([SIX, FIVE], "5"))
+          .mockResolvedValueOnce(listOf([NEWEST, AUTO], "3"));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        await focusWindow();
+        await waitFor(() => {
+          expect(rowTitles(panel)).toHaveLength(2);
+        });
+        expect(within(panel).queryByText("Before review")).toBeNull();
+        fireEvent.click(
+          within(panel).getByRole("button", { name: "Load older versions" }),
+        );
+        await waitFor(() => {
+          expect(documentVersionsListAction).toHaveBeenLastCalledWith(
+            DOCUMENT_ID,
+            "5",
+          );
+        });
+        await waitFor(() => {
+          expect(rowTitles(panel)).toHaveLength(4);
+        });
+      });
+
+      it("closes the preview of a version that is gone and says so", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockResolvedValueOnce(listOf([AUTO, BASELINE]));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(versionButton(panel, /^Before review/));
+        await within(panel).findByText("Old title");
+        await focusWindow();
+
+        expect(
+          await within(panel).findByText(
+            "The version you were looking at is no longer in the history.",
+          ),
+        ).toBeTruthy();
+        expect(
+          within(panel).getByRole("heading", {
+            name: "Choose a version to see it",
+          }),
+        ).toBeTruthy();
+        expect(within(panel).queryByText("Old title")).toBeNull();
+      });
+
+      it("lets a compared version that is gone go back to No comparison", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockResolvedValueOnce(listOf([AUTO, NAMED]));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(versionButton(panel, /^Before review/));
+        fireEvent.keyDown(
+          await within(panel).findByRole("combobox", { name: "Compare with" }),
+          { key: "Enter" },
+        );
+        fireEvent.keyDown(
+          await screen.findByRole("option", { name: /Starting version/ }),
+          { key: "Enter" },
+        );
+        await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+        await focusWindow();
+
+        await waitFor(() => {
+          expect(
+            within(panel).getByRole("combobox", { name: "Compare with" })
+              .textContent,
+          ).toBe("No comparison");
+        });
+        expect(
+          within(panel).queryByRole("region", {
+            name: "Changes between versions",
+          }),
+        ).toBeNull();
+      });
+
+      it("is dropped when it was asked before this tab deleted a version", async () => {
+        const late = createDeferred<ReturnType<typeof listOf>>();
+
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockReturnValueOnce(late.promise);
+        vi.mocked(documentVersionDeleteAction).mockResolvedValue({
+          status: "success",
+          data: null,
+        });
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        act(() => {
+          window.dispatchEvent(new Event("focus"));
+        });
+        fireEvent.click(
+          within(panel).getByRole("button", { name: /^Delete Before review/ }),
+        );
+        fireEvent.click(
+          within(await screen.findByRole("alertdialog")).getByRole("button", {
+            name: "Delete version",
+          }),
+        );
+        await within(panel).findByText(/protected history freed/);
+        await act(async () => {
+          late.resolve(listOf([AUTO, NAMED, BASELINE]));
+          await late.promise;
+        });
+
+        expect(within(panel).queryByText("Before review")).toBeNull();
+      });
+
+      it("keeps the list when the call throws", async () => {
+        vi.mocked(documentVersionsListAction)
+          .mockResolvedValueOnce(listOf([AUTO, NAMED, BASELINE]))
+          .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        await focusWindow();
+
+        expect(rowTitles(panel)).toHaveLength(3);
+      });
+    });
+
+    it("drops a first page read again that answers after the mode closed", async () => {
+      const late = createDeferred<ReturnType<typeof listOf>>();
+
+      vi.mocked(documentVersionsListAction)
+        .mockResolvedValueOnce(listOf([NAMED]))
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValueOnce(listOf([BASELINE]));
+      mockSave("owner");
+      render(<DocumentVersionHistory title="Q3 plan" />);
+
+      const panel = await openPanel();
+
+      await within(panel).findByText("Before review");
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+
+      const reopened = await openPanel();
+
+      await within(reopened).findByText("Starting version");
+      await act(async () => {
+        late.resolve(listOf([AUTO, NAMED]));
+        await late.promise;
+      });
+
+      expect(within(reopened).queryByText("Automatic version")).toBeNull();
+      expect(within(reopened).queryByText("Before review")).toBeNull();
+    });
+  });
+
   describe("rights", () => {
     it("lets a viewer read but not name or delete", async () => {
       mockSave("viewer");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -462,7 +950,7 @@ describe("DocumentVersionHistory", () => {
 
     it("lets an editor name but not delete", async () => {
       mockSave("editor");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -477,7 +965,7 @@ describe("DocumentVersionHistory", () => {
 
     it("lets the owner delete a protected version only", async () => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -489,7 +977,7 @@ describe("DocumentVersionHistory", () => {
 
     it("offers neither on an archived document", async () => {
       mockSave("owner", { isArchived: true });
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -512,7 +1000,7 @@ describe("DocumentVersionHistory", () => {
           message: "Document not found",
         });
         mockSave("viewer");
-        render(<DocumentVersionHistory />);
+        render(<DocumentVersionHistory title="Q3 plan" />);
 
         const panel = await openPanel();
 
@@ -528,7 +1016,7 @@ describe("DocumentVersionHistory", () => {
         listOf([NAMED], null, false),
       );
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -545,7 +1033,7 @@ describe("DocumentVersionHistory", () => {
 
       yDocument.on("update", updates);
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -575,7 +1063,7 @@ describe("DocumentVersionHistory", () => {
         },
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -593,7 +1081,7 @@ describe("DocumentVersionHistory", () => {
         message: "Could not read it",
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -607,7 +1095,7 @@ describe("DocumentVersionHistory", () => {
 
     it("puts two versions side by side with their dates and names", async () => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -643,27 +1131,35 @@ describe("DocumentVersionHistory", () => {
       });
     });
 
-    it("shows nothing of a version whose answer comes after Back", async () => {
+    it("shows nothing of a version whose answer comes after the mode closed", async () => {
       const pending = createDeferred<ReturnType<typeof detail>>();
 
-      vi.mocked(documentVersionGetAction).mockReturnValue(pending.promise);
+      vi.mocked(documentVersionGetAction).mockReturnValueOnce(pending.promise);
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
       await within(panel).findByText("Before review");
       fireEvent.click(within(panel).getByText("Before review"));
-      fireEvent.click(
-        await within(panel).findByRole("button", { name: "Back to history" }),
-      );
+      fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
       await act(async () => {
         pending.resolve(detail(NAMED));
         await pending.promise;
       });
 
+      const reopened = await openPanel();
+
+      await within(reopened).findByText("Before review");
       expect(screen.queryByText("Old title")).toBeNull();
-      expect(within(panel).getByRole("list")).toBeTruthy();
+      expect(
+        within(reopened).getByRole("heading", {
+          name: "Choose a version to see it",
+        }),
+      ).toBeTruthy();
     });
 
     it("shows the last chosen version when two answers cross", async () => {
@@ -688,15 +1184,13 @@ describe("DocumentVersionHistory", () => {
           },
         });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
       await within(panel).findByText("Before review");
       fireEvent.click(within(panel).getByText("Before review"));
-      fireEvent.click(
-        await within(panel).findByRole("button", { name: "Back to history" }),
-      );
+      // The list stays beside the preview: the next version is one click.
       fireEvent.click(within(panel).getByText("Automatic version"));
       await within(panel).findByText("Newer text");
       await act(async () => {
@@ -714,13 +1208,13 @@ describe("DocumentVersionHistory", () => {
       vi.mocked(documentVersionGetAction).mockReturnValue(pending.promise);
       mockSave("owner");
 
-      const { rerender } = render(<DocumentVersionHistory />);
+      const { rerender } = render(<DocumentVersionHistory title="Q3 plan" />);
       const panel = await openPanel();
 
       await within(panel).findByText("Before review");
       fireEvent.click(within(panel).getByText("Before review"));
       mockSave("owner", { document: { id: OTHER_ID, version: 1 } });
-      rerender(<DocumentVersionHistory />);
+      rerender(<DocumentVersionHistory title="Q3 plan" />);
       await act(async () => {
         pending.resolve(detail(NAMED));
         await pending.promise;
@@ -734,7 +1228,7 @@ describe("DocumentVersionHistory", () => {
   describe("checkpoint", () => {
     const openDialog = async (): Promise<HTMLElement> => {
       mockSave("editor");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -879,7 +1373,7 @@ describe("DocumentVersionHistory", () => {
   describe("delete", () => {
     const openDelete = async (): Promise<HTMLElement> => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -979,7 +1473,7 @@ describe("DocumentVersionHistory", () => {
         data: null,
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -1090,7 +1584,7 @@ describe("DocumentVersionHistory", () => {
       "is not offered to %s",
       async (access) => {
         mockSave(access);
-        render(<DocumentVersionHistory />);
+        render(<DocumentVersionHistory title="Q3 plan" />);
         await previewNamed();
 
         expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
@@ -1100,7 +1594,7 @@ describe("DocumentVersionHistory", () => {
     it("is not offered on an archived document or a stopped page", async () => {
       mockSave("owner", { isArchived: true });
 
-      const first = render(<DocumentVersionHistory />);
+      const first = render(<DocumentVersionHistory title="Q3 plan" />);
 
       await previewNamed();
       expect(screen.queryByRole("button", { name: /restore/i })).toBeNull();
@@ -1109,7 +1603,7 @@ describe("DocumentVersionHistory", () => {
 
       // A stopped page has no panel at all, so nothing to restore from.
       mockSave("owner", { status: "generation-changed" });
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
       expect(
         screen.queryByRole("button", { name: "Version history" }),
       ).toBeNull();
@@ -1125,7 +1619,7 @@ describe("DocumentVersionHistory", () => {
         },
       } as unknown as Awaited<ReturnType<typeof documentVersionGetAction>>);
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -1137,7 +1631,7 @@ describe("DocumentVersionHistory", () => {
 
     it("names the version and the document, warns about the others, and asks nothing before it is open", async () => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await previewNamed();
 
@@ -1171,7 +1665,7 @@ describe("DocumentVersionHistory", () => {
       const saved = createDeferred<SavedChangesResult>();
 
       mockSave("owner", { waitForSavedChanges: () => saved.promise });
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
       await openRestore();
       await flush();
 
@@ -1186,7 +1680,7 @@ describe("DocumentVersionHistory", () => {
       mockSave("owner", {
         waitForSavedChanges: () => Promise.resolve({ status: "final" }),
       });
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
       await openRestore();
 
       await waitFor(() => {
@@ -1202,7 +1696,7 @@ describe("DocumentVersionHistory", () => {
         .mockResolvedValue({ status: "saved" });
 
       mockSave("owner", { waitForSavedChanges: wait });
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1228,7 +1722,7 @@ describe("DocumentVersionHistory", () => {
       vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
       mockSave("owner");
 
-      const { rerender } = render(<DocumentVersionHistory />);
+      const { rerender } = render(<DocumentVersionHistory title="Q3 plan" />);
       const dialog = await openRestore();
 
       await confirm(dialog);
@@ -1236,8 +1730,40 @@ describe("DocumentVersionHistory", () => {
       // reload the page by itself before the answer.
       expect(setRestoreConfirming).toHaveBeenLastCalledWith(true);
       mockSave("owner", { status: "generation-changed" });
-      rerender(<DocumentVersionHistory />);
+      rerender(<DocumentVersionHistory title="Q3 plan" />);
       expect(screen.queryByRole("alertdialog")).not.toBeNull();
+
+      result.resolve(RESTORED);
+      await waitFor(() => {
+        expect(reloadWithoutPrompt).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("Escape closes neither the confirmation nor the mode while the restore is being confirmed", async () => {
+      const result =
+        createDeferred<
+          Awaited<ReturnType<typeof documentVersionRestoreAction>>
+        >();
+
+      vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
+      mockSave("owner");
+
+      const { rerender } = render(<DocumentVersionHistory title="Q3 plan" />);
+      const dialog = await openRestore();
+
+      await confirm(dialog);
+      mockSave("owner");
+      rerender(<DocumentVersionHistory title="Q3 plan" />);
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      fireEvent.keyDown(
+        screen.getByRole("dialog", { name: "Version history", hidden: true }),
+        { key: "Escape" },
+      );
+
+      expect(screen.queryByRole("alertdialog")).not.toBeNull();
+      expect(
+        screen.getByRole("dialog", { name: "Version history", hidden: true }),
+      ).toBeTruthy();
 
       result.resolve(RESTORED);
       await waitFor(() => {
@@ -1254,7 +1780,7 @@ describe("DocumentVersionHistory", () => {
       vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
       mockSave("owner");
 
-      const { rerender } = render(<DocumentVersionHistory />);
+      const { rerender } = render(<DocumentVersionHistory title="Q3 plan" />);
       const dialog = await openRestore();
 
       await confirm(dialog);
@@ -1262,7 +1788,7 @@ describe("DocumentVersionHistory", () => {
 
       // The document went away (another final status): the panel unmounts.
       mockSave("owner", { status: "trashed" });
-      rerender(<DocumentVersionHistory />);
+      rerender(<DocumentVersionHistory title="Q3 plan" />);
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(setRestoreConfirming).toHaveBeenLastCalledWith(false);
 
@@ -1279,7 +1805,7 @@ describe("DocumentVersionHistory", () => {
 
       vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1323,7 +1849,7 @@ describe("DocumentVersionHistory", () => {
         })
         .mockResolvedValueOnce(RESTORED);
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1358,7 +1884,7 @@ describe("DocumentVersionHistory", () => {
             data: { ...PREPARED.data, token: "fresh-token" },
           });
         mockSave("owner");
-        render(<DocumentVersionHistory />);
+        render(<DocumentVersionHistory title="Q3 plan" />);
 
         const dialog = await openRestore();
 
@@ -1396,7 +1922,7 @@ describe("DocumentVersionHistory", () => {
         },
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1410,7 +1936,7 @@ describe("DocumentVersionHistory", () => {
 
     it("Cancel closes without a restore call", async () => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1427,7 +1953,7 @@ describe("DocumentVersionHistory", () => {
 
     it("keyboard: focus starts on Cancel, and Tab reaches the destructive action", async () => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1448,7 +1974,7 @@ describe("DocumentVersionHistory", () => {
         message: "m",
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1469,7 +1995,7 @@ describe("DocumentVersionHistory", () => {
         message: "Version not found",
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1488,7 +2014,7 @@ describe("DocumentVersionHistory", () => {
         message: "No",
       });
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const dialog = await openRestore();
 
@@ -1509,7 +2035,7 @@ describe("DocumentVersionHistory", () => {
       vi.mocked(documentVersionRestoreAction).mockReturnValue(result.promise);
       mockSave("owner");
 
-      const view = render(<DocumentVersionHistory />);
+      const view = render(<DocumentVersionHistory title="Q3 plan" />);
       const dialog = await openRestore();
 
       await confirm(dialog);
@@ -1518,7 +2044,7 @@ describe("DocumentVersionHistory", () => {
       mockSave("owner", {
         document: { id: "33333333-3333-4333-8333-333333333333", version: 1 },
       });
-      view.rerender(<DocumentVersionHistory />);
+      view.rerender(<DocumentVersionHistory title="Q3 plan" />);
       result.resolve(RESTORED);
       await flush();
 
@@ -1567,7 +2093,7 @@ describe("DocumentVersionHistory", () => {
 
     const compareNamedWithBaseline = async (): Promise<HTMLElement> => {
       mockSave("owner");
-      render(<DocumentVersionHistory />);
+      render(<DocumentVersionHistory title="Q3 plan" />);
 
       const panel = await openPanel();
 
@@ -1734,7 +2260,7 @@ describe("DocumentVersionHistory", () => {
         access: Access = "owner",
       ): Promise<HTMLElement> => {
         mockSave(access);
-        render(<DocumentVersionHistory />);
+        render(<DocumentVersionHistory title="Q3 plan" />);
 
         const panel = await openPanel();
 
@@ -1807,7 +2333,7 @@ describe("DocumentVersionHistory", () => {
       it("asks for the version before the last one of the page and compares with it", async () => {
         serve({ [AUTO.id]: LATER, [NAMED.id]: EARLIER });
         mockSave("owner");
-        render(<DocumentVersionHistory />);
+        render(<DocumentVersionHistory title="Q3 plan" />);
 
         const panel = await openPanel();
 

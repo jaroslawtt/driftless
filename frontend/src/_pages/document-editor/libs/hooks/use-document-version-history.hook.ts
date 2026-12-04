@@ -59,6 +59,9 @@ type PreviousLookup =
   | { status: "error"; message: string }
   | { status: "found" | "idle" | "none" };
 
+// What a first page read again did to the selection.
+type RefreshOutcome = "kept" | "version-gone";
+
 type MutationResult =
   | { status: "error"; reason: DocumentVersionsFailure; message: string }
   | { status: "success"; freedBytes: number };
@@ -136,6 +139,15 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
   );
   const itemsRef = useRef<DocumentVersionMetadataDto[]>([]);
   const compareIdRef = useRef<null | string>(null);
+  const isRefreshing = useRef(false);
+  // Bumped by this tab's own create and delete: a first page read again
+  // that was asked before them would undo them in the list.
+  const listChanges = useRef(0);
+  const previewIdRef = useRef<null | string>(null);
+
+  useEffect(() => {
+    previewIdRef.current = preview?.versionId ?? null;
+  }, [preview]);
 
   useEffect(() => {
     compareIdRef.current = compare?.versionId ?? null;
@@ -207,6 +219,125 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
       more: { status: "idle" },
     });
   }, [documentId, drop]);
+
+  // The first page read again while the list is on screen (the mode got the
+  // window's focus back, ticket version-history-view/02). Versions made in
+  // the meantime are added on top and a version gone from that page's range
+  // is dropped; older pages already loaded and their cursor stay. When the
+  // page does not reach the newest version already listed (more versions
+  // were made than a page holds), it replaces the list, cursor included, so
+  // "Load older versions" goes on from it and leaves no gap. A selected or
+  // compared version that is gone is let go of ("version-gone": the caller
+  // says so). Nothing is shown while it is out; a failure, a thrown call or
+  // an answer sent before this tab's own create or delete keeps the list as
+  // it was; only a lost access drops everything, as anywhere else.
+  const refresh = useCallback(async (): Promise<RefreshOutcome> => {
+    if (timeline.status !== "ready" || isRefreshing.current) {
+      return "kept";
+    }
+
+    const current = epoch.current;
+    const changes = listChanges.current;
+
+    // A window that gets focus back fires both `focus` and
+    // `visibilitychange`: one request is enough.
+    isRefreshing.current = true;
+
+    let result: Awaited<ReturnType<typeof documentVersionsListAction>>;
+
+    try {
+      result = await documentVersionsListAction(documentId);
+    } catch {
+      return "kept";
+    } finally {
+      isRefreshing.current = false;
+    }
+
+    if (current !== epoch.current || changes !== listChanges.current) {
+      return "kept";
+    }
+
+    if (result.status === "error") {
+      if (isAccessLost(result.reason)) {
+        drop();
+      }
+
+      return "kept";
+    }
+
+    const { data } = result;
+    const page = sortNewestFirst(data.items);
+    const known = new Set(page.map((item) => item.id));
+    const oldest = page.at(-1)?.historySequence;
+    const listed = itemsRef.current;
+    const newest = listed[0]?.historySequence;
+    const replaces =
+      data.nextCursor === null ||
+      oldest === undefined ||
+      newest === undefined ||
+      oldest > newest;
+    // Gone for good: missing from a page that covers where it was. A
+    // version older than a replacing page is only not loaded any more.
+    const isGone = (versionId: null | string): boolean => {
+      if (versionId === null || known.has(versionId)) {
+        return false;
+      }
+
+      const sequence = listed.find(
+        (item) => item.id === versionId,
+      )?.historySequence;
+
+      return (
+        sequence !== undefined &&
+        (data.nextCursor === null ||
+          (oldest !== undefined && sequence >= oldest))
+      );
+    };
+
+    setTimeline((latest) => {
+      if (latest.status !== "ready") {
+        return latest;
+      }
+
+      if (replaces) {
+        return {
+          ...latest,
+          items: page,
+          nextCursor: data.nextCursor,
+          restoreEnabled: data.restoreEnabled,
+        };
+      }
+
+      const kept = latest.items.filter((item) => {
+        return (
+          (oldest !== undefined && item.historySequence < oldest) ||
+          known.has(item.id)
+        );
+      });
+
+      return {
+        ...latest,
+        items: mergeItems(kept, page),
+        restoreEnabled: data.restoreEnabled,
+      };
+    });
+
+    if (isGone(previewIdRef.current)) {
+      previewToken.current += 1;
+      compareToken.current += 1;
+      setPreview(null);
+      resetCompare();
+
+      return "version-gone";
+    }
+
+    if (isGone(compareIdRef.current)) {
+      compareToken.current += 1;
+      resetCompare();
+    }
+
+    return "kept";
+  }, [documentId, drop, resetCompare, timeline.status]);
 
   const open = useCallback((): void => {
     if (isGone) {
@@ -458,6 +589,8 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
 
       const created = result.data.version;
 
+      listChanges.current += 1;
+
       // Only what the backend answered goes into the list.
       setTimeline((latest) => {
         return latest.status === "ready"
@@ -490,6 +623,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
         return result;
       }
 
+      listChanges.current += 1;
       setTimeline((latest) => {
         return latest.status === "ready"
           ? {
@@ -611,6 +745,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     memberEmails,
     open,
     retry: load,
+    refresh,
     close: clear,
     loadMore,
     showVersion,
@@ -632,6 +767,7 @@ export {
   type CurrentDocumentView,
   type MutationResult,
   type PreviousLookup,
+  type RefreshOutcome,
   type RestoreOutcome,
   type RestorePreparation,
   type Timeline,
