@@ -89,6 +89,41 @@ describe("DocumentsColumnsProvider (document-filters/05)", () => {
     expect(second).toHaveTextContent("hidden: versions");
   });
 
+  it("setHiddenColumns заменяет весь выбор, пишет его в порядке таблицы и будит всех", () => {
+    document.cookie = `${COOKIE_NAME}=versions; Path=/`;
+
+    const ReplaceProbe: FC = () => {
+      const { hiddenColumns, setHiddenColumns } = useDocumentsColumns();
+
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            setHiddenColumns(["edited", "owner"]);
+          }}
+        >
+          {`hidden: ${hiddenColumns.join(",")}`}
+        </button>
+      );
+    };
+
+    render(
+      <DocumentsColumnsProvider hiddenColumns={[]}>
+        <ReplaceProbe />
+        <Probe />
+      </DocumentsColumnsProvider>,
+    );
+
+    const [replace, other] = screen.getAllByRole("button");
+
+    act(() => {
+      replace?.click();
+    });
+
+    expect(document.cookie).toContain(`${COOKIE_NAME}=owner%2Cedited`);
+    expect(other).toHaveTextContent("hidden: owner,edited");
+  });
+
   it("нет cookie в браузере — по умолчанию скрыта Created", () => {
     renderProvider([]);
 

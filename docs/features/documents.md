@@ -234,14 +234,27 @@ for an own row, "Can edit" with a pencil, "Can view" with an eye in
 `foreground-600`, the icon `foreground-400`, no colour:
 `DOCUMENT_ACCESS_LABELS`, `DOCUMENT_ACCESS_ICONS`; ADR-0015, decision 5),
 "Versions", "Created" and "Last edited" / on Trash "Deleted"
-(`DOCUMENTS_TAB_COLUMNS`); "Name", the row selection and the "…" menu
-always show and are not in the menu. A choice keeps the menu open (Space
-and Enter toggle, Escape closes it and focus returns to the button).
+(`DOCUMENTS_TAB_COLUMNS`); the row selection and the "…" menu always
+show and are not in the menu. The menu is a checklist: the button carries
+a columns icon and a muted count pill "shown/total" that counts "Name"
+too (6/7 on "All documents" with the default choice, 3/4 on Archive and
+Trash), and its accessible name says it in words ("Columns, 6 of 7
+shown"). Under the label "Show in table" the first row is "Name",
+checked and disabled, with a lock ("Name, always shown"); each column's
+row has the icon its heading has (`DOCUMENTS_COLUMN_ICONS`, the clock for
+"Deleted" as for "Last edited"), its label muted while hidden. Below a
+separator, "Show all" shows the tab's hidden columns and leaves the
+other tabs' choice alone, and "Reset" goes back to the default
+(`DOCUMENTS_DEFAULT_HIDDEN_COLUMNS`); each is disabled when it would
+change nothing, and both write the whole choice through the provider's
+`setHiddenColumns`. A choice keeps the menu open (arrows move between
+the enabled rows, Space and Enter toggle or apply, Escape closes it and
+focus returns to the button).
 "Created" (`createdLabel`, `getRelativeTimeLabel` of `createdAt`, UTC
 like every list label; 120px, between "Versions" and "Last edited") is
 hidden by default. The choice is one for every tab, kept in the cookie
 `documents-hidden-columns`: the hidden names (`DOCUMENTS_COLUMNS`:
-`owner`, `access`, `versions`, `created`, `edited`) joined by commas, written
+`owner`, `access`, `space`, `versions`, `created`, `edited`) joined by commas, written
 URL-encoded (`versions%2Ccreated`; Next's `cookies()` decodes it); an
 empty value hides nothing. `documents.tsx` reads it with `cookies()`
 (`getHiddenDocumentColumns`: no cookie, an unknown name, a name twice,

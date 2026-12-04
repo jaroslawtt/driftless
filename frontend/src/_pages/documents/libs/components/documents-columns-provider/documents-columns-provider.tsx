@@ -22,6 +22,8 @@ import { type DocumentsColumn } from "../../types/types";
 type DocumentsColumnsContextValue = {
   hiddenColumns: readonly DocumentsColumn[];
   setColumnHidden: (column: DocumentsColumn, isHidden: boolean) => void;
+  // Replaces the whole choice: the Columns menu's "Show all" and "Reset".
+  setHiddenColumns: (columns: readonly DocumentsColumn[]) => void;
 };
 
 const DocumentsColumnsContext =
@@ -100,14 +102,10 @@ const DocumentsColumnsProvider: FC<Properties> = ({
     () => serverHiddenColumns,
   );
 
-  const setColumnHidden = useCallback(
-    (column: DocumentsColumn, isHidden: boolean): void => {
-      const current = getSnapshot();
-
+  const setHiddenColumns = useCallback(
+    (columns: readonly DocumentsColumn[]): void => {
       setHiddenDocumentColumnsCookie(
-        DOCUMENTS_COLUMNS.filter((name) => {
-          return name === column ? isHidden : current.includes(name);
-        }),
+        DOCUMENTS_COLUMNS.filter((name) => columns.includes(name)),
       );
       for (const listener of listeners) {
         listener();
@@ -116,9 +114,22 @@ const DocumentsColumnsProvider: FC<Properties> = ({
     [],
   );
 
+  const setColumnHidden = useCallback(
+    (column: DocumentsColumn, isHidden: boolean): void => {
+      const current = getSnapshot();
+
+      setHiddenColumns(
+        DOCUMENTS_COLUMNS.filter((name) => {
+          return name === column ? isHidden : current.includes(name);
+        }),
+      );
+    },
+    [setHiddenColumns],
+  );
+
   const value = useMemo(
-    () => ({ hiddenColumns, setColumnHidden }),
-    [hiddenColumns, setColumnHidden],
+    () => ({ hiddenColumns, setColumnHidden, setHiddenColumns }),
+    [hiddenColumns, setColumnHidden, setHiddenColumns],
   );
 
   return (
