@@ -1,7 +1,7 @@
 "use client";
 import { type DocumentVersionMetadataDto } from "@shared/index";
 import { type JSONContent } from "@tiptap/react";
-import { type FC, useMemo, useState } from "react";
+import { type FC, useMemo } from "react";
 import { getDocumentExtensions } from "../../extensions/get-document-extensions";
 import {
   formatDocumentVersionDate,
@@ -120,35 +120,12 @@ const VersionPane: FC<PaneProperties> = ({
   );
 };
 
-type Properties = {
-  view: VersionView;
-  compare: null | VersionView;
-  // Where the second side came from, the page's own document when it is
-  // that, and how the lookup of the nearest earlier version stands.
-  compareSource: CompareSource;
-  currentDocument: null | CurrentDocumentView;
-  previous: PreviousLookup;
-  items: DocumentVersionMetadataDto[];
-  userId: string;
-  memberEmails: ReadonlyMap<string, string>;
-  // The owner's delete of a protected version (the panel asks first), or
-  // null where the caller may not delete this one.
-  onDelete: null | ((versionId: string) => void);
-  // The owner's restore of the selected version (ADR-0017, decision 6), or
-  // null where it is not offered: not the owner, restore is off on the
-  // server, the document is archived, or the version can't be shown.
-  onRestore: null | ((versionId: string) => void);
-  onBack: () => void;
-  onCompareWith: (versionId: null | string) => void;
-  // Reads the page's document now (the "Current document" entry and its
-  // Refresh), or null where the page has none to read yet.
-  onCompareWithCurrent: null | (() => void);
-  // "Show changes in this version": asks for the version before this
-  // history sequence, or lets the toggle go.
-  onShowPrevious: (historySequence: number) => void;
-  onHidePrevious: () => void;
-  onRetry: (versionId: string) => void;
-};
+type CompareMode = "changes" | "side-by-side";
+
+const COMPARE_MODES = [
+  { id: "changes", label: "Changes" },
+  { id: "side-by-side", label: "Side by side" },
+] as const satisfies { id: CompareMode; label: string }[];
 
 const NO_COMPARISON = "none";
 const CURRENT_DOCUMENT = "current-document";
@@ -163,18 +140,285 @@ const describeVersion = (version: DocumentVersionMetadataDto): string => {
   return `${getDocumentVersionTitle(version)} · ${formatDocumentVersionDate(version.createdAt)}`;
 };
 
-type CompareMode = "changes" | "side-by-side";
+type ComparisonInput = {
+  view: VersionView;
+  compare: null | VersionView;
+  compareSource: CompareSource;
+  currentDocument: null | CurrentDocumentView;
+};
 
-const COMPARE_MODES = [
-  { id: "changes", label: "Changes" },
-  { id: "side-by-side", label: "Side by side" },
-] as const satisfies { id: CompareMode; label: string }[];
+// The two sides of a comparison, earlier to later by history sequence
+// whichever was opened first, or null while there is nothing to compare.
+const getComparison = ({
+  view,
+  compare,
+  compareSource,
+  currentDocument,
+}: ComparisonInput): null | {
+  earlier: ComparedVersion;
+  later: ComparedVersion;
+} => {
+  if (
+    compareSource === "current" &&
+    currentDocument?.status === "ready" &&
+    view.status === "ready" &&
+    view.detail.compatible
+  ) {
+    return {
+      earlier: {
+        id: view.versionId,
+        label: describeVersion(view.detail.version),
+        content: view.detail.content,
+      },
+      later: {
+        id: `current:${currentDocument.readAt}`,
+        label: `Current document, as of ${formatCurrentTime(currentDocument.readAt)}`,
+        content: currentDocument.content,
+      },
+    };
+  }
+
+  if (
+    compare === null ||
+    view.status !== "ready" ||
+    !view.detail.compatible ||
+    compare.status !== "ready" ||
+    !compare.detail.compatible
+  ) {
+    return null;
+  }
+
+  const first = {
+    version: view.detail.version,
+    content: view.detail.content,
+  };
+  const second = {
+    version: compare.detail.version,
+    content: compare.detail.content,
+  };
+  const [earlier, later] =
+    first.version.historySequence <= second.version.historySequence
+      ? [first, second]
+      : [second, first];
+
+  return {
+    earlier: {
+      id: earlier.version.id,
+      label: describeVersion(earlier.version),
+      content: earlier.content,
+    },
+    later: {
+      id: later.version.id,
+      label: describeVersion(later.version),
+      content: later.content,
+    },
+  };
+};
+
+const getPreviewed = (
+  view: VersionView,
+): DocumentVersionMetadataDto | undefined => {
+  return view.status === "ready" && view.detail.compatible
+    ? view.detail.version
+    : undefined;
+};
+
+type ToolsProperties = {
+  view: VersionView;
+  compare: null | VersionView;
+  // Where the second side came from, the page's own document when it is
+  // that.
+  compareSource: CompareSource;
+  previous: PreviousLookup;
+  items: DocumentVersionMetadataDto[];
+  mode: CompareMode;
+  onModeChange: (mode: CompareMode) => void;
+  // The owner's delete of a protected version (the mode asks first), or
+  // null where the caller may not delete this one.
+  onDelete: null | ((versionId: string) => void);
+  // The owner's restore of the selected version (ADR-0017, decision 6), or
+  // null where it is not offered: not the owner, restore is off on the
+  // server, the document is archived, or the version can't be shown.
+  onRestore: null | ((versionId: string) => void);
+  onCompareWith: (versionId: null | string) => void;
+  // Reads the page's document now (the "Current document" entry), or null
+  // where the page has none to read yet.
+  onCompareWithCurrent: null | (() => void);
+  // "Show changes in this version": asks for the version before this
+  // history sequence, or lets the toggle go.
+  onShowPrevious: (historySequence: number) => void;
+  onHidePrevious: () => void;
+};
+
+// The tools of the selected version, in the history mode's top bar (ticket
+// version-history-view/02): "Compare with", "Show changes in this version",
+// "Changes" / "Side by side", then the owner's "Restore this version" and
+// "Delete this version" at the end. The same controls and logic the row
+// above the preview had; the list beside the preview replaced its "Back to
+// history".
+const DocumentVersionTools: FC<ToolsProperties> = ({
+  view,
+  compare,
+  compareSource,
+  previous,
+  items,
+  mode,
+  onModeChange,
+  onDelete,
+  onRestore,
+  onCompareWith,
+  onCompareWithCurrent,
+  onShowPrevious,
+  onHidePrevious,
+}) => {
+  const candidates = items.filter((item) => item.id !== view.versionId);
+  const isCurrent = compareSource === "current";
+  const previewed = getPreviewed(view);
+  const isPreviousOn = previous.status !== "idle";
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
+      {(candidates.length > 0 || onCompareWithCurrent !== null) && (
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            id="version-compare-label"
+            className="text-[12.5px] whitespace-nowrap text-foreground-600"
+          >
+            Compare with
+          </span>
+          <Select
+            value={
+              isCurrent
+                ? CURRENT_DOCUMENT
+                : compareSource === "picked" && compare !== null
+                  ? compare.versionId
+                  : NO_COMPARISON
+            }
+            onValueChange={(value) => {
+              if (value === CURRENT_DOCUMENT) {
+                onCompareWithCurrent?.();
+              } else {
+                onCompareWith(value === NO_COMPARISON ? null : value);
+              }
+            }}
+          >
+            <SelectTrigger
+              aria-labelledby="version-compare-label"
+              className="h-[30px] w-[200px] text-[12.5px]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_COMPARISON}>No comparison</SelectItem>
+              {onCompareWithCurrent !== null && (
+                <SelectItem value={CURRENT_DOCUMENT}>
+                  Current document
+                </SelectItem>
+              )}
+              {candidates.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {getDocumentVersionTitle(item)} ·{" "}
+                  {formatDocumentVersionDate(item.createdAt)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {previewed !== undefined && (
+        <Button
+          type="button"
+          size="sm"
+          className="shrink-0"
+          variant={isPreviousOn ? "default" : "outline"}
+          aria-pressed={isPreviousOn}
+          onClick={() => {
+            if (isPreviousOn) {
+              onHidePrevious();
+            } else {
+              onShowPrevious(previewed.historySequence);
+            }
+          }}
+        >
+          Show changes in this version
+        </Button>
+      )}
+      {compare !== null && (
+        <div
+          role="group"
+          aria-label="Comparison view"
+          className="flex shrink-0"
+        >
+          {COMPARE_MODES.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              size="sm"
+              variant={mode === item.id ? "default" : "outline"}
+              aria-pressed={mode === item.id}
+              onClick={() => {
+                onModeChange(item.id);
+              }}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {onRestore !== null &&
+        view.status === "ready" &&
+        view.detail.compatible && (
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto shrink-0"
+            onClick={() => {
+              onRestore(view.versionId);
+            }}
+          >
+            Restore this version
+          </Button>
+        )}
+      {onDelete !== null && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={
+            onRestore === null
+              ? "ml-auto shrink-0 text-destructive"
+              : "shrink-0 text-destructive"
+          }
+          onClick={() => {
+            onDelete(view.versionId);
+          }}
+        >
+          Delete this version
+        </Button>
+      )}
+    </div>
+  );
+};
+
+type Properties = ComparisonInput & {
+  previous: PreviousLookup;
+  items: DocumentVersionMetadataDto[];
+  userId: string;
+  memberEmails: ReadonlyMap<string, string>;
+  mode: CompareMode;
+  // "Refresh" of the page's document, or null where the page has none to
+  // read yet.
+  onCompareWithCurrent: null | (() => void);
+  onShowPrevious: (historySequence: number) => void;
+  onRetry: (versionId: string) => void;
+};
 
 // The preview of one version, or, when a second one is chosen, the changes
 // between the two in one document ("Changes", ADR-0027) or the two side by
 // side. A version written by another editor schema is not compared: both
-// are shown side by side, the way it was explained before. Back returns to
-// the timeline and drops what was loaded.
+// are shown side by side, the way it was explained before. It fills the
+// middle of the history mode and scrolls there; its tools are
+// DocumentVersionTools, in the mode's top bar.
 const DocumentVersionPreview: FC<Properties> = ({
   view,
   compare,
@@ -184,225 +428,41 @@ const DocumentVersionPreview: FC<Properties> = ({
   items,
   userId,
   memberEmails,
-  onDelete,
-  onRestore,
-  onBack,
-  onCompareWith,
+  mode,
   onCompareWithCurrent,
   onShowPrevious,
-  onHidePrevious,
   onRetry,
 }) => {
-  const candidates = items.filter((item) => item.id !== view.versionId);
-  const [mode, setMode] = useState<CompareMode>("changes");
-  // Earlier to later by history sequence, whichever was opened first.
-  const comparison = ((): null | {
-    earlier: ComparedVersion;
-    later: ComparedVersion;
-  } => {
-    if (
-      compareSource === "current" &&
-      currentDocument?.status === "ready" &&
-      view.status === "ready" &&
-      view.detail.compatible
-    ) {
-      return {
-        earlier: {
-          id: view.versionId,
-          label: describeVersion(view.detail.version),
-          content: view.detail.content,
-        },
-        later: {
-          id: `current:${currentDocument.readAt}`,
-          label: `Current document, as of ${formatCurrentTime(currentDocument.readAt)}`,
-          content: currentDocument.content,
-        },
-      };
-    }
-
-    if (
-      compare === null ||
-      view.status !== "ready" ||
-      !view.detail.compatible ||
-      compare.status !== "ready" ||
-      !compare.detail.compatible
-    ) {
-      return null;
-    }
-
-    const first = {
-      version: view.detail.version,
-      content: view.detail.content,
-    };
-    const second = {
-      version: compare.detail.version,
-      content: compare.detail.content,
-    };
-    const [earlier, later] =
-      first.version.historySequence <= second.version.historySequence
-        ? [first, second]
-        : [second, first];
-
-    return {
-      earlier: {
-        id: earlier.version.id,
-        label: describeVersion(earlier.version),
-        content: earlier.content,
-      },
-      later: {
-        id: later.version.id,
-        label: describeVersion(later.version),
-        content: later.content,
-      },
-    };
-  })();
+  const comparison = getComparison({
+    view,
+    compare,
+    compareSource,
+    currentDocument,
+  });
   const isCurrent = compareSource === "current";
   const isChangesView =
     comparison !== null && (isCurrent || mode === "changes");
-  const previewed =
-    view.status === "ready" && view.detail.compatible
-      ? view.detail.version
-      : undefined;
-  const isPreviousOn = previous.status !== "idle";
+  const previewed = getPreviewed(view);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onBack}>
-          Back to history
-        </Button>
-        {(candidates.length > 0 || onCompareWithCurrent !== null) && (
-          <div className="flex items-center gap-2">
-            <span
-              id="version-compare-label"
-              className="text-[12.5px] text-foreground-600"
-            >
-              Compare with
-            </span>
-            <Select
-              value={
-                isCurrent
-                  ? CURRENT_DOCUMENT
-                  : compareSource === "picked" && compare !== null
-                    ? compare.versionId
-                    : NO_COMPARISON
-              }
-              onValueChange={(value) => {
-                if (value === CURRENT_DOCUMENT) {
-                  onCompareWithCurrent?.();
-                } else {
-                  onCompareWith(value === NO_COMPARISON ? null : value);
-                }
-              }}
-            >
-              <SelectTrigger
-                aria-labelledby="version-compare-label"
-                className="h-[30px] w-[200px] text-[12.5px]"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_COMPARISON}>No comparison</SelectItem>
-                {onCompareWithCurrent !== null && (
-                  <SelectItem value={CURRENT_DOCUMENT}>
-                    Current document
-                  </SelectItem>
-                )}
-                {candidates.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {getDocumentVersionTitle(item)} ·{" "}
-                    {formatDocumentVersionDate(item.createdAt)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {isCurrent && currentDocument?.status === "ready" && (
-          <>
-            <span className="text-[12.5px] text-foreground-600">
-              Current document, as of{" "}
-              {formatCurrentTime(currentDocument.readAt)}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                onCompareWithCurrent?.();
-              }}
-            >
-              Refresh
-            </Button>
-          </>
-        )}
-        {previewed !== undefined && (
-          <Button
-            type="button"
-            size="sm"
-            variant={isPreviousOn ? "default" : "outline"}
-            aria-pressed={isPreviousOn}
-            onClick={() => {
-              if (isPreviousOn) {
-                onHidePrevious();
-              } else {
-                onShowPrevious(previewed.historySequence);
-              }
-            }}
-          >
-            Show changes in this version
-          </Button>
-        )}
-        {compare !== null && (
-          <div role="group" aria-label="Comparison view" className="flex">
-            {COMPARE_MODES.map((item) => (
-              <Button
-                key={item.id}
-                type="button"
-                size="sm"
-                variant={mode === item.id ? "default" : "outline"}
-                aria-pressed={mode === item.id}
-                onClick={() => {
-                  setMode(item.id);
-                }}
-              >
-                {item.label}
-              </Button>
-            ))}
-          </div>
-        )}
-        {onRestore !== null &&
-          view.status === "ready" &&
-          view.detail.compatible && (
-            <Button
-              type="button"
-              size="sm"
-              className="ml-auto"
-              onClick={() => {
-                onRestore(view.versionId);
-              }}
-            >
-              Restore this version
-            </Button>
-          )}
-        {onDelete !== null && (
+    <div className="flex flex-col gap-3">
+      {isCurrent && currentDocument?.status === "ready" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12.5px] text-foreground-600">
+            Current document, as of {formatCurrentTime(currentDocument.readAt)}
+          </span>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className={
-              onRestore === null
-                ? "ml-auto text-destructive"
-                : "text-destructive"
-            }
             onClick={() => {
-              onDelete(view.versionId);
+              onCompareWithCurrent?.();
             }}
           >
-            Delete this version
+            Refresh
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {previous.status === "asking" && (
         <p
           role="status"
@@ -437,19 +497,15 @@ const DocumentVersionPreview: FC<Properties> = ({
         </p>
       )}
       {isChangesView ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <DocumentVersionChanges
-            key={`${comparison.earlier.id}:${comparison.later.id}`}
-            earlier={comparison.earlier}
-            later={comparison.later}
-          />
-        </div>
+        <DocumentVersionChanges
+          key={`${comparison.earlier.id}:${comparison.later.id}`}
+          earlier={comparison.earlier}
+          later={comparison.later}
+        />
       ) : (
         <div
           className={
-            compare === null
-              ? "min-h-0 flex-1 overflow-y-auto"
-              : "grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2"
+            compare === null ? "" : "grid grid-cols-1 gap-3 md:grid-cols-2"
           }
         >
           <VersionPane
@@ -476,4 +532,4 @@ const DocumentVersionPreview: FC<Properties> = ({
   );
 };
 
-export { DocumentVersionPreview };
+export { type CompareMode, DocumentVersionPreview, DocumentVersionTools };

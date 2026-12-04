@@ -136,6 +136,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
   );
   const itemsRef = useRef<DocumentVersionMetadataDto[]>([]);
   const compareIdRef = useRef<null | string>(null);
+  const isRefreshing = useRef(false);
 
   useEffect(() => {
     compareIdRef.current = compare?.versionId ?? null;
@@ -207,6 +208,75 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
       more: { status: "idle" },
     });
   }, [documentId, drop]);
+
+  // The first page read again while the list is on screen (the mode got the
+  // window's focus back, ticket version-history-view/02): versions made in
+  // the meantime are added on top, a version gone from that page's range is
+  // dropped, and older pages already loaded, their cursor and the selection
+  // stay. Nothing is shown while it is out, and a failure keeps the list as
+  // it was; only a lost access drops everything, as anywhere else.
+  const refresh = useCallback(async (): Promise<void> => {
+    if (timeline.status !== "ready" || isRefreshing.current) {
+      return;
+    }
+
+    const current = epoch.current;
+
+    // A window that gets focus back fires both `focus` and
+    // `visibilitychange`: one request is enough.
+    isRefreshing.current = true;
+
+    const result = await documentVersionsListAction(documentId).finally(() => {
+      isRefreshing.current = false;
+    });
+
+    if (current !== epoch.current) {
+      return;
+    }
+
+    if (result.status === "error") {
+      if (isAccessLost(result.reason)) {
+        drop();
+      }
+
+      return;
+    }
+
+    const { data } = result;
+    const page = sortNewestFirst(data.items);
+    const oldest = page.at(-1)?.historySequence;
+
+    setTimeline((latest) => {
+      if (latest.status !== "ready") {
+        return latest;
+      }
+
+      if (data.nextCursor === null) {
+        // The page is the whole list now.
+        return {
+          ...latest,
+          items: page,
+          nextCursor: null,
+          restoreEnabled: data.restoreEnabled,
+        };
+      }
+
+      const known = new Set(page.map((item) => item.id));
+      const kept = latest.items.filter((item) => {
+        return (
+          oldest === undefined ||
+          item.historySequence < oldest ||
+          known.has(item.id)
+        );
+      });
+
+      return {
+        ...latest,
+        items: mergeItems(kept, page),
+        restoreEnabled: data.restoreEnabled,
+      };
+    });
+  }, [documentId, drop, timeline.status]);
 
   const open = useCallback((): void => {
     if (isGone) {
@@ -611,6 +681,7 @@ const useDocumentVersionHistory = ({ documentId, isOwner }: Properties) => {
     memberEmails,
     open,
     retry: load,
+    refresh,
     close: clear,
     loadMore,
     showVersion,

@@ -215,6 +215,62 @@ test("two clients: versions, preview, restore, and an unsent edit kept only as a
   await typeAtEnd(ownerPage, "late-owner-edit");
   await expect(editorOf(editorPage)).toContainText("late-owner-edit");
 
+  // 3a. The history mode covers the page but leaves the editor and its room
+  // alone (ticket version-history-view/02): it fills the 1280×800 window
+  // over the app's sidebar, with a 52 px top bar and a 320 px list; opening
+  // and closing it opens no websocket, and Undo afterwards still takes back
+  // a word typed before it opened.
+  let sockets = 0;
+
+  ownerPage.on("websocket", () => {
+    sockets += 1;
+  });
+  // Typing of its own for Undo, apart from the edit above.
+  await ownerPage.waitForTimeout(1000);
+  await typeAtEnd(ownerPage, "undo-probe");
+  await expect(editorOf(editorPage)).toContainText("undo-probe");
+
+  const socketsBefore = sockets;
+
+  await openHistory(ownerPage);
+
+  const mode = ownerPage.getByRole("dialog", { name: "Version history" });
+
+  await expect(versions).toBeVisible();
+  await ownerPage.waitForTimeout(400);
+  expect(await mode.boundingBox()).toEqual({
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 800,
+  });
+  expect((await mode.locator("header").first().boundingBox())?.height).toBe(52);
+  expect(
+    (await mode.getByRole("navigation", { name: "Versions" }).boundingBox())
+      ?.width,
+  ).toBe(320);
+  // Where the app's sidebar is, the topmost element is the mode's.
+  expect(
+    await mode.evaluate((element) => {
+      const top = element.ownerDocument.elementFromPoint(120, 400);
+
+      return top !== null && element.contains(top);
+    }),
+  ).toBe(true);
+  await shot(ownerPage, "00-history-mode");
+  await ownerPage.getByRole("button", { name: "Close" }).click();
+  await expect(mode).toHaveCount(0);
+  await expect(
+    ownerPage.getByRole("button", { name: "Version history" }),
+  ).toBeFocused();
+  await ownerPage.waitForTimeout(1000);
+  expect(sockets).toBe(socketsBefore);
+  await editorOf(ownerPage).click();
+  await ownerPage.keyboard.press("ControlOrMeta+z");
+  await expect(editorOf(ownerPage)).not.toContainText("undo-probe");
+  await expect(editorOf(ownerPage)).toContainText("late-owner-edit");
+  await expect(editorOf(editorPage)).not.toContainText("undo-probe");
+
   // 4. Preview and compare; the document itself does not change.
   await openHistory(ownerPage);
   await versions.getByRole("button", { name: /^Before the rewrite/ }).click();
@@ -281,7 +337,6 @@ test("two clients: versions, preview, restore, and an unsent edit kept only as a
     "late-owner-edit",
   );
   await shot(ownerPage, "03-owner-after-restore");
-  await ownerPage.getByRole("button", { name: "Back to history" }).click();
   await ownerPage.getByRole("button", { name: "Close" }).click();
 
   // 8. The editor comes back: told what happened, offered the copy.

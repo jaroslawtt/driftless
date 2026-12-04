@@ -5,7 +5,16 @@ import {
   DocumentVersionLimit,
   type DocumentVersionMetadataDto,
 } from "@shared/index";
-import { type FC, useState } from "react";
+import { XIcon } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
+import {
+  type FC,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { type Doc } from "yjs";
 import { getCurrentDocumentContent } from "../../helpers/get-current-document-content.helper";
 import {
@@ -24,21 +33,27 @@ import {
   type SavedChangesResult,
   useDocumentSave,
 } from "../document-save-provider/document-save-provider";
-import { DocumentVersionPreview } from "../document-version-preview/document-version-preview";
+import {
+  type CompareMode,
+  DocumentVersionPreview,
+  DocumentVersionTools,
+} from "../document-version-preview/document-version-preview";
 import { DocumentVersionRestoreDialog } from "../document-version-restore-dialog/document-version-restore-dialog";
 import { DocumentVersionCheckpointDialog } from "./document-version-checkpoint-dialog";
 import { DocumentVersionDeleteDialog } from "./document-version-delete-dialog";
 import { Icon } from "~/libs/components/components";
+// The project's dialog parts; its centred DialogContent (overlay, max width)
+// is not used: the history mode fills the window (ticket
+// version-history-view/02, decision 1 of its spec).
 import {
-  Button,
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-  Spinner,
-} from "~/libs/components/ui/ui";
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogPortal,
+  DialogTitle,
+  DialogTrigger,
+} from "~/libs/components/ui/dialog";
+import { Button, Spinner } from "~/libs/components/ui/ui";
 
 // A connection that ended for good: the document is gone, trashed, the
 // session is another's or access was taken away. The history panel goes
@@ -53,6 +68,8 @@ const UNAVAILABLE_STATUSES: ReadonlySet<string> = new Set([
 ]);
 
 type Properties = {
+  // The document's name, after "Version history ·" in the mode's top bar.
+  title: ReactNode;
   documentId: string;
   userId: string;
   access: DocumentAccessValue;
@@ -72,12 +89,16 @@ type Properties = {
   // Loads the page again, no "Leave site?" (DocumentSaveProvider).
   reloadWithoutPrompt: () => void;
   onRestoreLockChange: (isLocked: boolean) => void;
+  // A restore of this page is being confirmed: the mode does not close
+  // under its dialog (Escape, a click outside, Close).
+  isRestoreLocked: boolean;
 };
 
 const KIND_CLASS =
   "rounded-sm border px-1.5 py-px text-[11px] text-foreground-600";
 
 const DocumentVersionHistoryRoot: FC<Properties> = ({
+  title,
   documentId,
   userId,
   access,
@@ -88,6 +109,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   waitForSavedChanges,
   reloadWithoutPrompt,
   onRestoreLockChange,
+  isRestoreLocked,
 }) => {
   const isOwner = access === DocumentAccess.OWNER;
   const history = useDocumentVersionHistory({ documentId, isOwner });
@@ -100,6 +122,9 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     null,
   );
   const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<CompareMode>("changes");
+  const startReference = useRef<HTMLHeadingElement>(null);
+  const contentReference = useRef<HTMLDivElement>(null);
   const {
     timeline,
     preview,
@@ -120,9 +145,58 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     timeline.restoreEnabled;
   const items = timeline.status === "ready" ? timeline.items : [];
 
+  const { refresh } = history;
+
+  // Versions made while the mode is open (another person's edits, the
+  // automatic points 30 s after an edit): the first page is read again
+  // when the window gets focus back, and merged into the list without
+  // touching the selection or the older pages (ticket
+  // version-history-view/02, item 8).
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    const handleReturn = (): void => {
+      if (window.document.visibilityState === "visible") {
+        void refresh();
+      }
+    };
+
+    window.addEventListener("focus", handleReturn);
+    window.document.addEventListener("visibilitychange", handleReturn);
+
+    return (): void => {
+      window.removeEventListener("focus", handleReturn);
+      window.document.removeEventListener("visibilitychange", handleReturn);
+    };
+  }, [isOpen, refresh]);
+
+  // Where focus goes when the mode opens: the chosen version in the list,
+  // else the middle's heading.
+  const focusStart = useCallback((): void => {
+    const selected =
+      contentReference.current?.querySelector<HTMLElement>(
+        "[aria-current=true]",
+      ) ?? null;
+
+    (selected ?? startReference.current ?? contentReference.current)?.focus();
+  }, []);
+
+  const compareWithCurrent = isDocumentReady
+    ? (): void => {
+        history.compareWithCurrent(getCurrentDocumentContent(yDocument));
+      }
+    : null;
+
   const handleOpenChange = (next: boolean): void => {
+    if (!next && isRestoreLocked) {
+      return;
+    }
+
     setIsOpen(next);
     setNotice("");
+    setMode("changes");
 
     if (next) {
       history.open();
@@ -187,8 +261,8 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   };
 
   return (
-    <Sheet open={isOpen} onOpenChange={handleOpenChange}>
-      <SheetTrigger asChild>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
+      <DialogTrigger asChild>
         <Button
           type="button"
           variant="outline"
@@ -198,120 +272,139 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
         >
           <Icon name="clock" className="size-[15px]" />
         </Button>
-      </SheetTrigger>
-      <SheetContent className="w-full gap-3 p-0 sm:max-w-[960px]">
-        <SheetHeader className="border-b p-4 pr-12">
-          <SheetTitle>Version history</SheetTitle>
-          <SheetDescription>
-            Earlier states of this document. Looking at one never changes the
-            document.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
-          <p
-            role="status"
-            aria-live="polite"
-            className="min-h-4 text-[12.5px] text-foreground-600"
-          >
-            {notice}
-          </p>
-          {isGone && (
-            <p role="alert" className="text-[13px] text-foreground-700">
-              You no longer have access to this document&apos;s history.
-            </p>
-          )}
-          {!isGone && preview !== null && (
-            <DocumentVersionPreview
-              view={preview}
-              compare={compare}
-              compareSource={compareSource}
-              currentDocument={currentDocument}
-              previous={previous}
-              items={items}
-              userId={userId}
-              memberEmails={memberEmails}
-              onDelete={
-                canDelete
-                  ? (versionId) => {
-                      const target = items.find(
-                        (item) => item.id === versionId,
-                      );
+      </DialogTrigger>
+      <DialogPortal>
+        <DialogPrimitive.Content
+          ref={contentReference}
+          data-slot="version-history"
+          className="fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            focusStart();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (isRestoreLocked) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (isRestoreLocked) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <header className="flex h-[52px] shrink-0 items-center gap-3 border-b px-3">
+            <DialogClose asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Close"
+                className="size-[30px] shrink-0 text-foreground-600"
+              >
+                <XIcon className="size-4" />
+              </Button>
+            </DialogClose>
+            <div className="flex max-w-[280px] min-w-0 shrink items-baseline gap-1.5">
+              <DialogTitle className="shrink-0 text-[13.5px] font-medium">
+                Version history
+              </DialogTitle>
+              <span className="truncate text-[13.5px] text-foreground-600">
+                · {title}
+              </span>
+            </div>
+            <DialogDescription className="sr-only">
+              Earlier states of this document. Looking at one never changes the
+              document.
+            </DialogDescription>
+            {!isGone && preview !== null && (
+              <DocumentVersionTools
+                view={preview}
+                compare={compare}
+                compareSource={compareSource}
+                previous={previous}
+                items={items}
+                mode={mode}
+                onModeChange={setMode}
+                onDelete={
+                  canDelete
+                    ? (versionId) => {
+                        const target = items.find(
+                          (item) => item.id === versionId,
+                        );
 
-                      if (target !== undefined && deletable(target)) {
-                        setDeleting(target);
+                        if (target !== undefined && deletable(target)) {
+                          setDeleting(target);
+                        }
                       }
-                    }
-                  : null
-              }
-              onRestore={
-                canRestore
-                  ? (versionId) => {
-                      const target = items.find(
-                        (item) => item.id === versionId,
-                      );
-
-                      if (target !== undefined) {
-                        setNotice("");
-                        setRestoring(target);
-                      }
-                    }
-                  : null
-              }
-              onBack={history.closeVersion}
-              onCompareWith={history.compareWith}
-              onCompareWithCurrent={
-                isDocumentReady
-                  ? () => {
-                      history.compareWithCurrent(
-                        getCurrentDocumentContent(yDocument),
-                      );
-                    }
-                  : null
-              }
-              onShowPrevious={(historySequence) => {
-                void history.showPrevious(historySequence);
-              }}
-              onHidePrevious={history.hidePrevious}
-              onRetry={(versionId) => {
-                if (versionId === preview.versionId) {
-                  history.showVersion(versionId);
-                } else {
-                  history.retryCompare(versionId);
+                    : null
                 }
-              }}
-            />
-          )}
-          {!isGone && preview === null && (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                {canCheckpoint && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      setNotice("");
-                      setIsCheckpointOpen(true);
-                    }}
-                  >
-                    Name this version
-                  </Button>
-                )}
-                {access !== DocumentAccess.VIEWER && isArchived && (
-                  <p className="text-[12.5px] text-foreground-600">
-                    Unarchive the document to name a version.
-                  </p>
-                )}
-                {isOwner && (
-                  <p className="text-[12.5px] text-foreground-600">
-                    Named versions: up to {DocumentVersionLimit.NAMED_COUNT},{" "}
-                    {formatDocumentVersionBytes(
-                      DocumentVersionLimit.PROTECTED_BYTES,
-                    )}{" "}
-                    in all with versions kept before a restore. Delete one to
-                    free space.
-                  </p>
-                )}
-              </div>
+                onRestore={
+                  canRestore
+                    ? (versionId) => {
+                        const target = items.find(
+                          (item) => item.id === versionId,
+                        );
+
+                        if (target !== undefined) {
+                          setNotice("");
+                          setRestoring(target);
+                        }
+                      }
+                    : null
+                }
+                onCompareWith={history.compareWith}
+                onCompareWithCurrent={compareWithCurrent}
+                onShowPrevious={(historySequence) => {
+                  void history.showPrevious(historySequence);
+                }}
+                onHidePrevious={history.hidePrevious}
+              />
+            )}
+          </header>
+          <div className="flex min-h-0 flex-1">
+            <nav
+              aria-label="Versions"
+              className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3"
+            >
+              {!isGone && (
+                <div className="flex flex-col items-start gap-2">
+                  {canCheckpoint && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setNotice("");
+                        setIsCheckpointOpen(true);
+                      }}
+                    >
+                      Name this version
+                    </Button>
+                  )}
+                  {access !== DocumentAccess.VIEWER && isArchived && (
+                    <p className="text-[12.5px] text-foreground-600">
+                      Unarchive the document to name a version.
+                    </p>
+                  )}
+                  {isOwner && (
+                    <p className="text-[12.5px] text-foreground-600">
+                      Named versions: up to {DocumentVersionLimit.NAMED_COUNT},{" "}
+                      {formatDocumentVersionBytes(
+                        DocumentVersionLimit.PROTECTED_BYTES,
+                      )}{" "}
+                      in all with versions kept before a restore. Delete one to
+                      free space.
+                    </p>
+                  )}
+                </div>
+              )}
+              <p
+                role="status"
+                aria-live="polite"
+                className="text-[12.5px] text-foreground-600 empty:hidden"
+              >
+                {notice}
+              </p>
               {timeline.status === "loading" && (
                 <p
                   role="status"
@@ -346,50 +439,64 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
               {timeline.status === "ready" && items.length > 0 && (
                 <ul
                   aria-label="Versions, newest first"
-                  className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto"
+                  className="flex flex-col gap-1.5"
                 >
-                  {items.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex min-w-0 items-center gap-2 rounded-lg border p-1"
-                    >
-                      <button
-                        type="button"
-                        className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-                        onClick={() => {
-                          history.showVersion(item.id);
-                        }}
+                  {items.map((item) => {
+                    const isSelected = preview?.versionId === item.id;
+
+                    return (
+                      <li
+                        key={item.id}
+                        className={
+                          isSelected
+                            ? "flex min-w-0 items-center gap-2 rounded-lg border border-foreground-400 bg-row-selected p-1"
+                            : "flex min-w-0 items-center gap-2 rounded-lg border p-1"
+                        }
                       >
-                        <span className="flex max-w-full items-center gap-2">
-                          <span className="truncate text-[13.5px] font-medium">
-                            {getDocumentVersionTitle(item)}
-                          </span>
-                          {isDocumentVersionProtected(item) && (
-                            <span className={KIND_CLASS}>Kept</span>
-                          )}
-                        </span>
-                        <span className="text-[12.5px] text-foreground-600">
-                          {formatDocumentVersionDate(item.createdAt)} ·{" "}
-                          {getDocumentVersionAuthor(item, userId, memberEmails)}
-                        </span>
-                      </button>
-                      {deletable(item) && (
-                        <Button
+                        <button
                           type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="shrink-0 text-destructive"
-                          aria-label={`Delete ${getDocumentVersionTitle(item)}, ${formatDocumentVersionDate(item.createdAt)}`}
+                          aria-current={isSelected ? "true" : undefined}
+                          className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                           onClick={() => {
-                            setNotice("");
-                            setDeleting(item);
+                            setMode("changes");
+                            history.showVersion(item.id);
                           }}
                         >
-                          Delete
-                        </Button>
-                      )}
-                    </li>
-                  ))}
+                          <span className="flex max-w-full items-center gap-2">
+                            <span className="truncate text-[13.5px] font-medium">
+                              {getDocumentVersionTitle(item)}
+                            </span>
+                            {isDocumentVersionProtected(item) && (
+                              <span className={KIND_CLASS}>Kept</span>
+                            )}
+                          </span>
+                          <span className="text-[12.5px] text-foreground-600">
+                            {formatDocumentVersionDate(item.createdAt)} ·{" "}
+                            {getDocumentVersionAuthor(
+                              item,
+                              userId,
+                              memberEmails,
+                            )}
+                          </span>
+                        </button>
+                        {deletable(item) && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="shrink-0 text-destructive"
+                            aria-label={`Delete ${getDocumentVersionTitle(item)}, ${formatDocumentVersionDate(item.createdAt)}`}
+                            onClick={() => {
+                              setNotice("");
+                              setDeleting(item);
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {timeline.status === "ready" && timeline.nextCursor !== null && (
@@ -416,33 +523,83 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
                   </Button>
                 </div>
               )}
-            </>
-          )}
-        </div>
-        <DocumentVersionCheckpointDialog
-          isOpen={isCheckpointOpen}
-          onOpenChange={setIsCheckpointOpen}
-          onCreate={handleCreate}
-        />
-        <DocumentVersionRestoreDialog
-          version={isGone ? null : restoring}
-          onClose={() => {
-            setRestoring(null);
-          }}
-          onPrepare={handlePrepare}
-          onRestore={history.restoreVersion}
-          onRestored={reloadWithoutPrompt}
-          onLockedChange={onRestoreLockChange}
-        />
-        <DocumentVersionDeleteDialog
-          version={deleting}
-          onClose={() => {
-            setDeleting(null);
-          }}
-          onDelete={handleDelete}
-        />
-      </SheetContent>
-    </Sheet>
+            </nav>
+            <section
+              aria-label="Version preview"
+              className="min-w-0 flex-1 overflow-y-auto p-6"
+            >
+              {isGone && (
+                <p role="alert" className="text-[13px] text-foreground-700">
+                  You no longer have access to this document&apos;s history.
+                </p>
+              )}
+              {!isGone && preview === null && (
+                <div className="flex flex-col gap-1.5">
+                  <h2
+                    ref={startReference}
+                    tabIndex={-1}
+                    className="text-[15px] font-medium outline-none"
+                  >
+                    Choose a version to see it
+                  </h2>
+                  <p className="text-[13px] text-foreground-600">
+                    {canCheckpoint
+                      ? "Pick one in the list, or keep the document as it is now with Name this version."
+                      : "Pick one in the list. Looking at a version never changes the document."}
+                  </p>
+                </div>
+              )}
+              {!isGone && preview !== null && (
+                <DocumentVersionPreview
+                  view={preview}
+                  compare={compare}
+                  compareSource={compareSource}
+                  currentDocument={currentDocument}
+                  previous={previous}
+                  items={items}
+                  userId={userId}
+                  memberEmails={memberEmails}
+                  mode={mode}
+                  onCompareWithCurrent={compareWithCurrent}
+                  onShowPrevious={(historySequence) => {
+                    void history.showPrevious(historySequence);
+                  }}
+                  onRetry={(versionId) => {
+                    if (versionId === preview.versionId) {
+                      history.showVersion(versionId);
+                    } else {
+                      history.retryCompare(versionId);
+                    }
+                  }}
+                />
+              )}
+            </section>
+          </div>
+          <DocumentVersionCheckpointDialog
+            isOpen={isCheckpointOpen}
+            onOpenChange={setIsCheckpointOpen}
+            onCreate={handleCreate}
+          />
+          <DocumentVersionRestoreDialog
+            version={isGone ? null : restoring}
+            onClose={() => {
+              setRestoring(null);
+            }}
+            onPrepare={handlePrepare}
+            onRestore={history.restoreVersion}
+            onRestored={reloadWithoutPrompt}
+            onLockedChange={onRestoreLockChange}
+          />
+          <DocumentVersionDeleteDialog
+            version={deleting}
+            onClose={() => {
+              setDeleting(null);
+            }}
+            onDelete={handleDelete}
+          />
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    </Dialog>
   );
 };
 
@@ -463,7 +620,12 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 // for good (sign-out, another user, access revoked, Trash): what it loaded
 // is dropped with it. An answer still out then lands nowhere
 // (useDocumentVersionHistory).
-const DocumentVersionHistory: FC = () => {
+type HistoryProperties = {
+  // The document's name, as the top bar shows it.
+  title: ReactNode;
+};
+
+const DocumentVersionHistory: FC<HistoryProperties> = ({ title }) => {
   const {
     access,
     document,
@@ -495,6 +657,7 @@ const DocumentVersionHistory: FC = () => {
   return (
     <DocumentVersionHistoryRoot
       key={`${document.id}:${access}:${user.id}`}
+      title={title}
       documentId={document.id}
       userId={user.id}
       access={access}
@@ -507,6 +670,7 @@ const DocumentVersionHistory: FC = () => {
       waitForSavedChanges={waitForSavedChanges}
       reloadWithoutPrompt={reloadWithoutPrompt}
       onRestoreLockChange={setRestoreConfirming}
+      isRestoreLocked={isRestoreConfirming}
     />
   );
 };
