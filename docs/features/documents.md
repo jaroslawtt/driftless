@@ -193,7 +193,9 @@ icon-only 34×34 button, shows the direction — lucide's
 ascending (`Icon` `sortDescending` / `sortAscending`) — is named
 "Order: <direction>" with the labels of `DOCUMENTS_SORT_KEYS[key].directions`
 ("Newest first" / "Oldest first", for Title "A–Z" / "Z–A"), carries the
-`title` "<direction> — click to reverse", and one click reverses the
+`title` "<direction> — click to reverse" with the `aria-description`
+"Click to reverse" (so a screen reader does not read the direction twice
+from the `title`), and one click reverses the
 direction (`getDocumentsSortValue(key, other direction)`), focus staying
 on it. With Relevance, which has one direction, it stays in place
 disabled, named "Order: Best match first", so the header does not shift

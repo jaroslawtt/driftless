@@ -127,6 +127,10 @@ const DocumentsSortMenu: FC<Properties> = ({ tab, view, query, className }) => {
         size="icon"
         disabled={isRelevance}
         aria-label={`Order: ${directionLabel}`}
+        // The tooltip repeats the direction for sighted users; an explicit
+        // description keeps a screen reader from reading it twice (the
+        // `title` would otherwise become the description).
+        aria-description={isRelevance ? undefined : "Click to reverse"}
         title={isRelevance ? undefined : `${directionLabel} — click to reverse`}
         className="size-[34px] text-foreground-700"
         onClick={() => {

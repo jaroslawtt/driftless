@@ -46,9 +46,9 @@ const getCountLabel = (count: number): string => {
   return `${String(count)} ${count === 1 ? "document" : "documents"}`;
 };
 
-// Both views offer Filter and the sort menu (ADR-0012, decision 8), whose
-// button names the list's order ("Last edited", on Trash "Deleted", "Title
-// A–Z"); the table also Columns (DocumentsColumnsMenu), which shows and
+// Both views offer Filter and the sort split button (ADR-0012, decision 8):
+// the key on its left half ("Last edited", on Trash "Deleted", "Title"),
+// the direction on its icon-only right half; the table also Columns (DocumentsColumnsMenu), which shows and
 // hides its columns. Before them, the search on screen with its reset
 // (DocumentsSearchChip). Under the heading, the tab's size, "3 of 12
 // documents" while a filter or the search narrows it, and under the header

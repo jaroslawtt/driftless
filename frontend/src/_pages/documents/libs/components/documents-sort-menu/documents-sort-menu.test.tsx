@@ -128,6 +128,7 @@ describe("DocumentsSortMenu (document-filters/03, split button)", () => {
 
       expect(order).toHaveAccessibleName(`Order: ${direction}`);
       expect(order).toHaveAttribute("title", `${direction} — click to reverse`);
+      expect(order).toHaveAttribute("aria-description", "Click to reverse");
       expect(order).toBeEnabled();
 
       const menu = await openMenu(trigger);
