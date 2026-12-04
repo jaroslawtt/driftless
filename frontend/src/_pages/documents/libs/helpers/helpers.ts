@@ -21,6 +21,7 @@ export { getDocumentsView } from "./get-documents-view.helper";
 export { getHiddenDocumentColumns } from "./get-hidden-document-columns.helper";
 export { getNewDocumentPlace } from "./get-new-document-place.helper";
 export { getPageForPageSize } from "./get-page-for-page-size.helper";
+export { getPageSizeNavigation } from "./get-page-size-navigation.helper";
 export { getPageNumber } from "./get-page-number.helper";
 export { setDocumentsPageSizeCookie } from "./set-documents-page-size-cookie.helper";
 export { setHiddenDocumentColumnsCookie } from "./set-hidden-document-columns-cookie.helper";

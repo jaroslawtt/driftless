@@ -156,6 +156,51 @@ describe("DocumentsPageSizeSelect", () => {
     );
   });
 
+  it("a second choice before the first list arrives replaces the pending URL", async () => {
+    // Page 4 at 10 (row 31): 25 asks for page 2; 50, still over the same
+    // list, asks for page 1 — a new navigation, which cancels the pending
+    // one, not a refresh queued behind it.
+    const trigger = renderSelect({ page: 4, pageSize: 10 });
+
+    await choose(trigger, "25");
+    await choose(trigger, "50");
+
+    expect(router.replace.mock.calls).toEqual([
+      ["/?view=table&page=2", { scroll: false }],
+      ["/?view=table", { scroll: false }],
+    ]);
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("a second choice that lands on the pending page refreshes after that navigation", async () => {
+    // Page 3 at 10 (row 21): 25 asks for page 1; 50 also needs page 1, so
+    // the pending URL is kept and read again with the new cookie.
+    const trigger = renderSelect({ page: 3, pageSize: 10 });
+
+    await choose(trigger, "25");
+    await choose(trigger, "50");
+
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith("/?view=table", {
+      scroll: false,
+    });
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("opens from the keyboard and chooses with Enter", async () => {
+    const trigger = renderSelect({ page: 1, pageSize: 10 });
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: "50" }), {
+      key: "Enter",
+    });
+
+    expect(cookieSetter).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^documents-page-size=50; /),
+    );
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
   it("the size on screen chosen again does nothing", async () => {
     const trigger = renderSelect({ page: 2, pageSize: 25 });
 

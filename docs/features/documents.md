@@ -198,7 +198,14 @@ becomes page 2 at 25 (rows 26–50). The URL is replaced with that page
 left out), which renders the page on the server again with the new
 cookie, as a page link does; when the new page is the page on screen the
 same URL is read again (`router.refresh()`). The select shows the choice
-at once (`useOptimistic`) until the new list is drawn. The largest option
+at once (`useOptimistic`) until the new list is drawn. A second choice
+made before that list arrives still counts from the list on screen but
+is weighed against the page the first one asked for
+(`getPageSizeNavigation`): another page replaces the pending URL (a
+navigation cancels the one in flight), the same page is refreshed (Next
+queues the refresh after it), and going back to the page on screen does
+both, so page 4 at 10 → 25 → 10 ends on page 4, not on page 2 at 10.
+The largest option
 must stay within `BULK_IDS_MAX` (a test holds it). Sorting (ADR-0012,
 decisions 3 and 8; ticket document-filters/03, its «Решения»): the
 header's sort control (`DocumentsSortMenu`, in both views, between
