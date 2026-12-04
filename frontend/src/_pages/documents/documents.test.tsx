@@ -638,9 +638,9 @@ describe("DocumentsPage", () => {
     expect(screen.getByRole("button", { name: "Filter" })).not.toHaveAttribute(
       "aria-disabled",
     );
-    expect(screen.getByRole("button", { name: "Columns" })).not.toHaveAttribute(
-      "aria-disabled",
-    );
+    expect(
+      screen.getByRole("button", { name: "Columns, 6 of 7 shown" }),
+    ).not.toHaveAttribute("aria-disabled");
     // Меню сортировки — в обоих видах (document-filters/03).
     expect(
       screen.getByRole("button", { name: "Sort by Last edited" }),
@@ -4563,14 +4563,14 @@ describe("Columns: показать и скрыть колонки таблиц�
   };
 
   const openColumnsMenu = async (): Promise<HTMLElement> => {
-    const trigger = screen.getByRole("button", { name: "Columns" });
+    const trigger = screen.getByRole("button", { name: /^Columns, / });
 
     act(() => {
       trigger.focus();
     });
     fireEvent.keyDown(trigger, { key: "Enter" });
 
-    return await screen.findByRole("menu", { name: "Columns" });
+    return await screen.findByRole("menu", { name: /^Columns, / });
   };
 
   it("без cookie — Created не рисуется, остальные колонки как раньше", async () => {
@@ -4722,6 +4722,51 @@ describe("Columns: показать и скрыть колонки таблиц�
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it("Show all и Reset в меню сразу меняют таблицу и счётчик на кнопке", async () => {
+    await renderList({ view: "table" }, "owner,versions");
+
+    expect(
+      screen.getByRole("button", { name: "Columns, 5 of 7 shown" }),
+    ).toHaveTextContent("5/7");
+
+    const menu = await openColumnsMenu();
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Reset" }));
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    expect(getHeaderNames()).toEqual([
+      "",
+      "Name",
+      "Owner",
+      "Access",
+      "Space",
+      "Versions",
+      "Last edited",
+      "Actions",
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Columns, 6 of 7 shown" }),
+    ).toHaveTextContent("6/7");
+
+    const reopened = await openColumnsMenu();
+
+    fireEvent.click(
+      within(reopened).getByRole("menuitem", { name: "Show all" }),
+    );
+    fireEvent.keyDown(reopened, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    expect(getHeaderNames()).toContain("Created");
+    expect(
+      screen.getByRole("button", { name: "Columns, 7 of 7 shown" }),
+    ).toBeVisible();
+  });
+
   it("All documents: cookie owner скрывает только Owner, Access остаётся; в меню Owner без флажка; Shared by нет; Trash: колонка Deleted, без Owner и Access", async () => {
     await renderList({ view: "table" }, "owner,created");
 
@@ -4761,7 +4806,7 @@ describe("Columns: показать и скрыть колонки таблиц�
       within(menu)
         .getAllByRole("menuitemcheckbox")
         .map((item) => item.textContent),
-    ).toEqual(["Versions", "Created", "Deleted"]);
+    ).toEqual(["Name", "Versions", "Created", "Deleted"]);
   });
 
   it("cookie access скрывает Access, Owner на месте; старая cookie versions,created читается как раньше", async () => {
@@ -4813,7 +4858,7 @@ describe("Columns: показать и скрыть колонки таблиц�
   it("карточный вид не затронут: нет Columns, карточки те же при любой cookie", async () => {
     await renderList({}, "versions,created,edited");
 
-    expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Columns/ })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.getAllByText(/· You$|ago$/).length).toBeGreaterThan(0);
   });
