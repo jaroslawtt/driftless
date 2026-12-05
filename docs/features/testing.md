@@ -20,3 +20,13 @@ In tests, jsdom cannot type into
 text through editor commands (the instance is on the editable root,
 `element.editor`) and stub `Range.getClientRects` and
 `document.elementFromPoint`.
+
+GitHub Actions CI (`.github/workflows/ci.yml`). Every pull request to `main`
+and every push to `main` runs two jobs. `lint-typecheck` runs `pnpm lint` (so
+the CLAUDE.md length check too), fails when ESLint's `--fix` changed a file
+(`git diff --exit-code`), then `pnpm typecheck`. `tests` runs `pnpm exec vitest
+run` and the backend's `bun test` against a `postgres:18-alpine` service whose
+database is `driftless_test`, with a Mailpit service for the mail process
+tests. A third job, `ci-ok`, needs both and passes only when both succeeded:
+it is the one check a merge waits for (the worfy profile's `workflow.ci_check`).
+The Playwright e2e suites (`pnpm e2e:*`) do not run in CI; they stay local.
