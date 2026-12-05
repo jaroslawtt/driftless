@@ -1,3 +1,4 @@
+import { diffDocumentContent } from "@shared/index";
 import {
   cleanup,
   render,
@@ -9,6 +10,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDocumentVersionDiff } from "../../hooks/hooks";
 import { DocumentVersionChanges } from "./document-version-changes";
 
+vi.mock("@shared/index", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@shared/index")>();
+
+  return {
+    ...actual,
+    diffDocumentContent: vi.fn(actual.diffDocumentContent),
+  };
+});
 vi.mock("../../hooks/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/hooks")>()),
   useDocumentVersionDiff: vi.fn(),
@@ -36,7 +45,7 @@ const renderComparing = () => {
 };
 
 describe("DocumentVersionChanges while it compares", () => {
-  it("keeps the bar with both sides and draws the document's skeleton below it", async () => {
+  it("keeps the bar with both sides and draws the document's skeleton below it", () => {
     renderComparing();
 
     const changes = screen.getByRole("region", {
@@ -50,13 +59,6 @@ describe("DocumentVersionChanges while it compares", () => {
     expect(status.textContent).toBe("Comparing…");
     expect(status.className).toContain("sr-only");
     expect(changes.querySelector("[data-slot=spinner]")).toBeNull();
-    expect(changes.querySelector("[data-version-skeleton]")).toBeNull();
-
-    await waitFor(() => {
-      expect(
-        changes.querySelector("[data-version-skeleton=document]"),
-      ).not.toBeNull();
-    });
 
     const skeleton = changes.querySelector("[data-version-skeleton=document]");
 
@@ -64,5 +66,78 @@ describe("DocumentVersionChanges while it compares", () => {
     // Below the bar, in the document's 640 px column.
     expect(bar?.contains(skeleton ?? null)).toBe(false);
     expect(skeleton?.closest(".max-w-\\[640px\\]")).not.toBeNull();
+  });
+});
+
+describe("DocumentVersionChanges on the main thread", () => {
+  it("draws the skeleton at once, before the diff starts", async () => {
+    const hooks =
+      await vi.importActual<typeof import("../../hooks/hooks")>(
+        "../../hooks/hooks",
+      );
+    const shared =
+      await vi.importActual<typeof import("@shared/index")>("@shared/index");
+    let isDrawnWhenDiffStarts: boolean | null = null;
+
+    vi.mocked(useDocumentVersionDiff).mockImplementation(
+      hooks.useDocumentVersionDiff,
+    );
+    vi.mocked(diffDocumentContent).mockImplementation((before, after) => {
+      isDrawnWhenDiffStarts =
+        document.querySelector("[data-version-skeleton=document]") !== null;
+
+      return shared.diffDocumentContent(before, after);
+    });
+    render(
+      <DocumentVersionChanges
+        earlier={{ id: "a", label: "Draft one · 1 Nov", content: CONTENT }}
+        later={{
+          id: "b",
+          label: "Draft two · 2 Nov",
+          content: {
+            type: "doc",
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "new" }] },
+            ],
+          },
+        }}
+      />,
+    );
+
+    // In the first render, with no timer to wait for: the diff blocks the
+    // main thread once it starts, and no timer could fire before it ends.
+    expect(
+      document.querySelector("[data-version-skeleton=document]"),
+    ).not.toBeNull();
+    await waitFor(() => {
+      expect(diffDocumentContent).toHaveBeenCalled();
+    });
+    expect(isDrawnWhenDiffStarts).toBe(true);
+    expect(
+      await screen.findByText("1 insertion, 0 deletions, 0 formatting changes"),
+    ).toBeTruthy();
+  });
+
+  it("keeps the summary row as high as the buttons when nothing changed", async () => {
+    const hooks =
+      await vi.importActual<typeof import("../../hooks/hooks")>(
+        "../../hooks/hooks",
+      );
+
+    vi.mocked(useDocumentVersionDiff).mockImplementation(
+      hooks.useDocumentVersionDiff,
+    );
+    render(
+      <DocumentVersionChanges
+        earlier={{ id: "a", label: "Draft one · 1 Nov", content: CONTENT }}
+        later={{ id: "b", label: "Draft two · 2 Nov", content: CONTENT }}
+      />,
+    );
+
+    const summary = await screen.findByText(
+      "No changes between these versions",
+    );
+
+    expect(summary.parentElement?.className).toContain("min-h-7");
   });
 });

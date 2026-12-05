@@ -113,7 +113,10 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
         </div>
         <div className="px-5 pt-8">
           <div className="mx-auto max-w-[640px] min-w-0">
-            <DelayedSkeleton label="Comparing…">
+            {/* At once: the diff runs on the main thread a frame and a
+                task after this is drawn (ADR-0027, decision 5), and no
+                timer could fire while it blocks. */}
+            <DelayedSkeleton label="Comparing…" isDelayed={false}>
               <DocumentVersionDocumentSkeleton />
             </DelayedSkeleton>
           </div>
@@ -184,7 +187,7 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
       >
         <div className="mx-auto flex max-w-[640px] min-w-0 flex-col gap-2">
           <ChangesSides earlier={earlier} later={later} />
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-h-7 flex-wrap items-center gap-2">
             <p role="status" className="text-[13px] text-foreground">
               {isEmpty
                 ? "No changes between these versions"

@@ -443,12 +443,43 @@ describe("DocumentVersionHistory", () => {
       busy.querySelector("[data-slot=spinner]")?.getAttribute("aria-hidden"),
     ).toBe("true");
     expect(within(panel).queryByText("Loading…")).toBeNull();
+    expect(
+      busy.querySelector("[data-slot=spinner]")?.getAttribute("class"),
+    ).toContain("motion-reduce:animate-none");
+    expect(statusOf(panel, "Loading older versions…")?.className).toContain(
+      "sr-only",
+    );
 
     await act(async () => {
       older.resolve(listOf([BASELINE]));
       await older.promise;
     });
     expect(within(panel).getByText("Starting version")).toBeTruthy();
+    expect(statusOf(panel, "Loading older versions…")).toBeUndefined();
+  });
+
+  it("draws the middle's hint only once the list is there to pick from", async () => {
+    const pending = createDeferred<ReturnType<typeof listOf>>();
+
+    vi.mocked(documentVersionsListAction).mockReturnValue(pending.promise);
+    mockSave("owner");
+    render(<DocumentVersionHistory title="Q3 plan" />);
+
+    const panel = await openPanel();
+    const heading = within(panel).getByRole("heading", {
+      name: "Choose a version to see it",
+    });
+
+    // Kept for screen readers and focus, not drawn.
+    expect(heading.className).toBe("sr-only");
+    expect(within(panel).queryByText(/^Pick one/)).toBeNull();
+
+    await act(async () => {
+      pending.resolve(listOf([NAMED]));
+      await pending.promise;
+    });
+    expect(heading.className).not.toContain("sr-only");
+    expect(within(panel).getByText(/^Pick one/)).toBeTruthy();
   });
 
   it("shows an error and loads again on Try again", async () => {
@@ -2562,6 +2593,59 @@ describe("DocumentVersionHistory", () => {
       expect(within(changes).getByText("Change 2 of 2")).toBeTruthy();
     });
 
+    it("draws Version B's skeleton at once when its Try again replaces the error", async () => {
+      const retry = createDeferred<ReturnType<typeof detail>>();
+      let baselineReads = 0;
+
+      vi.mocked(documentVersionGetAction).mockImplementation(
+        (_id, versionId) => {
+          if (versionId !== BASELINE.id) {
+            return Promise.resolve({
+              status: "success" as const,
+              data: {
+                version: NAMED,
+                compatible: true as const,
+                content: LATER,
+              },
+            });
+          }
+
+          baselineReads += 1;
+
+          return baselineReads === 1
+            ? Promise.resolve({
+                status: "error",
+                reason: "error",
+                message: "Could not read it",
+              } as unknown as Awaited<
+                ReturnType<typeof documentVersionGetAction>
+              >)
+            : (retry.promise as unknown as ReturnType<
+                typeof documentVersionGetAction
+              >);
+        },
+      );
+
+      const panel = await compareNamedWithBaseline();
+
+      fireEvent.click(
+        await within(panel).findByRole("button", { name: "Side by side" }),
+      );
+
+      const b = await within(panel).findByRole("region", {
+        name: "Version B",
+      });
+
+      await within(b).findByText("Could not read it");
+      fireEvent.click(within(b).getByRole("button", { name: "Try again" }));
+
+      // In the same render as the click: no blank pane before the skeleton.
+      expect(
+        b.querySelector("[data-version-skeleton=document]"),
+      ).not.toBeNull();
+      expect(statusOf(b, "Loading this version…")).toBeTruthy();
+    });
+
     it("keeps Side by side as the two columns and switches back", async () => {
       serve({ [NAMED.id]: LATER, [BASELINE.id]: EARLIER });
 
@@ -2901,6 +2985,62 @@ describe("DocumentVersionHistory", () => {
         ).toBeNull();
       });
 
+      it("keeps a document or its skeleton in the middle from the click to the changes", async () => {
+        serve({ [AUTO.id]: LATER, [NAMED.id]: EARLIER });
+        mockSave("owner");
+        render(<DocumentVersionHistory title="Q3 plan" />);
+
+        const panel = await openPanel();
+
+        await within(panel).findByText("Before review");
+        fireEvent.click(within(panel).getByText("Automatic version"));
+        await within(panel).findByText("one 2 three");
+        vi.mocked(documentVersionsListAction).mockResolvedValue(
+          listOf([NAMED]),
+        );
+
+        // Every DOM change from the click on is checked: the middle always
+        // holds the version, a skeleton or the changes, never nothing.
+        const blanks: string[] = [];
+        const isFilled = (): boolean => {
+          return (
+            panel.querySelector("[data-version-skeleton=document]") !== null ||
+            (panel.querySelector(".document-diff")?.childElementCount ?? 0) >
+              0 ||
+            within(panel).queryByRole("region", {
+              name: "Selected version",
+            }) !== null
+          );
+        };
+        const observer = new MutationObserver(() => {
+          if (!isFilled()) {
+            blanks.push(panel.textContent);
+          }
+        });
+
+        observer.observe(panel, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+        fireEvent.click(
+          within(panel).getByRole("button", {
+            name: "Show changes in this version",
+          }),
+        );
+
+        const changes = await within(panel).findByRole("region", {
+          name: "Changes between versions",
+        });
+
+        await within(changes).findByText(/insertion/u, undefined, {
+          timeout: 5000,
+        });
+        observer.disconnect();
+        expect(blanks).toEqual([]);
+        expect(panel.querySelector("[data-version-skeleton]")).toBeNull();
+      });
+
       it("says it is the earliest version the viewer can see, with no diff", async () => {
         const panel = await openNamed("viewer");
 
@@ -2946,6 +3086,10 @@ describe("DocumentVersionHistory", () => {
             name: "Show changes in this version",
           }),
         );
+        // Right after the click, before any timer: the skeleton is there.
+        expect(
+          panel.querySelector("[data-version-skeleton=document]"),
+        ).not.toBeNull();
 
         const status = await waitFor(() => {
           const found = statusOf(panel, "Looking for the earlier version…");
@@ -2957,12 +3101,10 @@ describe("DocumentVersionHistory", () => {
 
         expect(status?.className).toContain("sr-only");
         // The selected version alone gives way to the document the changes
-        // will be drawn in.
-        await waitFor(() => {
-          expect(
-            panel.querySelector("[data-version-skeleton=document]"),
-          ).not.toBeNull();
-        });
+        // will be drawn in, in the same render: no blank wait in between.
+        expect(
+          panel.querySelector("[data-version-skeleton=document]"),
+        ).not.toBeNull();
         expect(
           within(panel).queryByRole("region", { name: "Selected version" }),
         ).toBeNull();

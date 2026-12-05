@@ -1,7 +1,7 @@
 "use client";
 import { type DocumentVersionMetadataDto } from "@shared/index";
 import { type JSONContent } from "@tiptap/react";
-import { type FC, useMemo } from "react";
+import { type FC, useMemo, useState } from "react";
 import { getDocumentExtensions } from "../../extensions/get-document-extensions";
 import {
   formatDocumentVersionDate,
@@ -58,6 +58,16 @@ const VersionPane: FC<PaneProperties> = ({
     return getDocumentExtensions("", { isEditable: false });
   }, []);
   const meta = view.status === "ready" ? view.detail.version : version;
+  // Whether the pane has shown an answer (a version, a note or an error)
+  // since it mounted: a load after that replaces something on screen, so
+  // its skeleton comes at once rather than after a blank wait.
+  const [hasShownAnswer, setHasShownAnswer] = useState(
+    view.status !== "loading",
+  );
+
+  if (view.status !== "loading" && !hasShownAnswer) {
+    setHasShownAnswer(true);
+  }
 
   return (
     <section aria-label={heading} className="flex min-w-0 flex-col gap-6">
@@ -76,7 +86,10 @@ const VersionPane: FC<PaneProperties> = ({
         )}
       </header>
       {view.status === "loading" && (
-        <DelayedSkeleton label="Loading this version…">
+        <DelayedSkeleton
+          label="Loading this version…"
+          isDelayed={!hasShownAnswer}
+        >
           <DocumentVersionDocumentSkeleton />
         </DelayedSkeleton>
       )}
@@ -546,7 +559,9 @@ const DocumentVersionPreview: FC<Properties> = ({
         // loads beside it for a moment.
         <div className="px-5 pt-8">
           <div className="mx-auto max-w-[640px]">
-            <DelayedSkeleton label={pending}>
+            {/* At once: the selected version was on screen until now. The
+                comparing skeleton replaces this one in the same render. */}
+            <DelayedSkeleton label={pending} isDelayed={false}>
               <DocumentVersionDocumentSkeleton />
             </DelayedSkeleton>
           </div>

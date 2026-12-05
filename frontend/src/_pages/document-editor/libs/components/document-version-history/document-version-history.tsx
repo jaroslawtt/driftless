@@ -519,10 +519,15 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
             {timeline.more.status === "loading" && (
               <Spinner
                 aria-hidden="true"
-                className="absolute inset-0 m-auto size-3.5"
+                className="absolute inset-0 m-auto size-3.5 motion-reduce:animate-none"
               />
             )}
           </Button>
+          {timeline.more.status === "loading" && (
+            <p role="status" className="sr-only">
+              Loading older versions…
+            </p>
+          )}
         </div>
       )}
     </>
@@ -698,18 +703,27 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
               )}
               {!isGone && preview === null && (
                 <div className="mx-auto flex max-w-[680px] flex-col gap-1.5 px-5 pt-8">
+                  {/* The hint is drawn once there is a list to pick from;
+                      until then the heading stays only for screen readers,
+                      as the place focus goes when the mode opens. */}
                   <h2
                     ref={startReference}
                     tabIndex={-1}
-                    className="text-[15px] font-medium outline-none"
+                    className={
+                      timeline.status === "ready"
+                        ? "text-[15px] font-medium outline-none"
+                        : "sr-only"
+                    }
                   >
                     Choose a version to see it
                   </h2>
-                  <p className="text-[13px] text-foreground-600">
-                    {canCheckpoint
-                      ? `Pick one ${isWide ? "in the list" : "under Versions"}, or keep the document as it is now with Name this version.`
-                      : `Pick one ${isWide ? "in the list" : "under Versions"}. Looking at a version never changes the document.`}
-                  </p>
+                  {timeline.status === "ready" && (
+                    <p className="text-[13px] text-foreground-600">
+                      {canCheckpoint
+                        ? `Pick one ${isWide ? "in the list" : "under Versions"}, or keep the document as it is now with Name this version.`
+                        : `Pick one ${isWide ? "in the list" : "under Versions"}. Looking at a version never changes the document.`}
+                    </p>
+                  )}
                 </div>
               )}
               {!isGone && preview !== null && (

@@ -25,17 +25,23 @@ type DelayedSkeletonProperties = {
   label: string;
   // The drawing, shown only once the load has run for SKELETON_DELAY_MS.
   children: ReactNode;
+  // False where the load replaces something already on screen, or nothing
+  // can paint while it runs (the diff blocks the main thread): the drawing
+  // is shown at once, so the region never goes blank.
+  isDelayed?: boolean;
 };
 
 // One loading region: its status line, read out from the start but never
 // drawn, and the skeleton, drawn only once the load has run for a while, so
-// a fast answer goes from nothing straight to the content. Mount it for the
-// time the load runs.
+// a load that starts from an empty region and answers fast goes from
+// nothing straight to the content. Mount it for the time the load runs.
 const DelayedSkeleton: FC<DelayedSkeletonProperties> = ({
   label,
   children,
+  isDelayed = true,
 }) => {
-  const isShown = useDelayedFlag();
+  const isElapsed = useDelayedFlag();
+  const isShown = !isDelayed || isElapsed;
 
   return (
     <>

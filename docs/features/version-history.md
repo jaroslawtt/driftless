@@ -184,15 +184,28 @@ version before (the middle then drops the selected version alone and any
 pane that would load beside it for a moment) and "Comparing…" (under the
 bar, which already shows "Earlier:" and "Later:") are a title and
 paragraphs in the 640 px column where the text will stand.
-`DelayedSkeleton` draws a skeleton only once the load has run for 150 ms
-(`useDelayedFlag`, `SKELETON_DELAY_MS`), so a fast or cached answer goes
-from nothing straight to the content; its one `role="status"` per region is
-`sr-only` ("Loading history…", "Loading this version…", "Looking for the
-earlier version…", "Comparing…") and read out from the start, and the
-skeleton is `aria-hidden`. "Load older versions" keeps its label, its name
-and its width while the next page loads: the label turns transparent under
-a centred `Spinner` (`aria-hidden`), the button `aria-busy` and
-`aria-disabled`. "Side by side" is two columns of up to 640 px each, side by
+`DelayedSkeleton` draws a skeleton only once a load that starts from an
+empty region has run for 150 ms (`useDelayedFlag`, `SKELETON_DELAY_MS`), so
+a fast or cached answer goes from nothing straight to the content. A load
+that replaces something on screen draws its skeleton at once
+(`isDelayed={false}`), so the region never goes blank: a pane read again
+after it showed an answer (Version B's "Try again"), "Show changes in this
+version" and a second side read for Changes (the skeleton replaces the
+selected version, and the comparing skeleton replaces it in the same
+render), and "Comparing…" itself, whose diff blocks the main thread a frame
+and a task after the skeleton is drawn, so no timer could fire before it
+ends. Each region's one `role="status"` is `sr-only` ("Loading history…",
+"Loading this version…", "Looking for the earlier version…", "Comparing…")
+and read out from the start, and the skeleton is `aria-hidden`. Until the
+list has loaded, the middle's "Choose a version to see it" stays only for
+screen readers and as the place focus goes, and its "Pick one…" line is
+not drawn. "Load older versions" keeps its label, its name and its width
+while the next page loads: the label turns transparent under a centred
+`Spinner` (`aria-hidden`, no spin under `prefers-reduced-motion`), the
+button `aria-busy` and `aria-disabled`, and an `sr-only` status says
+"Loading older versions…". The summary row of the Changes bar is at least
+as high as its buttons (`min-h-7`), so "No changes between these versions"
+keeps the bar's height. "Side by side" is two columns of up to 640 px each, side by
 side from 920 px of the **middle's** own width (the middle is an
 `@container`, `@min-[920px]:grid-cols-2`) and one under the other below it:
 at a 1280 px window the middle is 960 px and each column about 450 px. Below
