@@ -165,7 +165,31 @@ top bar holds "Version history · <title>" and the selected version's tools
 chosen); a 320 px list on the left is always there ("Name this version" on
 top, the chosen version `aria-current` on `row-selected`, "Load older
 versions" at the bottom), and a click on a version changes the preview in
-the middle, which scrolls on its own ("Back to history" is gone). With nothing
+the middle, which scrolls on its own ("Back to history" is gone). Since
+ticket version-history-view/03 the middle is laid out like the editor: the
+text stands on the background with no card around it, in the editor's
+640 px column (`StaticDocumentContent`, so `.document-content`, its font,
+tables and code). In the Changes view "Earlier:", "Later:", the summary and
+"Previous change · Change N of M · Next change" are a bar
+(`data-slot="version-changes-bar"`, `sticky top-0`, `bg-background`, a
+bottom border) that stays at the top of the middle while it scrolls; "Next
+change" sets the change's `scroll-margin-top` to the bar's height before
+`scrollIntoView({ block: "center" })`, so a change is centred below the bar,
+never under it. "Side by side" is two columns of up to 640 px each, side by
+side from 920 px of the **middle's** own width (the middle is an
+`@container`, `@min-[920px]:grid-cols-2`) and one under the other below it:
+at a 1280 px window the middle is 960 px and each column about 450 px. Below
+1024 px of window (the comments panel's threshold, `matchMedia`) the list
+column is gone and the bar has a "Versions" button that opens the same list
+in a left `Sheet` (320 px, named "Versions") over the mode; choosing a
+version closes it, `Escape` closes only it, and the list's notices ("Saved
+…", "Version deleted …") move to the top of the middle so they stay
+visible. A name or a delete done from the sheet closes it once it succeeds
+(focus back on "Versions"), since under the open sheet the mode is hidden
+from assistive technology and the notice would be neither read nor seen;
+a window that grows past 1024 px drops the sheet, so it does not reopen by
+itself when the window narrows again. The tools of the bar scroll sideways when the window is narrower
+than they are. A phone layout is not made. With nothing
 chosen the middle says "Choose a version to see it" and has the focus on
 open; closing returns it to the "Version history" button. `Escape` closes the
 topmost layer first (a `Select`, the restore, delete and name dialogs), and
@@ -403,7 +427,12 @@ the page, real Yjs changes) and names "Draft two"; "Compare with" opens the
 Changes view with its summary numbers, `ins` / `del` with the "+" / "−" signs
 and the "Inserted: " / "Deleted: " texts, "Formatting changed", "Next change"
 through every change and round to the first, "Side by side" and back with the
-same summary; the "Current document" entry after one more edit and its "Refresh"
+same summary; on a 1280x800 window (ticket version-history-view/03) the text of
+a version and of Changes is 640 px wide with no border, on a 1280x420 window
+scrolled to the end the bar is at the top of the middle and each change "Next
+change" goes to is below it, "Side by side" is two columns of 440 to 640 px at
+the same height, and on 900x800 the two stand one under the other, the list is
+gone and "Versions" opens it in a sheet that `Escape` closes; the "Current document" entry after one more edit and its "Refresh"
 after another; "Show changes in this version" as a toggle and "This is the
 earliest version you can see" on the starting version; a viewer who joined by a
 link after the named versions sees only the versions from the join on (no "Draft

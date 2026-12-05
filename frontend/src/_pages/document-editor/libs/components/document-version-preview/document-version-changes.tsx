@@ -49,6 +49,10 @@ const getSummaryText = (summary: {
 // Previous / Next change, which scroll to a change and move focus to it. The
 // document is the static render with the preview's extension list: no
 // editor, Y.Doc or UndoManager.
+//
+// The two sides, the summary and the navigation are a bar that sticks to the
+// top of the history mode's middle while it scrolls, over the text in the
+// editor's 640 px column (ticket version-history-view/03).
 const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
   const diff = useDocumentVersionDiff(earlier.content, later.content);
   const extensions = useMemo(() => {
@@ -70,13 +74,14 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
     ) : null;
   }, [diff, extensions]);
   const container = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<null | number>(null);
 
   if (diff.status === "computing") {
     return (
       <section
         aria-label="Changes between versions"
-        className="flex min-w-0 flex-col gap-3 rounded-lg border p-4"
+        className="mx-auto flex w-full max-w-[680px] min-w-0 flex-col px-5 pt-8"
       >
         <p
           role="status"
@@ -125,6 +130,9 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
     }
 
     target.setAttribute("tabindex", "-1");
+    // The bar sticks over the top of the middle: a change scrolled to is
+    // centred in the part below it, never under it.
+    target.style.scrollMarginTop = `${String(bar.current?.offsetHeight ?? 0)}px`;
     target.scrollIntoView({ block: "center" });
     target.focus({ preventScroll: true });
   };
@@ -139,67 +147,76 @@ const DocumentVersionChanges: FC<Properties> = ({ earlier, later }) => {
   };
 
   return (
-    <section
-      aria-label="Changes between versions"
-      className="flex min-w-0 flex-col gap-3 rounded-lg border p-4"
-    >
-      <header className="flex min-w-0 flex-col gap-0.5 border-b pb-3">
-        <p className="text-[12.5px] text-foreground-600">
-          <span className="font-medium text-foreground">Earlier:</span>{" "}
-          {earlier.label}
-        </p>
-        <p className="text-[12.5px] text-foreground-600">
-          <span className="font-medium text-foreground">Later:</span>{" "}
-          {later.label}
-        </p>
-      </header>
-      <div className="flex flex-wrap items-center gap-2">
-        <p role="status" className="text-[13px] text-foreground">
-          {isEmpty
-            ? "No changes between these versions"
-            : getSummaryText(summary)}
-        </p>
-        {total > 0 && (
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                step(-1);
-              }}
-            >
-              Previous change
-            </Button>
-            <span
-              aria-live="polite"
-              className="min-w-[88px] text-center text-[12.5px] text-foreground-600"
-            >
-              {current === null
-                ? `${pluralize(total, "change", "changes")}`
-                : `Change ${String(current + 1)} of ${String(total)}`}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                step(1);
-              }}
-            >
-              Next change
-            </Button>
+    <section aria-label="Changes between versions" className="min-w-0">
+      <div
+        ref={bar}
+        data-slot="version-changes-bar"
+        className="sticky top-0 z-10 border-b bg-background px-5 py-3"
+      >
+        <div className="mx-auto flex max-w-[640px] min-w-0 flex-col gap-2">
+          <header className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-[12.5px] text-foreground-600">
+              <span className="font-medium text-foreground">Earlier:</span>{" "}
+              {earlier.label}
+            </p>
+            <p className="text-[12.5px] text-foreground-600">
+              <span className="font-medium text-foreground">Later:</span>{" "}
+              {later.label}
+            </p>
+          </header>
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status" className="text-[13px] text-foreground">
+              {isEmpty
+                ? "No changes between these versions"
+                : getSummaryText(summary)}
+            </p>
+            {total > 0 && (
+              <div className="ml-auto flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    step(-1);
+                  }}
+                >
+                  Previous change
+                </Button>
+                <span
+                  aria-live="polite"
+                  className="min-w-[88px] text-center text-[12.5px] text-foreground-600"
+                >
+                  {current === null
+                    ? `${pluralize(total, "change", "changes")}`
+                    : `Change ${String(current + 1)} of ${String(total)}`}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    step(1);
+                  }}
+                >
+                  Next change
+                </Button>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
-      {isLimited && (
-        <p role="note" className="text-[12.5px] text-foreground-600">
-          Too many changes to show word by word. Some blocks are shown as
-          deleted and inserted.
-        </p>
-      )}
-      <div ref={container} className="document-diff min-w-0">
-        {document}
+      <div className="px-5 pt-8">
+        <div className="mx-auto flex max-w-[640px] min-w-0 flex-col gap-3">
+          {isLimited && (
+            <p role="note" className="text-[12.5px] text-foreground-600">
+              Too many changes to show word by word. Some blocks are shown as
+              deleted and inserted.
+            </p>
+          )}
+          <div ref={container} className="document-diff min-w-0">
+            {document}
+          </div>
+        </div>
       </div>
     </section>
   );

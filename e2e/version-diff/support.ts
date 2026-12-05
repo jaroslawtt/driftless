@@ -121,6 +121,17 @@ const nameVersion = async (page: Page, name: string): Promise<void> => {
   await closeHistory(page);
 };
 
+// The box of an element that is on screen.
+const boxOf = async (
+  locator: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> => {
+  const box = await locator.boundingBox();
+
+  if (box === null) throw new Error("The element has no box on screen");
+
+  return box;
+};
+
 const shot = async (page: Page, name: string): Promise<void> => {
   // Let a sheet finish its animation before the picture.
   await page.waitForTimeout(700);
@@ -129,6 +140,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 export {
   api,
+  boxOf,
   closeHistory,
   createDocument,
   editorOf,

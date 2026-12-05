@@ -57,10 +57,7 @@ const VersionPane: FC<PaneProperties> = ({
   const meta = view.status === "ready" ? view.detail.version : version;
 
   return (
-    <section
-      aria-label={heading}
-      className="flex min-w-0 flex-col gap-3 rounded-lg border p-4"
-    >
+    <section aria-label={heading} className="flex min-w-0 flex-col gap-6">
       <header className="flex min-w-0 flex-col gap-0.5 border-b pb-3">
         <p className="text-[11px] tracking-wide text-foreground-600 uppercase">
           {heading}
@@ -286,7 +283,7 @@ const DocumentVersionTools: FC<ToolsProperties> = ({
   const isPreviousOn = previous.status !== "idle";
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1">
       {(candidates.length > 0 || onCompareWithCurrent !== null) && (
         <div className="flex shrink-0 items-center gap-2">
           <span
@@ -428,6 +425,13 @@ type Properties = ComparisonInput & {
 // are shown side by side, the way it was explained before. It fills the
 // middle of the history mode and scrolls there; its tools are
 // DocumentVersionTools, in the mode's top bar.
+//
+// The text stands on the background in the editor's 640 px column, with no
+// card around it (ticket version-history-view/03). Side by side is two such
+// columns from 920 px of the middle's own width (the middle is an
+// `@container`): at a 1280 px window the middle is 960 px and each column
+// about 450 px; at 900 px, where the list is behind "Versions", they stand
+// one under the other.
 const DocumentVersionPreview: FC<Properties> = ({
   view,
   compare,
@@ -454,57 +458,60 @@ const DocumentVersionPreview: FC<Properties> = ({
   const previewed = getPreviewed(view);
 
   return (
-    <div className="flex flex-col gap-3">
-      {isCurrent && currentDocument?.status === "ready" && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12.5px] text-foreground-600">
-            Current document, as of {formatCurrentTime(currentDocument.readAt)}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              onCompareWithCurrent?.();
-            }}
+    <div className="flex flex-col pb-10">
+      <div className="mx-auto flex w-full max-w-[680px] flex-col gap-3 px-5 pt-6 empty:hidden">
+        {isCurrent && currentDocument?.status === "ready" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] text-foreground-600">
+              Current document, as of{" "}
+              {formatCurrentTime(currentDocument.readAt)}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onCompareWithCurrent?.();
+              }}
+            >
+              Refresh
+            </Button>
+          </div>
+        )}
+        {previous.status === "asking" && (
+          <p
+            role="status"
+            className="flex items-center gap-2 text-[13px] text-foreground-600"
           >
-            Refresh
-          </Button>
-        </div>
-      )}
-      {previous.status === "asking" && (
-        <p
-          role="status"
-          className="flex items-center gap-2 text-[13px] text-foreground-600"
-        >
-          <Spinner className="size-4" /> Looking for the earlier version…
-        </p>
-      )}
-      {previous.status === "none" && (
-        <p role="status" className="text-[13px] text-foreground-700">
-          This is the earliest version you can see
-        </p>
-      )}
-      {previous.status === "error" && previewed !== undefined && (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-[13px] text-destructive">{previous.message}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              onShowPrevious(previewed.historySequence);
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      {isCurrent && currentDocument?.status === "unreadable" && (
-        <p role="alert" className="text-[13px] text-destructive">
-          Couldn&apos;t read the current document
-        </p>
-      )}
+            <Spinner className="size-4" /> Looking for the earlier version…
+          </p>
+        )}
+        {previous.status === "none" && (
+          <p role="status" className="text-[13px] text-foreground-700">
+            This is the earliest version you can see
+          </p>
+        )}
+        {previous.status === "error" && previewed !== undefined && (
+          <div role="alert" className="flex flex-col items-start gap-2">
+            <p className="text-[13px] text-destructive">{previous.message}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onShowPrevious(previewed.historySequence);
+              }}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
+        {isCurrent && currentDocument?.status === "unreadable" && (
+          <p role="alert" className="text-[13px] text-destructive">
+            Couldn&apos;t read the current document
+          </p>
+        )}
+      </div>
       {isChangesView ? (
         <DocumentVersionChanges
           key={`${comparison.earlier.id}:${comparison.later.id}`}
@@ -512,29 +519,33 @@ const DocumentVersionPreview: FC<Properties> = ({
           later={comparison.later}
         />
       ) : (
-        <div
-          className={
-            compare === null ? "" : "grid grid-cols-1 gap-3 md:grid-cols-2"
-          }
-        >
-          <VersionPane
-            heading={compare === null ? "Selected version" : "Version A"}
-            version={items.find((item) => item.id === view.versionId)}
-            view={view}
-            userId={userId}
-            memberEmails={memberEmails}
-            onRetry={onRetry}
-          />
-          {compare !== null && (
+        <div className="px-5 pt-8">
+          <div
+            className={
+              compare === null
+                ? "mx-auto max-w-[640px]"
+                : "mx-auto grid max-w-[640px] grid-cols-1 gap-x-5 gap-y-12 @min-[920px]:max-w-[1300px] @min-[920px]:grid-cols-2"
+            }
+          >
             <VersionPane
-              heading="Version B"
-              version={items.find((item) => item.id === compare.versionId)}
-              view={compare}
+              heading={compare === null ? "Selected version" : "Version A"}
+              version={items.find((item) => item.id === view.versionId)}
+              view={view}
               userId={userId}
               memberEmails={memberEmails}
               onRetry={onRetry}
             />
-          )}
+            {compare !== null && (
+              <VersionPane
+                heading="Version B"
+                version={items.find((item) => item.id === compare.versionId)}
+                view={compare}
+                userId={userId}
+                memberEmails={memberEmails}
+                onRetry={onRetry}
+              />
+            )}
+          </div>
         </div>
       )}
     </div>

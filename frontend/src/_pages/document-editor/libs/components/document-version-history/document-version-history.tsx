@@ -14,6 +14,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { type Doc } from "yjs";
 import { getCurrentDocumentContent } from "../../helpers/get-current-document-content.helper";
@@ -53,7 +54,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "~/libs/components/ui/dialog";
-import { Button, Spinner } from "~/libs/components/ui/ui";
+import {
+  Button,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+  Spinner,
+} from "~/libs/components/ui/ui";
 
 // A connection that ended for good: the document is gone, trashed, the
 // session is another's or access was taken away. The history panel goes
@@ -94,6 +104,36 @@ type Properties = {
   isRestoreLocked: boolean;
 };
 
+// From this width of window the list stands beside the middle; below it,
+// "Versions" in the bar opens it in a sheet over the middle (ticket
+// version-history-view/03, item 4). The comments panel's threshold, so the
+// two move together.
+const WIDE_QUERY = "(min-width: 1024px)";
+
+const subscribeToWidth = (onChange: () => void): (() => void) => {
+  if (typeof window.matchMedia !== "function") {
+    return (): void => undefined;
+  }
+
+  const query = window.matchMedia(WIDE_QUERY);
+
+  query.addEventListener("change", onChange);
+
+  return (): void => {
+    query.removeEventListener("change", onChange);
+  };
+};
+
+// A browser without matchMedia (jsdom) is wide. The mode is drawn only on
+// the client, once opened, so the server's answer is never shown.
+const getIsWide = (): boolean => {
+  return typeof window.matchMedia !== "function"
+    ? true
+    : window.matchMedia(WIDE_QUERY).matches;
+};
+
+const getIsWideOnServer = (): boolean => true;
+
 const KIND_CLASS =
   "rounded-sm border px-1.5 py-px text-[11px] text-foreground-600";
 
@@ -123,6 +163,25 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   );
   const [notice, setNotice] = useState("");
   const [mode, setMode] = useState<CompareMode>("changes");
+  // The list's sheet of a narrow window.
+  const [isListOpen, setIsListOpen] = useState(false);
+  const isWide = useSyncExternalStore(
+    subscribeToWidth,
+    getIsWide,
+    getIsWideOnServer,
+  );
+  // A window that grows past 1024 px drops the sheet: the list stands
+  // beside the middle then, and a sheet left open would come back by itself,
+  // and take the focus, the next time the window narrows (a rotated tablet).
+  const [wasWide, setWasWide] = useState(isWide);
+
+  if (wasWide !== isWide) {
+    setWasWide(isWide);
+
+    if (isWide) {
+      setIsListOpen(false);
+    }
+  }
   const startReference = useRef<HTMLHeadingElement>(null);
   const contentReference = useRef<HTMLDivElement>(null);
   const {
@@ -203,6 +262,7 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
     setIsOpen(next);
     setNotice("");
     setMode("changes");
+    setIsListOpen(false);
 
     if (next) {
       history.open();
@@ -245,6 +305,10 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
 
     if (result.status === "success") {
       setNotice(`Saved “${name.trim()}”.`);
+      // Named from the narrow window's sheet: under it the mode is hidden
+      // from assistive technology and dimmed, so the notice at the top of
+      // the middle would be neither read nor seen.
+      setIsListOpen(false);
     }
 
     return result;
@@ -257,6 +321,8 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
       setNotice(
         `Version deleted. ${formatDocumentVersionBytes(result.freedBytes)} of protected history freed.`,
       );
+      // As after a name: the notice must not land under the sheet.
+      setIsListOpen(false);
     }
 
     return result;
@@ -278,6 +344,172 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
   const deletable = (version: DocumentVersionMetadataDto): boolean => {
     return canDelete && isDocumentVersionProtected(version);
   };
+
+  // What the list says after a name, a delete or a version that went. In a
+  // narrow window the list is mostly closed, so it stands at the top of the
+  // middle there.
+  const noticeRegion = (
+    <p
+      role="status"
+      aria-live="polite"
+      className={
+        isWide
+          ? "text-[12.5px] text-foreground-600 empty:hidden"
+          : "mx-auto max-w-[680px] px-5 pt-4 text-[12.5px] text-foreground-600 empty:hidden"
+      }
+    >
+      {notice}
+    </p>
+  );
+
+  // The list's content: beside the middle from 1024 px of window, in the
+  // "Versions" sheet below.
+  const versionList = (
+    <>
+      {!isGone && (
+        <div className="flex flex-col items-start gap-2">
+          {canCheckpoint && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setNotice("");
+                setIsCheckpointOpen(true);
+              }}
+            >
+              Name this version
+            </Button>
+          )}
+          {access !== DocumentAccess.VIEWER && isArchived && (
+            <p className="text-[12.5px] text-foreground-600">
+              Unarchive the document to name a version.
+            </p>
+          )}
+          {isOwner && (
+            <p className="text-[12.5px] text-foreground-600">
+              Named versions: up to {DocumentVersionLimit.NAMED_COUNT},{" "}
+              {formatDocumentVersionBytes(DocumentVersionLimit.PROTECTED_BYTES)}{" "}
+              in all with versions kept before a restore. Delete one to free
+              space.
+            </p>
+          )}
+        </div>
+      )}
+      {isWide && noticeRegion}
+      {timeline.status === "loading" && (
+        <p
+          role="status"
+          className="flex items-center gap-2 text-[13px] text-foreground-600"
+        >
+          <Spinner className="size-4" /> Loading history…
+        </p>
+      )}
+      {timeline.status === "error" && (
+        <div role="alert" className="flex flex-col items-start gap-2">
+          <p className="text-[13px] text-destructive">{timeline.message}</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void history.retry();
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      {timeline.status === "ready" && items.length === 0 && (
+        <p className="text-[13px] text-foreground-600">
+          No earlier versions yet. They appear as the document is edited.
+        </p>
+      )}
+      {timeline.status === "ready" && items.length > 0 && (
+        <ul
+          aria-label="Versions, newest first"
+          className="flex flex-col gap-1.5"
+        >
+          {items.map((item) => {
+            const isSelected = preview?.versionId === item.id;
+
+            return (
+              <li
+                key={item.id}
+                className={
+                  isSelected
+                    ? "flex min-w-0 items-center gap-2 rounded-lg border border-foreground-400 bg-row-selected p-1"
+                    : "flex min-w-0 items-center gap-2 rounded-lg border p-1"
+                }
+              >
+                <button
+                  type="button"
+                  aria-current={isSelected ? "true" : undefined}
+                  className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                  onClick={() => {
+                    setMode("changes");
+                    setIsListOpen(false);
+                    history.showVersion(item.id);
+                  }}
+                >
+                  <span className="flex max-w-full items-center gap-2">
+                    <span className="truncate text-[13.5px] font-medium">
+                      {getDocumentVersionTitle(item)}
+                    </span>
+                    {isDocumentVersionProtected(item) && (
+                      <span className={KIND_CLASS}>Kept</span>
+                    )}
+                  </span>
+                  <span className="text-[12.5px] text-foreground-600">
+                    {formatDocumentVersionDate(item.createdAt)} ·{" "}
+                    {getDocumentVersionAuthor(item, userId, memberEmails)}
+                  </span>
+                </button>
+                {deletable(item) && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 text-destructive"
+                    aria-label={`Delete ${getDocumentVersionTitle(item)}, ${formatDocumentVersionDate(item.createdAt)}`}
+                    onClick={() => {
+                      setNotice("");
+                      setDeleting(item);
+                    }}
+                  >
+                    Delete
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {timeline.status === "ready" && timeline.nextCursor !== null && (
+        <div className="flex flex-col items-start gap-1">
+          {timeline.more.status === "error" && (
+            <p role="alert" className="text-[12.5px] text-destructive">
+              {timeline.more.message}
+            </p>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-disabled={timeline.more.status === "loading"}
+            onClick={() => {
+              void history.loadMore();
+            }}
+          >
+            {timeline.more.status === "loading"
+              ? "Loading…"
+              : timeline.more.status === "error"
+                ? "Try again"
+                : "Load older versions"}
+          </Button>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
@@ -332,6 +564,50 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
                 · {title}
               </span>
             </div>
+            {!isWide && (
+              <Sheet open={isListOpen} onOpenChange={setIsListOpen}>
+                <SheetTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                  >
+                    Versions
+                  </Button>
+                </SheetTrigger>
+                <SheetContent
+                  side="left"
+                  className="w-[320px] gap-0 p-0"
+                  onOpenAutoFocus={(event) => {
+                    const selected =
+                      event.currentTarget instanceof HTMLElement
+                        ? event.currentTarget.querySelector<HTMLElement>(
+                            "[aria-current=true]",
+                          )
+                        : null;
+
+                    if (selected !== null) {
+                      event.preventDefault();
+                      selected.focus();
+                    }
+                  }}
+                >
+                  <SheetHeader className="border-b p-4 pr-12">
+                    <SheetTitle>Versions</SheetTitle>
+                    <SheetDescription className="sr-only">
+                      Choose a version to see it.
+                    </SheetDescription>
+                  </SheetHeader>
+                  <nav
+                    aria-label="Versions"
+                    className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
+                  >
+                    {versionList}
+                  </nav>
+                </SheetContent>
+              </Sheet>
+            )}
             <DialogDescription className="sr-only">
               Earlier states of this document. Looking at one never changes the
               document.
@@ -378,178 +654,33 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
             )}
           </header>
           <div className="flex min-h-0 flex-1">
-            <nav
-              aria-label="Versions"
-              className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3"
-            >
-              {!isGone && (
-                <div className="flex flex-col items-start gap-2">
-                  {canCheckpoint && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => {
-                        setNotice("");
-                        setIsCheckpointOpen(true);
-                      }}
-                    >
-                      Name this version
-                    </Button>
-                  )}
-                  {access !== DocumentAccess.VIEWER && isArchived && (
-                    <p className="text-[12.5px] text-foreground-600">
-                      Unarchive the document to name a version.
-                    </p>
-                  )}
-                  {isOwner && (
-                    <p className="text-[12.5px] text-foreground-600">
-                      Named versions: up to {DocumentVersionLimit.NAMED_COUNT},{" "}
-                      {formatDocumentVersionBytes(
-                        DocumentVersionLimit.PROTECTED_BYTES,
-                      )}{" "}
-                      in all with versions kept before a restore. Delete one to
-                      free space.
-                    </p>
-                  )}
-                </div>
-              )}
-              <p
-                role="status"
-                aria-live="polite"
-                className="text-[12.5px] text-foreground-600 empty:hidden"
+            {isWide && (
+              <nav
+                aria-label="Versions"
+                className="flex w-[320px] shrink-0 flex-col gap-3 overflow-y-auto border-r p-3"
               >
-                {notice}
-              </p>
-              {timeline.status === "loading" && (
-                <p
-                  role="status"
-                  className="flex items-center gap-2 text-[13px] text-foreground-600"
-                >
-                  <Spinner className="size-4" /> Loading history…
-                </p>
-              )}
-              {timeline.status === "error" && (
-                <div role="alert" className="flex flex-col items-start gap-2">
-                  <p className="text-[13px] text-destructive">
-                    {timeline.message}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void history.retry();
-                    }}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              )}
-              {timeline.status === "ready" && items.length === 0 && (
-                <p className="text-[13px] text-foreground-600">
-                  No earlier versions yet. They appear as the document is
-                  edited.
-                </p>
-              )}
-              {timeline.status === "ready" && items.length > 0 && (
-                <ul
-                  aria-label="Versions, newest first"
-                  className="flex flex-col gap-1.5"
-                >
-                  {items.map((item) => {
-                    const isSelected = preview?.versionId === item.id;
-
-                    return (
-                      <li
-                        key={item.id}
-                        className={
-                          isSelected
-                            ? "flex min-w-0 items-center gap-2 rounded-lg border border-foreground-400 bg-row-selected p-1"
-                            : "flex min-w-0 items-center gap-2 rounded-lg border p-1"
-                        }
-                      >
-                        <button
-                          type="button"
-                          aria-current={isSelected ? "true" : undefined}
-                          className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-                          onClick={() => {
-                            setMode("changes");
-                            history.showVersion(item.id);
-                          }}
-                        >
-                          <span className="flex max-w-full items-center gap-2">
-                            <span className="truncate text-[13.5px] font-medium">
-                              {getDocumentVersionTitle(item)}
-                            </span>
-                            {isDocumentVersionProtected(item) && (
-                              <span className={KIND_CLASS}>Kept</span>
-                            )}
-                          </span>
-                          <span className="text-[12.5px] text-foreground-600">
-                            {formatDocumentVersionDate(item.createdAt)} ·{" "}
-                            {getDocumentVersionAuthor(
-                              item,
-                              userId,
-                              memberEmails,
-                            )}
-                          </span>
-                        </button>
-                        {deletable(item) && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="shrink-0 text-destructive"
-                            aria-label={`Delete ${getDocumentVersionTitle(item)}, ${formatDocumentVersionDate(item.createdAt)}`}
-                            onClick={() => {
-                              setNotice("");
-                              setDeleting(item);
-                            }}
-                          >
-                            Delete
-                          </Button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {timeline.status === "ready" && timeline.nextCursor !== null && (
-                <div className="flex flex-col items-start gap-1">
-                  {timeline.more.status === "error" && (
-                    <p role="alert" className="text-[12.5px] text-destructive">
-                      {timeline.more.message}
-                    </p>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-disabled={timeline.more.status === "loading"}
-                    onClick={() => {
-                      void history.loadMore();
-                    }}
-                  >
-                    {timeline.more.status === "loading"
-                      ? "Loading…"
-                      : timeline.more.status === "error"
-                        ? "Try again"
-                        : "Load older versions"}
-                  </Button>
-                </div>
-              )}
-            </nav>
+                {versionList}
+              </nav>
+            )}
+            {/* One scroll for the middle; its text keeps the editor's 640 px
+                column, and Side by side goes to two columns by this
+                element's own width (a container query), not the window's
+                (ticket version-history-view/03). */}
             <section
               aria-label="Version preview"
-              className="min-w-0 flex-1 overflow-y-auto p-6"
+              className="@container min-w-0 flex-1 overflow-y-auto"
             >
+              {!isWide && noticeRegion}
               {isGone && (
-                <p role="alert" className="text-[13px] text-foreground-700">
+                <p
+                  role="alert"
+                  className="mx-auto max-w-[680px] px-5 pt-8 text-[13px] text-foreground-700"
+                >
                   You no longer have access to this document&apos;s history.
                 </p>
               )}
               {!isGone && preview === null && (
-                <div className="flex flex-col gap-1.5">
+                <div className="mx-auto flex max-w-[680px] flex-col gap-1.5 px-5 pt-8">
                   <h2
                     ref={startReference}
                     tabIndex={-1}
@@ -559,8 +690,8 @@ const DocumentVersionHistoryRoot: FC<Properties> = ({
                   </h2>
                   <p className="text-[13px] text-foreground-600">
                     {canCheckpoint
-                      ? "Pick one in the list, or keep the document as it is now with Name this version."
-                      : "Pick one in the list. Looking at a version never changes the document."}
+                      ? `Pick one ${isWide ? "in the list" : "under Versions"}, or keep the document as it is now with Name this version.`
+                      : `Pick one ${isWide ? "in the list" : "under Versions"}. Looking at a version never changes the document.`}
                   </p>
                 </div>
               )}
