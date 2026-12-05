@@ -53,7 +53,7 @@ and the schema-free Yjs converters `documentContentToYXmlFragment` /
 `checkYjsDocument` (the room's and `POST /documents`') and the base64 pair
 `encodeCollaborationState` / `decodeCollaborationState`, on `yjs` 13.6.33). Tests run on two runners: vitest for `shared` and `frontend`
 (`vitest.config.ts` at the root) and `bun test` for `backend`, which relies on
-Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both.
+Bun APIs that vitest's Node runtime lacks (ADR-0005). Root `pnpm test` runs both. CI (GitHub Actions, check `ci-ok`) runs lint, typecheck and both test runners on every PR; e2e stays local (`docs/features/testing.md`).
 
 | Package    | Name                  | Stack                       | Role                                  |
 | ---------- | --------------------- | --------------------------- | ------------------------------------- |

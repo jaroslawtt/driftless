@@ -1,0 +1,135 @@
+# Lint, typecheck and the unit and integration tests on every pull request to
+# main and every push to main. The merge waits for one check, `ci-ok`; the
+# Playwright e2e runs stay local (docs/features/testing.md).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# A new push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The Node the repo is developed on; pnpm 11 needs Node 22 or newer.
+  NODE_VERSION: "24"
+  # The Bun the repo is developed on (backend/package.json: engines.bun >=1.4.0).
+  BUN_VERSION: "1.4.4"
+
+jobs:
+  lint-typecheck:
+    name: lint-typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # No `version`: the action reads devEngines.packageManager (pnpm ^11.0.9)
+      # from the root package.json.
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `pnpm lint` is the local command: the CLAUDE.md length check, root
+      # ESLint with --fix, then the frontend's eslint-config-next run.
+      - name: Lint
+        run: pnpm lint
+
+      # ESLint --fix (Prettier runs as an ESLint rule) rewrites files instead of
+      # failing on them; a file it changed was not formatted when committed.
+      - name: Fail on files that lint would fix
+        run: git diff --exit-code
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # The test database. bun-test.setup.ts refuses a database whose name
+      # does not end in `_test` and migrates this one before the suites.
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: driftless
+          POSTGRES_PASSWORD: driftless
+          POSTGRES_DB: driftless_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U driftless -d driftless_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      # The process tests of account and Google sign-in start a backend whose
+      # mailer sends to Mailpit and read the mails back over its HTTP API.
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
+    env:
+      # No backend/.env in CI: the variables the config package requires are
+      # set here. The preload replaces DATABASE_URL with TEST_DATABASE_URL, so
+      # the working database is never created or opened.
+      DATABASE_URL: postgres://driftless:driftless@localhost:5432/driftless
+      TEST_DATABASE_URL: postgres://driftless:driftless@localhost:5432/driftless_test
+      FRONTEND_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Vitest (shared and frontend)
+        run: pnpm exec vitest run
+
+      - name: Bun test (backend)
+        run: pnpm --filter @driftless/backend test
+
+  # The one check a merge waits for: green only when every job above passed.
+  # `if: always()` makes it report a failure (instead of being skipped) when a
+  # job it needs failed or was cancelled.
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-latest
+    needs: [lint-typecheck, tests]
+    if: always()
+    steps:
+      - name: Every needed job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Needed job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A needed job ended with '$result'."
+              exit 1
+            fi
+          done
